@@ -1,0 +1,62 @@
+--- obuspa_orig/src/include/usp_err_codes.h
++++ obuspa_new/src/include/usp_err_codes.h
+@@ -98,6 +98,7 @@
+ #define USP_ERR_SESS_CONTEXT_NOT_ALLOWED  7106       // Use of Session Context is not allowed or not supported
+ 
+ // Vendor defined error codes
+-// These use codes 7800-7999. Currently USP Agent core does not define any codes in this range.
++// These use codes 7800-7999
++#define USP_ERR_UNAVAILABLE_ROLE          7800       // BDK_USP Unavailable Role fault code
+ 
+ #endif
+--- obuspa_orig/src/include/vendor_api.h
++++ obuspa_new/src/include/vendor_api.h
+@@ -55,5 +55,25 @@
+ int VENDOR_GetFactoryResetParams(kv_vector_t *kvv);
+ #endif
+
++#ifdef BDK_USP
++struct cms_msg_header;  /* forward decl, avoids pulling in cms_msg.h here */
++
++int vendorRegisterOpLocalAgent(void);
++int vendorRegisterOpController(void);
++int vendorRegisterOpCtrust(void);
++int vendorRegisterOpMqtt(void);
++int vendorRegisterOpIpDiag(void);
++int vendorRegisterOpDslDiag(void);
++int vendorRegisterOpFirmware(void);
++int vendorRegisterOpConfigFile(void);
++int vendorRegisterOpModsw(void);
++
++int vendorRegisterEventBulkdata(void);
++int vendorRegisterEventWiFi(void);
++int vendorRegisterEventMemMonitor(void);
++
++void sendMemoryCriticalStateEvent(struct cms_msg_header *msg);
++#endif  /* BDK_USP */
++
+ #endif
+
+--- obuspa_orig/src/include/usp_api.h
++++ obuspa_new/src/include/usp_api.h
+@@ -413,6 +413,20 @@
+     can_mtp_connect_cb_t                    can_mtp_connect_cb;
+     dm_vendor_get_uds_password_cb_t         get_uds_password_cb;
+ 
++#ifdef BDK_USP
++    /* vendor_set_read_params: set a VendorParam_ReadOnly parameter from
++     * internal USP agent code (no controller-initiated SET).
++     * Calls bcm_generic_setParameterValues with OSF_NO_ACCESSPERM_CHECK.
++     */
++    dm_set_group_cb_t                       vendor_set_read_params;
++    /* vendor_add_read_obj / vendor_delete_read_obj: add/delete an instance
++     * of a grouped read-only table from internal USP agent code.
++     * Calls bcm_generic_addObject / bcm_generic_deleteObject with
++     * OSF_NO_ACCESSPERM_CHECK.
++     */
++    dm_add_group_cb_t                       vendor_add_read_obj;
++    dm_del_group_cb_t                       vendor_delete_read_obj;
++#endif
+ } vendor_hook_cb_t;
+ 
+ //-------------------------------------------------------------------------

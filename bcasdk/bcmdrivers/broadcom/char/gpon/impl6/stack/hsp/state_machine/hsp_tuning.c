@@ -1,0 +1,252 @@
+/*
+* <:copyright-BRCM:2024:proprietary:gpon
+* 
+*    Copyright (c) 2024 Broadcom 
+*    All Rights Reserved
+* 
+*  This program is the proprietary software of Broadcom and/or its
+*  licensors, and may only be used, duplicated, modified or distributed pursuant
+*  to the terms and conditions of a separate, written license agreement executed
+*  between you and Broadcom (an "Authorized License").  Except as set forth in
+*  an Authorized License, Broadcom grants no license (express or implied), right
+*  to use, or waiver of any kind with respect to the Software, and Broadcom
+*  expressly reserves all rights in and to the Software and all intellectual
+*  property rights therein.  IF YOU HAVE NO AUTHORIZED LICENSE, THEN YOU HAVE
+*  NO RIGHT TO USE THIS SOFTWARE IN ANY WAY, AND SHOULD IMMEDIATELY NOTIFY
+*  BROADCOM AND DISCONTINUE ALL USE OF THE SOFTWARE.
+* 
+*  Except as expressly set forth in the Authorized License,
+* 
+*  1. This program, including its structure, sequence and organization,
+*     constitutes the valuable trade secrets of Broadcom, and you shall use
+*     all reasonable efforts to protect the confidentiality thereof, and to
+*     use this information only in connection with your use of Broadcom
+*     integrated circuit products.
+* 
+*  2. TO THE MAXIMUM EXTENT PERMITTED BY LAW, THE SOFTWARE IS PROVIDED "AS IS"
+*     AND WITH ALL FAULTS AND BROADCOM MAKES NO PROMISES, REPRESENTATIONS OR
+*     WARRANTIES, EITHER EXPRESS, IMPLIED, STATUTORY, OR OTHERWISE, WITH
+*     RESPECT TO THE SOFTWARE.  BROADCOM SPECIFICALLY DISCLAIMS ANY AND
+*     ALL IMPLIED WARRANTIES OF TITLE, MERCHANTABILITY, NONINFRINGEMENT,
+*     FITNESS FOR A PARTICULAR PURPOSE, LACK OF VIRUSES, ACCURACY OR
+*     COMPLETENESS, QUIET ENJOYMENT, QUIET POSSESSION OR CORRESPONDENCE
+*     TO DESCRIPTION. YOU ASSUME THE ENTIRE RISK ARISING OUT OF USE OR
+*     PERFORMANCE OF THE SOFTWARE.
+* 
+*  3. TO THE MAXIMUM EXTENT PERMITTED BY LAW, IN NO EVENT SHALL BROADCOM OR
+*     ITS LICENSORS BE LIABLE FOR (i) CONSEQUENTIAL, INCIDENTAL, SPECIAL,
+*     INDIRECT, OR EXEMPLARY DAMAGES WHATSOEVER ARISING OUT OF OR IN ANY
+*     WAY RELATING TO YOUR USE OF OR INABILITY TO USE THE SOFTWARE EVEN
+*     IF BROADCOM HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGES;
+*     OR (ii) ANY AMOUNT IN EXCESS OF THE AMOUNT ACTUALLY PAID FOR THE
+*     SOFTWARE ITSELF OR U.S. $1, WHICHEVER IS GREATER. THESE LIMITATIONS
+*     SHALL APPLY NOTWITHSTANDING ANY FAILURE OF ESSENTIAL PURPOSE OF ANY
+*     LIMITED REMEDY.
+* :> 
+*/
+ 
+/*****************************************************************************/
+/*                                                                           */
+/* Include files                                                             */
+/*                                                                           */
+/*****************************************************************************/
+/* general */
+#include <linux/delay.h>
+#include <linux/time.h>
+#include <linux/string.h>
+#include <linux/interrupt.h>
+#include <bcm_ext_timer.h>
+#include <bdmf_dev.h>
+
+/* driver */
+#include "hsp_all.h"
+#include "hsp_db.h"
+#include "aes_cmac.h"
+#include "pon_sm_common.h"
+
+#if defined(USE_LOGGER)
+#include "gpon_logger.h"
+#endif
+
+#include "hsp_tune.h"
+
+/******************************************************************************/
+/*                                                                            */
+/* Types and values definitions                                               */
+/*                                                                            */
+/******************************************************************************/
+#define TRX_TX_CHN_CFG    0x70
+#define TRX_RX_CHN_CFG    0x71
+#define RX_OR_TX          ((direction == TRX_RX_CHN_CFG) ? "Rx" : "Tx")
+
+static uint8_t   max_chan_num = 4 ;
+static int cached_current_rx_channel = 0;
+static int cached_current_tx_channel = 0;
+
+/* some NGPON2 transceivers have tuning times in the order of seconds */
+#define MAX_TUNING_TRIES 4000
+#define TRX_ACCESS_DELAY 1000
+
+/******************************************************************************/
+/*                                                                            */
+/* Functions Definitions                                                      */
+/*                                                                            */
+/******************************************************************************/
+
+static PON_ERROR_DTE hsp_tune_channel (int channel, int direction)
+{
+  int8_t current_channel;
+  int rc;
+  uint8_t channel_to_set = channel;
+  int try;
+
+  if ((channel < -1) || (channel >= max_chan_num))
+  {
+     p_log(ge_onu_logger.sections.stack.debug.general_id, "illegal channel %d", channel);
+     return PON_ERROR_INVALID_PARAMETER;
+  }
+
+  if ((direction != TRX_RX_CHN_CFG) && (direction != TRX_TX_CHN_CFG))
+  {
+     p_log(ge_onu_logger.sections.stack.debug.general_id, "illegal direction %d", direction);
+     return PON_ERROR_INVALID_PARAMETER;
+  }
+
+  /*
+     read current channel from transciever
+     */
+  current_channel = trx_xfp_read_channel(direction == TRX_TX_CHN_CFG);
+  if (current_channel < 0)
+  {
+      p_log(ge_onu_logger.sections.stack.debug.sw_errors_id, "Failed to read current %s channel, current_channel=%d.", RX_OR_TX, current_channel);
+      return PON_GENERAL_ERROR;
+  }
+  if (channel == -1) /* select next channel */
+  {
+      channel_to_set = (current_channel + 1) % max_chan_num;     /* channels are numbered in TRX 0..max_channel-1 */
+  }
+  else if (channel == current_channel)
+  {
+      return PON_NO_ERROR;
+  }
+  p_log(ge_onu_logger.sections.stack.debug.sw_errors_id, "-----> Tuning: current %s channel %d tuning to %d", RX_OR_TX, current_channel + 1, channel_to_set + 1);
+
+  for (try = 0; try < MAX_TUNING_TRIES; try ++)
+  {
+      udelay (TRX_ACCESS_DELAY);
+      rc = trx_xfp_write_channel(direction == TRX_TX_CHN_CFG, channel_to_set);
+      udelay (TRX_ACCESS_DELAY);
+      /* on some NGPON2 transceivers, i2c reads and writes to the tx channel fail until tuning completes.  retry until read succeeds and is equal to the target channel */
+      current_channel = trx_xfp_read_channel(direction == TRX_TX_CHN_CFG);
+      if (channel_to_set == current_channel)
+      {
+          if (direction == TRX_RX_CHN_CFG)
+              cached_current_rx_channel = channel_to_set + 1;
+          else
+              cached_current_tx_channel = channel_to_set + 1;
+          p_log(ge_onu_logger.sections.stack.pon_task.general_id, "Succeeded to set %s channel to %d, after %d tries", RX_OR_TX, channel_to_set, try + 1);
+          return PON_NO_ERROR;
+      }
+  }
+  p_log(ge_onu_logger.sections.stack.debug.sw_errors_id, "Failed to set %s channel: expected %d actual %d", RX_OR_TX, channel_to_set, current_channel);
+
+  return PON_GENERAL_ERROR;
+}
+
+
+static int8_t hsp_tune_get_current_channel(int direction)
+{
+    int rc = trx_xfp_read_channel(direction == TRX_TX_CHN_CFG);
+
+    if (rc < 0)
+    {
+        p_log(ge_onu_logger.sections.stack.debug.sw_errors_id, "Failed to read current %s channel.  rc=%d", RX_OR_TX, rc);
+        return 0;
+    }
+
+    return rc+1;
+}
+
+int8_t hsp_tune_get_current_tx_channel(void)
+{   
+    return hsp_tune_get_current_channel(TRX_TX_CHN_CFG);
+}
+
+int8_t hsp_tune_get_cached_current_tx_channel(void)
+{
+    return cached_current_tx_channel;
+}
+
+int8_t hsp_tune_get_current_rx_channel(void)
+{
+    return hsp_tune_get_current_channel(TRX_RX_CHN_CFG);
+}
+
+int8_t hsp_tune_get_cached_current_rx_channel(void)
+{
+    return cached_current_rx_channel;
+}
+
+
+void hsp_tune_init_cached(void)
+{
+    cached_current_rx_channel = hsp_tune_get_current_rx_channel();
+    cached_current_tx_channel = hsp_tune_get_current_tx_channel();
+    p_log(ge_onu_logger.sections.stack.debug.general_id, "init rx channel=%d, tx channel=%d", cached_current_rx_channel, cached_current_tx_channel);
+}
+
+/*
+ * Tune Rx  channel at NGPON2 tunable TRX
+ * (envelope over hsp_tune_channel() )
+ *
+ * 'channel' can be:
+ * 0      -- select next channel
+ * 1..4   -- select required channel
+ *
+ */
+PON_ERROR_DTE hsp_tune_rx (int rx_channel)
+{
+    int rx_channel_for_trx = rx_channel - 1 ;  /* TRX uses chn numbering 0..3, -1 is indication to go to next chn */
+    return hsp_tune_channel (rx_channel_for_trx, TRX_RX_CHN_CFG) ;
+}
+
+
+/*
+ * Tune Tx  channel at NGPON2 tunable TRX
+ * (envelope over hsp_tune_channel() )
+ *
+ * 'channel' can be:
+ * 0      -- select next channel
+ * 1..4   -- select required channel
+ *
+ */
+PON_ERROR_DTE hsp_tune_tx (int tx_channel)
+{
+    int tx_channel_for_trx = tx_channel - 1 ;  /* TRX uses chn numbering 0..3, -1 is indication to set next chn */
+    return hsp_tune_channel (tx_channel_for_trx, TRX_TX_CHN_CFG) ;
+}
+
+
+/* scheduled callback function.  hsp_tune_rx/tx should NOT be called in atomic context in 4.19 */
+void hsp_tune(struct work_struct *work)
+{
+    PON_ERROR_DTE rc;
+    struct tune_work *tune_work= container_of(work, struct tune_work, work);
+
+    if ( (rc = tune_work->hsp_tune(tune_work->channel)) != PON_NO_ERROR)
+    {
+        p_log(ge_onu_logger.sections.stack.downstream_ploam.tuning_control_message_id,
+            "Failed to tune to channel %d", tune_work->channel) ;
+    }
+
+    kfree(tune_work);
+}
+
+
+void hsp_tune_set_max_chn (uint8_t max_chn)
+{
+    max_chan_num = max_chn ;
+}
+
+
+

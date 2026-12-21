@@ -1,0 +1,58 @@
+#
+# This makefile will be used for anyone running a binary-only release of bstorm.
+# It only needs to install the binaries at the right places.
+#
+
+APP := bstorm
+
+all install: conditional_install
+
+ifneq ($(strip $(BUILD_BCM_BSTORM)),)
+
+SAVED_BINARIES := bstorm bstm_test bstm.ko \
+                  libbstorm_external_delegate.so
+
+ifneq ($(strip $(BUILD_BCM_BSTORM_TFLITE_EXAMPLES)),)
+SAVED_BINARIES += bstorm_example
+endif
+
+BSTORM_MOD_INSTALL_DIR = $(PROFILE_DIR)/modules/lib/modules/bstorm
+
+bstm.ko: bstm.ko_$(KERNEL_ARCH).shipped
+	cat $< > $@
+
+%: %_$(USER_ARCH).shipped
+	cat $< > $@
+
+conditional_install: $(SAVED_BINARIES)
+	@echo "install saved binaries"
+	mkdir -p $(BCM_FSINSTALL_DIR)/bin
+	cp -d bstorm $(BCM_FSINSTALL_DIR)/bin
+	cp -d bstm_test $(BCM_FSINSTALL_DIR)/bin
+	mkdir -p $(BSTORM_MOD_INSTALL_DIR)
+	install -m 644 bstm.ko $(BSTORM_MOD_INSTALL_DIR)
+	mkdir -p $(BCM_FSINSTALL_DIR)/lib$(BCM_INSTALL_SUFFIX_DIR)
+	install -m 755 libbstorm_external_delegate.so $(BCM_FSINSTALL_DIR)/lib$(BCM_INSTALL_SUFFIX_DIR)
+ifneq ($(strip $(BUILD_BCM_BSTORM_TFLITE_EXAMPLES)),)
+	install -m 755 bstorm_example $(BCM_FSINSTALL_DIR)/bin
+	install -m 777 -d $(BCM_FSINSTALL_DIR)/etc/model
+	install -m 644 trivial.tflite $(BCM_FSINSTALL_DIR)/etc/model
+endif
+
+clean:
+	rm -f $(SAVED_BINARIES)
+	rm -f $(BCM_FSINSTALL_DIR)/bin/bstorm
+	rm -f $(BCM_FSINSTALL_DIR)/bin/bstm_test
+	rm -f $(BSTORM_MOD_INSTALL_DIR)/bstm.ko
+	rm -f $(BCM_FSINSTALL_DIR)/lib$(BCM_INSTALL_SUFFIX_DIR)/libbstorm_external_delegate.so
+	rm -f $(BCM_FSINSTALL_DIR)/bin/bstorm_example
+	rm -f $(BCM_FSINSTALL_DIR)/etc/model/trivial.tflite
+
+else
+
+conditional_install:
+	@echo "skipping $(APP) (not configured)"
+
+clean:
+
+endif

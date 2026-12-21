@@ -1,0 +1,67 @@
+menu "prpl"
+
+config PRPL_BOOT
+	bool "prpl boot"
+	select OF_SYSTEM_SETUP
+	select FIT
+	default n
+	help
+	  Enable prpl boot related feature
+
+config PRPL_BOOT_NAND_UBI
+	bool "NAND UBI-based prpl boot"
+	depends on CMD_UBI && CMD_MTD && MTD_RAW_NAND
+	depends on PRPL_BOOT
+	help
+	  Enable NAND UBI-based prpl boot features. This allows booting
+	  from an MTD device containing a UBI volume that holds the
+	  boot image.
+
+config PRPL_BOOT_MMC
+	bool "MMC-based prpl boot"
+	depends on MMC
+	depends on PRPL_BOOT
+	help
+	  Enable eMMC/SD-based prpl boot features. This allows booting
+	  from a GPT or ext4 partition located on an MMC device.
+
+config PRPL_BOOT_NAND_UBI_MTD_DEVICE
+	string "mtd device name"
+	depends on PRPL_BOOT_NAND_UBI && CMD_UBI && CMD_MTD && MTD_RAW_NAND
+	default "image"
+	help
+	  Define the name of mtd device containing the ubi device
+
+config PRPL_BOOT_MMC_IFNAME
+	string "interface name"
+	depends on PRPL_BOOT_MMC && MMC
+	default "mmc"
+	help
+	  Define the name of mmc interface
+
+config PRPL_BOOT_MMC_DEVICE
+	int "device number"
+	depends on PRPL_BOOT_MMC && MMC
+	default 0
+	help
+	  Define the number of the interface. For example 0 for the first device.
+
+config PRPL_BOOT_USE_EXT4LOAD
+	bool "bootprpl: load FIT from ext4 partition"
+	default n
+	depends on PRPL_BOOT_MMC && MMC
+	help
+	  If enabled, the 'bootprpl' command will load the FIT image using:
+	      ext4load mmc 0#<kernel_gpt> <loadaddr> /kernel.itb
+
+	  from the selected bank (kernel-active / kernel-inactive).
+	  If disabled, bootprpl assumes the FIT image is already present
+	  in RAW storage
+	  and will directly execute:
+
+	      bootm ${loadaddr}#kernel-dtb-config
+
+source "cmd/prpl/Kconfig"
+source "lib/prpl/Kconfig"
+
+endmenu

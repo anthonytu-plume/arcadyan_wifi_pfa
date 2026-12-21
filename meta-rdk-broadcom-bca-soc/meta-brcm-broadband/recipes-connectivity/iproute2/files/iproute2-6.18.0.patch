@@ -1,0 +1,1941 @@
+diff -rupN orig_iproute2-6.18.0/configure iproute2-6.18.0/configure
+--- orig_iproute2-6.18.0/configure	2026-03-29 10:57:31.090175361 +0200
++++ iproute2-6.18.0/configure	2026-03-29 10:58:30.406438831 +0200
+@@ -594,29 +594,35 @@ check_setns
+ echo -n "libc has name_to_handle_at: "
+ check_name_to_handle_at
+ 
+-echo -n "SELinux support: "
+-check_selinux
+-
+-echo -n "libtirpc support: "
+-check_tirpc
++# brcm: no SELINUX
++#echo -n "SELinux support: "
++#check_selinux
++
++# brcm: no tripc
++#echo -n "libtirpc support: "
++#check_tirpc
+ 
+ echo -n "libbpf support: "
+ check_libbpf
+ 
+-echo -n "ELF support: "
+-check_elf
+-
+-echo -n "libmnl support: "
+-check_mnl
+-
+-echo -n "Berkeley DB: "
+-check_berkeley_db
++# brcm: no ELF
++#echo -n "ELF support: "
++#check_elf
++
++# brcm: no libmnl
++#echo -n "libmnl support: "
++#check_mnl
++
++# brcm: no berkeleyDB
++#echo -n "Berkeley DB: "
++#check_berkeley_db
+ 
+ echo -n "need for strlcpy: "
+ check_strlcpy
+ 
+-echo -n "libcap support: "
+-check_cap
++# brcm: we do not build a 64bit libcap, so don't link with it.
++#echo -n "libcap support: "
++#check_cap
+ 
+ echo -n "color output: "
+ check_color
+diff -rupN orig_iproute2-6.18.0/include/uapi/linux/gen_stats.h iproute2-6.18.0/include/uapi/linux/gen_stats.h
+--- orig_iproute2-6.18.0/include/uapi/linux/gen_stats.h	2026-03-29 10:57:31.094175379 +0200
++++ iproute2-6.18.0/include/uapi/linux/gen_stats.h	2026-03-29 10:58:30.406438831 +0200
+@@ -59,6 +59,7 @@ struct gnet_stats_rate_est64 {
+ struct gnet_stats_queue {
+ 	__u32	qlen;
+ 	__u32	backlog;
++	__u64	drops_bytes;
+ 	__u32	drops;
+ 	__u32	requeues;
+ 	__u32	overlimits;
+diff -rupN orig_iproute2-6.18.0/include/uapi/linux/if.h iproute2-6.18.0/include/uapi/linux/if.h
+--- orig_iproute2-6.18.0/include/uapi/linux/if.h	2026-03-29 10:57:31.094175379 +0200
++++ iproute2-6.18.0/include/uapi/linux/if.h	2026-03-29 10:58:30.407438835 +0200
+@@ -131,6 +131,11 @@ enum net_device_flags {
+ #define IFF_ECHO			IFF_ECHO
+ #endif /* __UAPI_DEF_IF_NET_DEVICE_FLAGS_LOWER_UP_DORMANT_ECHO */
+ 
++#ifdef BCM_HAVE_MPTCP
++#define IFF_NOMULTIPATH	0x80000		/* Disable for MPTCP 		*/
++#define IFF_MPBACKUP	0x100000	/* Use as backup path for MPTCP */
++#endif
++
+ #define IFF_VOLATILE	(IFF_LOOPBACK|IFF_POINTOPOINT|IFF_BROADCAST|IFF_ECHO|\
+ 		IFF_MASTER|IFF_SLAVE|IFF_RUNNING|IFF_LOWER_UP|IFF_DORMANT)
+ 
+diff -rupN orig_iproute2-6.18.0/include/uapi/linux/if_tunnel.h iproute2-6.18.0/include/uapi/linux/if_tunnel.h
+--- orig_iproute2-6.18.0/include/uapi/linux/if_tunnel.h	2026-03-29 10:57:31.095175383 +0200
++++ iproute2-6.18.0/include/uapi/linux/if_tunnel.h	2026-03-29 10:58:30.407438835 +0200
+@@ -55,6 +55,31 @@ struct ip_tunnel_parm {
+ 	struct iphdr		iph;
+ };
+ 
++#ifdef BCM_SUPPORT_MAP
++/* IPv6 tunnel FMR */
++enum {
++	FMR_NONE,
++	FMR_ADD,
++	FMR_DEL,
++	FMR_FLUSH,
++};
++
++struct __ip6_tnl_fmr {
++	struct __ip6_tnl_fmr *next; /* next fmr in list */
++	struct in6_addr ip6_prefix;
++	struct in_addr ip4_prefix;
++	__u8 ip6_prefix_len;
++	__u8 ip4_prefix_len;
++	__u8 ea_len;
++	__u8 offset;
++};
++
++struct ip_tunnel_fmr_parm {
++	__u8  fmr_op;
++	struct __ip6_tnl_fmr *fmrs;	/* FMRs */
++};
++#endif
++
+ enum {
+ 	IFLA_IPTUN_UNSPEC,
+ 	IFLA_IPTUN_LINK,
+@@ -77,10 +102,28 @@ enum {
+ 	IFLA_IPTUN_ENCAP_DPORT,
+ 	IFLA_IPTUN_COLLECT_METADATA,
+ 	IFLA_IPTUN_FWMARK,
++#ifdef BCM_SUPPORT_MAP
++	IFLA_IPTUN_FMR_OP,
++	IFLA_IPTUN_FMRS,
++#endif	
+ 	__IFLA_IPTUN_MAX,
+ };
+ #define IFLA_IPTUN_MAX	(__IFLA_IPTUN_MAX - 1)
+ 
++#ifdef BCM_SUPPORT_MAP
++enum {
++	IFLA_IPTUN_FMR_UNSPEC,
++	IFLA_IPTUN_FMR_IP6_PREFIX,
++	IFLA_IPTUN_FMR_IP4_PREFIX,
++	IFLA_IPTUN_FMR_IP6_PREFIX_LEN,
++	IFLA_IPTUN_FMR_IP4_PREFIX_LEN,
++	IFLA_IPTUN_FMR_EA_LEN,
++	IFLA_IPTUN_FMR_OFFSET,
++	__IFLA_IPTUN_FMR_MAX,
++};
++#define IFLA_IPTUN_FMR_MAX (__IFLA_IPTUN_FMR_MAX - 1)
++#endif
++
+ enum tunnel_encap_types {
+ 	TUNNEL_ENCAP_NONE,
+ 	TUNNEL_ENCAP_FOU,
+@@ -112,6 +155,7 @@ struct ip_tunnel_6rd {
+ 	__be32			relay_prefix;
+ 	__u16			prefixlen;
+ 	__u16			relay_prefixlen;
++	__be32			br_addr; // brcm
+ };
+ 
+ enum {
+diff -rupN orig_iproute2-6.18.0/include/uapi/linux/pkt_cls.h iproute2-6.18.0/include/uapi/linux/pkt_cls.h
+--- orig_iproute2-6.18.0/include/uapi/linux/pkt_cls.h	2026-03-29 10:57:31.096175388 +0200
++++ iproute2-6.18.0/include/uapi/linux/pkt_cls.h	2026-03-29 10:58:30.407438835 +0200
+@@ -92,7 +92,13 @@ enum {
+ 
+ #define TC_ACT_JUMP __TC_ACT_EXT(1)
+ #define TC_ACT_GOTO_CHAIN __TC_ACT_EXT(2)
++#if defined (CONFIG_BCM_TC)
++#define TC_ACT_RTRAP __TC_ACT_EXT(3)
++#define TC_ACT_IQ_PRIO __TC_ACT_EXT(4)
++#define TC_ACT_EXT_OPCODE_MAX	TC_ACT_IQ_PRIO
++#else
+ #define TC_ACT_EXT_OPCODE_MAX	TC_ACT_GOTO_CHAIN
++#endif
+ 
+ /* These macros are put here for binary compatibility with userspace apps that
+  * make use of them. For kernel code and new userspace apps, use the TCA_ID_*
+@@ -233,6 +239,7 @@ enum {
+ 	TCA_U32_MARK,
+ 	TCA_U32_FLAGS,
+ 	TCA_U32_PAD,
++	TCA_U32_BCMMARK,
+ 	__TCA_U32_MAX
+ };
+ 
+@@ -268,6 +275,12 @@ struct tc_u32_mark {
+ 	__u32		success;
+ };
+ 
++struct tc_u32_bcmmark {
++	__u64		val;
++	__u64		mask;
++	__u32		success;
++};
++
+ struct tc_u32_pcnt {
+ 	__u64 rcnt;
+ 	__u64 rhit;
+@@ -560,6 +573,11 @@ enum {
+ 	TCA_FLOWER_KEY_ENC_FLAGS,	/* be32 */
+ 	TCA_FLOWER_KEY_ENC_FLAGS_MASK,	/* be32 */
+ 
++	TCA_FLOWER_KEY_VLAN_DEI,	/* u8   */
++	TCA_FLOWER_KEY_CVLAN_DEI,	/* u8   */
++	TCA_FLOWER_KEY_MARK,		/* u32 */
++	TCA_FLOWER_KEY_MARK_MASK,	/* u32 */
++
+ 	__TCA_FLOWER_MAX,
+ };
+ 
+diff -rupN orig_iproute2-6.18.0/include/uapi/linux/pkt_sched.h iproute2-6.18.0/include/uapi/linux/pkt_sched.h
+--- orig_iproute2-6.18.0/include/uapi/linux/pkt_sched.h	2026-03-29 10:57:31.096175388 +0200
++++ iproute2-6.18.0/include/uapi/linux/pkt_sched.h	2026-03-29 10:58:30.407438835 +0200
+@@ -435,6 +435,7 @@ enum {
+ 	TCA_HTB_CEIL64,
+ 	TCA_HTB_PAD,
+ 	TCA_HTB_OFFLOAD,
++	TCA_HTB_PHYS_ID,
+ 	__TCA_HTB_MAX,
+ };
+ 
+@@ -1206,6 +1207,8 @@ enum {
+ 	TCA_ETS_QUANTA_BAND,	/* u32 */
+ 	TCA_ETS_PRIOMAP,	/* nested TCA_ETS_PRIOMAP_BAND */
+ 	TCA_ETS_PRIOMAP_BAND,	/* u8 */
++	TCA_ETS_PHYS_ID,	/* nested TCA_ETS_PHYS_ID_BAND */
++	TCA_ETS_PHYS_ID_BAND,	/* u32 */
+ 	__TCA_ETS_MAX,
+ };
+ 
+diff -rupN orig_iproute2-6.18.0/include/uapi/linux/posix_types.h iproute2-6.18.0/include/uapi/linux/posix_types.h
+--- orig_iproute2-6.18.0/include/uapi/linux/posix_types.h	2026-03-29 10:57:31.096175388 +0200
++++ iproute2-6.18.0/include/uapi/linux/posix_types.h	2026-03-29 10:58:30.407438835 +0200
+@@ -35,4 +35,43 @@ typedef int __kernel_mqd_t;
+ 
+ #include <asm/posix_types.h>
+ 
++#ifndef __kernel_long_t
++typedef long		__kernel_long_t;
++typedef unsigned long	__kernel_ulong_t;
++#endif
++
++#ifndef __kernel_ino_t
++typedef __kernel_ulong_t __kernel_ino_t;
++#endif
++
++#ifndef __kernel_mode_t
++typedef unsigned int	__kernel_mode_t;
++#endif
++
++#ifndef __kernel_pid_t
++typedef int		__kernel_pid_t;
++#endif
++
++#ifndef __kernel_ipc_pid_t
++typedef int		__kernel_ipc_pid_t;
++#endif
++
++#ifndef __kernel_uid_t
++typedef unsigned int	__kernel_uid_t;
++typedef unsigned int	__kernel_gid_t;
++#endif
++
++#ifndef __kernel_suseconds_t
++typedef __kernel_long_t		__kernel_suseconds_t;
++#endif
++
++#ifndef __kernel_daddr_t
++typedef int		__kernel_daddr_t;
++#endif
++
++#ifndef __kernel_uid32_t
++typedef unsigned int	__kernel_uid32_t;
++typedef unsigned int	__kernel_gid32_t;
++#endif
++
+ #endif /* _LINUX_POSIX_TYPES_H */
+diff -rupN orig_iproute2-6.18.0/include/uapi/linux/tc_act/tc_skbedit.h iproute2-6.18.0/include/uapi/linux/tc_act/tc_skbedit.h
+--- orig_iproute2-6.18.0/include/uapi/linux/tc_act/tc_skbedit.h	2026-03-29 10:57:31.098175397 +0200
++++ iproute2-6.18.0/include/uapi/linux/tc_act/tc_skbedit.h	2026-03-29 10:58:30.408438839 +0200
+@@ -17,6 +17,9 @@
+ #define SKBEDIT_F_MASK			0x10
+ #define SKBEDIT_F_INHERITDSFIELD	0x20
+ #define SKBEDIT_F_TXQ_SKBHASH		0x40
++#define SKBEDIT_F_FSMARKID		0x80
++#define SKBEDIT_F_BCMMARK			0x100
++#define SKBEDIT_F_BCMMASK			0x200
+ 
+ struct tc_skbedit {
+ 	tc_gen;
+@@ -33,6 +36,9 @@ enum {
+ 	TCA_SKBEDIT_PTYPE,
+ 	TCA_SKBEDIT_MASK,
+ 	TCA_SKBEDIT_FLAGS,
++	TCA_SKBEDIT_FSMARKID,
++	TCA_SKBEDIT_BCMMARK,
++	TCA_SKBEDIT_BCMMASK,
+ 	TCA_SKBEDIT_QUEUE_MAPPING_MAX,
+ 	__TCA_SKBEDIT_MAX
+ };
+diff -rupN orig_iproute2-6.18.0/include/uapi/linux/tc_act/tc_vlan.h iproute2-6.18.0/include/uapi/linux/tc_act/tc_vlan.h
+--- orig_iproute2-6.18.0/include/uapi/linux/tc_act/tc_vlan.h	2026-03-29 10:57:31.098175397 +0200
++++ iproute2-6.18.0/include/uapi/linux/tc_act/tc_vlan.h	2026-03-29 10:58:30.408438839 +0200
+@@ -13,6 +13,11 @@
+ #define TCA_VLAN_ACT_MODIFY	3
+ #define TCA_VLAN_ACT_POP_ETH	4
+ #define TCA_VLAN_ACT_PUSH_ETH	5
++#define TCA_VLAN_ACT_POP_SAVE       106
++#define TCA_VLAN_ACT_PUSH_RESTORE   107
++#define TCA_VLAN_ACT_SAVE           108
++
++#define TCA_VLAN_PRIORITY_COPY 0xff
+ 
+ struct tc_vlan {
+ 	tc_gen;
+diff -rupN orig_iproute2-6.18.0/ip/ipaddress.c iproute2-6.18.0/ip/ipaddress.c
+--- orig_iproute2-6.18.0/ip/ipaddress.c	2026-03-29 10:57:31.099175401 +0200
++++ iproute2-6.18.0/ip/ipaddress.c	2026-03-29 10:58:30.408438839 +0200
+@@ -94,6 +94,10 @@ static void print_link_flags(FILE *fp, u
+ 	_PF(BROADCAST);
+ 	_PF(POINTOPOINT);
+ 	_PF(MULTICAST);
++#ifdef BCM_HAVE_MPTCP
++	_PF(NOMULTIPATH);
++	_PF(MPBACKUP);
++#endif
+ 	_PF(NOARP);
+ 	_PF(ALLMULTI);
+ 	_PF(PROMISC);
+diff -rupN orig_iproute2-6.18.0/ip/iplink.c iproute2-6.18.0/ip/iplink.c
+--- orig_iproute2-6.18.0/ip/iplink.c	2026-03-29 10:57:31.099175401 +0200
++++ iproute2-6.18.0/ip/iplink.c	2026-03-29 10:58:30.408438839 +0200
+@@ -70,6 +70,9 @@ void iplink_usage(void)
+ 		"		[ dynamic { on | off } ]\n"
+ 		"		[ multicast { on | off } ]\n"
+ 		"		[ allmulticast { on | off } ]\n"
++#ifdef BCM_HAVE_MPTCP
++		"		[ multipath { on | off | backup } ]\n"
++#endif
+ 		"		[ promisc { on | off } ]\n"
+ 		"		[ trailers { on | off } ]\n"
+ 		"		[ carrier { on | off } ]\n"
+@@ -690,6 +693,20 @@ int iplink_parse(int argc, char **argv,
+ 				req->i.ifi_flags &= ~IFF_ALLMULTI;
+ 			else
+ 				return on_off("allmulticast", *argv);
++#ifdef BCM_HAVE_MPTCP
++		} else if (strcmp(*argv, "multipath") == 0) {
++			NEXT_ARG();
++			req->i.ifi_change |= IFF_NOMULTIPATH;
++			req->i.ifi_change |= IFF_MPBACKUP;
++			if (strcmp(*argv, "on") == 0) {
++				req->i.ifi_flags &= ~IFF_NOMULTIPATH;
++			} else if (strcmp(*argv, "off") == 0) {
++				req->i.ifi_flags |= IFF_NOMULTIPATH;
++			} else if (strcmp(*argv, "backup") == 0) {
++				req->i.ifi_flags |= IFF_MPBACKUP;
++			} else
++				return on_off("multipath", *argv);
++#endif
+ 		} else if (strcmp(*argv, "promisc") == 0) {
+ 			NEXT_ARG();
+ 			req->i.ifi_change |= IFF_PROMISC;
+diff -rupN orig_iproute2-6.18.0/ip/iplink_can.c iproute2-6.18.0/ip/iplink_can.c
+--- orig_iproute2-6.18.0/ip/iplink_can.c	2026-03-29 10:57:31.100175406 +0200
++++ iproute2-6.18.0/ip/iplink_can.c	2026-03-29 10:58:30.408438839 +0200
+@@ -128,7 +128,7 @@ static int can_parse_opt(struct link_uti
+ 			if (get_u32(&bt.bitrate, *argv, 0))
+ 				invarg("invalid \"bitrate\" value", *argv);
+ 		} else if (matches(*argv, "sample-point") == 0) {
+-			float sp;
++			float sp=0.0f; // brcm
+ 
+ 			NEXT_ARG();
+ 			if (get_float(&sp, *argv))
+diff -rupN orig_iproute2-6.18.0/ip/iptunnel.c iproute2-6.18.0/ip/iptunnel.c
+--- orig_iproute2-6.18.0/ip/iptunnel.c	2026-03-29 10:57:31.101175410 +0200
++++ iproute2-6.18.0/ip/iptunnel.c	2026-03-29 10:58:30.409438844 +0200
+@@ -508,6 +508,14 @@ static int do_6rd(int argc, char **argv)
+ 			cmd = SIOCADD6RD;
+ 			memcpy(&ip6rd.relay_prefix, prefix.data, 4);
+ 			ip6rd.relay_prefixlen = prefix.bitlen;
++// brcm: start
++		} else if (strcmp(*argv, "6rd-br_addr") == 0) {
++			NEXT_ARG();
++			if (get_prefix(&prefix, *argv, AF_INET))
++				invarg("invalid 6rd-br_addr\n", *argv);
++			cmd = SIOCADD6RD;
++			memcpy(&ip6rd.br_addr, prefix.data, 4);
++// brcm: end
+ 		} else if (strcmp(*argv, "6rd-reset") == 0) {
+ 			cmd = SIOCDEL6RD;
+ 		} else if (strcmp(*argv, "dev") == 0) {
+diff -rupN orig_iproute2-6.18.0/ip/link_ip6tnl.c iproute2-6.18.0/ip/link_ip6tnl.c
+--- orig_iproute2-6.18.0/ip/link_ip6tnl.c	2026-03-29 10:57:31.102175415 +0200
++++ iproute2-6.18.0/ip/link_ip6tnl.c	2026-03-29 10:58:30.409438844 +0200
+@@ -47,6 +47,13 @@ static void ip6tunnel_print_help(struct
+ 		"			[ [no]encap-csum6 ]\n"
+ 		"			[ [no]encap-remcsum ]\n"
+ 		"			[ mode { ip6ip6 | ipip6 | any } ]\n"
++#ifdef BCM_SUPPORT_MAP
++		"			[ fmrflush ]\n"
++		"			[ fmradd | fmrdel { \n" 
++		"				[ip6prefix PREFIX/PREFIX_LEN]\n" 
++		"				[ip4prefix PREFIX/PREFIX_LEN]\n"  
++		"				[offset HLIM] [ea-len] HLIM] }\n"
++#endif		
+ 		"\n"
+ 		"Where:	ADDR	  := IPV6_ADDRESS\n"
+ 		"	ELIM	  := { none | 0..255 }(default=%d)\n"
+@@ -58,6 +65,188 @@ static void ip6tunnel_print_help(struct
+ 		IPV6_DEFAULT_TNL_ENCAP_LIMIT, DEFAULT_TNL_HOP_LIMIT);
+ }
+ 
++#ifdef BCM_SUPPORT_MAP
++static void ip6tunnel_print_fmr_info(struct rtattr *tunfmrdata)
++{
++	struct rtattr *fmrtp[IFLA_IPTUN_FMR_MAX + 1];
++	struct rtattr *fmrdata, *c;
++
++	inet_prefix ip6_prefix = {};
++	inet_prefix ip4_prefix = {};
++	char  v6Prefix[64] = {0};
++	char  v4Prefix[32] = {0};
++	char  v6PrefixLen = 0;
++	char  v4PrefixLen = 0;
++	char  v6PrefixStr[64] = {0};
++	char  v4PrefixStr[32] = {0};
++	__u8  offset = 0;
++	__u8  ea_len = 0;
++	__u32 fmrId = 0;
++    
++	rtattr_for_each_nested(fmrdata, tunfmrdata) {    
++		inet_prefix_reset(&ip6_prefix);
++		inet_prefix_reset(&ip4_prefix);
++		fmrId++;
++        
++		parse_rtattr_nested(fmrtp, IFLA_IPTUN_FMR_MAX, fmrdata);
++		if ((c = fmrtp[IFLA_IPTUN_FMR_IP6_PREFIX])) {
++			get_addr_rta(&ip6_prefix, c, AF_INET6);
++			format_host_r(AF_INET6, ip6_prefix.bytelen, ip6_prefix.data, v6Prefix, sizeof(v6Prefix));
++		}
++        
++		if ((c = fmrtp[IFLA_IPTUN_FMR_IP4_PREFIX])) {
++			get_addr_rta(&ip4_prefix, c, AF_INET);
++			format_host_r(AF_INET, ip4_prefix.bytelen, ip4_prefix.data, v4Prefix, sizeof(v4Prefix));
++		}
++        
++		if ((c = fmrtp[IFLA_IPTUN_FMR_IP6_PREFIX_LEN])) {
++			v6PrefixLen = rta_getattr_u8(c);
++		}
++        
++		if ((c = fmrtp[IFLA_IPTUN_FMR_IP4_PREFIX_LEN])) {
++			v4PrefixLen = rta_getattr_u8(c);
++		}
++        
++		if ((c = fmrtp[IFLA_IPTUN_FMR_EA_LEN])) {
++			ea_len = rta_getattr_u8(c);
++		}
++        
++		if ((c = fmrtp[IFLA_IPTUN_FMR_OFFSET])) {
++			offset = rta_getattr_u8(c);
++		}
++        
++		print_uint(PRINT_ANY, NULL, "\n    FMRs(%u) ", fmrId);
++        
++		snprintf(v6PrefixStr, sizeof(v6PrefixStr) - 1, "%s/%u", v6Prefix, v6PrefixLen);
++		snprintf(v4PrefixStr, sizeof(v4PrefixStr) - 1, "%s/%u", v4Prefix, v4PrefixLen);
++
++		print_string(PRINT_FP, "ip6prefix", "ip6prefix/len %s ", v6PrefixStr);
++		print_string(PRINT_FP, "ip4prefix", "ip4prefix/len %s ", v4PrefixStr);
++		print_uint(PRINT_ANY, "offset", "offset %u ", offset);
++		print_uint(PRINT_ANY, "ea_len", "ea_len %u ", ea_len);
++	}
++	print_string(PRINT_ANY, NULL, "\n", NULL);
++}
++        
++static int ip6tunnel_parse_fmr_opt(int *argcp, char ***argvp,
++				 struct ip_tunnel_fmr_parm *fmr_parm)
++{
++	char **argv = *argvp;
++	int argc = *argcp;
++	struct __ip6_tnl_fmr *nfmr = NULL;
++	inet_prefix ip6_prefix = {};
++	inet_prefix ip4_prefix = {};
++	__u8 ea_len = 0;
++	__u8 offset = 0;
++	__u8 val = 0;
++
++	inet_prefix_reset(&ip6_prefix);
++	inet_prefix_reset(&ip4_prefix);
++    
++	NEXT_ARG();
++	while (argc > 0) {
++		if (strcmp(*argv, "ip6prefix") == 0) {
++			NEXT_ARG();
++			get_prefix(&ip6_prefix, *argv, AF_INET6);
++            
++			if (!ip6_prefix.bytelen)
++				invarg("invalid HLIM\n", *argv);
++		}
++		else if (strcmp(*argv, "ip4prefix") == 0) {
++			NEXT_ARG();
++			get_prefix(&ip4_prefix, *argv, AF_INET);
++
++			if (!ip4_prefix.bytelen)
++				invarg("invalid HLIM\n", *argv);
++		}
++		else if (strcmp(*argv, "ea-len") == 0) {
++			NEXT_ARG();    
++			if (get_u8(&val, *argv, 0))
++				invarg("invalid HLIM\n", *argv);
++
++			ea_len = val;
++		}
++		else if (strcmp(*argv, "offset") == 0) {
++			NEXT_ARG();     
++			if (get_u8(&val, *argv, 0))
++				invarg("invalid HLIM\n", *argv);
++           
++			offset = val;
++		}
++		else {
++			PREV_ARG();
++		break;
++		}
++        
++		argc--, argv++;
++	}
++
++	*argcp = argc;
++	*argvp = argv;
++
++	if ((!ip6_prefix.bytelen || !ip4_prefix.bytelen)) {
++		return -1;
++	}   
++
++	nfmr = malloc(sizeof(*nfmr));
++	if (!nfmr) {
++		return -1;
++	}
++    
++	memcpy(&nfmr->ip6_prefix, &ip6_prefix.data, sizeof(nfmr->ip6_prefix));
++	memcpy(&nfmr->ip4_prefix, &ip4_prefix.data, sizeof(nfmr->ip4_prefix));
++	nfmr->ip6_prefix_len = ip6_prefix.bitlen;
++	nfmr->ip4_prefix_len = ip4_prefix.bitlen;
++	nfmr->ea_len= ea_len;
++	nfmr->offset= offset;
++
++	nfmr->next = fmr_parm->fmrs;
++	fmr_parm->fmrs = nfmr;
++
++	return 0;
++}
++
++static void ip6tunnel_free_fmr(struct ip_tunnel_fmr_parm *fmr_parm)
++{
++	while (fmr_parm->fmrs) {
++		struct __ip6_tnl_fmr *next = fmr_parm->fmrs->next;
++		free(fmr_parm->fmrs);
++		fmr_parm->fmrs = next;
++	}
++}
++
++static int ip6tunnel_add_fmr(struct nlmsghdr *n,
++				 struct ip_tunnel_fmr_parm *fmr_parm)
++{
++	struct rtattr *fmrs;
++	struct __ip6_tnl_fmr *c;
++	int fmrcnt = 0;
++
++	addattr8(n, 1024, IFLA_IPTUN_FMR_OP, fmr_parm->fmr_op);
++	fmrs = addattr_nest(n, 1024, IFLA_IPTUN_FMRS | NLA_F_NESTED);
++	for (c = fmr_parm->fmrs; c; c = c->next) {
++		struct rtattr *fmr = addattr_nest(n, 1024, ++fmrcnt | NLA_F_NESTED);
++		addattr_l(n, 1024, IFLA_IPTUN_FMR_IP6_PREFIX,
++				&c->ip6_prefix, sizeof(c->ip6_prefix));
++
++		addattr_l(n, 1024, IFLA_IPTUN_FMR_IP4_PREFIX,
++				&c->ip4_prefix, sizeof(c->ip4_prefix));
++
++		addattr8(n, 1024, IFLA_IPTUN_FMR_IP6_PREFIX_LEN, c->ip6_prefix_len);
++		addattr8(n, 1024, IFLA_IPTUN_FMR_IP4_PREFIX_LEN, c->ip4_prefix_len);
++		addattr8(n, 1024, IFLA_IPTUN_FMR_EA_LEN, c->ea_len);
++		addattr8(n, 1024, IFLA_IPTUN_FMR_OFFSET, c->offset);
++		addattr_nest_end(n, fmr);
++	}
++    
++	addattr_nest_end(n, fmrs);
++
++	ip6tunnel_free_fmr(fmr_parm);
++
++	return 0;
++}
++#endif
++
+ static int ip6tunnel_parse_opt(struct link_util *lu, int argc, char **argv,
+ 			       struct nlmsghdr *n)
+ {
+@@ -76,6 +265,10 @@ static int ip6tunnel_parse_opt(struct li
+ 	struct rtattr *tb[IFLA_MAX + 1];
+ 	struct rtattr *linkinfo[IFLA_INFO_MAX+1];
+ 	struct rtattr *iptuninfo[IFLA_IPTUN_MAX + 1];
++#ifdef BCM_SUPPORT_MAP
++	struct ip_tunnel_fmr_parm fmr_parm = {0};
++	__u8 fmra_ction = FMR_NONE;
++#endif	
+ 	int len;
+ 	inet_prefix saddr, daddr;
+ 	__u8 hop_limit = DEFAULT_TNL_HOP_LIMIT;
+@@ -287,6 +480,39 @@ static int ip6tunnel_parse_opt(struct li
+ 			encapflags &= ~TUNNEL_ENCAP_FLAG_REMCSUM;
+ 		} else if (strcmp(*argv, "external") == 0) {
+ 			metadata = 1;
++#ifdef BCM_SUPPORT_MAP
++		} else if (strcmp(*argv, "fmradd") == 0) {
++			if ((fmra_ction != FMR_NONE) && (fmra_ction != FMR_ADD)) {
++				invarg("can't work with fmrdel action", *argv);
++			} else {
++				fmra_ction = FMR_ADD;
++			}
++
++			fmr_parm.fmr_op = fmra_ction;
++			if(ip6tunnel_parse_fmr_opt(&argc, &argv, &fmr_parm)) {
++				invarg("parse fmr info failed", *argv);
++			}
++		} else if (strcmp(*argv, "fmrdel") == 0) {
++			if ((fmra_ction != FMR_NONE) && (fmra_ction != FMR_DEL)) {
++				invarg("can't work with fmradd action", *argv);
++			} else {
++				fmra_ction = FMR_DEL;
++			}
++            
++			fmr_parm.fmr_op = fmra_ction;
++			if(ip6tunnel_parse_fmr_opt(&argc, &argv, &fmr_parm)) {
++				invarg("parse fmr info failed", *argv);
++			}
++		} else if (strcmp(*argv, "fmrflush") == 0) {
++			if (fmra_ction != FMR_NONE) {
++				invarg("can't work with other fmr action", *argv);
++			} else {
++				fmra_ction = FMR_DEL;
++			}
++            
++			memset(&fmr_parm, 0, sizeof(fmr_parm));
++			fmr_parm.fmr_op = FMR_FLUSH;
++#endif
+ 		} else {
+ 			ip6tunnel_print_help(lu, argc, argv, stderr);
+ 			return -1;
+@@ -320,6 +546,9 @@ static int ip6tunnel_parse_opt(struct li
+ 	addattr16(n, 1024, IFLA_IPTUN_ENCAP_SPORT, htons(encapsport));
+ 	addattr16(n, 1024, IFLA_IPTUN_ENCAP_DPORT, htons(encapdport));
+ 
++#ifdef BCM_SUPPORT_MAP
++	ip6tunnel_add_fmr(n, &fmr_parm);
++#endif    
+ 	return 0;
+ 
+ get_failed:
+@@ -450,6 +679,12 @@ static void ip6tunnel_print_opt(struct l
+ 			IFLA_IPTUN_ENCAP_FLAGS,
+ 			IFLA_IPTUN_ENCAP_SPORT,
+ 			IFLA_IPTUN_ENCAP_DPORT);
++
++#ifdef BCM_SUPPORT_MAP
++		if (tb[IFLA_IPTUN_FMRS]) {
++			ip6tunnel_print_fmr_info(tb[IFLA_IPTUN_FMRS]);
++		}
++#endif     
+ }
+ 
+ struct link_util ip6tnl_link_util = {
+diff -rupN orig_iproute2-6.18.0/lib/Makefile iproute2-6.18.0/lib/Makefile
+--- orig_iproute2-6.18.0/lib/Makefile	2026-03-29 10:57:31.102175415 +0200
++++ iproute2-6.18.0/lib/Makefile	2026-03-29 10:58:30.409438844 +0200
+@@ -1,7 +1,8 @@
+ # SPDX-License-Identifier: GPL-2.0
+ include ../config.mk
+ 
+-CFLAGS += -fPIC
++# brcm: comment out.
++# CFLAGS += -fPIC
+ 
+ UTILOBJ = utils.o utils_math.o rt_names.o ll_map.o ll_types.o ll_proto.o ll_addr.o \
+ 	inet_proto.o namespace.o json_writer.o json_print.o json_print_math.o \
+@@ -23,15 +24,16 @@ ifeq ($(HAVE_MNL),y)
+ NLOBJ += mnl_utils.o
+ endif
+ 
+-all: libnetlink.a libutil.a
++# brcm: rename libutil.a to libipr2util.a
++all: libnetlink.a libipr2util.a
+ 
+ libnetlink.a: $(NLOBJ)
+ 	$(QUIET_AR)$(AR) rcs $@ $^
+ 
+-libutil.a: $(UTILOBJ) $(ADDLIB)
++libipr2util.a: $(UTILOBJ) $(ADDLIB)
+ 	$(QUIET_AR)$(AR) rcs $@ $^
+ 
+ install:
+ 
+ clean:
+-	rm -f $(NLOBJ) $(UTILOBJ) $(ADDLIB) libnetlink.a libutil.a
++	rm -f $(NLOBJ) $(UTILOBJ) $(ADDLIB) libnetlink.a libipr2util.a
+diff -rupN orig_iproute2-6.18.0/lib/utils.c iproute2-6.18.0/lib/utils.c
+--- orig_iproute2-6.18.0/lib/utils.c	2026-03-29 10:57:31.103175419 +0200
++++ iproute2-6.18.0/lib/utils.c	2026-03-29 10:58:30.409438844 +0200
+@@ -621,6 +621,7 @@ static int __get_addr_1(inet_prefix *add
+ 		return 0;
+ 	}
+ 
++#if 0 // brcm: not support
+ 	if (family == AF_MPLS) {
+ 		unsigned int maxlabels;
+ 		int i;
+@@ -641,6 +642,7 @@ static int __get_addr_1(inet_prefix *add
+ 		}
+ 		return 0;
+ 	}
++#endif
+ 
+ 	addr->family = AF_INET;
+ 	if (family != AF_UNSPEC && family != AF_INET)
+@@ -673,8 +675,10 @@ int af_bit_len(int af)
+ 		return 128;
+ 	case AF_INET:
+ 		return 32;
++#if 0 // brcm: not support
+ 	case AF_MPLS:
+ 		return 20;
++#endif
+ 	}
+ 
+ 	return 0;
+@@ -1024,10 +1028,12 @@ const char *rt_addr_n2a_r(int af, int le
+ 	case AF_INET:
+ 	case AF_INET6:
+ 		return inet_ntop(af, addr, buf, buflen);
++#if 0 // brcm: not support
+ 	case AF_MPLS:
+ 		return mpls_ntop(af, addr, buf, buflen);
+ 	case AF_PACKET:
+ 		return ll_addr_n2a(addr, len, ARPHRD_VOID, buf, buflen);
++#endif
+ 	case AF_BRIDGE:
+ 	{
+ 		const union {
+@@ -1066,10 +1072,12 @@ int read_family(const char *name)
+ 		family = AF_INET;
+ 	else if (strcmp(name, "inet6") == 0)
+ 		family = AF_INET6;
++#if 0 // brcm: not support
+ 	else if (strcmp(name, "link") == 0)
+ 		family = AF_PACKET;
+ 	else if (strcmp(name, "mpls") == 0)
+ 		family = AF_MPLS;
++#endif
+ 	else if (strcmp(name, "bridge") == 0)
+ 		family = AF_BRIDGE;
+ 	return family;
+@@ -1081,10 +1089,12 @@ const char *family_name(int family)
+ 		return "inet";
+ 	if (family == AF_INET6)
+ 		return "inet6";
++#if 0 // brcm: not support
+ 	if (family == AF_PACKET)
+ 		return "link";
+ 	if (family == AF_MPLS)
+ 		return "mpls";
++#endif
+ 	if (family == AF_BRIDGE)
+ 		return "bridge";
+ 	return "???";
+diff -rupN orig_iproute2-6.18.0/Makefile iproute2-6.18.0/Makefile
+--- orig_iproute2-6.18.0/Makefile	2026-03-29 10:57:31.089175357 +0200
++++ iproute2-6.18.0/Makefile	2026-03-29 10:58:30.409438844 +0200
+@@ -16,6 +16,9 @@ endif
+ 
+ PREFIX?=/usr
+ SBINDIR?=/sbin
++# brcm: modify the LIBDIR, SBINDIR
++LIBDIR?=$(PREFIX)/lib
++SBINDIR=$(INSTALL_DIR)/bin
+ NETNS_RUN_DIR?=/var/run/netns
+ NETNS_ETC_DIR?=/etc/netns
+ DATADIR?=$(PREFIX)/share
+@@ -25,7 +28,9 @@ CONF_USR_DIR?=$(DATADIR)/iproute2
+ DOCDIR?=$(DATADIR)/doc/iproute2
+ MANDIR?=$(DATADIR)/man
+ ARPDDIR?=/var/lib/arpd
+-KERNEL_INCLUDE?=/usr/include
++# brcm: modify the KERNEL_INCLUDES and add LIBC_INCLUDE
++KERNEL_INCLUDES:=$(KERNEL_DIR)/include $(KERNEL_DIR)/arch/$(KARCH)/include
++LIBC_INCLUDE=$(KERNEL_DIR)/include/linux
+ BASH_COMPDIR?=$(DATADIR)/bash-completion/completions
+ 
+ # Path to db_185.h include
+@@ -51,8 +56,8 @@ ADDLIB+=ax25_ntop.o
+ #options for AX.25
+ ADDLIB+=rose_ntop.o
+ 
+-#options for mpls
+-ADDLIB+=mpls_ntop.o mpls_pton.o
++# brcm: comment out mpls
++#ADDLIB+=mpls_ntop.o mpls_pton.o
+ 
+ #options for NETROM
+ ADDLIB+=netrom_ntop.o
+@@ -67,6 +72,8 @@ WFLAGS := -Wall -Wstrict-prototypes  -Wm
+ WFLAGS += -Wmissing-declarations -Wold-style-definition -Wformat=2
+ 
+ CFLAGS := $(WFLAGS) $(CCOPTS) -I../include -I../include/uapi $(DEFINES) $(CFLAGS)
++# brcm: add APPCFLAGS
++CFLAGS += $(APPCFLAGS)
+ YACCFLAGS = -d -t -v
+ 
+ SUBDIRS=lib ip tc bridge misc netem genl man
+@@ -74,7 +81,8 @@ ifeq ($(HAVE_MNL),y)
+ SUBDIRS += tipc devlink rdma dcb vdpa netshaper
+ endif
+ 
+-LIBNETLINK=../lib/libutil.a ../lib/libnetlink.a
++# brcm: rename libutil.a to libipr2util.a
++LIBNETLINK=../lib/libipr2util.a ../lib/libnetlink.a
+ LDLIBS += $(LIBNETLINK)
+ 
+ all: config.mk
+diff -rupN orig_iproute2-6.18.0/man/man8/ip-link.8.in iproute2-6.18.0/man/man8/ip-link.8.in
+--- orig_iproute2-6.18.0/man/man8/ip-link.8.in	2026-03-29 10:57:31.105175428 +0200
++++ iproute2-6.18.0/man/man8/ip-link.8.in	2026-03-29 10:58:30.410438848 +0200
+@@ -83,6 +83,10 @@ ip-link \- network device configuration
+ .br
+ .RB "[ " promisc " { " on " | " off " } ]"
+ .br
++#ifdef BCM_HAVE_MPTCP
++.BR multipath " { " on " | " off " | " backup " } |"
++.br
++#endif
+ .RB "[ " protodown " { " on " | " off " } ]"
+ .br
+ .RB "[ " protodown_reason
+@@ -2304,6 +2308,16 @@ flag on the device,
+ used by the Linux and exists for BSD compatibility.
+ 
+ .TP
++#ifdef BCM_HAVE_MPTCP
++.BR "multipath on ", " multipath off" or " multipath backup"
++change the
++.B MULTIPATH
++flag on the device, to enable/disable MPTCP for this interface. The backup-flag 
++will allow a subflow to be established across this interface, but only be used
++as backup.
++
++.TP
++#endif
+ .BR "protodown on " or " protodown off"
+ change the
+ .B PROTODOWN
+diff -rupN orig_iproute2-6.18.0/misc/ss.c iproute2-6.18.0/misc/ss.c
+--- orig_iproute2-6.18.0/misc/ss.c	2026-03-29 10:57:31.109175446 +0200
++++ iproute2-6.18.0/misc/ss.c	2026-03-29 10:58:30.410438848 +0200
+@@ -205,7 +205,9 @@ enum {
+ 	PACKET_R_DB,
+ 	NETLINK_DB,
+ 	SCTP_DB,
++#if defined(AF_VSOCK)
+ 	VSOCK_ST_DB,
++#endif
+ 	VSOCK_DG_DB,
+ 	TIPC_DB,
+ 	XDP_DB,
+@@ -217,7 +219,9 @@ enum {
+ #define ALL_DB ((1<<MAX_DB)-1)
+ #define INET_L4_DBM ((1<<TCP_DB)|(1<<MPTCP_DB)|(1<<UDP_DB)|(1<<DCCP_DB)|(1<<SCTP_DB))
+ #define INET_DBM (INET_L4_DBM | (1<<RAW_DB))
++#if defined(AF_VSOCK)
+ #define VSOCK_DBM ((1<<VSOCK_ST_DB)|(1<<VSOCK_DG_DB))
++#endif
+ 
+ enum {
+ 	SS_UNKNOWN,
+@@ -314,6 +318,7 @@ static const struct filter default_dbs[M
+ 		.states   = SS_CONN,
+ 		.families = FAMILY_MASK(AF_INET) | FAMILY_MASK(AF_INET6),
+ 	},
++#if defined(AF_VSOCK)
+ 	[VSOCK_ST_DB] = {
+ 		.states   = SS_CONN,
+ 		.families = FAMILY_MASK(AF_VSOCK),
+@@ -322,6 +327,7 @@ static const struct filter default_dbs[M
+ 		.states   = SS_CONN,
+ 		.families = FAMILY_MASK(AF_VSOCK),
+ 	},
++#endif
+ 	[TIPC_DB] = {
+ 		.states   = TIPC_SS_CONN,
+ 		.families = FAMILY_MASK(AF_TIPC),
+@@ -353,10 +359,12 @@ static const struct filter default_afs[A
+ 		.dbs    = (1 << NETLINK_DB),
+ 		.states = (1 << SS_CLOSE),
+ 	},
++#if defined(AF_VSOCK)
+ 	[AF_VSOCK] = {
+ 		.dbs    = VSOCK_DBM,
+ 		.states = SS_CONN,
+ 	},
++#endif
+ 	[AF_TIPC] = {
+ 		.dbs    = (1 << TIPC_DB),
+ 		.states = TIPC_SS_CONN,
+@@ -391,7 +399,11 @@ static int filter_db_parse(struct filter
+ 		ENTRY(all, UDP_DB, DCCP_DB, TCP_DB, MPTCP_DB, RAW_DB,
+ 			   UNIX_ST_DB, UNIX_DG_DB, UNIX_SQ_DB,
+ 			   PACKET_R_DB, PACKET_DG_DB, NETLINK_DB,
++#if defined(AF_VSOCK)
+ 			   SCTP_DB, VSOCK_ST_DB, VSOCK_DG_DB, XDP_DB),
++#else
++			   SCTP_DB, XDP_DB),
++#endif
+ 		ENTRY(inet, UDP_DB, DCCP_DB, TCP_DB, MPTCP_DB, SCTP_DB, RAW_DB),
+ 		ENTRY(udp, UDP_DB),
+ 		ENTRY(dccp, DCCP_DB),
+@@ -413,11 +425,13 @@ static int filter_db_parse(struct filter
+ 		ENTRY(p_dgr, PACKET_DG_DB),	/* alias for packet_dgram */
+ 		ENTRY(netlink, NETLINK_DB),
+ 		ENTRY(tipc, TIPC_DB),
++#if defined(AF_VSOCK)		
+ 		ENTRY(vsock, VSOCK_ST_DB, VSOCK_DG_DB),
+ 		ENTRY(vsock_stream, VSOCK_ST_DB),
+ 		ENTRY(v_str, VSOCK_ST_DB),	/* alias for vsock_stream */
+ 		ENTRY(vsock_dgram, VSOCK_DG_DB),
+ 		ENTRY(v_dgr, VSOCK_DG_DB),	/* alias for vsock_dgram */
++#endif		
+ 		ENTRY(xdp, XDP_DB),
+ #undef ENTRY
+ 	};
+@@ -944,6 +958,7 @@ static const char *proto_name(int protoc
+ 	return "???";
+ }
+ 
++#if defined(AF_VSOCK)
+ static const char *vsock_netid_name(int type)
+ {
+ 	switch (type) {
+@@ -955,6 +970,7 @@ static const char *vsock_netid_name(int
+ 		return "???";
+ 	}
+ }
++#endif
+ 
+ static const char *tipc_netid_name(int type)
+ {
+@@ -1436,9 +1452,11 @@ static void sock_state_print(struct sock
+ 	case AF_TIPC:
+ 		sock_name = tipc_netid_name(s->type);
+ 		break;
++#if defined(AF_VSOCK)
+ 	case AF_VSOCK:
+ 		sock_name = vsock_netid_name(s->type);
+ 		break;
++#endif
+ 	case AF_XDP:
+ 		sock_name = "xdp";
+ 		break;
+@@ -1801,8 +1819,10 @@ static int run_ssfilter(struct ssfilter
+ 			return s->lport == 0 && s->local.data[0] == 0;
+ 		if (s->local.family == AF_NETLINK)
+ 			return s->lport < 0;
++#if defined(AF_VSOCK)
+ 		if (s->local.family == AF_VSOCK)
+ 			return s->lport > 1023;
++#endif
+ 
+ 		return is_ephemeral(s->lport);
+ 	}
+@@ -2201,6 +2221,7 @@ void *parse_devcond(char *name)
+ 	return res;
+ }
+ 
++#if defined(AF_VSOCK)
+ static void vsock_set_inet_prefix(inet_prefix *a, __u32 cid)
+ {
+ 	*a = (inet_prefix){
+@@ -2209,6 +2230,7 @@ static void vsock_set_inet_prefix(inet_p
+ 	};
+ 	memcpy(a->data, &cid, sizeof(cid));
+ }
++#endif
+ 
+ static char* find_port(char *addr, bool is_port)
+ {
+@@ -2305,6 +2327,7 @@ void *parse_hostcond(char *addr, bool is
+ 		goto out;
+ 	}
+ 
++#if defined(AF_VSOCK)
+ 	if (fam == AF_VSOCK) {
+ 		__u32 cid = ~(__u32)0;
+ 
+@@ -2324,6 +2347,7 @@ void *parse_hostcond(char *addr, bool is
+ 		vsock_set_inet_prefix(&a.addr, cid);
+ 		goto out;
+ 	}
++#endif
+ 
+ 	/* URL-like literal [] */
+ 	if (addr[0] == '[') {
+@@ -5313,6 +5337,7 @@ static int netlink_show(struct filter *f
+ 	return 0;
+ }
+ 
++#if defined(AF_VSOCK)
+ static bool vsock_type_skip(struct sockstat *s, struct filter *f)
+ {
+ 	if (s->type == SOCK_STREAM && !(f->dbs & (1 << VSOCK_ST_DB)))
+@@ -5391,6 +5416,7 @@ static int vsock_show(struct filter *f)
+ 
+ 	return handle_netlink_request(f, &req.nlh, sizeof(req), vsock_show_sock);
+ }
++#endif
+ 
+ static void tipc_sock_addr_print(struct rtattr *net_addr, struct rtattr *id)
+ {
+@@ -5518,9 +5544,11 @@ static int generic_show_sock(struct nlms
+ 	case AF_NETLINK:
+ 		ret = netlink_show_sock(nlh, arg);
+ 		break;
++#if defined(AF_VSOCK)
+ 	case AF_VSOCK:
+ 		ret = vsock_show_sock(nlh, arg);
+ 		break;
++#endif
+ 	case AF_XDP:
+ 		ret = xdp_show_sock(nlh, arg);
+ 		break;
+@@ -5899,7 +5927,9 @@ static const struct option long_opts[] =
+ 	{ "raw", 0, 0, 'w' },
+ 	{ "unix", 0, 0, 'x' },
+ 	{ "tipc", 0, 0, OPT_TIPCSOCK},
++#if defined(AF_VSOCK)
+ 	{ "vsock", 0, 0, OPT_VSOCK },
++#endif
+ 	{ "all", 0, 0, 'a' },
+ 	{ "listening", 0, 0, 'l' },
+ 	{ "bound-inactive", 0, 0, 'B' },
+@@ -5999,9 +6029,11 @@ int main(int argc, char *argv[])
+ 		case 'x':
+ 			filter_af_set(&current_filter, AF_UNIX);
+ 			break;
++#if defined(AF_VSOCK)
+ 		case OPT_VSOCK:
+ 			filter_af_set(&current_filter, AF_VSOCK);
+ 			break;
++#endif
+ 		case OPT_TIPCSOCK:
+ 			filter_af_set(&current_filter, AF_TIPC);
+ 			break;
+@@ -6042,8 +6074,10 @@ int main(int argc, char *argv[])
+ 				filter_af_set(&current_filter, AF_NETLINK);
+ 			else if (strcmp(optarg, "tipc") == 0)
+ 				filter_af_set(&current_filter, AF_TIPC);
++#if defined(AF_VSOCK)
+ 			else if (strcmp(optarg, "vsock") == 0)
+ 				filter_af_set(&current_filter, AF_VSOCK);
++#endif
+ 			else if (strcmp(optarg, "xdp") == 0)
+ 				filter_af_set(&current_filter, AF_XDP);
+ 			else if (strcmp(optarg, "help") == 0)
+@@ -6279,8 +6313,10 @@ int main(int argc, char *argv[])
+ 		dccp_show(&current_filter);
+ 	if (current_filter.dbs & (1<<SCTP_DB))
+ 		sctp_show(&current_filter);
++#if defined(AF_VSOCK)
+ 	if (current_filter.dbs & VSOCK_DBM)
+ 		vsock_show(&current_filter);
++#endif
+ 	if (current_filter.dbs & (1<<TIPC_DB))
+ 		tipc_show(&current_filter);
+ 	if (current_filter.dbs & (1<<XDP_DB))
+diff -rupN orig_iproute2-6.18.0/tc/f_flower.c iproute2-6.18.0/tc/f_flower.c
+--- orig_iproute2-6.18.0/tc/f_flower.c	2026-03-29 10:57:31.111175455 +0200
++++ iproute2-6.18.0/tc/f_flower.c	2026-03-29 10:58:30.411438853 +0200
+@@ -54,11 +54,14 @@ static void explain(void)
+ 		"Where: MATCH-LIST := [ MATCH-LIST ] MATCH\n"
+ 		"       MATCH      := {	indev DEV-NAME |\n"
+ 		"			num_of_vlans VLANS_COUNT |\n"
++		"			mark MASKED_MARK |\n"
+ 		"			vlan_id VID |\n"
+ 		"			vlan_prio PRIORITY |\n"
++		"			vlan_dei DEI |\n"
+ 		"			vlan_ethtype [ ipv4 | ipv6 | ETH-TYPE ] |\n"
+ 		"			cvlan_id VID |\n"
+ 		"			cvlan_prio PRIORITY |\n"
++		"			cvlan_dei DEI |\n"
+ 		"			cvlan_ethtype [ ipv4 | ipv6 | ETH-TYPE ] |\n"
+ 		"			pppoe_sid PSID |\n"
+ 		"			ppp_proto [ ipv4 | ipv6 | mpls_uc | mpls_mc | PPP_PROTO ] |\n"
+@@ -1770,6 +1773,13 @@ static int flower_parse_opt(const struct
+ 			}
+ 			addattr8(n, MAX_MSG,
+ 				 TCA_FLOWER_KEY_NUM_OF_VLANS, num_of_vlans);
++		} else if (strcmp(*argv, "mark") == 0) {
++			NEXT_ARG();
++			ret = flower_parse_u32(*argv, TCA_FLOWER_KEY_MARK, TCA_FLOWER_KEY_MARK_MASK, n);
++			if (ret < 0) {
++				fprintf(stderr, "Illegal \"mark\"\n");
++				return -1;
++			}
+ 		} else if (matches(*argv, "vlan_id") == 0) {
+ 			__u16 vid;
+ 
+@@ -1801,6 +1811,18 @@ static int flower_parse_opt(const struct
+ 			}
+ 			addattr8(n, MAX_MSG,
+ 				 TCA_FLOWER_KEY_VLAN_PRIO, vlan_prio);
++		} else if (matches(*argv, "vlan_dei") == 0) {
++			__u8 vlan_dei;
++
++			NEXT_ARG();
++			if (!eth_type_vlan(eth_type, num_of_vlans > 0)) {
++				fprintf(stderr, "Can't set \"vlan_dei\" if ethertype isn't 802.1Q or 802.1AD"
++						" and num_of_vlans is 0\n");
++				return -1;
++			}
++			ret = get_u8(&vlan_dei, *argv, 10);
++			addattr8(n, MAX_MSG,
++				 TCA_FLOWER_KEY_VLAN_DEI, vlan_dei);
+ 		} else if (matches(*argv, "vlan_ethtype") == 0) {
+ 			NEXT_ARG();
+ 			ret = flower_parse_vlan_eth_type(*argv, eth_type,
+@@ -1841,6 +1863,18 @@ static int flower_parse_opt(const struct
+ 			}
+ 			addattr8(n, MAX_MSG,
+ 				 TCA_FLOWER_KEY_CVLAN_PRIO, cvlan_prio);
++		} else if (matches(*argv, "cvlan_dei") == 0) {
++			__u8 cvlan_dei;
++
++			NEXT_ARG();
++			if (!eth_type_vlan(vlan_ethtype, num_of_vlans > 1)) {
++				fprintf(stderr, "Can't set \"cvlan_dei\" if inner vlan ethertype isn't 802.1Q or 802.1AD"
++						" and num_of_vlans is less than 2\n");
++				return -1;
++			}
++			ret = get_u8(&cvlan_dei, *argv, 10);
++			addattr8(n, MAX_MSG,
++				 TCA_FLOWER_KEY_CVLAN_DEI, cvlan_dei);
+ 		} else if (matches(*argv, "cvlan_ethtype") == 0) {
+ 			NEXT_ARG();
+ 			/* get new ethtype for later parsing */
+@@ -3091,6 +3125,14 @@ static int flower_print_opt(const struct
+ 
+ 	open_json_object("keys");
+ 
++	if (tb[TCA_FLOWER_KEY_MARK]) {
++		struct rtattr *attr_v = tb[TCA_FLOWER_KEY_MARK];
++		struct rtattr *attr_m = tb[TCA_FLOWER_KEY_MARK_MASK];
++
++		print_nl();
++	        print_masked_u32("mark", attr_v, attr_m, true);
++	}
++
+ 	if (tb[TCA_FLOWER_KEY_NUM_OF_VLANS]) {
+ 		struct rtattr *attr = tb[TCA_FLOWER_KEY_NUM_OF_VLANS];
+ 
+@@ -3115,6 +3157,14 @@ static int flower_print_opt(const struct
+ 			   rta_getattr_u8(attr));
+ 	}
+ 
++	if (tb[TCA_FLOWER_KEY_VLAN_DEI]) {
++		struct rtattr *attr = tb[TCA_FLOWER_KEY_VLAN_DEI];
++
++		print_nl();
++		print_uint(PRINT_ANY, "vlan_dei", "  vlan_dei %d",
++			   rta_getattr_u8(attr));
++	}
++
+ 	if (tb[TCA_FLOWER_KEY_VLAN_ETH_TYPE]) {
+ 		SPRINT_BUF(buf);
+ 		struct rtattr *attr = tb[TCA_FLOWER_KEY_VLAN_ETH_TYPE];
+@@ -3141,6 +3191,14 @@ static int flower_print_opt(const struct
+ 			   rta_getattr_u8(attr));
+ 	}
+ 
++	if (tb[TCA_FLOWER_KEY_CVLAN_DEI]) {
++		struct rtattr *attr = tb[TCA_FLOWER_KEY_CVLAN_DEI];
++
++		print_nl();
++		print_uint(PRINT_ANY, "cvlan_dei", "  cvlan_dei %d",
++			   rta_getattr_u8(attr));
++	}
++
+ 	if (tb[TCA_FLOWER_KEY_CVLAN_ETH_TYPE]) {
+ 		SPRINT_BUF(buf);
+ 		struct rtattr *attr = tb[TCA_FLOWER_KEY_CVLAN_ETH_TYPE];
+diff -rupN orig_iproute2-6.18.0/tc/f_u32.c iproute2-6.18.0/tc/f_u32.c
+--- orig_iproute2-6.18.0/tc/f_u32.c	2026-03-29 10:57:31.112175459 +0200
++++ iproute2-6.18.0/tc/f_u32.c	2026-03-29 10:58:30.411438853 +0200
+@@ -32,7 +32,7 @@ static void explain(void)
+ 		"or         u32 divisor DIVISOR\n"
+ 		"\n"
+ 		"Where: SELECTOR := SAMPLE SAMPLE ...\n"
+-		"       SAMPLE := { ip | ip6 | udp | tcp | icmp | u{32|16|8} | mark }\n"
++		"       SAMPLE := { ip | ip6 | udp | tcp | icmp | u{32|16|8} | mark | bcmmark }\n"
+ 		"                 SAMPLE_ARGS [ divisor DIVISOR ]\n"
+ 		"       FILTERID := X:Y:Z\n"
+ 		"\nNOTE: CLASSID is parsed at hexadecimal input.\n");
+@@ -690,6 +690,41 @@ static int parse_mark(int *argc_p, char
+ 	return res;
+ }
+ 
++static int parse_bcmmark(int *argc_p, char ***argv_p, struct nlmsghdr *n)
++{
++	int res = -1;
++	int argc = *argc_p;
++	char **argv = *argv_p;
++	struct tc_u32_bcmmark bcmmark;
++
++	if (argc <= 1)
++		missarg("bcmmark");
++
++	if (get_u64(&bcmmark.val, *argv, 0)) {
++		fprintf(stderr, "Illegal \"bcmmark\" value\n");
++		return -1;
++	}
++	NEXT_ARG();
++
++	if (get_u64(&bcmmark.mask, *argv, 0)) {
++		fprintf(stderr, "Illegal \"bcmmark\" mask\n");
++		return -1;
++	}
++	NEXT_ARG();
++
++	if ((bcmmark.val & bcmmark.mask) != bcmmark.val) {
++		fprintf(stderr, "Illegal \"bcmmark\" (impossible combination)\n");
++		return -1;
++	}
++
++	addattr_l(n, MAX_MSG, TCA_U32_BCMMARK, &bcmmark, sizeof(bcmmark));
++	res = 0;
++
++	*argc_p = argc;
++	*argv_p = argv;
++	return res;
++}
++
+ static int parse_selector(int *argc_p, char ***argv_p,
+ 			  struct tc_u32_sel *sel, struct nlmsghdr *n)
+ {
+@@ -726,7 +761,10 @@ static int parse_selector(int *argc_p, c
+ 		res = parse_icmp(&argc, &argv, sel);
+ 	} else if (matches(*argv, "mark") == 0) {
+ 		NEXT_ARG();
+-		res = parse_mark(&argc, &argv, n);
++		res = parse_mark(&argc, &argv, n); 
++	} else if (matches(*argv, "bcmmark") == 0) {
++		NEXT_ARG();
++		res = parse_bcmmark(&argc, &argv, n);
+ 	} else if (matches(*argv, "ether") == 0) {
+ 		NEXT_ARG();
+ 		res = parse_ether(&argc, &argv, sel);
+@@ -1328,6 +1366,21 @@ static int u32_print_opt(const struct fi
+ 		}
+ 	}
+ 
++	if (tb[TCA_U32_BCMMARK]) {
++		struct tc_u32_bcmmark *bcmmark = RTA_DATA(tb[TCA_U32_BCMMARK]);
++
++		if (RTA_PAYLOAD(tb[TCA_U32_BCMMARK]) < sizeof(*bcmmark)) {
++			fprintf(stderr, "Invalid bcmmark (kernel&iproute2 mismatch)\n");
++		} else {
++			print_nl();
++			print_u64(PRINT_ANY, "bcmmark_value", "  bcmmark 0x%016llx ", 
++				  (unsigned long long)bcmmark->val);
++			print_u64(PRINT_ANY, "bcmmark_mask", "0x%016llx ", 
++				  (unsigned long long)bcmmark->mask);
++			print_int(PRINT_ANY, "bcmmark_success", "(success %d)", bcmmark->success);
++		}
++	}
++
+ 	if (sel) {
+ 		if (sel->nkeys) {
+ 			int i;
+diff -rupN orig_iproute2-6.18.0/tc/Makefile iproute2-6.18.0/tc/Makefile
+--- orig_iproute2-6.18.0/tc/Makefile	2026-03-29 10:57:31.111175455 +0200
++++ iproute2-6.18.0/tc/Makefile	2026-03-29 10:58:30.411438853 +0200
+@@ -51,6 +51,7 @@ TCMODULES += m_tunnel_key.o
+ TCMODULES += m_sample.o
+ TCMODULES += m_ct.o
+ TCMODULES += m_gate.o
++TCMODULES += m_loopdetect.o
+ TCMODULES += p_ip.o
+ TCMODULES += p_ip6.o
+ TCMODULES += p_icmp.o
+@@ -78,6 +79,7 @@ TCMODULES += q_etf.o
+ TCMODULES += q_taprio.o
+ TCMODULES += q_plug.o
+ TCMODULES += q_ets.o
++TCMODULES += q_pon.o
+ 
+ TCSO :=
+ 
+diff -rupN orig_iproute2-6.18.0/tc/m_gact.c iproute2-6.18.0/tc/m_gact.c
+--- orig_iproute2-6.18.0/tc/m_gact.c	2026-03-29 10:57:31.112175459 +0200
++++ iproute2-6.18.0/tc/m_gact.c	2026-03-29 10:58:30.411438853 +0200
+@@ -40,19 +40,36 @@ explain(void)
+ 	fprintf(stderr, "Usage: ... gact <ACTION> [RAND] [INDEX]\n");
+ 	fprintf(stderr,
+ 		"Where: \tACTION := reclassify | drop | continue | pass | pipe |\n"
++		"       \t          goto chain <CHAIN_INDEX> | jump <JUMP_COUNT>"
++#if defined (CONFIG_BCM_TC)
++		"       \t          goto chain <CHAIN_INDEX> | jump <JUMP_COUNT> | iq_prio <IQ_PRIO> | rtrap <REASON>\n"
++#else
+ 		"       \t          goto chain <CHAIN_INDEX> | jump <JUMP_COUNT>\n"
++#endif
+ 			"\tRAND := random <RANDTYPE> <ACTION> <VAL>\n"
+ 			"\tRANDTYPE := netrand | determ\n"
+ 			"\tVAL : = value not exceeding 10000\n"
+ 			"\tJUMP_COUNT := Absolute jump from start of action list\n"
++#if defined (CONFIG_BCM_TC)
++			"\tIQ_PRIO:= high | low\n"
++			"\tREASON:= A value up to 15. 0 is considered high priority.\n"
++#endif
+ 			"\tINDEX := index value used\n"
+ 			"\n");
+ #else
+ 	fprintf(stderr, "Usage: ... gact <ACTION> [INDEX]\n"
+ 		"Where: \tACTION := reclassify | drop | continue | pass | pipe |\n"
++#if defined (CONFIG_BCM_TC)
++		"       \t          goto chain <CHAIN_INDEX> | jump <JUMP_COUNT> | iq_prio <IQ_PRIO> | rtrap <REASON>\n"
++#else
+ 		"       \t          goto chain <CHAIN_INDEX> | jump <JUMP_COUNT>\n"
++#endif
+ 		"\tINDEX := index value used\n"
+ 		"\tJUMP_COUNT := Absolute jump from start of action list\n"
++#if defined (CONFIG_BCM_TC)
++		"\tIQ_PRIO:= high | low\n"
++		"\tREASON:= A value up to 15. 0 is considered high priority.\n"
++#endif
+ 		"\n");
+ #endif
+ }
+diff -rupN orig_iproute2-6.18.0/tc/m_loopdetect.c iproute2-6.18.0/tc/m_loopdetect.c
+--- orig_iproute2-6.18.0/tc/m_loopdetect.c	1970-01-01 01:00:00.000000000 +0100
++++ iproute2-6.18.0/tc/m_loopdetect.c	2026-03-29 10:58:30.412438857 +0200
+@@ -0,0 +1,116 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++/*
++ * m_loopdetect.c	loopdetect action
++ *
++*/
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <unistd.h>
++#include <fcntl.h>
++#include <sys/socket.h>
++#include <netinet/in.h>
++#include <arpa/inet.h>
++#include <string.h>
++#include "utils.h"
++#include "tc_util.h"
++#include <linux/tc_act/tc_defact.h>
++
++static void explain(void)
++{
++	fprintf(stderr, "Usage: ... action loopdetect\n");
++}
++
++static void usage(void)
++{
++	explain();
++	exit(EXIT_FAILURE);
++}
++
++static int
++parse_loopdetect(const struct action_util *a, int *argc_p, char ***argv_p, int tca_id,
++	     struct nlmsghdr *n)
++{
++	struct tc_defact sel = {};
++	int argc = *argc_p;
++	char **argv = *argv_p;
++	struct rtattr *tail;
++	char *data = NULL;
++
++	while (argc > 0) {
++		if (matches(*argv, "loopdetect") == 0) {
++			argc --;
++			argv++;
++		}else if (matches(*argv, "help") == 0) {
++			usage();
++		} 
++		else {
++			break;
++		}
++	}
++
++	parse_action_control_dflt(&argc, &argv, &sel.action, false,
++				  TC_ACT_PIPE);
++
++	if (argc) {
++		if (matches(*argv, "index") == 0) {
++			printf("index is here\n");
++			NEXT_ARG();
++			if (get_u32(&sel.index, *argv, 10)) {
++				fprintf(stderr, "loopdetect: Illegal \"index\" (%s)\n",
++					*argv);
++				return -1;
++			}
++			argc--;
++			argv++;
++		}
++	}
++	
++	tail = addattr_nest(n, MAX_MSG, tca_id);
++	addattr_l(n, MAX_MSG, TCA_DEF_PARMS, &sel, sizeof(sel));
++	addattr_nest_end(n, tail);
++
++	*argc_p = argc;
++	*argv_p = argv;
++	return 0;
++}
++
++static int print_loopdetect(const struct action_util *au, FILE *f, struct rtattr *arg)
++{
++	struct tc_defact *sel;
++	struct rtattr *tb[TCA_DEF_MAX + 1];
++
++	print_string(PRINT_ANY, "kind", "%s ", "loopdetect");
++	if (arg == NULL)
++		return 0;
++
++	parse_rtattr_nested(tb, TCA_DEF_MAX, arg);
++
++	if (tb[TCA_DEF_PARMS] == NULL) {
++		fprintf(stderr, "Missing loopdetect parameters\n");
++		return -1;
++	}
++	sel = RTA_DATA(tb[TCA_DEF_PARMS]);
++
++	print_nl();
++	print_uint(PRINT_ANY, "index", "\t index %u ", sel->index);
++	print_int(PRINT_ANY, "ref", "ref %d ", sel->refcnt);
++	print_int(PRINT_ANY, "bind","bind %d", sel->bindcnt);
++
++	if (show_stats) {
++		if (tb[TCA_DEF_TM]) {
++			struct tcf_t *tm = RTA_DATA(tb[TCA_DEF_TM]);
++
++			print_tm(tm);
++		}
++	}
++	print_nl();
++
++	return 0;
++}
++
++struct action_util loopdetect_action_util = {
++	.id = "loopdetect",
++	.parse_aopt = parse_loopdetect,
++	.print_aopt = print_loopdetect,
++};
+diff -rupN orig_iproute2-6.18.0/tc/m_police.c iproute2-6.18.0/tc/m_police.c
+--- orig_iproute2-6.18.0/tc/m_police.c	2026-03-29 10:57:31.112175459 +0200
++++ iproute2-6.18.0/tc/m_police.c	2026-03-29 10:58:30.412438857 +0200
+@@ -212,10 +212,6 @@ action_ctrl_ok:
+ 			return -1;
+ 		}
+ 		p.burst = tc_calc_xmittime(rate64, buffer64);
+-		if (p.burst == UINT_MAX) {
+-			fprintf(stderr, "POLICE: burst out of range\n");
+-			return -1;
+-		}
+ 	}
+ 	p.mtu = mtu;
+ 	if (prate64) {
+diff -rupN orig_iproute2-6.18.0/tc/m_skbedit.c iproute2-6.18.0/tc/m_skbedit.c
+--- orig_iproute2-6.18.0/tc/m_skbedit.c	2026-03-29 10:57:31.112175459 +0200
++++ iproute2-6.18.0/tc/m_skbedit.c	2026-03-29 10:58:30.412438857 +0200
+@@ -18,10 +18,12 @@
+ 
+ static void explain(void)
+ {
+-	fprintf(stderr, "Usage: ... skbedit <[QM] [PM] [MM] [PT] [IF]>\n"
++	fprintf(stderr, "Usage: ... skbedit <[QM] [PM] [MM] [BB] [FM] [PT] [IF]>\n"
+ 		"QM = queue_mapping QUEUE_MAPPING\n"
+ 		"PM = priority PRIORITY\n"
+ 		"MM = mark MARK[/MASK]\n"
++		"FM = fsmark_id QUERYID\n"
++		"BB = bcmmark BCMMARK[/BCMMASK]\n"
+ 		"PT = ptype PACKETYPE\n"
+ 		"IF = inheritdsfield\n"
+ 		"PACKETYPE = is one of:\n"
+@@ -30,6 +32,9 @@ static void explain(void)
+ 		"PRIORITY = classID to assign to priority field\n"
+ 		"MARK = firewall mark to set\n"
+ 		"MASK = mask applied to firewall mark (0xffffffff by default)\n"
++		"BCMMARK = firewall bcmmark to set\n"
++		"BCMMASK = mask applied to firewall bcmmark (0xffffffffffffffff by default)\n"
++		"QUERYID = fc nf-flwstats query ID\n"
+ 		"note: inheritdsfield maps DS field to skb->priority\n");
+ }
+ 
+@@ -50,7 +55,7 @@ parse_skbedit(const struct action_util *
+ 	struct rtattr *tail;
+ 	unsigned int tmp;
+ 	__u16 queue_mapping, ptype;
+-	__u32 flags = 0, priority, mark, mask;
++	__u32 flags = 0, priority, mark, mask, fsmark_id; __u64 bcmmark, bcmmask;
+ 	__u64 pure_flags = 0;
+ 	struct tc_skbedit sel = { 0 };
+ 
+@@ -99,6 +104,36 @@ parse_skbedit(const struct action_util *
+ 				flags |= SKBEDIT_F_MASK;
+ 			}
+ 			ok++;
++		} else if (matches(*argv, "fsmark_id") == 0) {
++			flags |= SKBEDIT_F_FSMARKID;
++			NEXT_ARG();
++			if (get_u32(&fsmark_id, *argv, 0)) {
++				fprintf(stderr, "Illegal query id\n");
++				return -1;
++			}
++			ok++;
++		} else if (matches(*argv, "bcmmark") == 0) {
++			char *slash;
++
++			NEXT_ARG();
++			slash = strchr(*argv, '/');
++			if (slash)
++				*slash = '\0';
++
++			flags |= SKBEDIT_F_BCMMARK;
++			if (get_u64(&bcmmark, *argv, 0)) {
++				fprintf(stderr, "Illegal bcmmark\n");
++				return -1;
++			}
++
++			if (slash) {
++				if (get_u64(&bcmmask, slash + 1, 0)) {
++					fprintf(stderr, "Illegal bcmmask\n");
++					return -1;
++				}
++				flags |= SKBEDIT_F_BCMMASK;
++			}
++			ok++;
+ 		} else if (matches(*argv, "ptype") == 0) {
+ 
+ 			NEXT_ARG();
+@@ -165,6 +200,15 @@ parse_skbedit(const struct action_util *
+ 	if (flags & SKBEDIT_F_MASK)
+ 		addattr_l(n, MAX_MSG, TCA_SKBEDIT_MASK,
+ 			  &mask, sizeof(mask));
++	if (flags & SKBEDIT_F_FSMARKID)
++		addattr_l(n, MAX_MSG, TCA_SKBEDIT_FSMARKID,
++			  &fsmark_id, sizeof(fsmark_id));
++	if (flags & SKBEDIT_F_BCMMARK)
++		addattr_l(n, MAX_MSG, TCA_SKBEDIT_BCMMARK,
++			  &bcmmark, sizeof(bcmmark));
++	if (flags & SKBEDIT_F_BCMMASK)
++		addattr_l(n, MAX_MSG, TCA_SKBEDIT_BCMMASK,
++			  &bcmmask, sizeof(bcmmask));
+ 	if (flags & SKBEDIT_F_PTYPE)
+ 		addattr_l(n, MAX_MSG, TCA_SKBEDIT_PTYPE,
+ 			  &ptype, sizeof(ptype));
+@@ -215,6 +259,18 @@ static int print_skbedit(const struct ac
+ 		print_hex(PRINT_ANY, "mask", "/%#x",
+ 			  rta_getattr_u32(tb[TCA_SKBEDIT_MASK]));
+ 	}
++	if (tb[TCA_SKBEDIT_FSMARKID] != NULL) {
++		print_uint(PRINT_ANY, "fsmark_id", " %u",
++			   rta_getattr_u32(tb[TCA_SKBEDIT_FSMARKID]));
++	}
++	if (tb[TCA_SKBEDIT_BCMMARK] != NULL) {
++		print_0xhex(PRINT_ANY, "bcmmark", " bcmmark %#llx",
++			   rta_getattr_u64(tb[TCA_SKBEDIT_BCMMARK]));
++	}
++	if (tb[TCA_SKBEDIT_BCMMASK]) {
++		print_0xhex(PRINT_ANY, "bcmmask", "/%#llx",
++			  rta_getattr_u64(tb[TCA_SKBEDIT_BCMMASK]));
++	}
+ 	if (tb[TCA_SKBEDIT_PTYPE] != NULL) {
+ 		ptype = rta_getattr_u16(tb[TCA_SKBEDIT_PTYPE]);
+ 		if (ptype == PACKET_HOST)
+diff -rupN orig_iproute2-6.18.0/tc/m_vlan.c iproute2-6.18.0/tc/m_vlan.c
+--- orig_iproute2-6.18.0/tc/m_vlan.c	2026-03-29 10:57:31.113175464 +0200
++++ iproute2-6.18.0/tc/m_vlan.c	2026-03-29 10:58:30.412438857 +0200
+@@ -21,6 +21,9 @@ static const char * const action_names[]
+ 	[TCA_VLAN_ACT_MODIFY] = "modify",
+ 	[TCA_VLAN_ACT_POP_ETH] = "pop_eth",
+ 	[TCA_VLAN_ACT_PUSH_ETH] = "push_eth",
++	[TCA_VLAN_ACT_POP_SAVE] = "pop_save",
++	[TCA_VLAN_ACT_PUSH_RESTORE] = "push_restore",
++	[TCA_VLAN_ACT_SAVE] = "save",
+ };
+ 
+ static void explain(void)
+@@ -31,6 +34,10 @@ static void explain(void)
+ 		"       vlan modify [ protocol VLANPROTO ] id VLANID [ priority VLANPRIO ] [CONTROL]\n"
+ 		"       vlan pop_eth [CONTROL]\n"
+ 		"       vlan push_eth dst_mac LLADDR src_mac LLADDR [CONTROL]\n"
++		"       vlan pop_save\n"
++		"       vlan push_restore\n"
++		"       vlan save\n"
++		"       VLANPRIO is either priority number or \"copy\" keyword to copy from existing vlan tag\n"
+ 		"       VLANPROTO is one of 802.1Q or 802.1AD\n"
+ 		"            with default: 802.1Q\n"
+ 		"       CONTROL := reclassify | pipe | drop | continue | pass |\n"
+@@ -111,6 +118,24 @@ static int parse_vlan(const struct actio
+ 				return -1;
+ 			}
+ 			action = TCA_VLAN_ACT_PUSH_ETH;
++		} else if (matches(*argv, "pop_save") == 0) {
++			if (action) {
++				unexpected(*argv);
++				return -1;
++			}
++			action = TCA_VLAN_ACT_POP_SAVE;
++		} else if (matches(*argv, "push_restore") == 0) {
++			if (action) {
++				unexpected(*argv);
++				return -1;
++			}
++			action = TCA_VLAN_ACT_PUSH_RESTORE;
++		} else if (matches(*argv, "save") == 0) {
++			if (action) {
++				unexpected(*argv);
++				return -1;
++			}
++			action = TCA_VLAN_ACT_SAVE;
+ 		} else if (matches(*argv, "id") == 0) {
+ 			if (!has_push_attribs(action))
+ 				invarg("only valid for push/modify", *argv);
+@@ -132,7 +157,9 @@ static int parse_vlan(const struct actio
+ 				invarg("only valid for push/modify", *argv);
+ 
+ 			NEXT_ARG();
+-			if (get_u8(&prio, *argv, 0) || (prio & ~0x7))
++			if (matches(*argv, "copy") == 0)
++			    prio = TCA_VLAN_PRIORITY_COPY;
++			else if (get_u8(&prio, *argv, 0) || (prio & ~0x7))
+ 				invarg("prio is invalid", *argv);
+ 			prio_set = 1;
+ 		} else if (matches(*argv, "dst_mac") == 0) {
+@@ -175,7 +202,7 @@ static int parse_vlan(const struct actio
+ 		}
+ 	}
+ 
+-	if (has_push_attribs(action) && !id_set) {
++	if (action == TCA_VLAN_ACT_PUSH && !id_set) {
+ 		fprintf(stderr, "id needs to be set for %s\n",
+ 			action_names[action]);
+ 		explain();
+@@ -265,7 +292,10 @@ static int print_vlan(const struct actio
+ 		}
+ 		if (tb[TCA_VLAN_PUSH_VLAN_PRIORITY]) {
+ 			val = rta_getattr_u8(tb[TCA_VLAN_PUSH_VLAN_PRIORITY]);
+-			print_uint(PRINT_ANY, "priority", " priority %u", val);
++			if (val == TCA_VLAN_PRIORITY_COPY)
++				print_string(PRINT_ANY, "priority", " priority %s", "copy");
++			else
++				print_uint(PRINT_ANY, "priority", " priority %u", val);
+ 		}
+ 		break;
+ 	case TCA_VLAN_ACT_PUSH_ETH:
+diff -rupN orig_iproute2-6.18.0/tc/q_ets.c iproute2-6.18.0/tc/q_ets.c
+--- orig_iproute2-6.18.0/tc/q_ets.c	2026-03-29 10:57:31.113175464 +0200
++++ iproute2-6.18.0/tc/q_ets.c	2026-03-29 10:58:30.412438857 +0200
+@@ -313,7 +313,7 @@ static int ets_print_opt(const struct qd
+ static int ets_print_copt(const struct qdisc_util *qu, FILE *f, struct rtattr *opt)
+ {
+ 	struct rtattr *tb[TCA_ETS_MAX + 1];
+-	__u32 quantum;
++	__u32 quantum, physical_queue;
+ 
+ 	if (opt == NULL)
+ 		return 0;
+@@ -325,6 +325,11 @@ static int ets_print_copt(const struct q
+ 		print_uint(PRINT_ANY, "quantum", "quantum %u ", quantum);
+ 	}
+ 
++	if (tb[TCA_ETS_PHYS_ID_BAND]) {
++		physical_queue = rta_getattr_u32(tb[TCA_ETS_PHYS_ID_BAND]);
++		print_uint(PRINT_ANY, "physical_queue", "physical queue ID %u ", physical_queue);
++	}
++
+ 	return 0;
+ }
+ 
+diff -rupN orig_iproute2-6.18.0/tc/q_gred.c iproute2-6.18.0/tc/q_gred.c
+--- orig_iproute2-6.18.0/tc/q_gred.c	2026-03-29 10:57:31.113175464 +0200
++++ iproute2-6.18.0/tc/q_gred.c	2026-03-29 10:58:30.413438862 +0200
+@@ -115,6 +115,11 @@ static int init_gred(const struct qdisc_
+ /*
+ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ */
++
++#ifndef DIV_ROUND_UP
++#define DIV_ROUND_UP(n, d)	(((n) + (d) - 1) / (d))
++#endif
++
+ static int gred_parse_opt(const struct qdisc_util *qu, int argc, char **argv, struct nlmsghdr *n, const char *dev)
+ {
+ 	struct rtattr *tail, *entry, *vqs;
+@@ -234,7 +239,7 @@ static int gred_parse_opt(const struct q
+ 		return -1;
+ 	}
+ 	if (!burst) {
+-		burst = (2 * opt.qth_min + opt.qth_max) / (3 * avpkt);
++		burst = DIV_ROUND_UP(2 * opt.qth_min + opt.qth_max, 3 * avpkt);
+ 		fprintf(stderr, "GRED: set burst to %u\n", burst);
+ 	}
+ 	if (!rate) {
+diff -rupN orig_iproute2-6.18.0/tc/q_htb.c iproute2-6.18.0/tc/q_htb.c
+--- orig_iproute2-6.18.0/tc/q_htb.c	2026-03-29 10:57:31.113175464 +0200
++++ iproute2-6.18.0/tc/q_htb.c	2026-03-29 10:58:30.413438862 +0200
+@@ -212,8 +212,9 @@ static int htb_parse_class_opt(const str
+ 		argc--; argv++;
+ 	}
+ 
+-	if (!rate64) {
+-		fprintf(stderr, "\"rate\" is required.\n");
++	/* Allow rate=0 if ceil is specified, otherwise require rate */
++	if (!rate64 && !ceil64) {
++		fprintf(stderr, "\"rate\" or \"ceil\" is required.\n");
+ 		return -1;
+ 	}
+ 	/* if ceil params are missing, use the same as rate */
+diff -rupN orig_iproute2-6.18.0/tc/q_pon.c iproute2-6.18.0/tc/q_pon.c
+--- orig_iproute2-6.18.0/tc/q_pon.c	1970-01-01 01:00:00.000000000 +0100
++++ iproute2-6.18.0/tc/q_pon.c	2026-03-29 10:58:30.413438862 +0200
+@@ -0,0 +1,88 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++* Author: Stefan Chulski <stefan.chulski@broadcom.com>
++*/
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <unistd.h>
++#include <fcntl.h>
++#include <sys/socket.h>
++#include <netinet/in.h>
++#include <string.h>
++
++#include "utils.h"
++#include "tc_util.h"
++
++struct tc_pon_xstats {
++      __u32 packets_in;
++      __u32 dropped;
++      __u32 overlimit;
++};
++
++static int pon_print_xstats(const struct qdisc_util *qu, FILE *f,
++                        struct rtattr *xstats)
++{
++      struct tc_pon_xstats *st;
++
++      if (xstats == NULL)
++            return 0;
++
++      if (RTA_PAYLOAD(xstats) < sizeof(*st))
++            return -1;
++
++      st = RTA_DATA(xstats);
++      print_nl();
++      print_uint(PRINT_ANY, "packets_in", " packets_in %u", st->packets_in);
++      print_uint(PRINT_ANY, "overlimit", " overlimit %u", st->overlimit);
++      print_uint(PRINT_ANY, "dropped", " dropped %u", st->dropped);
++
++      return 0;
++
++}
++
++static int pon_parse_opt(const struct qdisc_util *qu, int argc, char **argv,
++                        struct nlmsghdr *n, const char *dev)
++{
++      return 0;
++}
++
++static void explain(void)
++{
++       fprintf(stderr,
++               "Usage: ... pon\n");
++}
++
++static int pon_parse_copt(const struct qdisc_util *qu, int argc, char **argv,
++                        struct nlmsghdr *n, const char *dev)
++{
++       while (argc > 0) {
++               if (strcmp(*argv, "help") == 0) {
++                       explain();
++                       return -1;
++               } else {
++                       fprintf(stderr, "What is \"%s\"?\n", *argv);
++                       explain();
++                       return -1;
++               }
++       }
++
++      return 0;
++}
++ 
++static int pon_print_opt(const struct qdisc_util *qu, FILE *f, struct rtattr *opt)
++{
++      if (opt == NULL)
++            return 0;
++
++      return 0;
++}
++
++struct qdisc_util pon_qdisc_util = {
++      .id = "pon",
++      .parse_qopt     = pon_parse_opt,
++      .print_qopt     = pon_print_opt,
++      .print_xstats   = pon_print_xstats,
++      .parse_copt     = pon_parse_copt,
++      .print_copt     = pon_print_opt,
++};
+diff -rupN orig_iproute2-6.18.0/tc/tc_core.c iproute2-6.18.0/tc/tc_core.c
+--- orig_iproute2-6.18.0/tc/tc_core.c	2026-03-29 10:57:31.114175468 +0200
++++ iproute2-6.18.0/tc/tc_core.c	2026-03-29 11:00:10.046876736 +0200
+@@ -23,12 +23,12 @@
+ static double tick_in_usec = 1;
+ static double clock_factor = 1;
+ 
+-static double tc_core_time2tick(double time)
++static unsigned tc_core_time2tick(unsigned time)
+ {
+ 	return time * tick_in_usec;
+ }
+ 
+-double tc_core_tick2time(double tick)
++unsigned tc_core_tick2time(unsigned tick)
+ {
+ 	return tick / tick_in_usec;
+ }
+diff -rupN orig_iproute2-6.18.0/tc/tc_core.h iproute2-6.18.0/tc/tc_core.h
+--- orig_iproute2-6.18.0/tc/tc_core.h	2026-03-29 10:57:31.114175468 +0200
++++ iproute2-6.18.0/tc/tc_core.h	2026-03-29 10:59:14.063631506 +0200
+@@ -12,7 +12,7 @@ enum link_layer {
+ };
+ 
+ 
+-double tc_core_tick2time(double tick);
++unsigned tc_core_tick2time(unsigned tick);
+ unsigned tc_core_time2ktime(unsigned time);
+ unsigned tc_core_ktime2time(unsigned ktime);
+ unsigned tc_calc_xmittime(__u64 rate, __u64 size);
+diff -rupN orig_iproute2-6.18.0/tc/tc_util.c iproute2-6.18.0/tc/tc_util.c
+--- orig_iproute2-6.18.0/tc/tc_util.c	2026-03-29 10:57:31.115175473 +0200
++++ iproute2-6.18.0/tc/tc_util.c	2026-03-29 10:58:30.413438862 +0200
+@@ -322,6 +322,12 @@ static const char *action_n2a(int action
+ 		return "goto";
+ 	if (TC_ACT_EXT_CMP(action, TC_ACT_JUMP))
+ 		return "jump";
++#if defined(CONFIG_BCM_TC)
++	if (TC_ACT_EXT_CMP(action, TC_ACT_RTRAP))
++		return "rtrap";
++	if (TC_ACT_EXT_CMP(action, TC_ACT_IQ_PRIO))
++		return "iq_prio";
++#endif
+ 	switch (action) {
+ 	case TC_ACT_UNSPEC:
+ 		return "continue";
+@@ -370,6 +376,10 @@ int action_a2n(char *arg, int *result, b
+ 		{"goto", TC_ACT_GOTO_CHAIN},
+ 		{"jump", TC_ACT_JUMP},
+ 		{"trap", TC_ACT_TRAP},
++#if defined(CONFIG_BCM_TC)
++		{"rtrap", TC_ACT_RTRAP},
++		{"iq_prio", TC_ACT_IQ_PRIO},
++#endif
+ 		{ NULL },
+ 	}, *iter;
+ 
+@@ -429,6 +439,33 @@ static int __parse_action_control(int *a
+ 		}
+ 		result |= jump_cnt;
+ 	}
++#if defined(CONFIG_BCM_TC)
++	if (result == TC_ACT_RTRAP) {
++		__u32 reason = 15;
++
++		NEXT_ARG();
++		if (get_u32(&reason, *argv, 10) ||
++		    reason > 15) {
++			fprintf(stderr, "Invalid \"reason\" (%s)\n", *argv);
++			return -1;
++		}
++		result |= reason;
++	}
++    if (result == TC_ACT_IQ_PRIO) {
++        int high_priority = 0;
++
++		NEXT_ARG();
++        if (matches(*argv, "high") == 0) {
++            high_priority = 1;
++		}
++        else if (matches(*argv, "low") != 0) {
++			fprintf(stderr, "\"IQ priority\" is expected\n");
++			return -1;
++        }
++
++		result |= high_priority;
++	}
++#endif
+ 	NEXT_ARG_FWD();
+ 	*argc_p = argc;
+ 	*argv_p = argv;
+@@ -562,6 +599,14 @@ void print_action_control(const char *pr
+ 	if (TC_ACT_EXT_CMP(action, TC_ACT_JUMP))
+ 		print_uint(PRINT_ANY, "jump", " %u",
+ 			   action & TC_ACT_EXT_VAL_MASK);
++#if defined(CONFIG_BCM_TC)
++	if (TC_ACT_EXT_CMP(action, TC_ACT_RTRAP))
++		print_uint(PRINT_ANY, "reason", " %u",
++			   action & TC_ACT_EXT_VAL_MASK);
++	if (TC_ACT_EXT_CMP(action, TC_ACT_IQ_PRIO))
++		print_uint(PRINT_ANY, "iq_prio", " %u",
++			   action & TC_ACT_EXT_VAL_MASK);
++#endif
+ 	close_json_object();
+ 	print_string(PRINT_FP, NULL, "%s", suffix);
+ }
+@@ -773,6 +818,7 @@ void print_tcstats2_attr(struct rtattr *
+ 		memcpy(&q, RTA_DATA(tbs[TCA_STATS_QUEUE]),
+ 		       MIN(RTA_PAYLOAD(tbs[TCA_STATS_QUEUE]), sizeof(q)));
+ 		print_uint(PRINT_ANY, "drops", " (dropped %u", q.drops);
++		print_uint(PRINT_ANY, "drops_bytes", " bytes %u", q.drops_bytes);
+ 		print_uint(PRINT_ANY, "overlimits", ", overlimits %u",
+ 			   q.overlimits);
+ 		print_uint(PRINT_ANY, "requeues", " requeues %u) ", q.requeues);
+diff -rupN orig_iproute2-6.18.0/tc/tc_util.h iproute2-6.18.0/tc/tc_util.h
+--- orig_iproute2-6.18.0/tc/tc_util.h	2026-03-29 10:57:31.115175473 +0200
++++ iproute2-6.18.0/tc/tc_util.h	2026-03-29 10:58:30.413438862 +0200
+@@ -26,6 +26,10 @@ enum
+ #define TCA_PRIO_MAX    (__TCA_PRIO_MAX - 1)
+ #endif
+ 
++#ifndef CLOCK_BOOTTIME
++#define CLOCK_BOOTTIME          7
++#endif
++
+ #define FILTER_NAMESZ	16
+ 
+ struct qdisc_util {

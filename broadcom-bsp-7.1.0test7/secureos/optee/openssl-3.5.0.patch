@@ -1,0 +1,525 @@
+--- /dev/null
++++ b/sub.mk
+@@ -0,0 +1,27 @@
++global-incdirs-y += ta_shim
++global-incdirs-y += include
++srcs-y += crypto/ml_kem/ml_kem.c
++srcs-y += crypto/ml_dsa/ml_dsa_key.c
++srcs-y += crypto/ml_dsa/ml_dsa_sign.c
++srcs-y += crypto/ml_dsa/ml_dsa_matrix.c
++srcs-y += crypto/ml_dsa/ml_dsa_ntt.c
++srcs-y += crypto/ml_dsa/ml_dsa_sample.c
++srcs-y += crypto/ml_dsa/ml_dsa_params.c
++srcs-y += crypto/ml_dsa/ml_dsa_encoders.c
++srcs-y += crypto/ml_dsa/ml_dsa_key_compress.c
++srcs-y += crypto/sha/sha3.c
++srcs-y += crypto/sha/keccak1600.c
++srcs-y += crypto/packet.c
++srcs-y += crypto/mem.c
++srcs-y += crypto/mem_clr.c
++srcs-y += crypto/cpuid.c
++srcs-y += bcm_optee_rand.c
++srcs-y += bcm_optee_evp_md_shim.c
++srcs-y += bcm_optee_err_shim.c
++srcs-y += bcm_optee_mem_shim.c
++
++cflags-lib-y += -Wno-unused-function -Wno-declaration-after-statement
++cflags-lib-y += -Wno-redundant-decls
++cflags-lib-y += -Wno-unused-parameter
++cflags-lib-y += -Wno-cast-align
++cflags-lib-y += -Wno-switch-default
+--- /dev/null
++++ b/bcm_optee_rand.c
+@@ -0,0 +1,24 @@
++#include <tee_internal_api.h>
++#include <openssl/rand.h>
++
++int RAND_bytes(unsigned char *buf, int num)
++{
++	TEE_GenerateRandom(buf, num);
++	return 1;
++}
++
++int RAND_bytes_ex(OSSL_LIB_CTX *ctx, unsigned char *buf, size_t num,
++		   unsigned int strength)
++{
++	(void)ctx;
++	(void)strength;
++
++	TEE_GenerateRandom(buf, num);
++	return 1;
++}
++
++int RAND_priv_bytes_ex(OSSL_LIB_CTX *ctx, unsigned char *buf, size_t num,
++			unsigned int strength)
++{
++	return RAND_bytes_ex(ctx, buf, num, strength);
++}
+--- /dev/null
++++ b/bcm_optee_evp_md_shim.c
+@@ -0,0 +1,138 @@
++/*
++ * Minimal EVP_MD / EVP_MD_CTX substitute for the TA build.
++ *
++ * ossl_ml_kem_key_new() fetches SHAKE128/SHAKE256/SHA3-256/SHA3-512 through
++ * the normal EVP_MD_fetch()/provider path. This TA build does not link the
++ * property/provider subsystem, so this file implements just the handful of
++ * EVP_MD/EVP_MD_CTX entry points ml_kem.c and ml_dsa actually call, backed
++ * directly by the already-linked crypto/sha/sha3.c primitives.
++ *
++ * EVP_MD/EVP_MD_CTX are opaque typedefs in the public headers (see
++ * include/openssl/types.h), so defining the real struct bodies here is safe:
++ * nothing else in this build's source list depends on the real internal
++ * layout used by the crypto/evp implementation, which isn't compiled in.
++ */
++#include <string.h>
++
++#include <tee_internal_api.h>
++
++#include <openssl/evp.h>
++#include <internal/sha3.h>
++
++struct evp_md_st {
++	const char *name;
++	unsigned char pad;
++	size_t bitlen;
++	size_t md_size;
++	int is_xof;
++};
++
++struct evp_md_ctx_st {
++	const EVP_MD *md;
++	KECCAK1600_CTX kctx;
++};
++
++#define SHA3_PAD_CHAR	0x06
++#define SHAKE_PAD_CHAR	0x1f
++
++static const EVP_MD bcm_shake128_md = { "SHAKE128", SHAKE_PAD_CHAR, 128, 0, 1 };
++static const EVP_MD bcm_shake256_md = { "SHAKE256", SHAKE_PAD_CHAR, 256, 0, 1 };
++static const EVP_MD bcm_sha3_256_md = { "SHA3-256", SHA3_PAD_CHAR, 256, 32, 0 };
++static const EVP_MD bcm_sha3_512_md = { "SHA3-512", SHA3_PAD_CHAR, 512, 64, 0 };
++
++EVP_MD *EVP_MD_fetch(OSSL_LIB_CTX *ctx, const char *algorithm,
++		      const char *properties)
++{
++	(void)ctx;
++	(void)properties;
++
++	if (!strcmp(algorithm, "SHAKE128"))
++		return (EVP_MD *)&bcm_shake128_md;
++	if (!strcmp(algorithm, "SHAKE256"))
++		return (EVP_MD *)&bcm_shake256_md;
++	if (!strcmp(algorithm, "SHA3-256"))
++		return (EVP_MD *)&bcm_sha3_256_md;
++	if (!strcmp(algorithm, "SHA3-512"))
++		return (EVP_MD *)&bcm_sha3_512_md;
++
++	return NULL;
++}
++
++void EVP_MD_free(EVP_MD *md)
++{
++	/* Only ever return static singletons above; nothing to free. */
++	(void)md;
++}
++
++int EVP_MD_up_ref(EVP_MD *md)
++{
++	(void)md;
++	return 1;
++}
++
++int EVP_MD_xof(const EVP_MD *md)
++{
++	return md ? md->is_xof : 0;
++}
++
++const EVP_MD *EVP_MD_CTX_get0_md(const EVP_MD_CTX *ctx)
++{
++	return ctx ? ctx->md : NULL;
++}
++
++EVP_MD_CTX *EVP_MD_CTX_new(void)
++{
++	return TEE_Malloc(sizeof(struct evp_md_ctx_st), TEE_MALLOC_FILL_ZERO);
++}
++
++void EVP_MD_CTX_free(EVP_MD_CTX *ctx)
++{
++	if (ctx)
++		TEE_Free(ctx);
++}
++
++int EVP_DigestInit_ex(EVP_MD_CTX *ctx, const EVP_MD *type, ENGINE *impl)
++{
++	(void)impl;
++
++	if (!ctx || !type)
++		return 0;
++
++	ctx->md = type;
++	return ossl_sha3_init(&ctx->kctx, type->pad, type->bitlen);
++}
++
++int EVP_DigestUpdate(EVP_MD_CTX *ctx, const void *d, size_t cnt)
++{
++	if (!ctx)
++		return 0;
++
++	return ossl_sha3_update(&ctx->kctx, d, cnt);
++}
++
++int EVP_DigestFinal_ex(EVP_MD_CTX *ctx, unsigned char *md, unsigned int *s)
++{
++	if (!ctx || !ctx->md)
++		return 0;
++
++	if (s)
++		*s = (unsigned int)ctx->md->md_size;
++
++	return ossl_sha3_final(&ctx->kctx, md, ctx->md->md_size);
++}
++
++int EVP_DigestFinalXOF(EVP_MD_CTX *ctx, unsigned char *out, size_t outlen)
++{
++	if (!ctx)
++		return 0;
++
++	return ossl_sha3_final(&ctx->kctx, out, outlen);
++}
++
++int EVP_DigestSqueeze(EVP_MD_CTX *ctx, unsigned char *out, size_t outlen)
++{
++	if (!ctx)
++		return 0;
++
++	return ossl_sha3_squeeze(&ctx->kctx, out, outlen);
++}
+--- /dev/null
++++ b/bcm_optee_err_shim.c
+@@ -0,0 +1,50 @@
++/*
++ * Minimal ERR_raise_data() support for the TA build.
++ *
++ * ERR_raise_data() (include/openssl/err.h) expands to ERR_new() +
++ * ERR_set_debug() + ERR_set_error(). This build does not link the real
++ * error-stack machinery under crypto/err, which pulls in a fair amount of
++ * OSSL_LIB_CTX-scoped state we don't need for ML-KEM/ML-DSA math. The
++ * functions themselves only ever affect what ERR_get_error()-style callers
++ * would later retrieve; every ml_kem.c/ml_dsa call site still reports
++ * success/failure through its own int return value regardless of what these
++ * do, so a log-only stub is sufficient here.
++ */
++#include <stdarg.h>
++
++#include <tee_internal_api.h>
++
++#include <openssl/crypto.h>
++#include <openssl/err.h>
++
++void ERR_new(void)
++{
++}
++
++void ERR_set_debug(const char *file, int line, const char *func)
++{
++	(void)file;
++	(void)line;
++	(void)func;
++}
++
++void ERR_set_error(int lib, int reason, const char *fmt, ...)
++{
++	(void)lib;
++
++	EMSG("openssl error: reason=%d", reason);
++	(void)fmt;
++}
++
++/*
++ * ossl_assert() (include/internal/common.h) calls this on internal
++ * invariant failure when NDEBUG is not defined. It is declared noreturn;
++ * TEE_Panic() is the TA equivalent (aborts the TA, never returns).
++ */
++void OPENSSL_die(const char *assertion, const char *file, int line)
++{
++	EMSG("OPENSSL_die: %s at %s:%d", assertion, file, line);
++	TEE_Panic(0);
++	for (;;)
++		; /* TEE_Panic() aborts the TA; this satisfies noreturn. */
++}
+--- /dev/null
++++ b/bcm_optee_mem_shim.c
+@@ -0,0 +1,22 @@
++/*
++ * CRYPTO_memdup(), without pulling in the rest of crypto/o_str.c (which
++ * needs strerror(), not available in the TA's string.h).
++ */
++#include <limits.h>
++#include <string.h>
++
++#include <openssl/crypto.h>
++
++void *CRYPTO_memdup(const void *data, size_t siz, const char *file, int line)
++{
++	void *ret;
++
++	if (!data || siz >= INT_MAX)
++		return NULL;
++
++	ret = CRYPTO_malloc(siz, file, line);
++	if (!ret)
++		return NULL;
++
++	return memcpy(ret, data, siz);
++}
+--- /dev/null
++++ b/ta_shim/errno.h
+@@ -0,0 +1,20 @@
++#ifndef TA_SHIM_ERRNO_H
++#define TA_SHIM_ERRNO_H
++
++extern int errno;
++
++#define EPERM		1
++#define ENOENT		2
++#define EINTR		4
++#define EIO		5
++#define ENOMEM		12
++#define EACCES		13
++#define EFAULT		14
++#define EEXIST		17
++#define ENODEV		19
++#define EINVAL		22
++#define ERANGE		34
++#define EAGAIN		11
++#define EWOULDBLOCK	EAGAIN
++
++#endif /* TA_SHIM_ERRNO_H */
+--- /dev/null
++++ b/ta_shim/sys/time.h
+@@ -0,0 +1,9 @@
++#ifndef TA_SHIM_SYS_TIME_H
++#define TA_SHIM_SYS_TIME_H
++
++struct timeval {
++	long tv_sec;
++	long tv_usec;
++};
++
++#endif /* TA_SHIM_SYS_TIME_H */
+--- a/include/internal/refcount.h
++++ b/include/internal/refcount.h
+@@ -284,6 +284,7 @@ static ossl_unused ossl_inline int CRYPTO_NEW_REF(CRYPTO_REF_COUNT *refcnt, int
+
+ static ossl_unused ossl_inline void CRYPTO_FREE_REF(CRYPTO_REF_COUNT *refcnt)
+ {
++    (void)refcnt;
+ }
+ #endif /* CRYPTO_NEW_FREE_DEFINED */
+ #undef CRYPTO_NEW_FREE_DEFINED
+--- a/sub.mk
++++ b/sub.mk
+@@ -19,6 +19,7 @@
+ srcs-y += bcm_optee_evp_md_shim.c
+ srcs-y += bcm_optee_err_shim.c
+ srcs-y += bcm_optee_mem_shim.c
++srcs-y += bcm_optee_buf_shim.c
+ 
+ cflags-lib-y += -Wno-unused-function -Wno-declaration-after-statement
+ cflags-lib-y += -Wno-redundant-decls
+--- a/bcm_optee_evp_md_shim.c
++++ b/bcm_optee_evp_md_shim.c
+@@ -102,6 +102,19 @@
+ 	return ossl_sha3_init(&ctx->kctx, type->pad, type->bitlen);
+ }
+ 
++/*
++ * ml_dsa_hash.h's shake_xof() helpers call this (params always NULL - they
++ * never fetch a provider-backed algorithm), so it is just EVP_DigestInit_ex()
++ * with no ENGINE.
++ */
++int EVP_DigestInit_ex2(EVP_MD_CTX *ctx, const EVP_MD *type,
++			const OSSL_PARAM params[])
++{
++	(void)params;
++
++	return EVP_DigestInit_ex(ctx, type, NULL);
++}
++
+ int EVP_DigestUpdate(EVP_MD_CTX *ctx, const void *d, size_t cnt)
+ {
+ 	if (!ctx)
+--- /dev/null
++++ b/bcm_optee_buf_shim.c
+@@ -0,0 +1,72 @@
++/*
++ * Minimal BUF_MEM_grow()/BUF_MEM_grow_clean() for the TA build.
++ *
++ * crypto/packet.c's WPACKET_reserve_bytes() calls these when a WPACKET is
++ * backed by a growable BUF_MEM rather than a fixed staticbuf, as ml_dsa's
++ * encoders do. The real crypto/buffer/buffer.c implementation also handles
++ * BUF_MEM_FLAG_SECURE via OPENSSL_secure_malloc()/OPENSSL_secure_clear_free(),
++ * which this build does not implement (there is no separate "secure heap"
++ * concept inside a TA - everything here already lives in secure memory), so
++ * pulling that file in as-is would trade two undefined references for two
++ * different ones. This implements just the plain-heap path, backed by the
++ * OPENSSL_realloc()/OPENSSL_clear_realloc() already linked via crypto/mem.c.
++ */
++#include <string.h>
++
++#include <openssl/buffer.h>
++#include <openssl/crypto.h>
++
++size_t BUF_MEM_grow(BUF_MEM *str, size_t len)
++{
++	char *ret;
++
++	if (str->length >= len) {
++		str->length = len;
++		return len;
++	}
++	if (str->max >= len) {
++		if (str->data)
++			memset(&str->data[str->length], 0, len - str->length);
++		str->length = len;
++		return len;
++	}
++
++	ret = OPENSSL_realloc(str->data, len);
++	if (!ret)
++		return 0;
++
++	memset(&ret[str->length], 0, len - str->length);
++	str->data = ret;
++	str->max = len;
++	str->length = len;
++
++	return len;
++}
++
++size_t BUF_MEM_grow_clean(BUF_MEM *str, size_t len)
++{
++	char *ret;
++
++	if (str->length >= len) {
++		if (str->data)
++			memset(&str->data[len], 0, str->length - len);
++		str->length = len;
++		return len;
++	}
++	if (str->max >= len) {
++		memset(&str->data[str->length], 0, len - str->length);
++		str->length = len;
++		return len;
++	}
++
++	ret = OPENSSL_clear_realloc(str->data, str->max, len);
++	if (!ret)
++		return 0;
++
++	memset(&ret[str->length], 0, len - str->length);
++	str->data = ret;
++	str->max = len;
++	str->length = len;
++
++	return len;
++}
+--- a/bcm_optee_evp_md_shim.c
++++ b/bcm_optee_evp_md_shim.c
+@@ -1,11 +1,17 @@
+ /*
+  * Minimal EVP_MD / EVP_MD_CTX substitute for the TA build.
+  *
+- * ossl_ml_kem_key_new() fetches SHAKE128/SHAKE256/SHA3-256/SHA3-512 through
+- * the normal EVP_MD_fetch()/provider path. This TA build does not link the
+- * property/provider subsystem, so this file implements just the handful of
+- * EVP_MD/EVP_MD_CTX entry points ml_kem.c and ml_dsa actually call, backed
+- * directly by the already-linked crypto/sha/sha3.c primitives.
++ * ossl_ml_kem_key_new()/ossl_ml_dsa_key_new() fetch their hash algorithms
++ * through the normal EVP_MD_fetch()/provider path - ml_kem.c asks for
++ * "SHAKE128"/"SHAKE256" (no hyphen), ml_dsa_key.c asks for "SHAKE-128"/
++ * "SHAKE-256" (hyphenated) for the same two algorithms. This TA build does
++ * not link the property/provider subsystem, so this file implements just
++ * the handful of EVP_MD/EVP_MD_CTX entry points ml_kem.c and ml_dsa
++ * actually call, backed directly by the already-linked crypto/sha/sha3.c
++ * primitives - EVP_MD_fetch() below has to accept both spellings of each
++ * SHAKE name, or the caller silently gets NULL back and (since EVP_MD_fetch
++ * failure and malloc failure are indistinguishable through
++ * ossl_ml_dsa_key_new()'s return value) mistakes it for OOM.
+  *
+  * EVP_MD/EVP_MD_CTX are opaque typedefs in the public headers (see
+  * include/openssl/types.h), so defining the real struct bodies here is safe:
+@@ -46,9 +52,9 @@
+ 	(void)ctx;
+ 	(void)properties;
+ 
+-	if (!strcmp(algorithm, "SHAKE128"))
++	if (!strcmp(algorithm, "SHAKE128") || !strcmp(algorithm, "SHAKE-128"))
+ 		return (EVP_MD *)&bcm_shake128_md;
+-	if (!strcmp(algorithm, "SHAKE256"))
++	if (!strcmp(algorithm, "SHAKE256") || !strcmp(algorithm, "SHAKE-256"))
+ 		return (EVP_MD *)&bcm_shake256_md;
+ 	if (!strcmp(algorithm, "SHA3-256"))
+ 		return (EVP_MD *)&bcm_sha3_256_md;
+--- a/bcm_optee_err_shim.c
++++ b/bcm_optee_err_shim.c
+@@ -8,15 +8,22 @@
+  * functions themselves only ever affect what ERR_get_error()-style callers
+  * would later retrieve; every ml_kem.c/ml_dsa call site still reports
+  * success/failure through its own int return value regardless of what these
+- * do, so a log-only stub is sufficient here.
++ * do, so a log-only stub is sufficient - but it needs to actually log the
++ * call site (file/line) and message, not just a bare reason number, or
++ * diagnosing which of the many ERR_raise_data() call sites in ml_kem.c/
++ * ml_dsa_*.c fired means grepping headers for magic numbers.
+  */
+ #include <stdarg.h>
++#include <stdio.h>
+ 
+ #include <tee_internal_api.h>
+ 
+ #include <openssl/crypto.h>
+ #include <openssl/err.h>
+ 
++static int err_line;
++static const char *err_func;
++
+ void ERR_new(void)
+ {
+ }
+@@ -24,16 +31,28 @@
+ void ERR_set_debug(const char *file, int line, const char *func)
+ {
+ 	(void)file;
+-	(void)line;
+-	(void)func;
++
++	err_line = line;
++	err_func = func;
+ }
+ 
+ void ERR_set_error(int lib, int reason, const char *fmt, ...)
+ {
+-	(void)lib;
++	char msg[128] = { 0 };
++
++	if (fmt) {
++		va_list ap;
+ 
+-	EMSG("openssl error: reason=%d", reason);
+-	(void)fmt;
++		va_start(ap, fmt);
++		vsnprintf(msg, sizeof(msg), fmt, ap);
++		va_end(ap);
++	}
++
++	/* err_func/err_line (from the preceding ERR_set_debug() call in the
++	 * same ERR_raise_data() expansion) pinpoint the actual failing
++	 * ml_kem.c/ml_dsa_*.c call site, not this shim. */
++	trace_printf(err_func, err_line, TRACE_ERROR, true,
++		     "openssl error: lib=%d reason=%d %s", lib, reason, msg);
+ }
+ 
+ /*

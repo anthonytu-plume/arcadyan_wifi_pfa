@@ -1,0 +1,133 @@
+diff --git a/make_brcm_ot-cli.sh b/make_brcm_ot-cli.sh
+index e74bf66..ba050e7 100755
+--- a/make_brcm_ot-cli.sh
++++ b/make_brcm_ot-cli.sh
+@@ -9,4 +9,4 @@
+  -DOT_BACKBONE_ROUTER_MULTICAST_ROUTING=ON -DOT_BORDER_AGENT=ON -DOT_BORDER_ROUTER=ON -DOT_BORDER_ROUTING=ON \
+  -DOT_DNSSD_SERVER=ON -DOT_ECDSA=ON -DOT_SLAAC=ON -DOT_MAC_FILTER=ON -DOT_MLR=ON -DOT_PING_SENDER=ON \
+  -DOT_SRP_SERVER=ON -DOT_SERVICE=ON \
+- -DOT_COVERAGE=OFF -DBUILD_TESTING=OFF
+\ No newline at end of file
++ -DOT_COVERAGE=OFF -DBUILD_TESTING=OFF
+diff --git a/make_brcm_ot-daemon.sh b/make_brcm_ot-daemon.sh
+index 159aeae..27de3bd 100755
+--- a/make_brcm_ot-daemon.sh
++++ b/make_brcm_ot-daemon.sh
+@@ -10,4 +10,4 @@
+  -DOT_BACKBONE_ROUTER_MULTICAST_ROUTING=ON -DOT_BORDER_AGENT=ON -DOT_BORDER_ROUTER=ON -DOT_BORDER_ROUTING=ON \
+  -DOT_DNSSD_SERVER=ON -DOT_ECDSA=ON -DOT_SLAAC=ON -DOT_MAC_FILTER=ON -DOT_MLR=ON -DOT_PING_SENDER=ON \
+  -DOT_SRP_SERVER=ON -DOT_SERVICE=ON \
+- -DOT_COVERAGE=OFF -DBUILD_TESTING=OFF
+\ No newline at end of file
++ -DOT_COVERAGE=OFF -DBUILD_TESTING=OFF
+diff --git a/src/core/api/instance_api.cpp b/src/core/api/instance_api.cpp
+index da7e9b3..3c21026 100644
+--- a/src/core/api/instance_api.cpp
++++ b/src/core/api/instance_api.cpp
+@@ -66,7 +66,7 @@
+ #endif // !defined(OPENTHREAD_BUILD_DATETIME)
+ 
+ #if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
+-#define BRCM_DAEMON_VERSION "v_0.12"
++#define BRCM_DAEMON_VERSION "v_0.13"
+ #endif
+ 
+ using namespace ot;
+diff --git a/src/core/mac/mac.cpp b/src/core/mac/mac.cpp
+index 648d5b8..580c4fe 100644
+--- a/src/core/mac/mac.cpp
++++ b/src/core/mac/mac.cpp
+@@ -1579,7 +1579,11 @@ Error Mac::ProcessReceiveSecurity(RxFrame &aFrame, const Address &aSrcAddr, Neig
+         break;
+ 
+     case Frame::kKeyIdMode1:
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++        VerifyOrExit(aNeighbor != nullptr, error = kErrorNotFound);
++#else
+         VerifyOrExit(aNeighbor != nullptr);
++#endif
+ 
+         IgnoreError(aFrame.GetKeyId(keyid));
+         keyid--;
+@@ -1611,7 +1615,11 @@ Error Mac::ProcessReceiveSecurity(RxFrame &aFrame, const Address &aSrcAddr, Neig
+ 
+         if (aNeighbor->IsStateValid())
+         {
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++            VerifyOrExit(keySequence >= aNeighbor->GetKeySequence(), error = kErrorGeneric);
++#else
+             VerifyOrExit(keySequence >= aNeighbor->GetKeySequence());
++#endif
+ 
+             if (keySequence == aNeighbor->GetKeySequence())
+             {
+@@ -1625,8 +1633,11 @@ Error Mac::ProcessReceiveSecurity(RxFrame &aFrame, const Address &aSrcAddr, Neig
+ 
+                 // If frame counter is one off, then frame is a duplicate.
+                 VerifyOrExit((frameCounter + 1) != neighborFrameCounter, error = kErrorDuplicated);
+-
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++                VerifyOrExit(frameCounter >= neighborFrameCounter, error = kErrorFailed);
++#else
+                 VerifyOrExit(frameCounter >= neighborFrameCounter);
++#endif
+             }
+         }
+ 
+@@ -1681,6 +1692,19 @@ Error Mac::ProcessReceiveSecurity(RxFrame &aFrame, const Address &aSrcAddr, Neig
+     error = kErrorNone;
+ 
+ exit:
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++    if (error != kErrorNone)
++    {
++        if (error == kErrorGeneric)
++        {
++            LogCrit("ProcessReceiveSecurity error:kErrorGeneric, keySequence:%u, GetKeySequence:%u", keySequence, aNeighbor->GetKeySequence());
++        }
++        else
++        {
++            LogCrit("ProcessReceiveSecurity error:%d", error);
++        }
++    }
++#endif
+     return error;
+ }
+ 
+diff --git a/src/core/mac/mac_frame.cpp b/src/core/mac/mac_frame.cpp
+index fc55143..0da25b0 100644
+--- a/src/core/mac/mac_frame.cpp
++++ b/src/core/mac/mac_frame.cpp
+@@ -1,5 +1,5 @@
+ /*****************************************************************************
+- * Copyright (c) 2024, Broadcom Inc.                                         *
++ * Copyright (c) 2024 - 2025, Broadcom Inc.                                  *
+  *                                                                           *
+  * All Rights Reserved.                                                      *
+  *                                                                           *
+@@ -477,7 +477,14 @@ extern "C" bool platformIsDiagEnabled();
+ 
+ uint8_t Frame::GetSequence(void) const
+ {
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++    if (platformIsDiagEnabled() == false)
++    {
++        OT_ASSERT(IsSequencePresent());
++    }
++#else
+     OT_ASSERT(IsSequencePresent());
++#endif
+ 
+     return GetPsdu()[GetFcfSize(GetFrameControlField())];
+ }
+diff --git a/src/lib/spinel/radio_spinel.cpp b/src/lib/spinel/radio_spinel.cpp
+index 1adb87c..26b47e3 100644
+--- a/src/lib/spinel/radio_spinel.cpp
++++ b/src/lib/spinel/radio_spinel.cpp
+@@ -1,5 +1,5 @@
+ /*****************************************************************************
+-* Copyright (c) 2023 - 2025, Broadcom Inc. The term "Broadcom Inc." refers   *
++* Copyright (c) 2023 - 2024, Broadcom Inc. The term "Broadcom Inc." refers   *
+ * solely to the Broadcom Inc. corporate affiliate that distributes the       *
+ * Licensed Product.                                                          *
+ *

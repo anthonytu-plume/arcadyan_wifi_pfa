@@ -1,0 +1,27 @@
+OBJS := ethsw_hal.o \
+        ethsw_thread.o
+
+CFLAGS += -Werror -Wfatal-errors -D_PLATFORM_BCM_BROADBAND_
+
+
+all: $(LIB)
+
+
+$(LIB): $(OBJS)
+	$(CC) -shared $(BCM_LD_FLAGS) -Wl,--whole-archive,-soname,$(notdir $@) -o $@ $(OBJS) \
+		-Wl,--no-whole-archive -L$(LIB_INSTALL_DIR) -L$(BCM_FSBUILD_DIR)/public/lib -lethswctl -lbcm_util -lsys_util -lbridgeutil -lgen_util
+
+
+clean:
+	rm -f *.o *.d $(LIB)
+	rm -f $(LIB_INSTALL_DIR)/$(LIB)
+
+binaryonly_prepare:
+	-cp $(LIB) $(mdir)/$(SAVED)
+	-$(MAKE) -f $(name) clean
+	rm -f $(mdir)/*.c $(mdir)/*.h $(mdir)/Makefile.fullsrc
+
+
+# Generate and use dependencies.
+CFLAGS += -MD
+-include $(OBJS:%.o=%.d)

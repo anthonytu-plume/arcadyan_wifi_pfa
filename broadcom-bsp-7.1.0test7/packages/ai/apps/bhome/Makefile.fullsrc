@@ -1,0 +1,18 @@
+all install:
+ifneq ($(realpath $(RELEASE_FILE)),)
+ifeq ($(wildcard $(BUILD_BHOME_DIR)),)
+	mkdir -p $(BUILD_BHOME_DIR)
+	tar -xzf $(RELEASE_FILE) -C $(BUILD_BHOME_DIR)
+	patch -p0 -b -N -s -d$(BUILD_BHOME_DIR) < bhome.patch
+endif
+	$(MAKE) -C $(BUILD_BHOME_DIR) install
+else
+	@echo "skipping BHome ($(RELEASE_FILE) does not exist)"
+	@# TODO: $(MAKE) -f make.remote <target>
+endif
+
+save_binaries:
+
+delete_source:
+	rm -f Makefile.fullsrc make.remote
+	rm -rf $(BUILD_BHOME_DIR)

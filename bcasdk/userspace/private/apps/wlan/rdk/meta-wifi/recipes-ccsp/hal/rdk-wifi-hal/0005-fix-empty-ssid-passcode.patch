@@ -1,0 +1,28 @@
+diff --git a/platform/broadcom/platform.c b/platform/broadcom/platform.c
+index 679eec4..e005972 100644
+--- a/platform/broadcom/platform.c
++++ b/platform/broadcom/platform.c
+@@ -1384,7 +1384,10 @@ int platform_get_keypassphrase_default(char *password, int vap_index)
+ #endif
+             }
+             pclose(fp);
+-            return 0;
++            if (password[0] == '\0')
++                return nvram_get_default_password(password, vap_index);
++            else
++                return 0;
+         }
+     } else if(is_wifi_hal_vap_xhs(vap_index)) {
+ #if defined(TCXB7_PORT) || defined(TCXB8_PORT) || defined(XB10_PORT) || defined(SCXER10_PORT)
+@@ -1448,7 +1451,10 @@ int platform_get_ssid_default(char *ssid, int vap_index){
+ #endif
+             }
+             pclose(fp);
+-            return 0;
++	         if (ssid[0] == '\0')
++        	     return nvram_get_current_ssid(ssid, vap_index);
++	         else
++		        return 0;
+         }
+     } else if(is_wifi_hal_vap_xhs(vap_index)) {
+ #if defined(TCXB7_PORT) || defined(TCXB8_PORT) || defined(XB10_PORT) || defined(SCXER10_PORT)

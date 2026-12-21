@@ -1,0 +1,53 @@
+diff -rupN libpcap/configure.orig libpcap/configure
+--- libpcap/configure.orig	2023-04-08 00:15:01.000000000 +0800
++++ libpcap/configure	2024-05-29 14:44:27.815088879 +0800
+@@ -572,7 +572,7 @@ LIBOBJS=
+ cross_compiling=no
+ subdirs=
+ MFLAGS=
+-MAKEFLAGS=
++#MAKEFLAGS=
+ 
+ # Identity of this package.
+ PACKAGE_NAME='pcap'
+@@ -13785,7 +13785,7 @@ if test "$prefix" != "/usr"; then
+ 		# "native" linker is the GNU linker or accepts
+ 		# compatible command-line arguments.
+ 		#
+-		RPATH="-Wl,-rpath,\${libdir}"
++		# RPATH="-Wl,-rpath,\${libdir}"
+ 		;;
+ 
+ 	solaris*)
+diff -rupN libpcap/Makefile.in.orig libpcap/Makefile.in
+--- libpcap/Makefile.in.orig	2024-05-29 14:49:40.304065919 +0800
++++ libpcap/Makefile.in	2024-05-29 14:50:31.290062173 +0800
+@@ -518,7 +518,7 @@ scanner.h: scanner.c
+ ## Recover from the removal of $@
+ 	@if test -f $@; then :; else \
+ 		rm -f scanner.c; \
+-		$(MAKE) $(MAKEFLAGS) scanner.c; \
++		$(MAKE) scanner.c; \
+ 	fi
+ 
+ scanner.o: scanner.c grammar.h
+@@ -549,7 +549,7 @@ grammar.h: grammar.c
+ ## Recover from the removal of $@
+ 	@if test -f $@; then :; else \
+ 		rm -f grammar.c; \
+-		$(MAKE) $(MAKEFLAGS) grammar.c; \
++		$(MAKE) grammar.c; \
+ 	fi
+ 
+ grammar.o: grammar.c scanner.h
+diff -rupN libpcap/nametoaddr.c.orig libpcap/nametoaddr.c
+--- libpcap/nametoaddr.c.orig	2025-01-01 00:00:00.000000000 +0000
++++ libpcap/nametoaddr.c	2025-01-01 00:00:01.000000000 +0000
+@@ -898,7 +898,7 @@ pcapint_atomac48_x_xx_6_times(const char
+ 		BYTE5_X,
+ 		BYTE5_XX,
+ 	} fsm_state = START;
+-	uint8_t buf[6];
++	uint8_t buf[6] = {0};
+ 	const char *seplist = ":.-";
+ 	char sep;

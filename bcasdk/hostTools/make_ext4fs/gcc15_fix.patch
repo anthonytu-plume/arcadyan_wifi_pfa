@@ -1,0 +1,102 @@
+--- a/extras/ext4_utils/allocate.h
++++ b/extras/ext4_utils/allocate.h
+@@ -45,7 +45,7 @@
+ u16 get_directories(int bg);
+ u16 get_bg_flags(int bg);
+ void init_unused_inode_tables(void);
+-u32 allocate_inode();
++u32 allocate_inode(void);
+ void free_alloc(struct block_allocation *alloc);
+ int reserve_oob_blocks(struct block_allocation *alloc, int blocks);
+ int advance_blocks(struct block_allocation *alloc, int blocks);
+--- a/extras/ext4_utils/allocate.c
++++ b/extras/ext4_utils/allocate.c
+@@ -751,7 +751,7 @@
+ 
+ /* Returns the first free inode number
+    TODO: Inodes should be allocated in the block group of the data? */
+-u32 allocate_inode()
++u32 allocate_inode(void)
+ {
+ 	unsigned int bg;
+ 	u32 inode;
+--- a/extras/ext4_utils/contents.c
++++ b/extras/ext4_utils/contents.c
+@@ -108,7 +108,7 @@
+ 	len = blocks * info.block_size;
+ 
+ 	if (dir_inode_num) {
+-		inode_num = allocate_inode(info);
++		inode_num = allocate_inode();
+ 	} else {
+ 		dir_inode_num = EXT4_ROOT_INO;
+ 		inode_num = EXT4_ROOT_INO;
+@@ -176,7 +176,7 @@
+ 	struct ext4_inode *inode;
+ 	u32 inode_num;
+ 
+-	inode_num = allocate_inode(info);
++	inode_num = allocate_inode();
+ 	if (inode_num == EXT4_ALLOCATE_FAILED) {
+ 		error("failed to allocate inode\n");
+ 		return EXT4_ALLOCATE_FAILED;
+@@ -205,7 +205,7 @@
+ 	u32 inode_num;
+ 	u32 len = strlen(link);
+ 
+-	inode_num = allocate_inode(info);
++	inode_num = allocate_inode();
+ 	if (inode_num == EXT4_ALLOCATE_FAILED) {
+ 		error("failed to allocate inode\n");
+ 		return EXT4_ALLOCATE_FAILED;
+--- a/extras_latest/extras/ext4_utils/allocate.h
++++ b/extras_latest/extras/ext4_utils/allocate.h
+@@ -58,7 +58,7 @@
+ u16 get_directories(int bg);
+ u16 get_bg_flags(int bg);
+ void init_unused_inode_tables(void);
+-u32 allocate_inode();
++u32 allocate_inode(void);
+ void free_alloc(struct block_allocation *alloc);
+ int reserve_oob_blocks(struct block_allocation *alloc, int blocks);
+ int advance_blocks(struct block_allocation *alloc, int blocks);
+--- a/extras_latest/extras/ext4_utils/allocate.c
++++ b/extras_latest/extras/ext4_utils/allocate.c
+@@ -719,7 +719,7 @@
+ 
+ /* Returns the first free inode number
+    TODO: Inodes should be allocated in the block group of the data? */
+-u32 allocate_inode()
++u32 allocate_inode(void)
+ {
+ 	unsigned int bg;
+ 	u32 inode;
+--- a/extras_latest/extras/ext4_utils/contents.c
++++ b/extras_latest/extras/ext4_utils/contents.c
+@@ -112,7 +112,7 @@
+ 	len = blocks * info.block_size;
+ 
+ 	if (dir_inode_num) {
+-		inode_num = allocate_inode(info);
++		inode_num = allocate_inode();
+ 	} else {
+ 		dir_inode_num = EXT4_ROOT_INO;
+ 		inode_num = EXT4_ROOT_INO;
+@@ -180,7 +180,7 @@
+ 	struct ext4_inode *inode;
+ 	u32 inode_num;
+ 
+-	inode_num = allocate_inode(info);
++	inode_num = allocate_inode();
+ 	if (inode_num == EXT4_ALLOCATE_FAILED) {
+ 		error("failed to allocate inode\n");
+ 		return EXT4_ALLOCATE_FAILED;
+@@ -215,7 +215,7 @@
+ 	u32 inode_num;
+ 	u32 len = strlen(link);
+ 
+-	inode_num = allocate_inode(info);
++	inode_num = allocate_inode();
+ 	if (inode_num == EXT4_ALLOCATE_FAILED) {
+ 		error("failed to allocate inode\n");
+ 		return EXT4_ALLOCATE_FAILED;

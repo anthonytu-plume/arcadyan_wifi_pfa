@@ -1,0 +1,22 @@
+--- git.orig/source-arm/TR-181/board_sbapi/cosa_x_cisco_com_devicecontrol_apis.c
++++ git/source-arm/TR-181/board_sbapi/cosa_x_cisco_com_devicecontrol_apis.c
+@@ -4768,7 +4768,18 @@ CosaDmlLanMngm_SetConf(ULONG ins, PCOSA_
+             return ANSC_STATUS_SUCCESS;
+         }
+         
+-        
++#if defined(_PLATFORM_BCM_BROADBAND_)
++        if(bridge_info.mode == BRIDGE_MODE_OFF)
++        {
++            commonSyseventSet("bridge-stop", "");
++            commonSyseventSet("lan-start", "");
++        }
++        else
++        {
++            commonSyseventSet("lan-stop", "");
++            commonSyseventSet("bridge-start", "");
++        }
++#endif
+         
+         //Bridge mode has changed, so we need to report the change and toggle wifi accordingly
+         //TODO: move this to a thread

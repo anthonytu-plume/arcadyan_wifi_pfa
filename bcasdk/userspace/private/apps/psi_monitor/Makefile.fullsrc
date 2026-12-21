@@ -1,0 +1,26 @@
+MONITOR_OBJS := main.o psi_config.o psi_ipc.o psi_actions.o psi_monitor.o
+CTL_OBJS     := psi_ctl.o psi_config.o psi_actions.o
+
+LIBS := -lpthread
+
+CFLAGS += -Werror -Wfatal-errors -Wdeclaration-after-statement
+CFLAGS += $(SSP_TYP_COMPILER_OPTS)
+LIBS   += $(SSP_TYP_LIBS)
+
+$(EXE): $(MONITOR_OBJS)
+	$(CC) $(BCM_LD_FLAGS) -o $@ $(MONITOR_OBJS) $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH) $(LIBS)
+
+ifneq ($(filter y 1,$(BUILD_PSI_CTL)),)
+$(CTL_EXE): $(CTL_OBJS)
+	$(CC) $(BCM_LD_FLAGS) -o $@ $(CTL_OBJS) $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH) $(LIBS)
+endif
+
+save_binaries:
+	-cp $(EXE) $(mdir)/$(SAVED)
+	-$(MAKE) -f $(name) clean
+
+delete_source:
+	rm -f *.c *.h Makefile.fullsrc
+
+CFLAGS += -MD
+-include $(MONITOR_OBJS:.o=.d) $(if $(filter y 1,$(BUILD_PSI_CTL)),$(CTL_OBJS:.o=.d))

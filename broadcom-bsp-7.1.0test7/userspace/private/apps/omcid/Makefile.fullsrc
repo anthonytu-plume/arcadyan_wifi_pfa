@@ -1,0 +1,34 @@
+OBJS := omcid.o omcid_msg.o omci_api.o omcid_capture.o \
+       omcid_swdl.o omcid_pm.o omcid_pm_timer.o omcid_helper.o \
+       omcid_mibhelper.o omcid_mehelper.o omcid_msghelper.o \
+       omcid_cms.o omcid_ipc.o omcipm_ipc.o omcid_debug.o \
+       omcid_persist.o
+
+LIBS := -lomci_core -lomci_pm -lomci_pal -lomciutil -lomcipm_drv \
+        -lpthread -ljson-c \
+        $(MDM_CORE_LIBS) $(BCM_FLASH_LIBS) $(CMS_COMMON_LIBS) $(CMS_LIBS) $(COMPONENT_LIBS)
+LIBS += -lomci_sal
+LIBS += $(BCM_CTL_LIBS)
+
+CFLAGS += -Werror -Wfatal-errors -Wno-cast-function-type
+
+# Turn on flags for backtrace_symbols()
+#CFLAGS += -fasynchronous-unwind-tables -rdynamic
+
+# Turn on flags for backtrace_symbols()
+#BCM_LD_FLAGS += -rdynamic
+
+$(EXE): $(OBJS)
+	$(CC) $(BCM_LD_FLAGS) -o $@ $(OBJS) \
+        $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH) $(LIBS)
+
+
+binaryonly_prepare:
+	-cp $(EXE) $(mdir)/$(SAVED)
+	-$(MAKE) -f $(name) clean
+	rm -f $(mdir)/*.c $(mdir)/*.h $(mdir)/Makefile.fullsrc
+
+
+# Generate and use dependencies.
+CFLAGS += -MD
+-include $(OBJS:.o=.d)

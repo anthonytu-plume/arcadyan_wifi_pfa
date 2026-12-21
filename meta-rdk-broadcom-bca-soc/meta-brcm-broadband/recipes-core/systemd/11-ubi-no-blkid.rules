@@ -1,0 +1,19 @@
+# Suppress blkid probing on UBI volumes (60-persistent-storage.rules line 7).
+#
+# Problem: blkid opens /dev/ubi0_N to probe filesystem metadata. This holds
+# a kernel reference on the UBI volume. When broadcom-mountdata.service then
+# calls mount(2) on the same volume, the kernel returns EBUSY, causing the
+# service to fail with "ubi:data already mounted or mount point busy" even
+# though /data is not yet mounted.
+#
+# Under mdev this never happened because mdev.conf had "ubi.* 0:0 666 !"
+# which suppressed all mdev actions on UBI devices entirely.
+#
+# Fix: set UDEV_DISABLE_PERSISTENT_STORAGE_RULES_FLAG=1 for all UBI volumes.
+# This is the standard escape hatch defined in 60-persistent-storage.rules
+# line 7. It skips the entire blkid probe while leaving TAG+="systemd" intact
+# (set by 10-ubi-device-systemd.rules) so systemd still tracks device presence.
+#
+# Numbering: this file is 11-* so it runs after 10-ubi-device-systemd.rules
+# (which sets TAG+="systemd") but before 60-persistent-storage.rules (blkid).
+KERNEL=="ubi[0-9]*_[0-9]*", SUBSYSTEM=="ubi", ENV{UDEV_DISABLE_PERSISTENT_STORAGE_RULES_FLAG}="1"

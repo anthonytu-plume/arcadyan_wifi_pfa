@@ -1,0 +1,2 @@
+#define PSCI_SECONDARY_ENTRY 0xbb14e8
+#define PSCI_CPU_RESUME 0xbb1038

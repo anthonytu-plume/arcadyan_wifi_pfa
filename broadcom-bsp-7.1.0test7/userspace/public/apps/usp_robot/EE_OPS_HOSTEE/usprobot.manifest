@@ -1,0 +1,134 @@
+{
+  "app-name": "usp_robot",
+  "vendor": "Broadcom Ltd.",
+  "version": "1.1",
+  "description": "USP Service Demo Robot",
+  "runLevel": 0,
+  "autoStart": true,
+  "autoStartOrder": 0,
+  "usp-service":
+  {
+    "endpointID": "proto::usp_robot",
+    "uspDmRegisterPath": "Device.X_BROADCOM_COM_USP_ROBOT.",
+    "uspServiceAssignedRoleName": "USPService_UnprivilegedRole",
+  },  
+  "process":
+  {
+    "apparmorProfile": "disallow-curl",
+    "args": [
+      "usprobot -s /etc/service_cli -f /etc/data/service.db",
+    ],
+    "env": [
+      "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+      "LD_LIBRARY_PATH=/lib:/lib64:/lib/services:/lib/ops/plugins",
+    ]
+  },
+  "linux":
+  {
+    "resources":
+    {
+      "cpu": {
+          "quota":15,
+          "period":100,
+      },
+      "memory": {
+          "limit":4000000,
+      },
+      "flash-size": "2MB",
+      "network-setup": {"mode":"Primary"},
+      "devices": [
+        {
+          "allow": false
+        },
+        {
+          "allow": true,
+          "major": 5,
+          "minor": 0,
+          "type":"c",
+          "access":"mrw"
+        },
+        {
+          "allow": true,
+          "major": 248,
+          "minor": 0,
+          "type":"c",
+          "access":"mr"
+        },
+        {
+          "allow": true,
+          "major": 7,
+          "minor": 0,
+          "type":"b",
+          "access":"mrw"
+        },
+        {
+          "allow": true,
+          "major": 5,
+          "minor": 1,
+          "type":"c",
+          "access":"mrw"
+        }
+      ],
+      "blockIO": {
+        "blkioThrottleReadBpsDevice": [
+            {
+                "major": 7,
+                "minor": 0,
+                "rate": 1000000
+            }
+        ],
+        "blkioThrottleWriteBpsDevice": [
+            {
+                "major": 7,
+                "minor": 0,
+                "rate": 500000
+            }
+        ],
+      }
+    },
+    "devices": [
+      {
+        "path": "/dev/tty",
+        "type": "c",
+        "major": 5,
+        "minor": 0
+      },
+      {
+        "path": "/dev/opticaldetect",
+        "type": "c",
+        "major": 248,
+        "minor": 0
+      },
+      {
+        "path": "/dev/blockioTest",
+        "type": "b",
+        "major": 7,
+        "minor": 0
+      },
+      {
+        "path": "/dev/console",
+        "type": "c",
+        "major": 5,
+        "minor": 1
+      }
+    ]
+  },
+  "mounts": [
+    {
+       "destination": "/var/run/usp",
+       "source": "/var/run/usp",
+       "type": "none",
+       "options": ["rw", "bind", "create=dir"]
+    }
+  ],
+  "seccomp":
+  {
+    "defaultAction": "SCMP_ACT_ALLOW",
+    "syscalls": [
+      {
+        "names": ["uname"],
+        "action": "SCMP_ACT_ERRNO"
+      }
+    ]
+  }  
+}

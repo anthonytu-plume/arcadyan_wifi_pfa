@@ -1,0 +1,96 @@
+#
+# In most cases, you only need to modify this first section.
+#
+default: all install
+
+
+CURR_DIR := $(shell pwd)
+BUILD_DIR:=$(subst /userspace, /userspace,$(CURR_DIR))
+BUILD_DIR:=$(subst $(eval) ,,$(wordlist 2,$(words $(BUILD_DIR)),x $(BUILD_DIR)))
+
+include $(BUILD_DIR)/make.common
+
+
+EXE  = ctdiag chipspec
+
+OBJS = main.o system.o common.o pon.o
+
+SOURCE_DIR = ctdiag shell
+
+BUILD_TIMESTAMP := $(shell date +%Y.%m.%d)
+
+# Set VPATH so we can compile in a seperate dir than source.
+name := $(firstword $(MAKEFILE_LIST))
+mdir := $(realpath $(dir $(name)))
+VPATH := $(addprefix $(mdir)/, $(SOURCE_DIR))
+
+
+all dynamic: $(EXE)
+
+install: all
+	mkdir -p $(INSTALL_DIR)/bin
+	install -m 755 $(EXE) $(INSTALL_DIR)/bin
+	mkdir -p $(INSTALL_DIR)/etc/init.d
+	install -m 755 $(mdir)/ctdiag/scripts/ctdiagd.sh $(INSTALL_DIR)/etc/init.d
+	
+clean: generic_clean
+	rm -f $(INSTALL_DIR)/bin/$(EXE)
+	rm -f $(INSTALL_DIR)/etc/init.d/ctdiagd.sh
+	-rm -f *.o
+	-rm -f $(EXE)
+
+ALLOWED_INCLUDE_PATHS := -I.\
+                         -I$(BCM_FSBUILD_DIR)/public/include \
+                         -I$(BCM_FSBUILD_DIR)/private/include \
+                         -I$(BCM_FSBUILD_DIR)/bcmdrivers/include \
+                         -I$(BUILD_DIR)/userspace/public/include
+
+
+# Private apps and libs are allowed to link with libraries from the
+# private and public directories.
+#
+# WARNING: Do not modify this section unless you understand the
+# license implications of what you are doing.
+#
+ALLOWED_LIB_DIRS := /lib:/private/lib:/public/lib
+
+
+# treat all warnings as errors
+CUSTOM_CFLAGS += -Wno-error=unused-function -Wno-error=unused-but-set-variable -Werror -Wfatal-errors
+
+%.o: %.c
+	$(CC) -c $(CFLAGS) -o $@ $<
+
+#
+# Implicit rule will make the .c into a .o
+# Implicit rule is $(CC) -c $(CPPFLAGS) $(CFLAGS)
+# See Section 10.2 of Gnu Make manual
+# 
+
+LIBS = -lm -lcjson -lbcm_util -lsys_util -lfdt -leponctl -lgponctl -lcms_util -lgen_util
+
+.FORCE:
+
+build_version.h: .FORCE
+	@echo \#define BUILD_CHIP \"BCM$(BRCM_CHIP)\" > build_version.h
+	@echo \#define BUILD_TIMESTAMP \"$(BUILD_TIMESTAMP)\" >> build_version.h
+
+ctdiag: $(OBJS)
+	$(CC) -o $@ $^ -s -Os -fomit-frame-pointer $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH) -L$(LIBDIR) -L$(EXTRALIBDIR) $(LIBS)
+
+chipspec: chipspec.o
+	$(CC) -o $@ $^ -s -Os -fomit-frame-pointer
+
+chipspec.o: build_version.h
+
+#
+# Include the rule for making dependency files.
+# The '-' in front of the second include suppresses
+# error messages when make cannot find the .d files.
+# It will just regenerate them.
+# See Section 4.14 of Gnu Make.
+#
+
+include $(BUILD_DIR)/make.deprules
+
+-include $(OBJS:.o=.d)

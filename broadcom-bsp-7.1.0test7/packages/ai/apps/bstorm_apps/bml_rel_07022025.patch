@@ -1,0 +1,104 @@
+diff -r 9a4d652a6afa src/bml/apps/ids/ids2.config
+--- a/src/bml/apps/ids/ids2.config	Mon Feb 10 11:13:33 2025 +0800
++++ b/src/bml/apps/ids/ids2.config	Mon Feb 10 13:50:49 2025 +0800
+@@ -51,15 +51,15 @@
+     ],
+     "global":
+     {
+-        "basIpcUrl": "tcp://172.31.255.40:47709",
++        "basIpcUrl": "",
+         "bmlIpcUrl": "tcp://127.0.0.1:9494",
+         "remoteBstmUrl": ""
+     },
+     "flowpace":
+     {
+         "CaptureType": 1,
+-        "PacketProcessorType": 0,
+-        "CaptureInterfaceOrFileName": "cm0",
++        "PacketProcessorType": 1,
++        "CaptureInterfaceOrFileName": "eth0.1",
+         "InterfaceType": "WAN",
+         "BridgeMode": 0,
+         "FlowAccelerationEnable": 1,
+diff -r 9a4d652a6afa src/bml/apps/libs/flowpace_agent/src/flowpace_app.cc
+--- a/src/bml/apps/libs/flowpace_agent/src/flowpace_app.cc	Mon Feb 10 11:13:33 2025 +0800
++++ b/src/bml/apps/libs/flowpace_agent/src/flowpace_app.cc	Mon Feb 10 13:50:49 2025 +0800
+@@ -48,7 +48,8 @@
+ {
+     memset(pOptions, 0, sizeof(*pOptions));
+     BAS_Client_GetDefaultOptions(pOptions);
+-    strlcpy(pOptions->ipcUrl, ipcUrl, MAX_NAME);
++    if (strlen(ipcUrl))
++        strlcpy(pOptions->ipcUrl, ipcUrl, MAX_NAME);
+     return BAS_Client_Create(pOptions);
+ }
+
+diff -r 9a4d652a6afa Makefile
+--- a/Makefile  Wed Jan 22 17:42:18 2025 +0800
++++ b/Makefile  Wed Jan 22 17:42:43 2025 +0800
+@@ -13,7 +13,7 @@
+ BML_BIN_DIR := $(BML_SRC_DIR)/bin.out
+ BML_BLD_DIR := $(BML_SRC_DIR)/bml/_obj
+
+-BML_PLATFORMS_PON := 68880
++BML_PLATFORMS_PON := 68880 68375
+ BML_PLATFORMS_CM := 33940 3392 33941
+ BML_PLATFORMS_AMP := 3171
+ BML_PLATFORMS_RMD := 31621
+--- a/src/bml/apps/libs/flowpace/src/score_processor.c        2025-09-23 13:27:40.315707916 +0800
++++ b/src/bml/apps/libs/flowpace/src/score_processor.c    2025-09-23 13:25:02.878622956 +0800
+@@ -214,7 +214,20 @@
+     dst_is_lan = ip_is_lan(&packet_info->dst_ip.address.ipv4);
+ 
+     if (!(src_is_lan ^ dst_is_lan)) {
+-        return;
++        if (handle->ip_addr.s_addr) {
++            /* ignore lan2lan or not from/to lan packet in IP mode */
++            return;
++        } else {
++            if (packet_info->src_ip.address.ipv4.s_addr > packet_info->dst_ip.address.ipv4.s_addr) {
++                src_is_lan = 1;
++                dst_is_lan = 0;
++            } else if (packet_info->src_ip.address.ipv4.s_addr < packet_info->dst_ip.address.ipv4.s_addr) {
++                src_is_lan = 0;
++                dst_is_lan = 1;
++            } else {
++                return;
++            }
++        }
+     }
+ 
+     if (src_is_lan) {
+@@ -243,7 +256,7 @@
+     
+     get_lan_ip();
+     printf("score capture packets from interface [%s]\n", flowpace_handle->config.capture_name);
+-    score_hw_init(flowpace_handle->config.capture_name);
++    score_hw_init(flowpace_handle->config.capture_name, &score_process_packet);
+     return 0;
+ }
+ 
+@@ -259,10 +272,10 @@
+ {
+     struct score_handle *score_handle = (struct score_handle *)context;
+     
+-    score_logleve_set(BAS_Log_GetLevel());
++    score_loglevel_set(BAS_Log_GetLevel());
+ 
+     score_handle->running = true;
+-    int ret = score_loop(&score_process_packet);
++    int ret = score_loop();
+     if (ret == -1) {
+         BAS_LOG_ERROR(("Error while start to process score packet\n"));
+     }
+--- a/src/bml/apps/wifi_sensing/wifi_sensing.config   2025-09-23 13:27:40.319708071 +0800
++++ b/src/bml/apps/wifi_sensing/wifi_sensing.config       2025-09-23 13:25:02.880623033 +0800
+@@ -5,7 +5,7 @@
+             "base":
+             {
+                 "name": "wifi_sensing",
+-                "fpath": "./models/wifi_sensing.tflite",
++                "fpath": "./models/wifi_sensing_v1.tflite",
+                 "modelType": "Generic",
+                 "inputSize": 225,
+                 "outputSize": 225,

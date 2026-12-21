@@ -1,0 +1,128 @@
+# In most cases, you only need to modify this first section.
+#
+EXE = ssk
+OBJS = ssk.o \
+       ssk2_linkstatus.o \
+       linkstatus_lan.o \
+       linkstatus_wan.o lanhosts.o \
+       ssk_voice.o ssk2_voice.o \
+       connstatus.o ssk_storageservice.o \
+       ssk2_usb.o \
+       ssk2_connstatus.o ssk2_connstatus6.o \
+       ssk_periodic.o ssk2_periodic.o \
+       ssk_time.o ssk2_time.o lanhosts2.o ssk2_ppp.o \
+       ssk_sampleset.o ssk2_sampleset.o ssk2_wifi.o \
+       dnssd2.o
+
+all dynamic install: conditional_build
+
+
+ifeq ($(BCM_MODULAR_BUILD),)
+# Old way: infer location of make.common based on pwd.
+CURR_DIR := $(shell pwd)
+BUILD_DIR:=$(subst /userspace, /userspace,$(CURR_DIR))
+BUILD_DIR:=$(subst $(eval) ,,$(wordlist 2,$(words $(BUILD_DIR)),x $(BUILD_DIR)))
+include $(BUILD_DIR)/make.common
+else
+# New Modular Build way: EXT_BUILD_DIR must be set.
+# Also point BUILD_DIR to EXT_BUILD_DIR
+BUILD_DIR := $(EXT_BUILD_DIR)
+include $(EXT_BUILD_DIR)/make.common
+endif
+
+
+ifneq ($(strip $(BRCM_VOICE_SUPPORT)),)
+include $(BUILD_DIR)/make.voice
+endif
+
+ifneq ($(strip $(BUILD_BRCM_CMS)),)
+MDM_CORE_LIBS := $(CMS_CORE_LIBS)
+endif
+ifneq ($(strip $(BUILD_BDK_SYSTEM_MANAGEMENT)),)
+# In BDK builds, ssk is the app that initializes the sysmgmt Distributed MDM,
+# so it must link against the correct mdm cbk lib: mdm_cbk_sysmgmt.
+MDM_CORE_LIBS := $(patsubst -lmdm_cbk_%,,$(CMS_CORE_LIBS))
+MDM_CORE_LIBS := $(patsubst -lbcm_%_hal,,$(MDM_CORE_LIBS))
+MDM_CORE_LIBS += -lmdm_cbk_sysmgmt
+endif
+
+ifneq ($(strip $(BRCM_DRIVER_WIRELESS)),)
+MDM_CORE_LIBS += -lmdm_cbk_wifi
+endif
+
+LIBS = -lssk_util -lcms_dal -lcms_msg $(MDM_CORE_LIBS) $(CMS_COMMON_LIBS)
+
+# treat all warnings as errors
+CFLAGS += -Werror -Wfatal-errors
+# for dealing with 64 bit int/pointer field in CmsMsgHeader
+CFLAGS += -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast
+
+CFLAGS += $(SSP_TYP_COMPILER_OPTS)
+LIBS += $(SSP_TYP_LIBS)
+
+ifeq ($(strip $(BRCM_MULTIPLE_TR69C_SUPPORT)),2)
+OBJS += ssk2_rut_ene.o
+endif
+
+#
+# Private apps and libs are allowed to include header files from the
+# private and public directories.
+#
+# WARNING: Do not modify this section unless you understand the
+# license implications of what you are doing.
+#
+ALLOWED_INCLUDE_PATHS := -I. \
+                         -I$(BCM_FSBUILD_DIR)/include \
+                         -I$(BCM_FSBUILD_DIR)/public/include \
+                         -I$(BCM_FSBUILD_DIR)/private/include \
+                         -I$(BCM_FSBUILD_DIR)/private/include/cms_core \
+                         -I$(BUILD_DIR)/userspace/private/apps/ieee1905 \
+                         -I$(BCM_FSBUILD_DIR)/shared/opensource/include/$(BRCM_BOARD) \
+                         -I$(BCM_FSBUILD_DIR)/bcmdrivers/include
+
+#
+# Private apps and libs are allowed to link with libraries from the
+# private and public directories.
+#
+# WARNING: Do not modify this section unless you understand the
+# license implications of what you are doing.
+#
+ALLOWED_LIB_DIRS := /lib:/private/lib:/public/lib
+
+
+
+ifneq ($(strip $(BUILD_BRCM_CMS)),)
+COND_BUILD_SSK := 1
+endif
+ifneq ($(strip $(BUILD_BDK_SYSTEM_MANAGEMENT)),)
+COND_BUILD_SSK := 1
+endif
+
+ifeq ($(strip $(COND_BUILD_SSK)),1)
+
+conditional_build: $(EXE) generic_exe_install
+
+$(EXE): $(OBJS) generic_oaldir
+	$(CC) $(BCM_LD_FLAGS) -o $@ $(OBJS) $(OALDIR)/oal.a $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH) $(LIBS)
+
+else
+
+conditional_build:
+	@echo "Skipping $(EXE) (not configured)"
+
+endif
+
+
+clean: generic_oalclean generic_clean
+	rm -f $(EXT_DEVICEFS_DIR)/bin/$(EXE)
+
+binaryonly_dist_clean: clean generic_binaryonly_dist_clean
+	rm -f Makefile.fullsrc
+
+
+
+# Generate and use dependencies.
+CFLAGS += -MD
+-include $(OBJS:%.o=%.d)
+
+

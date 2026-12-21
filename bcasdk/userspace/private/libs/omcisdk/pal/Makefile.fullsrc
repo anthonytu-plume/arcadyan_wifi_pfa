@@ -1,0 +1,88 @@
+#
+# In most cases, you only need to modify this first section.
+#
+LIB = libomci_pal.so
+
+OBJS = omcipal_sys.o omcipal_tm.o omcipal_eth.o omcipal_l2data.o \
+       omcipal_eqpt.o omcipal_gpon.o omcipal_if.o omcipal_ifutil.o \
+       omcipal_flow.o omcipal_flowutil.o \
+       omcipal_gemidx.o omcipal_conf.o omcipal_perf.o
+
+all install: generic_private_lib_install
+
+clean: generic_clean
+	rm -f $(INSTALL_DIR)/lib/private/$(LIB)
+
+binaryonly_dist_cleanx:
+	if [ -a $(LIB) ]; then cp $(LIB) $(LIB)_$(PROFILE).save; fi;
+	rm -f $(INSTALL_DIR)/lib/private/$(LIB)
+	rm -f Makefile.fullsrc
+	rm -f *.o *.d *.d.* core.* *.a output.txt $(LIB)
+	rm -rf *.c *.h linux
+
+
+#
+# Set our CommEngine directory (by splitting the pwd into two words
+# at /userspace and taking the first word only).
+# Then include the common defines under CommEngine.
+# You do not need to modify this part.
+#
+CURR_DIR := $(shell pwd)
+BUILD_DIR:=$(subst /userspace, /userspace,$(CURR_DIR))
+BUILD_DIR:=$(subst $(eval) ,,$(wordlist 2,$(words $(BUILD_DIR)),x $(BUILD_DIR)))
+
+include $(BUILD_DIR)/make.common
+
+OMCISDK_DIR:=$(subst /omcisdk, /omcisdk,$(CURR_DIR))
+OMCISDK_DIR:=$(subst $(eval) ,,$(wordlist 2,$(words $(OMCISDK_DIR)),x $(OMCISDK_DIR)))/omcisdk
+
+include $(OMCISDK_DIR)/make.defs
+
+ifeq ($(strip $(BUILD_OMCI_TC)),y)
+OBJS += omcipal_tcrules.o omcipal_tcuni.o \
+       omcipal_tcutil.o omcipal_tcdp.o omcipal_tcdscp.o \
+       omcipal_tcvdsp.o
+endif
+
+#
+# Private apps and libs are allowed to include header files from the
+# private and public directories
+#
+# WARNING: Do not modify this section unless you understand the
+# license implications of what you are doing.
+#
+ALLOWED_INCLUDE_PATHS := -I. $(INC_USERSPACE_PATH) $(INC_BRCMDRIVER_PATH) \
+                         $(INC_OMCISDK_PUBLIC_PATH) $(INC_OMCISDK_PRIVATE_PATH) \
+                         $(INC_RDPA_PUBLIC_PATH) $(INC_BRCMKERNEL_PATH) \
+                         -I$(KERNEL_LINKS_DIR)
+
+
+# For RDPA integration.
+ALLOWED_INCLUDE_PATHS += -I $(PROJECT_DIR)/target/rdpa_user \
+                         -I $(PROJECT_DIR)/target/bdmf/system \
+                         -I $(PROJECT_DIR)/target/bdmf/system/sim \
+                         -I $(PROJECT_DIR)/target/rdpa_user/include \
+                         -I $(BUILD_DIR)/rdp/drivers/bdmf/framework/ \
+                         -I $(BUILD_DIR)/rdp/firmware/common \
+                         -I $(BUILD_DIR)/rdp/drivers/rdpa_gpl/include
+
+#
+# Implicit rule will make the .c into a .o
+# Implicit rule is $(CC) -c $(CPPFLAGS) $(CFLAGS)
+# See Section 10.2 of Gnu Make manual
+#
+$(LIB): $(OBJS)
+	$(CC) -shared $(BCM_LD_FLAGS) -Wl,--whole-archive,-soname,$@ -o $@ $(OBJS) -Wl,--no-whole-archive
+
+
+#
+# Include the rule for making dependency files.
+# The '-' in front of the second include suppresses
+# error messages when make cannot find the .d files.
+# It will just regenerate them.
+# See Section 4.14 of Gnu Make.
+#
+
+include $(BUILD_DIR)/make.deprules
+
+-include $(OBJS:.o=.d)

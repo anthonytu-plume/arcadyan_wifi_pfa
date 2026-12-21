@@ -1,0 +1,22 @@
+--- ./networking/udhcp/dhcpc.c.orig	2024-08-29 16:46:22.065368359 +0800
++++ ./networking/udhcp/dhcpc.c	2024-08-29 16:47:05.584620191 +0800
+@@ -1018,6 +1018,7 @@
+ {
+ 	int fd;
+ 	struct sockaddr_ll sock;
++	int n;
+ 
+ 	log2("opening raw socket on ifindex %d", ifindex);
+ 
+@@ -1027,6 +1028,11 @@
+ 	 * ETH_P_IP: want to receive only packets with IPv4 eth type
+ 	 */
+ 
++	/* setting a larger socket buffer size to avoid possible DHCP session failure
++	 * due to heavy incoming traffic at the same time */
++	n = 2048 * 1024;
++	setsockopt(fd, SOL_SOCKET, SO_RCVBUFFORCE, (char *)&n, sizeof(n));
++
+ 	memset(&sock, 0, sizeof(sock)); /* let's be deterministic */
+ 	sock.sll_family = AF_PACKET;
+ 	sock.sll_protocol = htons(ETH_P_IP);

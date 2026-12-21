@@ -1,0 +1,115 @@
+abi <abi/4.0>,
+
+# This AppArmor profile ships in COMPLAIN mode: policy violations are logged as audit messages but are not blocked.
+# Before relying on it, run the application through all of its use cases and confirm that no AppArmor audit messages
+# are produced. Only once you are certain the log is clean should you switch the profile to enforce mode, by removing
+# the "complain" flag from the profile declaration.
+# WARNING: if you move to enforce mode without exercising every use case and confirming there are no audit messages, the
+# application may malfunction, because any access not covered by the profile will then be denied.
+
+profile omcid /bin/omcid flags=(attach_disconnected complain) {
+    # Libraries & loader (replaces abstractions/base)
+    /lib/**.so* mr,
+    /lib64/**.so* mr,
+
+    # Capabilities
+    capability dac_override,
+    capability net_admin,
+    capability net_raw,
+    capability setgid,
+    capability setuid,
+    capability sys_admin,
+    capability sys_module,
+
+    # Network (IPC & Hardware Config)
+    network inet dgram,
+    network inet raw,
+    network inet6 dgram,
+    network netlink raw,
+    network packet dgram,
+    network packet raw,
+    network unix dgram,
+    network unix stream,
+
+    # Signals (init sends SIGTERM/SIGKILL on shutdown; reboot child sends SIGTERM)
+    signal (send receive) set=(term kill) peer=unconfined,
+    signal (send receive) set=(term kill) peer=omcid,
+
+    # Execution
+    /bin/bcmbusybox mrix,
+    /bin/brctl mrix,
+    /bin/busybox mrix,
+    /bin/fcctl mrix,
+    /bin/ip mrix,
+    /bin/mcpctl mrix,
+    /bin/nft mrix,
+    /bin/tc mrix,
+    /bin/udhcpd mrix,
+    /etc/get_rootfs_dev.sh mrix,
+
+    # Devices
+    /dev/ r,
+    /dev/bcm_omci rw,
+    /dev/bcm_ploam rw,
+    /dev/bcmnet rw,
+    /dev/brcmboard rw,
+    /dev/bus/ r,
+    /dev/bus/usb/ r,
+    /dev/bus/usb/** r,
+    /dev/console r,
+    /dev/fcache rw,
+    /dev/flash-* rw,
+    /dev/kmsg w,
+    /dev/laser_dev rw,
+    /dev/null rw,
+    /dev/opticaldetect rw,
+    /dev/pts/ r,
+    /dev/rdpa_user rw,
+    /dev/urandom r,
+    /dev/vfbio-lvm0 rw,
+
+    # Files & Directories
+    /data/ r,
+    /data/boot_state_* w,
+    /data/omci/mib_persist.bin rw,
+    /data/omci/mib_persist.bin.tmp rw,
+    /data/omci/mib_persist.bin.bak rw,
+    /data/omci/omci_conf.json rw,
+    /data/omci/rmtdbg_whitelist.txt rw,
+    /data/psi_gpon* rw,
+    /data/reboot_reason r,
+    /data/scratchpad rwk,
+    /etc/cms_entity_info.d/ r,
+    /etc/cms_entity_info.d/eid_*.txt r,
+    /etc/cms_entity_info.d/symbol_table.txt r,
+    /var/fyi/sys/dns r,
+    /var/omci/ w,
+    /var/omci/omci.msg rw,
+    /var/omci/omcivpd.log rw,
+    /var/smc*.tmp rw,
+    /var/tmp/omci* rw,
+    /var/tmp/reboot_reason rw,
+    /var/tmp/smd_shutdown_in_progress rw,
+
+    # Procfs & Sysfs
+    /proc/*/net/dev_extstats r,
+    /proc/*/net/psched r,
+    /proc/*/net/snmp r,
+    /proc/*/stat r,
+    /proc/*/statm r,
+    /proc/bootstate/old_reset_reason r,
+    /proc/bootstate/reset_reason rw,
+    /proc/bootstate/reset_status r,
+    /proc/environment/boardid r,
+    /proc/environment/ethaddr r,
+    /proc/nvram/COMMITTED rw,
+    /proc/nvram/SEQ rw,
+    /proc/nvram/VALID rw,
+    /sys/devices/virtual/net/*/bridge/* w,
+    /sys/kernel/tc_egress/init w,
+    /sys/kernel/tc_egress/queue_config/size w,
+    /sys/kernel/tc_egress/queue_config/get_size rw,
+    # VEIP statistics - interface name must match OMCI_VEIP_IF_NAME (omcisdk/cmninc/omcicust_defs.h)
+    /sys/devices/virtual/net/veip0/statistics/ r,
+    /sys/devices/virtual/net/veip0/statistics/* r,
+}

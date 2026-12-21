@@ -1,0 +1,163 @@
+# Broadcom 802.11abg Networking Device Driver Configuration file
+#
+# Copyright (C) 2026, Broadcom. All Rights Reserved.
+#
+# Permission to use, copy, modify, and/or distribute this software for any
+# purpose with or without fee is hereby granted, provided that the above
+# copyright notice and this permission notice appear in all copies.
+#
+# THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+# WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+# MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY
+# SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+# WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION
+# OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
+# CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+#
+#
+# <<Broadcom-WL-IPTag/Open:>>
+
+# default wl driver config file for NIC builds
+#
+# $Id: wl_default 881018 2026-10-22 17:13:30Z $
+
+# wl driver base
+WL=1
+
+# features
+WLLED=1
+WL11BN=1
+WL11BE=1
+WL11AX=1
+WL11AC=1
+WL11AC_160=1
+WLATF=1
+
+# Traffic Allocation Framework (TAF) Feature
+# WLTAF: Main feature flag (default: enabled)
+# WLTAB: TAB Processing, requires WLTAF=1
+# WLTAF_DELEGATE: Delegate support for MLO, requires WLTAB=1 AND WLMLO=1
+#
+# Dependencies enforced by wl.mk:
+#   WLTAB → WLTAF
+#   WLTAF_DELEGATE → WLTAB → WLTAF
+#   WLTAF_DELEGATE → WLMLO (MLO build control flag)
+#
+WLTAF=0
+WLTAF_DELEGATE=0
+WLTAB=0
+WL_VASIP_MU_INFO=1
+WL11H=1
+WL11D=1
+BAND2G=1
+BAND5G=1
+BAND6G=1
+WLRM=1
+WLCNT=1
+WLTINYDUMP=1
+PKTQ_LOG=1
+WLAMSDU=1
+WLAMSDU_SWDEAGG=1
+BCMROMOFFLOAD=0
+WLCOEX=1
+WL_NOPHYIPA=0
+WLHOSTVARS=1
+WLOLPC=1
+WLTXBF=1
+WL_MU_TX=1
+WL_MU_RX=1
+WL_PROT_OBSS=1
+WL_OBSS_DYNBW=1
+WL_SMAC=1
+CPUDBG_XFER=1
+WL_IAPP=1
+WL_RXTX_UTILIZATION=1
+
+WLPROBRESP_MAC_FILTER=1
+WLAUTHRESP_MAC_FILTER=1
+
+# BCMEXTNVM = 1, is used for Windows internal & external driver debug & BU.
+# It enables NVRAM file read for the external & internal Windows drivers,
+# which otherwise is prohibited. Hence by default set to 0.
+BCMEXTNVM=0
+
+BCMECICOEX=1
+#ifndef LINUX_CRYPTO
+LINUX_CRYPTO=0
+#endif
+
+# For BCM47XX platforms
+ifneq ($(CONFIG_MACH_BRCM_NS),)
+BCMDMASGLISTOSL=1
+endif
+
+SOCI_NCI_BUS=1
+HNDBME=1
+HNDDMA=1
+BULKRXDMA=1
+WL_SCAN_DFS_HOME=1
+WL_CHANSPEC_TXPWR_MAX=1
+AVS=1
+TXSHAPER=1
+TXFDIQ=1
+
+#enable tempsense by default
+BCMDBG_TEMPSENSE=1
+
+# Tx Status Transferred using M2M DMA
+STS_XFER_TXS=1
+# PhyRx Status is transferred as a standalone packet
+STS_XFER_PHYRXS_PKT=1
+# Trigger Rx Processing on PhyRx Status Interrupt
+STS_XFER_PHYRXS_RECV_PROC=1
+# TAB status transferred using M2M DMA
+STS_XFER_MACINFOSTS=1
+
+# Packet Classification for NIC(PCN) Mode
+BCMRX_PCN=1
+
+# hnd_pktpool.c (hnd.ko) works on SKB and with WKB, all packets are allocated
+# from BPM pools so need of this feature
+ifeq ($(strip $(WLWKB)),)
+# Preinit PKTPOOL - Packet Classification for NIC(PCN) Mode
+BCMRX_PCN_PKTPOOL=1
+endif # WLWKB
+
+#BA256 support
+WL_BA256=1
+#BA1024 support
+WL_BA1024=0
+
+WLDEAUTH_INTRANSIT_FILTER=1
+WLPROBRESP_INTRANSIT_FILTER=1
+
+RFEM=1
+MDPD=1
+
+WL_DBW=1
+# other debug
+CHAN_SWITCH_HIST=1
+WL_ALL_PASSIVE=1
+
+AMPDU_RXOOO_PROCESS=1
+
+# enable mac dumps on both internal & external images
+BCMDBG_WLMAC=1
+
+# TX MAC LLCSNAP offload
+LLC_OFFLOAD_NIC=0
+
+# uncomment to enable AXI slave timeout mechanism for (v)NIC builds
+AXI_TIMEOUTS_NIC=19
+NCI_AXI_TIMEOUTS_NIC=21
+# both router and BUPC NIC use beacon delay scan
+WL_SCAN_BEACON_DELAY=1
+
+# WCM Feature
+BCM_WCM=1
+WCMHOSTDRIVER=1
+
+# PHY Fast Channel Switch (FCBS) support, mirrors dongle-side
+# wlconfig_rte_*_ram.mk
+# FAKECHAN=1
+# POWER_LIMITS_PRECALC=1

@@ -1,0 +1,168 @@
+########################################
+# call_msg: ..\\..\\ONU\\Common\\M8__SerDes\\MSG\\General\onu_sgb_gbox_tx_fifo_ptr_wr_rd
+########################################
+###################################################                         
+# ONU SGB Gearbox TX FIFO pointers Write/Read                            
+###################################################                      
+# __ARG0 : pon_type_select =                                             
+#       itut_mode_select                                                 
+#                   0 = XGS                                              
+#                   1 = XGPON                                            
+#                   2 = GPON                                             
+##                                                                       
+#       ieee_mode_select                                                 
+#               10 = EPON 10/10                                           
+#               11 = EPON 10/1                                            
+#               12 = EPON 2/1                                             
+#               13 = EPON 1/1                                             
+################################################                         
+# __ARG1 : load_pointers                                                 
+#      0 = Read only , 1= Load pointers and Read the delta               
+#                                                                        
+# __ARG2 : tx_fifo_offset_val                                            
+#          FIFO pointers delta value                                     
+#################################################                        
+ 
+#Input arguments and variables used in ATM file 
+MOV __ARG0,pon_type_select
+MOV __ARG1,load_pointers
+MOV __ARG2,tx_fifo_offset_val
+#ITUT enum modes defines for atm/msg/vi_script 
+MOV 0,enum_xgs
+MOV 1,enum_xgpon
+MOV 2,enum_gpon
+#IEEE enum modes defines for atm/msg/vi_script 
+MOV 10,enum_epon_10g10g
+MOV 11,enum_epon_10g1g
+MOV 12,enum_epon_2g1g
+MOV 13,enum_epon_1g1g
+################################################# 
+MOV 0,enum_ah_gb
+MOV 1,enum_av_gb
+MOV 3,enum_gpon_gb
+MOV 4,enum_ngpon_gb
+################################################# 
+ 
+# Select required TX Gearbox based on pon_type   
+################################################ 
+CMP pon_type_select,enum_xgs
+JNE _L_ifelse_0_0_else
+    MOV enum_ngpon_gb,tx_gearbox_select
+    JMP _L_ifelse_0_end
+_L_ifelse_0_0_else:
+CMP pon_type_select,enum_xgpon
+JNE _L_ifelse_0_1_else
+    MOV enum_ngpon_gb,tx_gearbox_select
+    JMP _L_ifelse_0_end
+_L_ifelse_0_1_else:
+CMP pon_type_select,enum_gpon
+JNE _L_ifelse_0_2_else
+    MOV enum_gpon_gb,tx_gearbox_select
+    JMP _L_ifelse_0_end
+_L_ifelse_0_2_else:
+CMP pon_type_select,enum_epon_10g10g
+JNE _L_ifelse_0_3_else
+    MOV enum_av_gb,tx_gearbox_select
+    JMP _L_ifelse_0_end
+_L_ifelse_0_3_else:
+CMP pon_type_select,enum_epon_10g1g
+JNE _L_ifelse_0_4_else
+    MOV enum_ah_gb,tx_gearbox_select
+    JMP _L_ifelse_0_end
+_L_ifelse_0_4_else:
+CMP pon_type_select,enum_epon_2g1g
+JNE _L_ifelse_0_5_else
+    MOV enum_ah_gb,tx_gearbox_select
+    JMP _L_ifelse_0_end
+_L_ifelse_0_5_else:
+CMP pon_type_select,enum_epon_1g1g
+JNE _L_ifelse_0_6_else
+    MOV enum_ah_gb,tx_gearbox_select
+    JMP _L_ifelse_0_end
+_L_ifelse_0_6_else:
+    HALT 100
+_L_ifelse_0_end:
+ 
+################################################ 
+ 
+# load atm file: ..\\..\\ONU\\Common\\M8__SerDes\\ATM\ONU__General.csv, val_select:general
+CMP tx_gearbox_select,enum_ah_gb
+JNE _L_ifelse_1_0_else
+    ########################################
+    # cfg_class: ah_tx
+    ########################################
+    # pre_order
+    MOV tx_fifo_offset_val,@(0x8011004c{0x7})
+    MOV 0x0,@(0x8011004c{0x1}<<7)
+    MOV load_pointers,@(0x8011004c{0x1}<<7)
+    MOV 0x0,@(0x8011004c{0x1}<<7)
+    MOV @(0x80110060{0x7}),rd_tx_ptr_delta
+    # unorder
+    # post_order
+    ########################################
+    # end of cfg_class: ah_tx
+    ########################################
+    JMP _L_ifelse_1_end
+_L_ifelse_1_0_else:
+CMP tx_gearbox_select,enum_av_gb
+JNE _L_ifelse_1_1_else
+    ########################################
+    # cfg_class: av_tx
+    ########################################
+    # pre_order
+    MOV tx_fifo_offset_val,@(0x80110074{0xf})
+    MOV 0x0,@(0x80110074{0x1}<<7)
+    MOV load_pointers,@(0x80110074{0x1}<<7)
+    MOV 0x0,@(0x80110074{0x1}<<7)
+    MOV @(0x80110078{0xf}),rd_tx_ptr_delta
+    # unorder
+    # post_order
+    ########################################
+    # end of cfg_class: av_tx
+    ########################################
+    JMP _L_ifelse_1_end
+_L_ifelse_1_1_else:
+CMP tx_gearbox_select,enum_gpon_gb
+JNE _L_ifelse_1_2_else
+    ########################################
+    # cfg_class: gpon_tx
+    ########################################
+    # pre_order
+    MOV tx_fifo_offset_val,@(0x80110090{0xf})
+    MOV 0x0,@(0x80110090{0x1}<<5)
+    MOV load_pointers,@(0x80110090{0x1}<<5)
+    MOV 0x0,@(0x80110090{0x1}<<5)
+    MOV @(0x80110094{0xf}),rd_tx_ptr_delta
+    # unorder
+    # post_order
+    ########################################
+    # end of cfg_class: gpon_tx
+    ########################################
+    JMP _L_ifelse_1_end
+_L_ifelse_1_2_else:
+CMP tx_gearbox_select,enum_ngpon_gb
+JNE _L_ifelse_1_3_else
+    ########################################
+    # cfg_class: ngpon_tx
+    ########################################
+    # pre_order
+    MOV tx_fifo_offset_val,@(0x801100ac{0xf})
+    MOV 0x0,@(0x801100ac{0x1}<<5)
+    MOV load_pointers,@(0x801100ac{0x1}<<5)
+    MOV 0x0,@(0x801100ac{0x1}<<5)
+    MOV @(0x801100b0{0xf}),rd_tx_ptr_delta
+    # unorder
+    # post_order
+    ########################################
+    # end of cfg_class: ngpon_tx
+    ########################################
+    JMP _L_ifelse_1_end
+_L_ifelse_1_3_else:
+    HALT 200
+_L_ifelse_1_end:
+MOV 1,__RETC
+MOV rd_tx_ptr_delta,__RV0
+HALT 0
+########################################
+# end of call_msg: onu_sgb_gbox_tx_fifo_ptr_wr_rd
+########################################

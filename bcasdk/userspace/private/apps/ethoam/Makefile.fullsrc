@@ -1,0 +1,51 @@
+# Compiled into both executables.
+COMMON_OBJS := ethoam_common.o
+
+DAEMON_OBJS := ethoam_main.o        \
+               ethoam_socket.o      \
+               ethoam_netlink.o     \
+               ethoam_timer.o       \
+               ethoam_output.o      \
+               ethoam_tlv.o         \
+               ethoam_3ah.o         \
+               ethoam_3ah_lb.o      \
+               ethoam_1ag.o         \
+               ethoam_1731.o        \
+               ethoam_ipc_server.o     \
+               $(COMMON_OBJS)
+
+CLI_OBJS    := ethoamctl_main.o     \
+               ethoamctl_output.o   \
+               ethoamctl_usage.o    \
+               ethoam_ipc_client.o     \
+               $(COMMON_OBJS)
+
+OBJS := $(sort $(DAEMON_OBJS) $(CLI_OBJS))
+
+CFLAGS += -I$(mdir)/include -I$(mdir)/src/cli
+
+ifneq ($(strip $(BCM_FSBUILD_DIR)),)
+CFLAGS += -I$(BCM_FSBUILD_DIR)/public/include -DHAVE_BCM_FSBUILD
+LIBS   += -L$(BCM_FSBUILD_DIR)/public/lib -lgen_util
+endif
+
+ethoamd: $(DAEMON_OBJS)
+	$(CC) $(BCM_LD_FLAGS) -o $@ $(DAEMON_OBJS) $(LIBS)
+
+ethoamctl: $(CLI_OBJS)
+	$(CC) $(BCM_LD_FLAGS) -o $@ $(CLI_OBJS) $(LIBS)
+
+
+save_binaries:
+	-for e in $(EXES); do cp $$e $(mdir)/$${e}_$(PROFILE_ARCH_PREBUILT).shipped; done
+	-$(MAKE) -f $(name) clean
+
+
+# delete source files from source dir (does not know about multi-arch or mdir)
+delete_source:
+	rm -rf $(mdir)/src $(mdir)/include $(mdir)/tests $(mdir)/Makefile.fullsrc
+
+
+# Generate and use dependencies.
+CFLAGS += -MD
+-include $(OBJS:.o=.d)

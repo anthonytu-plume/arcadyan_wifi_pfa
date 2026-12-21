@@ -1,0 +1,85 @@
+diff -urN minidlna-1.3.3.orig/minidlna.c minidlna-1.3.3/minidlna.c
+--- minidlna-1.3.3.orig/minidlna.c	2026-08-07 11:27:08.849306828 +0800
++++ minidlna-1.3.3/minidlna.c	2026-08-07 11:27:31.730055129 +0800
+@@ -1017,7 +1017,13 @@
+ 	}
+ 	else
+ 	{
+-		pid = process_daemonize();
++		/* BRCM: smd (the process supervisor that launches minidlnad)
++		 * tracks the pid of the process it directly forked. The
++		 * classic double-fork in process_daemonize() makes that pid
++		 * exit almost immediately, leaving the real daemon running
++		 * under an untracked pid smd never learns about. Skip the
++		 * fork so the tracked pid is the one that actually runs. */
++		pid = getpid();
+ 		if (access(db_path, F_OK) != 0)
+ 			make_dir(db_path, S_ISVTX|S_IRWXU|S_IRWXG|S_IRWXO);
+ 	}
+diff -urN minidlna-1.3.3.orig/select.c minidlna-1.3.3/select.c
+--- minidlna-1.3.3.orig/select.c	2023-05-31 16:25:59.000000000 +0800
++++ minidlna-1.3.3/select.c	2026-09-02 14:32:25.424721153 +0800
+@@ -83,6 +83,15 @@
+ 
+ 	free(events);
+ 	events = NULL;
++	/* BRCM: leave the module in a consistent "no events" state.  A forked
++	 * child runs this via process_fork(), but then still reaches
++	 * CloseSocket_upnphttp() -> select_del() for the connection it
++	 * inherited.  Without clearing the bookkeeping here, that select_del()
++	 * walks the events array that was just freed. */
++	nevents = 0;
++	max_fd = 0;
++	FD_ZERO(&master_read_fd_set);
++	FD_ZERO(&master_write_fd_set);
+ }
+ 
+ static int
+@@ -117,6 +126,11 @@
+ 
+  	assert(ev->fd < FD_SETSIZE);
+ 
++	/* BRCM: the module was finalized (we are a forked child); no event is
++	 * registered any more, so there is nothing to unregister. */
++	if (events == NULL)
++		return (0);
++
+ 	switch (ev->rdwr) {
+ 	case EVENT_READ:
+ 		FD_CLR(ev->fd, &master_read_fd_set);
+diff -urN minidlna-1.3.3.orig/libav.h minidlna-1.3.3/libav.h
+--- minidlna-1.3.3.orig/libav.h	2023-05-31 16:25:59.000000000 +0800
++++ minidlna-1.3.3/libav.h	2026-09-21 14:51:15.798599551 +0800
+@@ -117,6 +117,8 @@
+ # endif
+ #endif
+ 
++#define HAVE_CH_LAYOUT (LIBAVUTIL_VERSION_INT >= ((57<<16)+(28<<8)+100))
++
+ static inline int
+ lav_open(AVFormatContext **ctx, const char *filename)
+ {
+@@ -174,7 +176,11 @@
+ #define lav_codec_tag(s) s->codecpar->codec_tag
+ #define lav_sample_rate(s) s->codecpar->sample_rate
+ #define lav_bit_rate(s) s->codecpar->bit_rate
++#if HAVE_CH_LAYOUT
++#define lav_channels(s) s->codecpar->ch_layout.nb_channels
++#else
+ #define lav_channels(s) s->codecpar->channels
++#endif
+ #define lav_width(s) s->codecpar->width
+ #define lav_height(s) s->codecpar->height
+ #define lav_profile(s) s->codecpar->profile
+@@ -186,7 +192,11 @@
+ #define lav_codec_tag(s) s->codec->codec_tag
+ #define lav_sample_rate(s) s->codec->sample_rate
+ #define lav_bit_rate(s) s->codec->bit_rate
++#if HAVE_CH_LAYOUT
++#define lav_channels(s) s->codec->ch_layout.nb_channels
++#else
+ #define lav_channels(s) s->codec->channels
++#endif
+ #define lav_width(s) s->codec->width
+ #define lav_height(s) s->codec->height
+ #define lav_profile(s) s->codec->profile

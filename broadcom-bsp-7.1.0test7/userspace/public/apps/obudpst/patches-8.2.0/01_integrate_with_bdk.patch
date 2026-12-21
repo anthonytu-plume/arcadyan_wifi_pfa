@@ -1,0 +1,235 @@
+diff -rupN obudpst-8.2.0/CMakeLists.txt obudpst-8.2.0-patch/CMakeLists.txt
+--- obudpst-8.2.0/CMakeLists.txt	2024-07-16 05:12:03.128536070 +0000
++++ obudpst-8.2.0-patch/CMakeLists.txt	2024-07-16 05:16:56.994248910 +0000
+@@ -95,6 +95,12 @@ add_library(udpst_core udpst_control.c u
+ set(libraries udpst_core ${libraries})
+ 
+ add_executable(udpst udpst.c)
++
++# BDK/CMS build
++if("${IS_CMS_BDK_BUILD}" STREQUAL "YES")
++set(libraries ${libraries} cms_msg dl cms_util bcm_util sys_util gen_util crypt rt)
++endif()
++
+ target_link_libraries(udpst ${libraries} m)
+ 
+ # For some reason Ninja sometimes faces a stupid error which is fixed by
+diff -rupN obudpst-8.2.0/config.h.cmake obudpst-8.2.0-patch/config.h.cmake
+--- obudpst-8.2.0/config.h.cmake	2024-07-16 05:12:08.167496851 +0000
++++ obudpst-8.2.0-patch/config.h.cmake	2024-07-16 05:18:55.111329605 +0000
+@@ -2,6 +2,8 @@
+ #define CONFIG_H
+ 
+ #define SOFTWARE_VER "@SOFTWARE_VER@"
++#cmakedefine IS_CMS_BDK_BUILD
++#cmakedefine IS_SPDSVC_BUILD
+ #cmakedefine HAVE_GETIFADDRS
+ #cmakedefine HAVE_LIBSSL
+ #cmakedefine HAVE_LIBZ
+diff -rupN obudpst-8.2.0/udpst.c obudpst-8.2.0-patch/udpst.c
+--- obudpst-8.2.0/udpst.c	2024-07-16 05:12:12.982459377 +0000
++++ obudpst-8.2.0-patch/udpst.c	2024-07-26 06:16:56.000000000 +0000
+@@ -142,6 +142,38 @@ char json_errbuf[STRING_SIZE], json_errb
+ //----------------------------------------------------------------------------
+ // Function definitions
+ //----------------------------------------------------------------------------
++#if defined(BRCM_CMS_BUILD) || defined(BRCM_BDK_BUILD)
++#include "cms_msg.h"
++#include "cms_eid.h"
++
++void *msgHandle = NULL;
++CmsEntityId sskId = EID_SSK;
++
++static int cms_init(int isBdkMode)
++{
++   if (isBdkMode)
++   {
++      return cmsMsg_initOnBus(EID_OBUDPST, 0, DIAG_MSG_BUS, &msgHandle);
++   }
++
++   return cmsMsg_init(EID_OBUDPST, &msgHandle);
++}
++
++static int cms_sendMsg(CmsMsgType type, CmsEntityId dst)
++{
++    CmsMsgHeader msg = EMPTY_MSG_HEADER;
++
++    msg.type = type;
++    msg.src = EID_OBUDPST;
++
++    msg.dst = dst;
++    msg.flags_event = 1;
++    msg.dataLength = 0;
++    
++    return cmsMsg_send(msgHandle, &msg);
++}
++#endif
++
+ //
+ // Program entry point
+ //
+@@ -153,6 +185,27 @@ int main(int argc, char **argv) {
+         struct sigaction saction;
+         struct stat statbuf;
+ 
++#if defined(BRCM_CMS_BUILD) || defined(BRCM_BDK_BUILD)
++        if (strstr(argv[argc-1], "fromBDK") || strstr(argv[argc-1], "fromCMS"))
++        {
++           int isBdkMode = strstr(argv[argc-1], "fromBDK") ? 1 : 0;
++                    
++           argc--;
++           
++           if (isBdkMode) 
++           {
++              sskId = EID_DIAG_SSK;
++           }
++           
++           if (cms_init(isBdkMode) != CMSRET_SUCCESS) 
++           {
++               var = sprintf(scratch, "CMS_INIT ERROR\n");
++               var = write(outputfd, scratch, var);
++           	return -1;
++           }
++        }
++#endif
++
+         //
+         // Sanity check that rate adjustment algorithm identifiers align with protocol
+         //
+@@ -684,7 +737,7 @@ int main(int argc, char **argv) {
+                                                                 var = sprintf(scratch, ENDTEXT_BASIC "\n", i);
+                                                                 send_proc(monConn, scratch, var);
+                                                         }
+-                                                }
++                                                }                                         
+                                                 init_conn(i, TRUE);
+                                                 continue;
+                                         }
+@@ -762,6 +815,13 @@ int main(int argc, char **argv) {
+         var = fcntl(STDERR_FILENO, F_GETFL, 0);
+         fcntl(STDERR_FILENO, F_SETFL, var & ~O_NONBLOCK);
+ 
++#if defined(BRCM_CMS_BUILD) || defined(BRCM_BDK_BUILD)
++        if (msgHandle != NULL)
++        {
++           cms_sendMsg(CMS_MSG_OBUDPST_DIAG_COMPLETE, sskId);
++           cmsMsg_cleanup(&msgHandle); 
++        }
++#endif
+         return appstatus;
+ }
+ //----------------------------------------------------------------------------
+@@ -1025,6 +1085,11 @@ int proc_parameters(int argc, char **arg
+                         } else if (strcasecmp(optarg, "jsonf") == 0) {
+                                 conf.jsonOutput    = TRUE;
+                                 conf.jsonFormatted = TRUE;
++#if defined(BRCM_PATCH)                                
++                        } else if (optarg[0] == '/') {
++                                conf.jsonOutput    = TRUE;
++                                strncpy(conf.jsonFile, optarg, sizeof(conf.jsonFile) - 1);
++#endif                                
+                         } else {
+                                 var = sprintf(scratch, "ERROR: '%s' is not a valid output format\n", optarg);
+                                 var = write(fd, scratch, var);
+@@ -1667,11 +1732,32 @@ int json_finish() {
+         //
+         // NOTE: When stdout is not redirected to a file, JSON may appear clipped due to non-blocking console writes
+         //
+-        json_string     = cJSON_PrintBuffered(json_top, 32768, conf.jsonFormatted); // Size covers likely default test options
++#if defined(BRCM_PATCH)
++        json_string     = cJSON_PrintBuffered(json_top, 65536, conf.jsonFormatted); // Size covers likely default test options
++#else
++        json_string     = cJSON_PrintBuffered(json_top, 16384, conf.jsonFormatted); // Size covers likely default test options
++#endif
+         var             = strlen(json_string);
+         conf.jsonOutput = FALSE; // IMPORTANT: Disable JSON formatting prior to final send_proc() call
++#if defined(BRCM_PATCH)
++        if (conf.jsonFile[0])
++        {
++           FILE *fp = fopen(conf.jsonFile, "w");
++           if (fp)
++           {
++              fprintf(fp, "%s", json_string);
++              fclose(fp);
++           }
++           else
++           {
++              var = sprintf(scratch, "fopen %s failed\n", conf.jsonFile);
++              send_proc(errConn, scratch, var);
++           }
++        }
++#else
+         send_proc(errConn, json_string, var);
+         send_proc(errConn, "\n", 1);
++#endif        
+         //
+         free(json_string);
+         cJSON_Delete(json_top);
+diff -rupN obudpst-8.2.0/udpst.h obudpst-8.2.0-patch/udpst.h
+--- obudpst-8.2.0/udpst.h	2024-07-16 05:12:14.843444893 +0000
++++ obudpst-8.2.0-patch/udpst.h	2024-07-16 05:17:41.000000000 +0000
+@@ -256,6 +256,9 @@ struct configuration {
+         BOOL jsonOutput;                 // JSON Output format
+         BOOL jsonBrief;                  // JSON Output should be minimized
+         BOOL jsonFormatted;              // JSON Output should be formatted
++#if defined(BRCM_PATCH)
++        char jsonFile[64];               // JSON Output file name    
++#endif                                   
+         BOOL jumboStatus;                // Enable/disable jumbo datagram sizes
+         BOOL traditionalMTU;             // Traditional (1500 byte) MTU
+         BOOL debug;                      // Enable debug messaging
+diff -rupN obudpst-8.2.0/udpst_data.c obudpst-8.2.0-patch/udpst_data.c
+--- obudpst-8.2.0/udpst_data.c	2024-07-16 05:12:25.550361563 +0000
++++ obudpst-8.2.0-patch/udpst_data.c	2024-07-26 06:25:25.000000000 +0000
+@@ -1796,6 +1796,27 @@ int output_currate(int connindex) {
+                         // Add sub-interval object to sub-interval array
+                         //
+                         cJSON_AddItemToArray(json_siArray, json_subint);
++#if defined(BRCM_PATCH)
++                        if (strstr(conf.jsonFile, "Running"))
++                        {
++                                FILE *fp = fopen(conf.jsonFile, "w");
++                                char *json_string = NULL;
++                                
++                                if (fp)
++                                {
++                                     json_string     = cJSON_PrintBuffered(json_siArray, 32768, 0);
++                                     fprintf(fp, "{\"Output\":{\"Status\":\"running\",\"IncrementalResult\":%s}}", json_string);
++                                     free(json_string);
++                                     fclose(fp);
++                                }
++                                else
++                                {
++                                     var = sprintf(scratch, "fopen %s failed\n", conf.jsonFile);
++                                     send_proc(errConn, scratch, var);
++                                }
++        
++                        }
++#endif                        
+                 }
+         }
+ 
+@@ -2326,7 +2347,11 @@ int send_proc(int connindex, char *sendb
+                 repo.logFileSize += actual;
+                 if (repo.logFileSize > conf.logFileMax) {
+                         close(c->fd);
++#if defined(BRCM_PATCH)
++                        strncpy(scratch2, conf.logFile, sizeof(scratch2)-5);
++#else
+                         strcpy(scratch2, conf.logFile);
++#endif                        
+                         strcat(scratch2, ".old");
+                         var              = rename(conf.logFile, scratch2);
+                         c->fd            = open(conf.logFile, LOGFILE_FLAGS, LOGFILE_MODE);
+@@ -2504,7 +2529,11 @@ double upd_intf_stats(BOOL initialize) {
+         if (!initialize) {
+                 lseek(repo.intfFD, 0, SEEK_SET); // Reset position to read new value
+         }
++#if defined(BRCM_PATCH)
++        if ((var = (int) read(repo.intfFD, buffer, sizeof(buffer) - 1)) > 0) {
++#else
+         if ((var = (int) read(repo.intfFD, buffer, sizeof(buffer))) > 0) {
++#endif                
+                 buffer[var] = '\0';
+                 if ((intfbytes = strtoull(buffer, NULL, 10)) > 0) {
+                         if (!initialize) {

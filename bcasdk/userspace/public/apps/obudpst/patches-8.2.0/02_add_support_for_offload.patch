@@ -1,0 +1,611 @@
+diff -rupN baseline-8.2.0/CMakeLists.txt dev-8.2.0/CMakeLists.txt
+--- baseline-8.2.0/CMakeLists.txt	2024-10-18 15:12:51.634905218 -0700
++++ dev-8.2.0/CMakeLists.txt	2024-10-10 12:04:51.294022746 -0700
+@@ -81,7 +81,7 @@ OPTION(RATE_LIMITING "Enable/Disable rat
+ OPTION(AUTH_IS_OPTIONAL "Make authentication optional (considered low security and should be temporary)" OFF)
+ OPTION(SUPP_INVPDU_ALERT "Suppress alert when invalid control PDU is received (silently ignore)" OFF)
+ OPTION(SUPP_INVPDU_WARN "Suppress warning when invalid data PDU is received (silently ignore)" OFF)
+-OPTION(ADD_HEADER_CSUM "Add checksum to PDU headers (needed when the UDP checksum is not being utilized)" OFF)
++OPTION(ADD_HEADER_CSUM "Add checksum to PDU headers (needed when the UDP checksum is not being utilized)" ON)
+ 
+ add_definitions(-DSYSCONFDIR=\"${CMAKE_INSTALL_PREFIX}/etc\")
+ add_definitions(-DLOCALSTATEDIR=\"${CMAKE_INSTALL_PREFIX}/var/lib\")
+@@ -91,7 +91,7 @@ add_definitions(-DRUNDIR=\"${CMAKE_INSTA
+ CONFIGURE_FILE(${CMAKE_CURRENT_SOURCE_DIR}/config.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/config.h)
+ 
+ # Define a library called udpst_core containing all core functionality
+-add_library(udpst_core udpst_control.c udpst_data.c udpst_srates.c cJSON.c)
++add_library(udpst_core udpst_control.c udpst_data.c udpst_srates.c cJSON.c brcm_udpst_offload.c)
+ set(libraries udpst_core ${libraries})
+ 
+ add_executable(udpst udpst.c)
+@@ -101,6 +101,11 @@ if("${IS_CMS_BDK_BUILD}" STREQUAL "YES")
+ set(libraries ${libraries} cms_msg dl cms_util bcm_util sys_util gen_util crypt rt)
+ endif()
+ 
++# SPDSVC build
++if("${IS_SPDSVC_BUILD}" STREQUAL "YES")
++set(libraries ${libraries} spdsvc)
++endif()
++
+ target_link_libraries(udpst ${libraries} m)
+ 
+ # For some reason Ninja sometimes faces a stupid error which is fixed by
+diff -rupN baseline-8.2.0/udpst.c dev-8.2.0/udpst.c
+--- baseline-8.2.0/udpst.c	2024-10-18 15:13:11.883504390 -0700
++++ dev-8.2.0/udpst.c	2024-10-04 15:49:12.609669855 -0700
+@@ -107,6 +107,9 @@
+ #include "../udpst_alt2.h"
+ #endif
+ 
++#if defined(BRCM_UDPST_OFFLOAD)
++#include "brcm_udpst_offload.h"
++#endif
+ //----------------------------------------------------------------------------
+ //
+ // Internal function prototypes
+@@ -385,6 +388,9 @@ int main(int argc, char **argv) {
+         for (i = 0; i < conf.maxConnections; i++)
+                 init_conn(i, FALSE);
+         for (i = 0; i < (int) (MAX_JPAYLOAD_SIZE / sizeof(int)); i++)
++#if defined(BRCM_PATCH)
++                // coverity[dont_call], random data is not used for security
++#endif
+                 ((int *) repo.randData)[i] = random();
+ 
+         //
+@@ -475,6 +481,11 @@ int main(int argc, char **argv) {
+                 return STATUS_INIT_ERRBASE + ERROR_INIT_GENERIC;
+         }
+ 
++#if defined(BRCM_UDPST_OFFLOAD)
++        if (brcm_udpst_offload_init()) {
++                return -1;
++        }
++#endif
+         //
+         // Set standard FDs as non-blocking
+         //
+@@ -512,6 +523,13 @@ int main(int argc, char **argv) {
+                         }
+                 }
+                 errConn = new_conn(var, NULL, 0, var2, &recv_proc, &null_action);
++#if defined(BRCM_PATCH)
++                if (errConn < 0) {
++                        var = sprintf(scratch, "ERROR: Unable to initialize errConn\n");
++                        var = write(outputfd, scratch, var);
++                        return -1;
++                }
++#endif                
+                 if (conf.verbose)
+                         monConn = errConn;
+                 if (!repo.isServer)
+@@ -617,6 +635,11 @@ int main(int argc, char **argv) {
+                                         //
+                                         // Extract connection from user data
+                                         //
++#if defined(BRCM_UDPST_OFFLOAD)
++                                        if(brcm_udpst_offload_event(&epoll_events[j])) {
++                                            continue;
++                                        }
++#endif
+                                         i = (int) epoll_events[j].data.u32;
+                                         if (i < 0 || i > repo.maxConnIndex) {
+                                                 if (fdpass == 0) {
+@@ -738,6 +761,11 @@ int main(int argc, char **argv) {
+                                                                 send_proc(monConn, scratch, var);
+                                                         }
+                                                 }                                         
++#if defined(BRCM_UDPST_OFFLOAD)
++                                                if (repo.isServer) {
++                                                        brcm_udpst_offload_cleanup(i);
++                                                }
++#endif                                                
+                                                 init_conn(i, TRUE);
+                                                 continue;
+                                         }
+@@ -781,6 +809,9 @@ int main(int argc, char **argv) {
+         //
+         // Close files and epoll FD
+         //
++#if defined(BRCM_UDPST_OFFLOAD)
++        brcm_udpst_offload_exit();
++#endif
+         if (logfilefd >= 0)
+                 close(logfilefd);
+         if (repo.epollFD >= 0)
+@@ -808,12 +839,26 @@ int main(int argc, char **argv) {
+         //
+         // Reset standard FDs to normal
+         //
++#if defined(BRCM_PATCH)
++        var = fcntl(STDIN_FILENO, F_GETFL, 0);
++        if (var >= 0) 
++        fcntl(STDIN_FILENO, F_SETFL, var & ~O_NONBLOCK);
++        var = fcntl(STDOUT_FILENO, F_GETFL, 0);
++        if (var >= 0) 
++           // coverity[check_return], no handle for return value
++        fcntl(STDOUT_FILENO, F_SETFL, var & ~O_NONBLOCK);
++        var = fcntl(STDERR_FILENO, F_GETFL, 0);
++        if (var >= 0) 
++           // coverity[check_return], no handle for return value
++        fcntl(STDERR_FILENO, F_SETFL, var & ~O_NONBLOCK);
++#else
+         var = fcntl(STDIN_FILENO, F_GETFL, 0);
+         fcntl(STDIN_FILENO, F_SETFL, var & ~O_NONBLOCK);
+         var = fcntl(STDOUT_FILENO, F_GETFL, 0);
+         fcntl(STDOUT_FILENO, F_SETFL, var & ~O_NONBLOCK);
+         var = fcntl(STDERR_FILENO, F_GETFL, 0);
+         fcntl(STDERR_FILENO, F_SETFL, var & ~O_NONBLOCK);
++#endif
+ 
+ #if defined(BRCM_CMS_BUILD) || defined(BRCM_BDK_BUILD)
+         if (msgHandle != NULL)
+@@ -854,7 +899,11 @@ void signal_exit(int signal) {
+ //
+ int proc_parameters(int argc, char **argv, int fd) {
+         int i, j, var, value;
++#if defined(BRCM_UDPST_OFFLOAD)
++        char *lbuf, *optstring = "ud46C:x1evsf:jTDN:XSO:B:ri:oRa:y:K:m:I:t:P:p:A:b:L:U:F:c:h:q:E:Ml:k:?";
++#else
+         char *lbuf, *optstring = "ud46C:x1evsf:jTDXSO:B:ri:oRa:y:K:m:I:t:P:p:A:b:L:U:F:c:h:q:E:Ml:k:?";
++#endif
+ 
+         //
+         // Clear configuration and global repository data
+@@ -960,8 +1009,16 @@ int proc_parameters(int argc, char **arg
+         if (!repo.isServer) {
+                 conf.maxConnections = MAX_CLIENT_CONN;
+         } else {
++#if defined(BRCM_UDPST_OFFLOAD)
++                conf.maxConnections = MAX_SERVER_OFFLOAD_CONN;
++#else
+                 conf.maxConnections = MAX_SERVER_CONN;
++#endif
+         }
++
++#if defined(BRCM_UDPST_OFFLOAD)
++        conf.brcmOffload = TRUE;
++#endif
+         conf.addrFamily   = AF_UNSPEC;
+         conf.minConnCount = DEF_MC_COUNT;
+         conf.maxConnCount = DEF_MC_COUNT;
+@@ -1105,6 +1162,28 @@ int proc_parameters(int argc, char **arg
+                 case 'D':
+                         conf.debug = TRUE;
+                         break;
++#if defined(BRCM_UDPST_OFFLOAD)
++                case 'N':
++                        conf.brcmOffload = TRUE;
++                        value = atoi(optarg);
++                        if ((var = param_error(value, 0, 1)) > 0) {
++                                var = write(fd, scratch, var);
++                                return -1;
++                        }
++                        //By default, brcmOffload is enabled=TRUE
++                        if (value == 0)
++                        {
++                            conf.brcmOffload = FALSE;
++
++                            // ReInitialize server mode max connections.
++                            if (repo.isServer) {
++                               conf.maxConnections = MAX_SERVER_CONN;
++                            }
++
++                        }
++
++                        break;
++#endif
+                 case 'X':
+                         conf.randPayload = TRUE;
+                         break;
+@@ -1411,6 +1490,12 @@ int proc_parameters(int argc, char **arg
+                                       "(j)    -j           Disable jumbo datagram sizes above 1 Gbps\n",
+                                       SOFTWARE_TITLE, argv[0], USTEST_TEXT, DSTEST_TEXT, DEF_MC_COUNT);
+                         var = write(fd, scratch, var);
++#if defined(BRCM_UDPST_OFFLOAD)
++                        var = sprintf(scratch,
++                                      "       -N offload   Broadcom Offload.\n"
++                                      "                    0=Disabled, 1=Enabled [Default = Enabled]\n");
++                        var = write(fd, scratch, var);
++#endif
+                         var = sprintf(scratch,
+                                       "       -T           Use datagram sizes for traditional (1500 byte) MTU\n"
+                                       "       -D           Enable debug output messaging (requires '-v')\n"
+@@ -1533,6 +1618,12 @@ int proc_parameters(int argc, char **arg
+                 if (repo.serverCount > DEF_MC_COUNT)
+                         conf.minConnCount = conf.maxConnCount = repo.serverCount;
+         }
++
++#if defined(BRCM_UDPST_OFFLOAD)
++        if (brcm_udpst_offload_validate_params()) {
++            return ERROR_CONF_GENERIC;
++        }
++#endif
+         return -1;
+ }
+ //----------------------------------------------------------------------------
+diff -rupN baseline-8.2.0/udpst_control.c dev-8.2.0/udpst_control.c
+--- baseline-8.2.0/udpst_control.c	2024-10-18 15:13:20.866213812 -0700
++++ dev-8.2.0/udpst_control.c	2024-10-04 15:49:12.625671118 -0700
+@@ -104,6 +104,9 @@
+ #ifndef __linux__
+ #include "../udpst_control_alt2.h"
+ #endif
++#if defined(BRCM_UDPST_OFFLOAD)
++#include "brcm_udpst_offload.h"
++#endif
+ 
+ //----------------------------------------------------------------------------
+ //
+@@ -952,6 +955,9 @@ int service_actreq(int connindex) {
+ #else
+                         c->secAction = &service_loadpdu;
+ #endif
++#if defined(BRCM_UDPST_OFFLOAD)
++                        brcm_udpst_offload_analyzer_enable(connindex);
++#endif
+                         //
+                         c->delayVarMin = INITIAL_MIN_DELAY;
+                         tspeccpy(&c->trialIntClock, &repo.systemClock);
+@@ -1090,6 +1096,18 @@ int service_actresp(int connindex) {
+         c->trialInt     = (int) ntohs(cHdrTA->trialInt);
+         c->testIntTime  = (int) ntohs(cHdrTA->testIntTime);
+         c->subIntPeriod = (int) cHdrTA->subIntPeriod;
++#if defined(BRCM_PATCH)
++        if (c->subIntPeriod < MIN_SUBINT_PERIOD || c->subIntPeriod > MAX_SUBINT_PERIOD) {
++                c->subIntPeriod      = DEF_SUBINT_PERIOD;
++                cHdrTA->subIntPeriod = (uint8_t) c->subIntPeriod;
++        }
++        if (c->subIntPeriod > c->testIntTime) { // Check for invalid relationship
++                c->testIntTime       = DEF_TESTINT_TIME;
++                cHdrTA->testIntTime  = htons((uint16_t) c->testIntTime);
++                c->subIntPeriod      = DEF_SUBINT_PERIOD;
++                cHdrTA->subIntPeriod = (uint8_t) c->subIntPeriod;
++        }
++#endif                
+         c->ipTosByte    = (int) cHdrTA->ipTosByte;
+         if (c->ipTosByte != 0) {
+                 if (c->ipProtocol == IPPROTO_IPV6)
+@@ -1109,6 +1127,12 @@ int service_actresp(int connindex) {
+         c->slowAdjThresh  = (int) ntohs(cHdrTA->slowAdjThresh);
+         c->seqErrThresh   = (int) ntohs(cHdrTA->seqErrThresh);
+         c->ignoreOooDup   = (BOOL) cHdrTA->ignoreOooDup;
++#if defined(BRCM_PATCH)
++        if (c->ignoreOooDup != TRUE && c->ignoreOooDup != FALSE) { // Enforce C boolean
++                c->ignoreOooDup      = DEF_IGNORE_OOODUP;
++                cHdrTA->ignoreOooDup = (uint8_t) c->ignoreOooDup;
++        }
++#endif        
+         if (cHdrTA->cmdRequest == CHTA_CREQ_TESTACTUS) {
+                 // If upstream test, save sending rate parameters sent by server
+                 sr_copy(sr, &cHdrTA->srStruct, FALSE);
+@@ -1117,7 +1141,12 @@ int service_actresp(int connindex) {
+                 c->randPayload = FALSE; // Payload randomization rejected by server
+         }
+         c->rateAdjAlgo = (int) cHdrTA->rateAdjAlgo;
+-
++#if defined(BRCM_PATCH)
++        if (c->rateAdjAlgo < CHTA_RA_ALGO_MIN || c->rateAdjAlgo > CHTA_RA_ALGO_MAX) {
++                c->rateAdjAlgo      = DEF_RA_ALGO;
++                cHdrTA->rateAdjAlgo = (uint8_t) c->rateAdjAlgo;
++        }
++#endif
+         //
+         // Set connection test action as testing and initialize PDU received time
+         //
+@@ -1162,6 +1191,9 @@ int service_actresp(int connindex) {
+ #else
+                 c->secAction = &service_loadpdu;
+ #endif
++#if defined(BRCM_UDPST_OFFLOAD)
++                brcm_udpst_offload_analyzer_enable(connindex);
++#endif
+                 //
+                 c->delayVarMin = INITIAL_MIN_DELAY;
+                 tspeccpy(&c->trialIntClock, &repo.systemClock);
+@@ -1367,7 +1399,11 @@ int service_actresp(int connindex) {
+ // Populate scratch buffer and return length on error
+ //
+ int sock_mgmt(int connindex, char *host, int port, char *ip, int action) {
++#if defined(BRCM_PATCH)
++        register struct connection *c = (connindex >= 0) ? &conn[connindex] : NULL;
++#else
+         register struct connection *c = &conn[connindex];
++#endif
+         int i, var, fd;
+         BOOL hostisaddr = FALSE;
+         char addrstr[INET6_ADDR_STRLEN], portstr[8];
+@@ -1417,6 +1453,10 @@ int sock_mgmt(int connindex, char *host,
+         if (action == SMA_LOOKUP && host != NULL) {
+                 if (hostisaddr) {
+                         if (conf.addrFamily != AF_UNSPEC && conf.addrFamily != hints.ai_family) {
++#if defined(BRCM_PATCH)
++                                if (res != NULL)
++                                        freeaddrinfo(res);
++#endif                        
+                                 var = sprintf(scratch, "ERROR: Specified IP address does not match address family\n");
+                                 return var;
+                         }
+@@ -1531,7 +1571,11 @@ int new_conn(int activefd, char *host, i
+                 }
+         }
+         if (i == conf.maxConnections) {
++#if defined(BRCM_PATCH)
++                var = sprintf(scratch, "ERROR: Max connections(%d) exceeded\n", conf.maxConnections);
++#else
+                 var = sprintf(scratch, "ERROR: Max connections exceeded\n");
++#endif
+                 send_proc(errConn, scratch, var);
+                 return -1;
+         }
+@@ -1723,6 +1767,9 @@ int connected(int connindex) {
+                     NI_NUMERICHOST | NI_NUMERICSERV);
+         c->locPort = atoi(portstr);
+ 
++#if defined(BRCM_UDPST_OFFLOAD)
++        brcm_udpst_offload_config(&sas, c, 1);
++#endif
+         //
+         // Obtain remote IP address and port number
+         //
+@@ -1736,6 +1783,9 @@ int connected(int connindex) {
+                     NI_NUMERICHOST | NI_NUMERICSERV);
+         c->remPort = atoi(portstr);
+ 
++#if defined(BRCM_UDPST_OFFLOAD)
++        brcm_udpst_offload_config(&sas, c, 0);
++#endif
+         //
+         // Check if peer is IPv6 (i.e., not an IPv4 [x.x.x.x] or IPv4-mapped address [::ffff:x.x.x.x])
+         //
+diff -rupN baseline-8.2.0/udpst_data.c dev-8.2.0/udpst_data.c
+--- baseline-8.2.0/udpst_data.c	2024-10-18 15:13:28.058781853 -0700
++++ dev-8.2.0/udpst_data.c	2024-10-18 14:37:43.005367504 -0700
+@@ -92,6 +92,9 @@
+ #include <math.h>
+ #include <unistd.h>
+ #include <net/if.h>
++#if defined(BRCM_PATCH)
++#include <sys/epoll.h>
++#endif
+ #include <arpa/inet.h>
+ #include <netinet/ip.h>  // For GSO support
+ #include <netinet/udp.h> // For GSO support
+@@ -111,6 +114,9 @@
+ #ifndef __linux__
+ #include "../udpst_data_alt2.h"
+ #endif
++#if defined(BRCM_UDPST_OFFLOAD)
++#include "brcm_udpst_offload.h"
++#endif
+ 
+ //----------------------------------------------------------------------------
+ //
+@@ -184,6 +190,9 @@ static void _populate_header(struct load
+ // Randomize payload of datagram (via single call of random())
+ //
+ static void _randomize_payload(char *buffer, unsigned int length) {
++#if defined(BRCM_PATCH)
++        // coverity[dont_call], random data is not used for security
++#endif
+         register long int rvar = random(); // Obtain random value (0 - RAND_MAX)
+         register long int *b, *rd = (long int *) repo.randData;
+         register unsigned int len = length, i;
+@@ -428,11 +437,12 @@ static void _sendmmsg_burst(int conninde
+         }
+ }
+ #endif // HAVE_GSO
+-#else
++#endif // HAVE_SENDMMSG
+ 
+ //
+ // Send a burst of messages using the slower but more widely available sendmsg syscall
+ //
++#if !defined(HAVE_SENDMMSG) || defined(BRCM_UDPST_OFFLOAD)
+ static void _sendmsg_burst(int connindex, int totalburst, int burstsize, unsigned int payload, unsigned int addon) {
+         register struct connection *c = &conn[connindex];
+         struct msghdr msg;
+@@ -501,9 +511,12 @@ static void _sendmsg_burst(int connindex
+                                         send_proc(errConn, scratch, var);
+                         }
+                 }
++#if defined(BRCM_UDPST_OFFLOAD)
++                brcm_sendmsg_burst_update_result(connindex, 1, var < 0 ? 1 : 0);
++#endif
+         }
+ }
+-#endif // HAVE_SENDMMSG
++#endif //#if !defined(HAVE_SENDMMSG) || defined(BRCM_UDPST_OFFLOAD)
+ 
+ //
+ // Send load PDUs via periodic timers for transmitters 1 & 2
+@@ -669,6 +682,9 @@ int send_loadpdu(int connindex, int tran
+         if (addon > 0)
+                 totalburst++;
+ 
++#if defined(BRCM_UDPST_OFFLOAD)
++        brcm_udpst_offload_send(connindex, totalburst, burstsize, payload, addon);
++#else
+ #if defined(HAVE_SENDMMSG)
+ #if defined(HAVE_GSO)
+         _sendmmsg_gso(connindex, totalburst, burstsize, payload, addon);
+@@ -678,6 +694,7 @@ int send_loadpdu(int connindex, int tran
+ #else
+         _sendmsg_burst(connindex, totalburst, burstsize, payload, addon);
+ #endif // HAVE_SENDMMSG
++#endif /* BRCM_UDPST_OFFLOAD */
+ 
+         return 0;
+ }
+@@ -690,10 +707,21 @@ int service_loadpdu(int connindex) {
+         int i, delta, var;
+         BOOL bvar, firstpdu = FALSE;
+         unsigned int uvar, seqno, rttrd, payload;
++#if defined(BRCM_UDPST_OFFLOAD)
++        struct loadHdr *lHdr;
++#else
+         struct loadHdr *lHdr = (struct loadHdr *) repo.rcvDataPtr;
++#endif
+         struct timespec tspecvar, tspecdelta;
+         char *nulloutput = ",,,,,\n";
+ 
++#if defined(BRCM_UDPST_OFFLOAD)
++        if(offload_rx_queue_lHdr) {
++                lHdr = offload_rx_queue_lHdr;
++        } else {
++                lHdr = (struct loadHdr *) repo.rcvDataPtr;
++        }
++#endif
+         //
+         // Verify PDU
+         //
+@@ -813,8 +841,12 @@ int service_loadpdu(int connindex) {
+         }
+         if (var < 2) {
+                 c->lpduHistBuf[c->lpduHistIdx] = seqno; // Save sequence number in history buffer
++#if defined(BRCM_PATCH)
++                c->lpduHistIdx                 = (c->lpduHistIdx + 1) & LPDU_HISTORY_MASK; // Advance history buffer index & Maintain index limit.
++#else
+                 ++c->lpduHistIdx;                       // Advance history buffer index
+                 c->lpduHistIdx &= LPDU_HISTORY_MASK;    // Maintain index limit
++#endif
+         }
+         //
+         // Calculate one-way clock delta (used again further down)
+@@ -2112,7 +2144,15 @@ int output_maxrate(int connindex) {
+                         }
+                 }
+                 if (conf.bimodalCount == 0 || conf.bimodalCount >= c->subIntCount)
++#if defined(BRCM_PATCH)
++                {
++                        if (i == 0) 
++                                cJSON_Delete(json_modalArray);
+                         break; // Either a single maximum or bimodal count exceeds sub-interval count
++                }                      
++#else
++                        break;
++#endif                
+ 
+                 sibegin = conf.bimodalCount + 1;
+                 siend   = c->subIntCount;
+@@ -2556,6 +2596,9 @@ double upd_intf_stats(BOOL initialize) {
+                         tspeccpy(&repo.intfTime, &repo.systemClock); // Save current time
+                 }
+         }
++#if defined(BRCM_PATCH)
++        // coverity[overflow_sink], constant 8.0 not recognized by coverity
++#endif        
+         return mbps;
+ }
+ //----------------------------------------------------------------------------
+@@ -2654,10 +2697,20 @@ BOOL verify_datapdu(int connindex, struc
+                         bvar = TRUE;
+                 } else if (lHdr->rxStopped != FALSE && lHdr->rxStopped != TRUE) {
+                         bvar = TRUE;
+-                } else if (c->protocolVer >= CHECKSUM_PVER && lHdr->checkSum != 0) {
++                } 
++#if !defined(BRCM_UDPST_OFFLOAD)
++                else if (c->protocolVer >= CHECKSUM_PVER && lHdr->checkSum != 0) {
+                         if (checksum(lHdr, sizeof(struct loadHdr)))
+                                 bvar = TRUE;
+                 }
++#else
++                if (!conf.brcmOffload) {
++                    if (c->protocolVer >= CHECKSUM_PVER && lHdr->checkSum != 0) {
++                        if (checksum(lHdr, sizeof(struct loadHdr)))
++                            bvar = TRUE;
++                    }
++                }
++#endif
+         } else {
+                 if (repo.rcvDataSize != (int) sizeof(struct statusHdr)) {
+                         bvar = TRUE;
+@@ -2708,4 +2761,31 @@ BOOL verify_datapdu(int connindex, struc
+         }
+         return TRUE;
+ }
++
++#if defined(BRCM_UDPST_OFFLOAD)
++//
++// Wrapper function for BCM usage
++//
++void brcm_populate_header(struct loadHdr *lHdr, struct connection *c) {
++    unsigned int rttrd = 0;
++    struct timespec tspecvar;
++
++    //
++    // Calculate RTT response delay
++    //
++    if (tspecisset(&c->pduRxTime)) {
++            tspecminus(&repo.systemClock, &c->pduRxTime, &tspecvar);
++            rttrd = (unsigned int) tspecmsec(&tspecvar);
++    }
++    _populate_header(lHdr,c,rttrd);
++}
++
++void brcm_sendmsg_burst(int connindex, int totalburst, int burstsize, unsigned int payload, unsigned int addon) {
++    _sendmsg_burst(connindex,totalburst,burstsize,payload,addon);
++}
++
++void brcm_sendmmsg_burst(int connindex, int totalburst, int burstsize, unsigned int payload, unsigned int addon) {
++    _sendmmsg_burst(connindex,totalburst,burstsize,payload,addon);
++}
++#endif
+ //----------------------------------------------------------------------------
+diff -rupN baseline-8.2.0/udpst.h dev-8.2.0/udpst.h
+--- baseline-8.2.0/udpst.h	2024-10-18 15:13:33.867240582 -0700
++++ dev-8.2.0/udpst.h	2024-10-04 15:49:12.609669855 -0700
+@@ -44,6 +44,10 @@
+ #endif /* __linux__ */
+ #include "udpst_common.h"
+ 
++#if defined(BRCM_UDPST_OFFLOAD)
++#include "spdsvc_defs.h"
++#endif
++
+ //----------------------------------------------------------------------------
+ //
+ // General
+@@ -57,6 +61,11 @@
+ #define MAX_KEY_ENTRIES   256                // Maximum key entries
+ #define HS_DELTA_BACKUP   3                  // High-speed delta backup multiplier
+ #define MAX_SERVER_CONN   256                // Max server connections
++#if defined(BRCM_UDPST_OFFLOAD)
++#define MAX_MISC_CONNS             2
++#define BRCM_UDPST_OFFLOAD_CONNS   8 /* Tally with spdsvc - DONT CHANGE THIS WITHOUT BROADCOM KNOWLEDGE. MUST BE THE SAME.*/
++#define MAX_SERVER_OFFLOAD_CONN   (BRCM_UDPST_OFFLOAD_CONNS+MAX_MISC_CONNS)         // Max server connections
++#endif
+ #define MAX_CLIENT_CONN   (MAX_MC_COUNT + 1) // Max client connections (plus aggregate)
+ #define MAX_EPOLL_EVENTS  MAX_SERVER_CONN    // Max epoll events handled at one time
+ #define AGG_QUERY_TIME    10                 // Query timer for aggregate connection (ms)
+@@ -187,6 +196,9 @@
+ #define L2DG_OVERHEAD     (8 + 20 + 14)     // UDP + IPv4 + Eth(NoFCS)
+ #define L1DG_OVERHEAD     (8 + 20 + 18)     // UDP + IPv4 + Eth(w/FCS)
+ #define L0DG_OVERHEAD     (8 + 20 + 18 + 4) // UDP + IPv4 + Eth(w/FCS) + VLAN
++#if defined(BRCM_UDPST_OFFLOAD)
++#define PPPOE_OVERHEAD    (8)                    // PPPoE
++#endif
+ #define IPV6_ADDSIZE      20                // IPv6 additional size (over IPv4)
+ #define MIN_PAYLOAD_SIZE  (sizeof(struct loadHdr) + IPV6_ADDSIZE)
+ #define MAX_PAYLOAD_SIZE  (MAX_L3_PACKET - L3DG_OVERHEAD)
+@@ -259,6 +271,9 @@ struct configuration {
+ #if defined(BRCM_PATCH)
+         char jsonFile[64];               // JSON Output file name    
+ #endif                                   
++#if defined(BRCM_UDPST_OFFLOAD)
++        BOOL brcmOffload;                // Enable/Disable Broadcom Offload
++#endif                                        
+         BOOL jumboStatus;                // Enable/disable jumbo datagram sizes
+         BOOL traditionalMTU;             // Traditional (1500 byte) MTU
+         BOOL debug;                      // Enable debug messaging
+@@ -405,6 +420,9 @@ struct connection {
+         char remAddr[INET6_ADDR_STRLEN]; // Remote IP address as string
+         int remPort;                     // Remote port
+         FILE *outputFPtr;                // Output file pointer
++#if defined(BRCM_UDPST_OFFLOAD)
++        spdsvc_config_t config;
++#endif
+         //
+         int srIndex;                 // Sending rate index
+         struct sendingRate srStruct; // Sending rate structure

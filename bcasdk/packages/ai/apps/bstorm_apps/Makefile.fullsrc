@@ -1,0 +1,72 @@
+# Function to extract timestamp from RELEASE_FILE name
+# Extracts the part from before the first dot to the first underscore
+# For example: brcm_mlmodels_release_68880_07022025.tgz -> 07022025
+define extract_timestamp
+$(strip $(shell echo "$(notdir $(1))" | sed 's/\..*$$//' | sed 's/.*_\([^_]*\)$$/\1/'))
+endef
+
+# Function to generate patch file name based on timestamp
+define get_patch_file
+$(strip $(if $(RELEASE_FILE), \
+	bml_rel_$(call extract_timestamp,$(RELEASE_FILE)).patch, \
+))
+endef
+
+SELECTED_PATCH := $(call get_patch_file)
+
+all install:
+ifeq ($(wildcard $(BUILD_BML_DIR)),)
+ifneq ($(realpath $(RELEASE_FILE)),)
+	@echo "================ Use local bml files ============================="
+	@echo "Using patch file: $(SELECTED_PATCH) for release file: $(notdir $(RELEASE_FILE))"
+	mkdir -p $(BUILD_BML_DIR)
+	tar -xf brcm_mlmodels*.tgz -C $(BUILD_BML_DIR) && \
+	cd $(BUILD_BML_DIR) && \
+	tar -xf bml_apps_*.tgz && \
+	tar -xf base.tgz && \
+	tar -xf ids.tgz && \
+	tar -xf wifi_sensing.tgz && \
+	rm -rf *.tgz && \
+	rm -rf .*.tgz && \
+	cd ..
+	tar -xf mlmodel_*.tgz -C $(BUILD_BML_DIR) && \
+	cd $(BUILD_BML_DIR) && \
+	tar --strip-components=2 -xf brcm_ids*.tgz -C src/bml/apps/ids/models && \
+	tar --strip-components=2 -xf brcm_wifi_sensing*.tgz -C src/bml/apps/wifi_sensing/models && \
+	rm -rf *.tgz && \
+	cd ..
+	patch -p1 -b -s -d $(BUILD_BML_DIR) < $(SELECTED_PATCH)
+else
+	$(MAKE) -f make.remote rbb_bml
+endif
+endif
+	cp -rf score_lib.c $(BUILD_BML_DIR)/src/bml/apps/libs/flowpace/src/
+	cp -rf score_lib.h $(BUILD_BML_DIR)/src/bml/apps/libs/flowpace/src/
+	ln -fs ../bml.mk $(BUILD_BML_DIR)/bml.mk
+	$(MAKE) -C $(BUILD_BML_DIR) -f bml.mk install
+
+
+save_binaries:
+ifneq ($(strip $(BUILD_BCM_BML)),)
+ifneq ($(strip $(BUILD_BCM_BSTORM)),)
+	cp -n $(BUILD_BML_DIR)/src/bin.out/libbml-base.so libbml-base.so_$(USER_ARCH).shipped
+	cp -n $(BUILD_BML_DIR)/src/bin.out/libflowpace_agent.so libflowpace_agent.so_$(USER_ARCH).shipped
+	cp -n $(BUILD_BML_DIR)/src/bin.out/lib/libflowpace.so libflowpace.so_$(USER_ARCH).shipped
+ifneq ($(strip $(BUILD_BML_IDS)),)
+	@echo "tar up ids directory"
+	(cd $(BUILD_BML_DIR)/src/bin.out; tar -zcvf ../../../ids_$(USER_ARCH).shipped.tgz ids)
+endif
+ifneq ($(strip $(BUILD_BML_WIFI_SENSING)),)
+	cp -n $(BUILD_BML_DIR)/src/bin.out/wifi_sensing/models/wifi_sensing_v1.tflite wifi_sensing.tflite_$(USER_ARCH).shipped
+	cp -n $(BUILD_BML_DIR)/src/bin.out/wifi_sensing/wifisensing wifisensing_$(USER_ARCH).shipped
+	cp -n $(BUILD_BML_DIR)/src/bin.out/wifi_sensing/wifisensing_cm.config wifisensing_cm.config_$(USER_ARCH).shipped
+endif
+endif
+endif
+
+delete_source:
+	rm -f Makefile.fullsrc make.remote
+	rm -f rbb_bml.tar.gz
+	rm -f bml.mk
+	rm -f brcm_mlmodels_*.tgz
+	rm -rf $(BUILD_BML_DIR)

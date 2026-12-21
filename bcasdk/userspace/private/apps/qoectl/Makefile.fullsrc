@@ -1,0 +1,25 @@
+OBJS	:= src/ipc.o \
+	   src/field_printer.o \
+	   src/main.o \
+	   src/tables.o
+LIBS	:= -lc -lpthread -ljson-c
+
+CFLAGS	+= -D_GNU_SOURCE -DSYSCONFDIR="\"/etc\"" -DDEBUG -Wall -Werror
+CFLAGS	+= -g -ggdb -Os -fno-omit-frame-pointer -funwind-tables
+
+$(EXE): $(OBJS) Makefile.fullsrc Makefile Bcmbuild.mk
+	@echo " LD       $@"
+	$(Q)$(CC) $(BCM_LD_FLAGS) $(OBJS) -o $@ \
+		-Wl,-unresolved-symbols=ignore-in-shared-libs $(CMS_LIB_PATH) $(LIBS)
+
+binaryonly_prepare:
+	-$(Q)cp $(EXE) $(mdir)/$(SAVED)
+	-$(Q)$(MAKE) -f $(name) clean
+	$(Q)rm -rf $(mdir)/src $(mdir)/include $(mdir)/Makefile.fullsrc
+
+%.o: %.c
+	@[ -d $(@D) ] || mkdir -p $(@D)
+	@echo " CC       $@"
+	$(Q)$(CC) -c -MMD $(CFLAGS) $< -o $@
+
+-include $(OBJS:.o=.d)

@@ -1,0 +1,37 @@
+#include "6776.dtsi"
+
+&memory_controller {
+	memcfg = <(BP_DDR_TYPE_DDR4			| \
+		BP_DDR_SPEED_1333_19_19_19	| \
+		BP_DDR_TOTAL_SIZE_2048MB	| \
+		BP_DDR_DEVICE_WIDTH_16		| \
+		BP_DDR_TOTAL_WIDTH_16BIT	| \
+		BP_DDR_6776_DEFAULT         | \
+		BP_DDR_CONFIG_DEBUG)>;
+};
+
+&mdio_bus {
+	/* Port PHY mapping:
+	    xport.0     (vp0) port_xphy <-------> phy_xphy
+	 */
+
+	phy_xphy:phy_xphy {
+		enet-phy-lane-swap;
+		status = "okay";
+	};
+};
+
+&switch0 {
+	ports {
+		port_xphy {
+			status = "okay";
+		};
+	};
+};
+
+#if defined(CONFIG_BCM_PCIE_HCD) || defined(CONFIG_BCM_PCIE_HCD_MODULE)
+/* pcie0 is enabled by default in 6776.dtsi, not used on this board */
+&pcie0 {
+	status = "disabled";
+};
+#endif

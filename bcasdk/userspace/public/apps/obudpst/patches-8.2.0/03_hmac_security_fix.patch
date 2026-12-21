@@ -1,0 +1,22 @@
+--- a/udpst_control.c
++++ b/udpst_control.c
+@@ -1944,17 +1944,17 @@ BOOL validate_auth() {
+         }
+         if (key != NULL) {
+                 HMAC(EVP_sha256(), key, strlen(key), (const unsigned char *) cHdrSR, repo.rcvDataSize, digest2, &uvar);
+-                if (memcmp(digest1, digest2, AUTH_DIGEST_LENGTH) == 0)
++                if (CRYPTO_memcmp(digest1, digest2, AUTH_DIGEST_LENGTH) == 0)
+                         authfail = FALSE;
+         }
+ 
+         //
+         // Attempt backup validation via command-line key if key file entry was unavailable or unsuccessful
+         //
+         if (authfail == TRUE && *conf.authKey != '\0') {
+                 key = conf.authKey;
+                 HMAC(EVP_sha256(), key, strlen(key), (const unsigned char *) cHdrSR, repo.rcvDataSize, digest2, &uvar);
+-                if (memcmp(digest1, digest2, AUTH_DIGEST_LENGTH) == 0)
++                if (CRYPTO_memcmp(digest1, digest2, AUTH_DIGEST_LENGTH) == 0)
+                         authfail = FALSE;
+         }
+ #endif

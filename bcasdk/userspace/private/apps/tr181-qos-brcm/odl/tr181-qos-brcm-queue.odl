@@ -1,0 +1,74 @@
+%define {
+    select QoS.Queue {
+        on action del-inst call queue_action_del_inst;
+        on action destroy call queue_action_destroy;
+
+        %persistent bool Enable {
+            default false;
+        }
+
+        %read-only string Status {
+            default "Disabled";
+        }
+
+        %persistent %unique %key string Alias {
+            on action validate call check_maximum_length 64;
+        }
+
+        %persistent string Interface {
+            default "";
+            on action validate call check_maximum_length 256;
+        }
+
+        %persistent uint32 Precedence {
+            default 1;
+        }
+
+        %persistent uint32 Weight {
+            default 0;
+        }
+
+        %persistent string SchedulerAlgorithm {
+            default "SP";
+            on action validate call check_enum
+                ["SP", "WRR", "WFQ"];
+        }
+
+        %persistent int32 ShapingRate {
+            default -1;
+        }
+
+        %persistent uint32 ShapingBurstSize {
+            default 0;
+        }
+
+        %persistent int32 AssuredRate {
+            default -1;
+        }
+ 
+        %persistent uint32 X_BROADCOM_COM_QueueId {
+            default 0;
+        }
+
+        %persistent int32 X_BROADCOM_COM_DslLatency {
+            default 0;
+        }
+
+        %persistent int32 X_BROADCOM_COM_PtmPriority {
+            default 1;
+        }
+
+
+    }
+}
+
+%populate {
+    on event "dm:instance-added" call queue_evt_instance_added
+        filter 'object == "QoS.Queue."';
+
+    on event "dm:instance-removed" call queue_evt_instance_removed
+        filter 'object == "QoS.Queue."';
+
+    on event "dm:object-changed" call queue_evt_instance_changed
+        filter 'path matches "QoS\\.Queue\\.[0-9]+\\.$"';
+}

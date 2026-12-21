@@ -1,0 +1,66 @@
+#include "inc/968850DV.dtsi"
+#include "../bcm_voice.dtsi"
+
+/ {
+    model = "968850DV_50";
+    tod {
+        compatible = "brcm,tod";
+        pinctrl-names = "default" , "wan50";
+        pinctrl-0 = <&b_wan10_nco_1pps_sig_pin_10 &a_wan10_nco_8k_clk_pin_7 &c_wan10_nco_10m_clk_pin_53 &synce1_clk_pm50_pin_78 &synce1_clk_vld_pm50_pin_79>;
+        pinctrl-1 = <&b_wan50_nco_1pps_sig_pin_10 &a_wan50_nco_8k_clk_pin_7 &b_wan50_nco_10m_clk_pin_8 &synce1_clk_pm50_pin_78 &synce1_clk_vld_pm50_pin_79>;
+        synce_channel-0 = <1>;   /* SyncE channel wired when pinctrl-0 ("default") is active */
+        synce_channel-1 = <1>;   /* SyncE channel wired when pinctrl-1 ("wan50") is active */
+    };
+};
+
+&xfp_sfp {
+    status = "okay";
+};
+
+&slan0_sfp {
+    status = "okay";
+};
+
+&slan2_sfp {
+    status = "okay";
+};
+
+&sfp_bus {
+    phy_sfp_slan0 {
+        status = "okay";
+	};
+
+    phy_sfp_slan2 {
+        status = "okay";
+	};
+};
+
+&pm50_sbus {
+    phy_pm50_00 {
+        phy-handle = <&phy_sfp_slan0>;
+        status = "okay";
+    };
+
+    phy_pm50_02 {
+        phy-handle = <&phy_sfp_slan2>;
+        status = "okay";
+    };
+};
+
+&switch0 {
+    ports {
+        port_pm50_00 {
+            network-leds = <&led2 &led3>;
+            status = "okay";
+        };
+
+        port_pm50_02 {
+            network-leds = <&led0 &led1>;
+            status = "okay";
+        };
+
+        port_wan@fiber {
+            status = "okay";
+        };
+    };
+};

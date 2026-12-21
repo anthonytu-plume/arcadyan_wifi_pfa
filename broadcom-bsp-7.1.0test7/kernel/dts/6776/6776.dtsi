@@ -1,0 +1,953 @@
+/dts-v1/;
+
+#include "linux_autoconf.h"
+
+/* bootstrap reserved memory */
+#include "../boot_rsvdmem.dtsi"
+
+/ {
+	/* arch */
+	#define MODEL "Broadcom BCM96776"
+	#define COMPATIBLE "brcm,bcm96776"
+	#define PMU_CORE0_SPI	7
+	#define PMU_CORE1_SPI	8
+	#define PMU_CORE2_SPI	9
+	#define PMU_CORE3_SPI	10
+	#include "../ip/bcm_cortexA7_quad.dtsi"
+
+	/* clocks */
+	#define PERIPH_CLK	200000000
+	#define HS_SPI_PLL_CLK	200000000
+	#include "../ip/bcm_clocks.dtsi"
+
+	/* broadcom memory reservations */
+	#include "../bcm_rsvdmem.dtsi"
+
+	aliases {
+		serial0 = &uart0;
+		spi1 = &hsspi; /* 0 = legacy, 1 = high speed */
+		spinand0 = &spinand;
+		spinor0 = &spinor;
+		nand0 = &nand;
+		hs_serial0 = &hs_uart0;
+		hs_serial1 = &hs_uart1;
+	};
+
+	chosen: chosen {
+		stdout-path = "serial0:115200n8";
+		/* increase coherent_pool size */
+#if defined(CONFIG_BCM_CROSSBOW_FULL_OFFLOAD)
+		bootargs = "coherent_pool=4M pci=pcie_bus_safe console=ttyAMA0,115200 earlycon rootwait rng_core.default_quality=1024";
+#else
+		bootargs = "coherent_pool=4M pci=pcie_bus_safe isolcpus=3 console=ttyAMA0,115200 earlycon rootwait rng_core.default_quality=1024";
+#endif
+	};
+
+	soc: soc {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+#if defined(CONFIG_ARM_LPAE)
+		ranges = <0x0 0x0 0x80000000 0x80000000>;
+#else
+		ranges = <0x0 0x80000000 0x80000000>;
+#endif
+
+		/* memc */
+		memory_controller: memory-controller {
+			#define BP_DDR_6776_DEFAULT		BP_DDR_SSC_CONFIG_1
+			#define BP1_DDR_6776_DEFAULT		BP1_DDR_SSC_CONFIG_1
+
+			#define MEMC_REG_NAMES	"phyctl_idle_pad_ctl",	\
+						"phyctl_idle_pad_en0",	\
+						"phyctl_idle_pad_en1",	\
+						"phybl0_idle_pad_ctl",	\
+						"phybl1_idle_pad_ctl",	\
+						"phybl0_clock_idle",	\
+						"phybl1_clock_idle",	\
+						"auto_self_refresh",	\
+						"glb_gcfg"
+
+			#define MEMC_REG	<0x60400 4>,	\
+						<0x60404 4>,	\
+						<0x60408 4>,	\
+						<0x60924 4>,	\
+						<0x60D24 4>,	\
+						<0x60944 4>,	\
+						<0x60D44 4>,	\
+						<0x4000C 4>,	\
+						<0x40008 4>
+
+			#include "../ip/memc.dtsi"
+		};
+
+		/* usb */
+		usb_ctrl: usb_ctrl {
+			#define USB_CTRL_ADDR       0xCF200
+			#define USB_CTRL_SIZE       0x200
+			#include "../ip/bcm_usb_ctrl.dtsi"
+		};
+
+		usb0_xhci: usb0_xhci {
+			#define USB_ADDR            0xC0000
+			#define USB_SIZE            0x2004
+			#define GBL_ADDR            0xCC100
+			#define GBL_SIZE            0x544
+			#define USB_IRQ             55
+			#include "../ip/bcm_usb_xhci.dtsi"
+			xhci-no-companion;
+			dma-coherent;
+			xhci-guctl5-pipeclk-bypass;
+		};
+
+#if (defined(CONFIG_BCM_FLEXRM) || defined(CONFIG_BCM_FLEXRM_MODULE)) && \
+	(defined(CONFIG_BCM_SPU) || defined(CONFIG_BCM_SPU_MODULE))
+		/* spu */
+		#define SPU_DMA_ADDR        0x3800000
+		#define SPU_DMA_SIZE        0x400000
+		#define SPU_DMA_NUM_CHAN    4
+		#define SPU_DMA_NUM_AE      1
+		#define SPU_CRYPTO_ADDR     0x3800000
+		#define SPU_CRYPTO_SIZE     0x400000
+		#define SPU_GMAC_SPI        58
+		#include "../ip/bcm_spu.dtsi"
+#endif
+
+		crossbow: crossbow {
+			compatible = "brcm,crossbow";
+			reg-names = "crossbow-base";
+			reg = <0x8000000 0x22A0000>;
+			interrupt-names = "crossbow-irq-0",
+						"crossbow-irq-1",
+						"crossbow-irq-2",
+						"crossbow-irq-3",
+						"crossbow-irq-4",
+						"crossbow-irq-5",
+						"crossbow-irq-6",
+						"crossbow-irq-7",
+						"crossbow-irq-8",
+						"crossbow-irq-9",
+						"crossbow-irq-10",
+						"crossbow-irq-11",
+						"crossbow-irq-12",
+						"crossbow-irq-13",
+						"crossbow-irq-14",
+						"crossbow-irq-15",
+						"crossbow-irq-16",
+						"crossbow-irq-17",
+						"crossbow-irq-18",
+						"crossbow-irq-19",
+						"crossbow-irq-20",
+						"crossbow-irq-21",
+						"crossbow-irq-22",
+						"crossbow-irq-23",
+						"crossbow-irq-24",
+						"crossbow-irq-25",
+						"crossbow-irq-26",
+						"crossbow-irq-27",
+						"crossbow-irq-28",
+						"crossbow-irq-29",
+						"crossbow-irq-30",
+						"crossbow-irq-31";
+			interrupts = <GIC_SPI 64 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 65 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 66 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 67 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 68 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 69 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 70 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 71 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 72 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 73 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 74 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 75 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 76 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 77 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 78 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 79 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 80 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 81 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 82 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 83 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 84 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 85 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 86 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 87 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 88 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 89 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 90 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 91 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 92 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 93 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 94 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 95 IRQ_TYPE_LEVEL_HIGH>;
+		};
+
+		mpm {
+			#define MPM_REG_OFFSET	0xA120000
+			#define MPM_REG_SIZE	0x10000
+			#include "../ip/bcm_mpm.dtsi"
+		};
+
+		ccb: ccb {
+			#define CCB_OFFSET                  0x1201000
+			#define CCB_SIZE                    0x80
+			#define SLAVEINTF_CPU_NUM           1
+			#include "../ip/bcm_ccb.dtsi"
+		};
+
+		ethphytop:ethphytop {
+			compatible = "brcm,eth-phy-top";
+			reg = <0x0bc00000 0x2000>;
+			status = "okay";
+		};
+
+		serdes {
+			compatible = "brcm,serdes1";
+			reg	= <0x0bc03000 0x1000>;	/* serdes_reg */
+		};
+
+		swblks {
+			compatible = "brcm,swblks";
+
+			reg-names = "bcast-ctrl";
+			reg = 	<0xbc001b0 0x4>;
+		};
+
+		xport {
+			compatible = "brcm,xport";
+			reg = <0x0a2a0000 0x4000>,  /* XPORT base */
+				  <0x0a10bc08 4>;       /* XLIF flush */
+		};
+
+		mdio_bus: mdio_bus {
+			compatible = "simple-bus";
+			bus-type = "DSL_ETHSW";
+
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			/* Port PHY mapping:
+			    xport.0     (vp0) port_xphy <-------> phy_xphy
+			    xport.1     (vp1) port_sgmii0 <-----> phy_serdes0   - phy_cascade0
+			    xport.2     (vp2) port_sgmii1 <-----> phy_serdes1   - phy_cascade1
+			 */
+			phy_xphy:phy_xphy {
+				compatible = "brcm,bcaphy";
+				phy-type = "EXT3";
+				reg = <2>;
+				index-in-family = <0>;
+				status = "disabled";
+			};
+			phy_cascade0:phy_cascade0 {
+				compatible = "brcm,bcaphy";
+				phy-type = "EXT3";
+				reg = <20>;
+				status = "disabled";
+				phy-external;
+			};
+			phy_cascade1:phy_cascade1 {
+				compatible = "brcm,bcaphy";
+				phy-type = "EXT3";
+				reg = <21>;
+				status = "disabled";
+				phy-external;
+			};
+			phy_serdes0:phy_serdes0 {
+				compatible = "brcm,bcaphy";
+				phy-type = "10GAE";
+				reg = <6>;
+				serdes-core = <0>;
+				serdes-lane = <0>;
+				status = "disabled";
+			};
+			phy_serdes1:phy_serdes1 {
+				compatible = "brcm,bcaphy";
+				phy-type = "10GAE";
+				reg = <7>;
+				serdes-core = <1>;
+				serdes-lane = <0>;
+				status = "disabled";
+			};
+		};
+
+		switch0:switch0 {
+			compatible = "brcm,enet";
+			label = "bcmsw";
+			sw-type = "CB2_SW";
+			enet-delayed-init;
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				port_xphy {
+					reg = <0>;              /* PP0 / VP0 */
+					mac-type = "XPORT";
+					mac-index = <0>;
+					phy-mode = "xfi";
+					phy-handle = <&phy_xphy>;
+					status = "disabled";
+				};
+				port_sgmii0 {
+					reg = <1>;              /* PP1 / VP1 */
+					mac-type = "XPORT";
+					mac-index = <1>;
+					phy-mode = "serdes";
+					phy-handle = <&phy_serdes0>;
+					status = "disabled";
+				};
+				port_sgmii1 {
+					reg = <2>;              /* PP2 / VP2 */
+					mac-type = "XPORT";
+					mac-index = <2>;
+					phy-mode = "serdes";
+					phy-handle = <&phy_serdes1>;
+					status = "disabled";
+				};
+			};
+		};
+
+		mdio2:mdio2 {
+			compatible = "brcm,mdio2";
+			reg = <0xbc08000 0x10>;
+		};
+
+		ubus_sys: ubus_sys {
+			#address-cells = <1>;
+			#size-cells = <1>;
+			ranges;
+			#define UBUS_SYSTOP_OFFSET         0x3000000
+			#define UBUS_SYSTOP_SIZE           0x80
+			#define UBUS_REGISTRATION_OFFSET   0x3000200
+			#define UBUS_REGISTRATION_SIZE     0x80
+			#define UBUS_MODULE_XRDP           0x0
+			#include "../ip/bcm_ubus4.dtsi"
+			ubus_mst_sys: ubus_mst {
+				reg-names = "BIU", "PER", "PCIE0", "PCIE1",
+					"SPU", "USB", "CNPTOP", "CNPPHY",
+					"WIFI0", "WIFI1", "MLO0", "MLO1";
+				reg =	<0x3020000 0x4000>,
+					<0x3010000 0x4000>,
+					<0x3030000 0x4000>,
+					<0x3038000 0x4000>,
+					<0x3040000 0x4000>,
+					<0x3048000 0x4000>,
+					<0x3050000 0x4000>,
+					<0x3058000 0x4000>,
+					<0x3060000 0x4000>,
+					<0x3068000 0x4000>,
+					<0x3070000 0x4000>,
+					<0x3078000 0x4000>;
+			};
+		};
+
+		ubus_dcm_sys: ubus_dcm_sys {
+			#define UBUS_DCM_CLK_OFFSET  0x3000080
+			#define UBUS_DCM_CLK_SIZE    0x80
+			#define UBUS_MODULE_XRDP     0x0
+			#include "../ip/bcm_ubus4_dcm.dtsi"
+		};
+
+		ephyled {
+			compatible = "brcm,ephy-led";
+			led_reg_max = <3>;
+			reg-names = "aggregate_ctrl", "led_reg_0", "led_reg_1", "led_reg_2";
+			reg = <0xBC0017C 0x4>, <0xBC00108 0xc>, <0xBC00114 0xc>, <0xBC00120 0xc>;
+		};
+
+		therm0: brcm-therm {
+			compatible = "brcm,therm";
+			reg-names= "bac_cpu_therm_irq_cfg",
+				"bac_cpu_therm_threshold_cfg",
+				"bac_cpu_therm_temp";
+			reg = <0x1060370 0x04>,
+				<0x1060374 0x04>,
+				<0x106037c 0x04>;
+			interrupt-names = "cpu-therm-high-irq",
+				"cpu-therm-shutdown-irq";
+			interrupts = <GIC_SPI 4 IRQ_TYPE_LEVEL_HIGH>,
+				<GIC_SPI 6 IRQ_TYPE_LEVEL_HIGH>;
+			status = "okay";
+		};
+
+#if defined(CONFIG_BCM_PCIE_HCD) || defined (CONFIG_BCM_PCIE_HCD_MODULE)
+		/* pcie common */
+		pcie: pcie {
+			compatible = "brcm,bcm-pcie";
+			device_type = "cpci";
+			/* pcie 0 & 1 share same GEN3 clock */
+			brcm,pllclkid = <0x00>;
+			reg = <0x1061000 0x1000>; /* CTMR_CTRL */
+		};
+
+		/* Internal WiFi Core 0 (virtual pcie with domain#0) */
+		vpcie0: vpcie@0 {
+			#define WIFI_COREID         0
+			#define WIFI_ADDR           0x10000000
+			#define WIFI_SIZE           0x08000000
+			#define WIFI_MLO_ADDR       0x000E0000
+			#define WIFI_MLO_SIZE       0x00000100
+			#define PCIE_RANGE_ADDR     0x90000000
+			#define PCIE_RANGE_SIZE     0x08000000
+			#define PCIE_MLO_RANGE_ADDR 0x800E0000
+			#define PCIE_MLO_RANGE_SIZE 0x00000100
+			#define WIFI_DEVID          0x6051     /* 5G 6G 160MHz */
+			#define WIFI_CCM_SPI        108
+			#define WIFI_D11MAC_SPI     109
+			#define WIFI_M2MDMA_SPI     110
+			#define WIFI_M2MDMA1_SPI    111
+			#define WIFI_MLC_SPI        112
+			#define WIFI_WDRST_SPI      113
+			#define WIFI_PHY_SPI        114
+			#define WIFI_THERM_HI_SPI   115
+			#define WIFI_THERM_LO_SPI   116
+			#define WIFI_THERM_SD_SPI   117
+			#include "../ip/bcm_wifi_core.dtsi"
+		};
+
+		/* Internal WiFi Core 1 (virtual pcie with domain#1) */
+		vpcie1: vpcie@1 {
+			#define WIFI_COREID         1
+			#define WIFI_ADDR           0x18000000
+			#define WIFI_SIZE           0x08000000
+			#define WIFI_MLO_ADDR       0x000F0000
+			#define WIFI_MLO_SIZE       0x00000100
+			#define PCIE_RANGE_ADDR     0x98000000
+			#define PCIE_RANGE_SIZE     0x08000000
+			#define PCIE_MLO_RANGE_ADDR 0x800F0000
+			#define PCIE_MLO_RANGE_SIZE 0x00000100
+			#define WIFI_DEVID          0x6050      /* 2G 40MHz */
+			#define WIFI_CCM_SPI        118
+			#define WIFI_D11MAC_SPI     119
+			#define WIFI_M2MDMA_SPI     120
+			#define WIFI_M2MDMA1_SPI    121
+			#define WIFI_MLC_SPI        122
+			#define WIFI_WDRST_SPI      123
+			#define WIFI_PHY_SPI        124
+			#define WIFI_THERM_HI_SPI   125
+			#define WIFI_THERM_LO_SPI   126
+			#define WIFI_THERM_SD_SPI   127
+			#include "../ip/bcm_wifi_core.dtsi"
+		};
+
+		/* pcie core 0, enabled by default (see end of file) */
+		pcie0: pcie@0 {
+			#define PCIE_ID             0
+			#define PCIE_DOMAIN_ID      2
+			#define PCIE_SPI            106
+			#define PCIE_ADDR           0x00080000
+			#define PCIE_SIZE           0x0000B000
+			#define CPU_RANGE_ADDR      0x40000000
+			#define PCIE_RANGE_ADDR     0xC0000000
+			#define PCIE_RANGE_SIZE     0x0FE00000
+			#define PCIE_ECAM_ADDR      0x4FE00000
+			#define PCIE_ECAM_SIZE      0x00200000
+			#include "../ip/bcm_pcie_core.dtsi"
+		};
+
+		/* pcie core 1, enable explicitly in board specific DT */
+		pcie1: pcie@1 {
+			#define PCIE_ID             1
+			#define PCIE_DOMAIN_ID      3
+			#define PCIE_SPI            107
+			#define PCIE_ADDR           0x00090000
+			#define PCIE_SIZE           0x0000B000
+			#define CPU_RANGE_ADDR      0x50000000
+			#define PCIE_RANGE_ADDR     0xD0000000
+			#define PCIE_RANGE_SIZE     0x0FE00000
+			#define PCIE_ECAM_ADDR      0x5FE00000
+			#define PCIE_ECAM_SIZE      0x00200000
+			#include "../ip/bcm_pcie_core.dtsi"
+		};
+#endif
+
+		periph: bus@0xff800000 {
+			compatible = "simple-bus";
+			#address-cells = <1>;
+			#size-cells = <1>;
+			ranges = <0x0 0x7f800000 0x400000>;
+
+			/* boot state */
+			boot_state: boot_state {
+				#define RESET_REASON_OFFSET	0x2628
+				#define RESET_REASON_SIZE	0x4
+				#define RESET_STATUS_OFFSET	0x5a01c
+				#define RESET_STATUS_SIZE	0x4
+				#include "../ip/bcm_boot_state_v2.dtsi"
+			};
+
+			nand: nand {
+				pinctrl-0 = <&nand_data_pins &nand_ctrl_pins>;
+				pinctrl-names = "default";
+				#define NAND_CTRL_OFFSET		0x1800
+				#define NAND_CTRL_SIZE			0x400
+				#define NAND_INTR_OFFSET		0x2000
+				#define NAND_INTR_SIZE			0x14
+				#define NAND_CACHE_OFFSET		0x1C00
+				#define NAND_CACHE_SIZE			0x200
+				#include "../ip/bcm_nand7_1.dtsi"
+			};
+
+			/* EMMC */
+			sdhci: mmc {
+				pinctrl-0 = <&emmc_ctrl_pins>;
+				pinctrl-names="default";
+				#define SDHCI_AHBSS_CTRL_OFFSET		0x10300
+				#define SDHCI_AHBSS_CTRL_SIZE		0x4
+				#define SDHCI_OFFSET			0x20000
+				#define SDHCI_SIZE			0x260
+				#define SDHCI_TOPCFG_OFFSET		0x20300
+				#define SDHCI_TOPCFG_SIZE		0x200
+				#define SDHCI_BOOT_OFFSET		0x20500
+				#define SDHCI_BOOT_SIZE			0x40
+				#define SDHCI_HS200_BASE_CLOCK_FREQ	200000000
+				#define SDIO_EMMC_SPI			39
+				#include "../ip/bcm_sdhci_1_8V.dtsi"
+#if defined(CONFIG_MMC_CQHCI)
+				supports-cqe;
+#endif
+				brcm,sdhci-pll-baseclk-mhz = <8000>;
+				brcm,sdhci-pll-valid-op-mhz = <100 125 156 185 200>;
+				dma-coherent;
+			};
+
+#if defined (CONFIG_MMC_OOPS) || (CONFIG_MMC_OOPS_MODULE)
+			mmcoops {
+				#define MMC_OOPS_DUMP_OFFSET    1536 /* 768KB */
+				#define MMC_OOPS_DUMP_SIZE      512  /* 256KB */
+				#define MMC_OOPS_DUMP_RECSIZE   128  /* 64KB  */
+				#include "../ip/bcm_mmc_oops.dtsi"
+			};
+#endif
+
+			/* RNG */
+#if defined (CONFIG_BCM_RNG_SHIM)
+			rng_shim: rngshim {
+				#include "../ip/bcm_rng_shim.dtsi"
+			};
+#else
+			trng: trng {
+				#define TRNG_OFFSET                   0x3800
+				#define TRNG_SIZE                     0x0800
+				#include "../ip/bcm_trng.dtsi"
+			};
+#endif
+
+			strap: strap {
+				#define STRAP_REG_OFFSET            0x2600
+				#define STRAP_REG_SIZE              0x4
+				#include "../ip/bcm_strap.dtsi"
+				boot-select-0=<0 1>;
+				boot-select-1=<1 1>;
+				boot-select-2=<2 1>;
+				boot-select-3=<3 1>;
+				boot-select-4=<4 1>;
+				boot-select-5=<5 1>;
+				bootrom-boot=<12 1>;
+				strap-cpu-slow-freq=<16 1>;
+			};
+
+			otp: otp {
+				#define OTP_REG_OFFSET            0x2800
+				#define OTP_REG_SIZE              0x64
+				#include "../ip/bcm_otp.dtsi"
+			};
+
+			dying_gasp: dying_gasp {
+				#define DG_PERIPH_REG_OFFSET	0x5A004
+				#define DG_PERIPH_REG_SIZE	0x4
+				#define DG_UART_DR_OFFSET	0x12000
+				#define DG_UART_DR_SIZE		0x4
+				dg-get-otp-trim = <0x1>;
+				dg-get-otp-hys = <0x1>;
+				#include "../ip/bcm_dgasp_periph.dtsi"
+				interrupts = <GIC_SPI 28 IRQ_TYPE_LEVEL_HIGH>;
+			};
+
+			/* pinctrl */
+			pincontroller: pinctrl {
+				#define PINCTRL_OFFSET       0x554
+				#define PINCTRL_SIZE         0x14
+				#define PINCTRL_NUM_PINS     108
+				#define PINCTRL_NUM_FUNC     12
+				#define PINCTRL_GPIO_FUNC    4
+				pinmux-sel-out-shift = <12>;
+				#include "../ip/bcm_bca_pinctrl.dtsi"
+				#include "6776_pinctrl.dtsi"
+			};
+
+			/* gpio */
+			gpioc: gpioc {
+				#define GPIO_DIR_OFFSET      0x500
+				#define GPIO_DIR_SIZE        0x20
+				#define GPIO_DATA_OFFSET     0x520
+				#define GPIO_DATA_SIZE       0x20
+				#define NUM_OF_GPIOS         108
+#if !defined(CONFIG_BCM_BCA_EXTINTR)
+				#define EXTINTR_OFFSET       0x4
+				#define EXTINTR_SIZE         0x48
+				#define MAX_EXT_INTR         8
+				interrupts = <GIC_SPI 46 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 47 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 48 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 49 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 50 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 51 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 52 IRQ_TYPE_LEVEL_HIGH>,
+					<GIC_SPI 53 IRQ_TYPE_LEVEL_HIGH>;
+#endif
+				#include "../ip/bcm_bca_gpio.dtsi"
+			};
+
+			/* external interrups */
+			bca_extintr: bca_extintr0 {
+				#define EXTINTR_OFFSET       0x4
+				#define EXTINTR_SIZE         0x48
+				#define MAX_EXT_INTR         8
+				#include "../ip/bcm_bca_extintr.dtsi"
+				external_interrupts = <46 47 48 49 50 51 52 53>;
+#if !defined(CONFIG_BCM_BCA_EXTINTR)
+				status = "disabled";
+#endif
+			};
+
+			uart0: serial0 {
+				#define UART_OFFSET			0x12000
+				#define UART_SIZE			0x1000
+				#define UART_SPI			32
+				#define UART_CLK_LABEL			refclk50mhz
+				#define UART_CLK			50000000
+				#include "../ip/bcm_arm_uart.dtsi"
+			};
+
+			hs_uart0: hs_serial0 {
+				#define UART_OFFSET			0x10400
+				#define UART_SIZE			0x1E0
+				#define UART_SPI			34
+				#define UART_CLK_LABEL			periph_osc /* 200Mhz */
+				#include "../ip/bcm_hs_uart.dtsi"
+			};
+
+			hs_uart1: hs_serial1 {
+				#define UART_OFFSET			0x10800
+				#define UART_SIZE			0x1E0
+				#define UART_SPI			33
+				#define UART_CLK_LABEL			periph_osc /* 200Mhz */
+				#include "../ip/bcm_hs_uart.dtsi"
+			};
+
+			/* HS SPI */
+			hsspi: spi {
+				pinctrl-0 = <&spim_group_pins>;
+				pinctrl-names = "default";
+				#define HS_SPI_OFFSET		0x1000
+				#define HS_SPI_SIZE		0x600
+				#define SPIM_CTRL_OFFSET	0x2610
+				#define SPIM_CTRL_SIZE		0x4
+				#define HS_SPI_MAX_FREQ		100000000
+				/* #define HS_SPIM_SPI			37 */
+				#include "../ip/bcm_bca_hsspi.dtsi"
+				spinand: spi-nand@0 {
+					pinctrl-0 = <&spim_ss0_b_pin_43>;
+					pinctrl-names = "default";
+					#define SPINAND_MAX_FREQ	100000000
+					#include "../ip/bcm_spinand.dtsi"
+				};
+				spinor: spi-nor@0 {
+					pinctrl-0 = <&spim_ss0_b_pin_43>;
+					pinctrl-names = "default";
+					#define SPINOR_MAX_FREQ	50000000
+					#include "../ip/bcm_spinor.dtsi"
+				};
+				voice@7 {
+					pinctrl-0 = <&b_pcm_clk_pin_10 &b_pcm_fs_pin_12 &pcm_sdin_pin_3 &b_pcm_sdout_pin_11>;
+					pinctrl-names = "default";
+					compatible = "bcm-spi-voice";
+					reg = <7>; /* chip select 7 */
+					spi-index = <7>;/* ZSI/ISI header position index */
+					spi-max-frequency = <1024000>;
+				};
+			};
+
+			bcm63xx-apm-pcm {
+				compatible = "brcm,bcm63xx-apm-pcm";
+				reg = <0x60000 0x1c60>;
+				interrupts = <GIC_SPI 42 IRQ_TYPE_LEVEL_HIGH>;
+			};
+
+			i2c0: i2c0 {
+				#define I2C_OFFSET			0x2100
+				#define I2C_SIZE			0x60
+				#include "../ip/bcm_i2c_bus.dtsi"
+			};
+
+			i2c1: i2c1 {
+				#define I2C_OFFSET			0x5a800
+				#define I2C_SIZE			0x60
+				#include "../ip/bcm_i2c_bus.dtsi"
+			};
+
+			i2s: bcm63xx-i2s {
+				pinctrl-0 = <&a_i2s_rx_sclk_pin_37 &a_i2s_tx_lrck_pin_34
+					     &a_i2s_tx_sclk_pin_36 &a_i2s_tx_mclk_pin_32
+					     &a_i2s_sdata_in_pin_39 &a_i2s_sdata_out_pin_38
+					     &a_i2s_rx_mclk_pin_33 &a_i2s_rx_lrck_pin_35>;
+				pinctrl-names = "default";
+				compatible    = "brcm,bcm63xx-i2s";
+				reg           = <0x2080 0x80>;
+				interrupts    = <GIC_SPI 44 IRQ_TYPE_LEVEL_HIGH>;
+				clocks        = <&i2stxclk>, <&i2srxclk>, <&osc>;
+				clock-names   = "i2stxclk", "i2srxclk", "i2sosc";
+			};
+
+			i2s_clkmclk_syscon: i2s_clkmclk_syscon {
+				compatible = "brcm,i2s-audio-clkmclk-syscon", "syscon";
+				reg        = <0x2080 0x80>;
+			};
+
+			/* periph timers */
+			ext_timers: ext_timers {
+				#define TIMERS_OFFSET		0x400
+				#define TIMERS__SIZE		0x48
+				#define TIMER0_SPI			11
+				#define TIMER1_SPI			12
+				#define TIMER2_SPI			13
+				#define TIMER3_SPI			14
+				#include "../ip/bcm_timer.dtsi"
+			};
+
+			/* watchdog */
+			wdt: watchdog {
+				#define WATCHDOG_OFFSET			0x480
+				#define WATCHDOG_SIZE			0x14
+				#define WATCHDOG_TIMEOUT		80
+				#define WATCHDOG_CLK_LABEL		refclk50mhz
+				#include "../ip/bcm_wdt.dtsi"
+				interrupts = <GIC_SPI 16 IRQ_TYPE_LEVEL_HIGH>;
+			};
+
+			wdt2: watchdog@4c0 {
+				#define WATCHDOG_OFFSET			0x4C0
+				#define WATCHDOG_SIZE			0x14
+				#define WATCHDOG_TIMEOUT		80
+				#define WATCHDOG_CLK_LABEL		refclk50mhz
+				#include "../ip/bcm_wdt.dtsi"
+				interrupts = <GIC_SPI 15 IRQ_TYPE_LEVEL_HIGH>;
+			};
+
+			/* watchdog reboot */
+			wdt-reboot {
+				compatible = "wdt-reboot";
+				wdt = <&wdt>;
+			};
+
+			/* Led Controller */
+			led_ctrl: led_ctrl {
+				#define CLED_GLBL_CTRL_OFFSET           0x3000
+				#define CLED_GLBL_CTRL_SIZE             0x4
+				#define CLED_HW_EN_OFFSET               0x3004
+				#define CLED_HW_EN_SIZE                 0x4
+				#define CLED_SER_SHIFT_OFFSET           0x3008
+				#define CLED_SER_SHIFT_SIZE             0x4
+				#define CLED_HW_POLARITY_OFFSET         0x300c
+				#define CLED_HW_POLARITY_SIZE           0x4
+				#define CLED_SW_SET_OFFSET              0x3010
+				#define CLED_SW_SET_SIZE                0x4
+				#define CLED_SW_POLARITY_OFFSET         0x3014
+				#define CLED_SW_POLARITY_SIZE           0x4
+				#define CLED_CH_ACTIVATE_OFFSET         0x301c
+				#define CLED_CH_ACTIVATE_SIZE           0x4
+				#define CLED_XX_CONFIG_OFFSET           0x3020
+				#define CLED_XX_CONFIG_SIZE             0x200
+				#define CLED_SW_CLEAR_OFFSET            0x3444
+				#define CLED_SW_CLEAR_SIZE              0x4
+				#define CLED_SW_STATUS_OFFSET           0x3448
+				#define CLED_SW_STATUS_SIZE             0x4
+				#define CLED_OUT_MUX_OFFSET             0x3460
+				#define CLED_OUT_MUX_SIZE               0x20
+				#define CLED_SERIAL_POLARITY_OFFSET     0x3454
+				#define CLED_SERIAL_POLARITY_SIZE       0x4
+				#define CLED_PARALLEL_POLARITY_OFFSET   0x3018
+				#define CLED_PARALLEL_POLARITY_SIZE     0x4
+				#define CLED_SLED_COUNT_OFFSET          0x342c
+				#define CLED_SLED_COUNT_SIZE            0x4
+				#define CLED_CBT_COUNT_OFFSET           0x3428
+				#define CLED_CBT_COUNT_SIZE             0x4
+				#define MAX_SUPPORTED_LEDS              64
+
+				status = "okay";
+				#include "../ip/bcm_cled_v2_ctrl.dtsi"
+				#include "6776_leds.dtsi"
+			};
+
+			/* sotp */
+			sotp {
+				#define SOTP_OFFSET			0x5000
+				#define SOTP_SIZE			0x500
+				#include "../ip/bcm_sotp_skp.dtsi"
+			};
+
+			/* PMC */
+			pmc: pmc {
+				#define RESCAL_IP_CTRL_OFFSET       0x5a018
+				#define RESCAL_IP_CTRL_SIZE         0x4
+				#define PMC_REG_OFFSET              0x301018
+				#define PMC_REG_SIZE                0x5080
+				#define PROCMON_REG_OFFSET          0x320000
+				#define PROCMON_REG_SIZE            0x300
+				#define MAESTRO_REG_OFFSET          0x300400
+				#define MAESTRO_REG_SIZE            0x5d0
+				#define MAESTRO_DTCM_REG_OFFSET     0x380000
+				#define MAESTRO_DTCM_REG_SIZE       0x1000
+				#define MAESTRO_ITCM_REG_OFFSET     0x3c0000
+				#define MAESTRO_ITCM_REG_SIZE       0x4000
+				#include "../ip/bcm_pmc_3_2.dtsi"
+				interrupt-names = "pmc-temp-irq";
+				interrupts = <GIC_SPI 30 IRQ_TYPE_LEVEL_HIGH>;
+			};
+
+			misc_io: misc_io {
+				compatible = "brcm,misc-io";
+
+				bt-uart-tport-clk-sel-mask = <0x00060000>;
+				sdio-emmc-clk-sel-mask = <0x00010000>;
+				misc-periph-chip-id-mask = <0xfffff000>;
+				misc-periph-chip-id-shift = <12>;
+				misc-periph-chip-rev-mask = <0xff>;
+
+				reg-names = "misc-periph-int-ctrl",
+					"misc-emmc-cktap-ctrl",
+					"misc-periph-chip-id-rev";
+
+				reg = <0x260c 0x4>,
+					<0x264c 0x4>,
+					<0x0 0x4>;
+			};
+
+#if defined(CONFIG_BCMBCA_PRPL)
+			sysregister:sysregister {
+				compatible = "sysregister";
+				reg-names = "bootcount", "force-inactive";
+				reg=<0x262c 0x4>, <0x2708 0x4>;
+				bitmask = <0xffffffff>, <0xffffffff>;
+			};
+#endif
+
+		};
+	};
+
+	legacy_leds: legacy_leds {
+		compatible = "brcm,legacy-led";
+	};
+
+	vreg_sync: vreg_sync {
+		compatible = "brcm,vreg-sync";
+	};
+};
+
+&nand {
+	status = "okay";
+};
+
+&uart0 {
+	status = "okay";
+};
+
+&wdt {
+	status = "okay";
+};
+
+&pincontroller {
+	pincontroller-functions {
+		emmc_ctrl_pins_hs200: emmc_ctrl_hs200_pinconf {
+		    pins = <60 61>;
+		    drive-strength = <10 6>;
+		};
+
+		emmc_data_pins_hs200: emmc_data_hs200_pinconf {
+		    pins = <48 49 50 51 52 53 54 55>;
+		    drive-strength = <6 6 6 6 6 6 6 6>;
+		};
+	};
+};
+&sdhci {
+	pinctrl-0 = <&emmc_ctrl_pins &emmc_ctrl_pins_hs200 &emmc_data_pins_hs200>;
+	status = "okay";
+};
+&hsspi {
+	status = "okay";
+};
+&spinand {
+	status = "okay";
+};
+
+#if (defined(CONFIG_BCM_FLEXRM) || defined(CONFIG_BCM_FLEXRM_MODULE)) && \
+	(defined(CONFIG_BCM_SPU) || defined(CONFIG_BCM_SPU_MODULE))
+&spu_flexrm {
+	status = "okay";
+	dma-coherent;
+};
+
+&spu_crypto {
+	brcm,spu_type = <2>;
+	status = "okay";
+	dma-coherent;
+};
+#endif
+
+&CA7_0 {
+	cpu-release-addr = <0xFF800568>;
+	status = "okay";
+};
+
+&CA7_1 {
+	cpu-release-addr = <0xFF800568>;
+	status = "okay";
+};
+
+&CA7_2 {
+	cpu-release-addr = <0xFF800568>;
+	status = "okay";
+};
+
+&CA7_3 {
+	cpu-release-addr = <0xFF800568>;
+	status = "okay";
+};
+
+/* I2S audio clock nodes — required by bcm63xx-i2s driver for MCLK programming */
+&clocks {
+	osc: oscillator {
+		#clock-cells    = <0>;
+		compatible      = "fixed-clock";
+		clock-frequency = <200000000>; /* PERIPH_CLK = 200 MHz */
+	};
+
+	i2stxclk: i2stxclk {
+		#clock-cells          = <0>;
+		compatible            = "brcm,i2s-tx-clock";
+		clocks                = <&osc>;
+		clk-mclk-syscon       = <&i2s_clkmclk_syscon>;
+		clock-tx-output-names = "i2s_tx_clk";
+	};
+
+	i2srxclk: i2srxclk {
+		#clock-cells          = <0>;
+		compatible            = "brcm,i2s-rx-clock";
+		clocks                = <&osc>;
+		clk-mclk-syscon       = <&i2s_clkmclk_syscon>;
+		clock-rx-output-names = "i2s_rx_clk";
+	};
+};
+
+/* use auto config reservation value */
+&dt_reserved_bufmem {
+	rsvd-size = <0>;
+};
+
+#if defined(CONFIG_BCM_PCIE_HCD) || defined (CONFIG_BCM_PCIE_HCD_MODULE)
+&pcie0 {
+	status = "okay";
+};
+#endif

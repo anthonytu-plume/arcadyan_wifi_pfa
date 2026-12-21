@@ -1,0 +1,64 @@
+HEADER_INSTALL_DIR := $(BCM_FSBUILD_DIR)/private/include
+ALLOWED_INCLUDE_PATHS := -I$(BCM_FSBUILD_DIR)/public/include \
+						 -I$(BCM_FSBUILD_DIR)/private/include \
+						 -I$(BCM_FSBUILD_DIR)/bcmdrivers/include \
+						 -I$(BCM_FSBUILD_DIR)/shared/opensource/include/bcm963xx \
+						 -I$(BUILD_DIR)/packages/ai/bstorm/bstorm/core/include \
+						 -I$(BUILD_DIR)/packages/ai/bstorm/bstorm/core/src/core \
+						 -I$(BUILD_DIR)/userspace/public/libs/bcm_score \
+						 -I$(BUILD_DIR)/userspace/private/libs/dec/bas-d/vendors/dec/common \
+						 -I$(BUILD_DIR)/userspace/private/libs/dec/bas-d/vendors/dec/client/include 
+BCM_LD_FLAGS += -L$(BCM_FSBUILD_DIR)/public/lib/tensorflow \
+        		-L$(BCM_FSBUILD_DIR)/private/lib \
+                        -L$(BUILD_DIR)/userspace/public/libs/bcm_score \
+                        -L$(BCM_FSINSTALL_DIR)/lib \
+                        -lbcm_score
+
+EXTRA_FLAGS	:= $(filter-out -fPIC,$(CFLAGS)) -O3
+EXTRA_FLAGS	+= -fno-omit-frame-pointer -funwind-tables
+ifneq ($(ARCH),aarch64)
+EXTRA_FLAGS	+= -DUSER_ARCH_ARM32
+endif
+EXTRA_FLAGS += $(ALLOWED_INCLUDE_PATHS)
+
+CPPFLAGS += -DTINS_IS_CXX11
+CPPFLAGS += -DCONFIG_CPU_LITTLE_ENDIAN
+ifneq ($(strip $(BUILD_TCAMLD_USES_TFLITE_BSTORM))$(strip $(BUILD_TCAMLD_USES_BSTORM)),)
+CPPFLAGS += -DTCAML_USES_BSTORM_PRECOMPILED -DTCAML_USE_EXTERNAL_MODEL_FILE
+endif
+CPPFLAGS += -Wall -Werror -Wno-unused-function -Wno-missing-braces \
+            -Wno-missing-field-initializers -Wno-dangling-else -fPIC
+CPPFLAGS += -D_GNU_SOURCE -DSYSCONFDIR="\"/etc\""
+CPPFLAGS += -std=c++17
+CPPFLAGS	+= -Wno-write-strings -fPIC
+LDFLAGS		:= $(BCM_LD_FLAGS)
+DEPENDENCY_LIBS :=
+# Brainstorm libraries
+ifneq ($(strip $(BUILD_TCAMLD_USES_TFLITE_BSTORM))$(strip $(BUILD_TCAMLD_USES_BSTORM)),)
+BSTORM_LIB_PATH := $(BCM_FSBUILD_DIR)/private/lib/
+endif
+VPATH := $(TCAML_SRC_PATH)/lib
+
+ifneq ($(strip $(BUILD_TCAMLD_USES_LITERT)),)
+CPPFLAGS += -DBUILD_TCAMLD_USES_LITERT
+CPPFLAGS += -DTCAML_LITERT_DISPATCH_DIR="\"$(TCAML_LITERT_DISPATCH_DIR)\""
+LDFLAGS += -Wl,-z,defs
+LDFLAGS += -L$(BCM_FSBUILD_DIR)/public/lib
+endif
+
+
+export DEPENDENCY_LIBS BSTORM_LIB_PATH LDFLAGS CPPFLAGS CFLAGS EXTRA_FLAGS
+export VPATH HEADER_INSTALL_DIR
+export BUILD_TCAMLD_USES_BSTORM BUILD_TCAMLD_USES_RUNNER BUILD_TCAMLD_USES_TFLITE_BSTORM
+
+all install:
+ifeq ($(strip $(BUILD_TCAMLD_USES_LITERT)),)
+	$(mdir)/scripts/compile_tflite.sh $(TCAML_SRC_PATH)/lib $(BRCM_CHIP)
+endif
+	$(MAKE) lib_$@ -f $(TCAML_SRC_PATH)/Makefile
+
+clean:
+	$(MAKE) lib_$@ -f $(TCAML_SRC_PATH)/Makefile
+
+save_binaries:
+	-cp $(LIB) $(mdir)/$(SAVED)

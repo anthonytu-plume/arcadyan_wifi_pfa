@@ -1,0 +1,75 @@
+diff --git a/source/TR-181/middle_layer_src/gponmgr_dml_hal.c b/source/TR-181/middle_layer_src/gponmgr_dml_hal.c
+index 55ed98e..88f0692 100644
+--- a/source/TR-181/middle_layer_src/gponmgr_dml_hal.c
++++ b/source/TR-181/middle_layer_src/gponmgr_dml_hal.c
+@@ -91,6 +91,7 @@ ANSC_STATUS GponHal_get_data(void);
+  **************************************************************************************************/
+ ANSC_STATUS GponHal_Init()
+ {
++#if !defined(_PLATFORM_BCM_BROADBAND_)
+ #if defined(WAN_MANAGER_UNIFICATION_ENABLED)
+     if (access("/bin/json_hal_server_gpon", F_OK) == 0)
+     {
+@@ -100,6 +101,7 @@ ANSC_STATUS GponHal_Init()
+     {
+         v_secure_system("/usr/bin/json_hal_server_gpon  /etc/rdk/conf/gpon_manager_wan_unify_conf.json &");
+     }
++#endif
+ #endif
+ 
+     if (json_hal_client_init(GPON_MANAGER_CONF_FILE) != RETURN_OK)
+@@ -144,6 +146,15 @@ ANSC_STATUS GponHal_Init()
+     return ANSC_STATUS_SUCCESS;
+ }
+ 
++#if defined(_PLATFORM_BCM_BROADBAND_)
++static bool isValidPonMode(DML_PONMODE_ENUM pon_mode)
++{
++    if ((pon_mode == GPON) || (pon_mode == XGPON) || (pon_mode == NGPON2) ||
++        (pon_mode == XGSPON))
++        return TRUE;
++    return FALSE;
++}
++#endif
+ 
+ bool GponHal_check_data_initiliased(void)
+ {
+@@ -162,7 +173,11 @@ bool GponHal_check_data_initiliased(void)
+                 DML_PHY_MEDIA* pGponPhy = &(pGponData->dml);
+                 if(strcmp(pGponPhy->ModuleVendor, ""))
+                 {
++#if defined(_PLATFORM_BCM_BROADBAND_)
++                    if(isValidPonMode(pGponPhy->PonMode))
++#else
+                     if(pGponPhy->PonMode == GPON)
++#endif
+                     {
+                         data_initialised = TRUE;
+                         break;
+@@ -181,6 +196,9 @@ ANSC_STATUS GponHal_get_init_data(void)
+ {
+     ANSC_STATUS retStatus = ANSC_STATUS_FAILURE;
+     bool data_initialised = FALSE;
++#if defined(_PLATFORM_BCM_BROADBAND_)
++    int retry_count = 1;
++#endif
+ 
+     while(data_initialised != TRUE)
+     {
+@@ -189,6 +207,16 @@ ANSC_STATUS GponHal_get_init_data(void)
+         {
+             data_initialised = GponHal_check_data_initiliased();
+         }
++#if defined(_PLATFORM_BCM_BROADBAND_)
++        if(retry_count >= 0)
++        {
++            retry_count--;
++        }
++        else
++        {
++            break;
++        }
++#endif
+     }
+ 
+     return retStatus;

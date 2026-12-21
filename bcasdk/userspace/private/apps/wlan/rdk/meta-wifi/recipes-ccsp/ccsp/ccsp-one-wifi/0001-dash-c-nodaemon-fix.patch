@@ -1,0 +1,71 @@
+diff --git a/source/core/wifi_mgr.c b/source/core/wifi_mgr.c
+index f434ace..3f9109d 100644
+--- a/source/core/wifi_mgr.c
++++ b/source/core/wifi_mgr.c
+@@ -35,6 +35,7 @@
+ #include <execinfo.h>
+ #include "util.h"
+ #include "misc.h"
++#include "../dml/rdkb/wifi_dml.h"
+ 
+ wifi_mgr_t g_wifi_mgr;
+ wifi_misc_t g_misc;
+@@ -341,6 +342,8 @@ int main(int argc, char *argv[])
+         }
+     }
+ 
++    ssp_set_run_daemon(run_daemon);
++
+     platform_init(&g_wifi_mgr.ctrl.handle);
+ 
+     if (run_daemon) {
+diff --git a/source/dml/rdkb/wifi_dml.h b/source/dml/rdkb/wifi_dml.h
+index fd3df59..15da2db 100644
+--- a/source/dml/rdkb/wifi_dml.h
++++ b/source/dml/rdkb/wifi_dml.h
+@@ -80,6 +80,7 @@ typedef struct {
+ } wifi_dml_t;
+ 
+ int push_data_to_ssp_queue(const void *msg, unsigned int len, uint32_t type, uint32_t sub_type);
++void ssp_set_run_daemon(bool run_daemon);
+ 
+ #ifdef __cplusplus
+ }
+diff --git a/source/dml/wifi_ssp/ssp_main.c b/source/dml/wifi_ssp/ssp_main.c
+index 9e0c808..3de4ff4 100644
+--- a/source/dml/wifi_ssp/ssp_main.c
++++ b/source/dml/wifi_ssp/ssp_main.c
+@@ -693,16 +693,31 @@ wifi_util_dbg_print(WIFI_MGR,"%s:%d: RDK_LOGGER_INIT done!\n", __func__, __LINE_
+     return 0;
+ }
+ 
++static bool g_ssp_run_daemon = true;
++
++void ssp_set_run_daemon(bool run_daemon)
++{
++    g_ssp_run_daemon = run_daemon;
++}
++
+ void *ssp_func(void *arg)
+ {
+ 	int ret;
+-        char *args[] = {"-subsys", "eRT."};
++        char *args[3];
++        int argc = 2;
+ //	wifi_ssp_t *ssp = (wifi_ssp_t *)arg;
+         wifi_util_dbg_print(WIFI_MGR,"%s:%d: Calling ssp_main\n", __func__, __LINE__);
+ 
+ 	prctl(PR_SET_NAME,  __func__, 0, 0, 0);
+ 
+-	ret = ssp_main(2, args);
++        args[0] = "-subsys";
++        args[1] = "eRT.";
++        if (!g_ssp_run_daemon) {
++            args[2] = "-c";
++            argc = 3;
++        }
++
++	ret = ssp_main(argc, args);
+         wifi_util_dbg_print(WIFI_MGR,"%s:%d:ssp_main returned %d\n", __func__, __LINE__,ret);
+ 	return NULL;
+ }

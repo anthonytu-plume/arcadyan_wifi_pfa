@@ -1,0 +1,128 @@
+diff --git a/source/TR-181/middle_layer_src/gponmgr_dml_hal.c b/source/TR-181/middle_layer_src/gponmgr_dml_hal.c
+index c74dab5..78e12bc 100644
+--- a/source/TR-181/middle_layer_src/gponmgr_dml_hal.c
++++ b/source/TR-181/middle_layer_src/gponmgr_dml_hal.c
+@@ -545,7 +545,11 @@ void eventcb_PhysicalMediaStatus(const char *msg, const int len)
+         {
+             //ret = GponHal_update_data();
+ 
++#if defined(_PLATFORM_BCM_BROADBAND_)
++            GPON_DML_DATA* pGponDmlData = GponMgrDml_GetData();
++#else
+             GPON_DML_DATA* pGponDmlData = GponMgrDml_GetData_locked();
++#endif
+             if(pGponDmlData != NULL)
+             {
+                 DML_PHY_MEDIA_LIST_T* pGponPhyList = &(pGponDmlData->gpon.PhysicalMedia);
+@@ -554,7 +558,10 @@ void eventcb_PhysicalMediaStatus(const char *msg, const int len)
+                 ret = Map_hal_dml_pm(pGponPhyList, event_name, event_val);
+ 
+                 //release data
++#if defined(_PLATFORM_BCM_BROADBAND_)
++#else
+                 GponMgrDml_GetData_release(pGponDmlData);
++#endif
+             }
+         }
+     }
+@@ -579,7 +586,11 @@ void eventcb_PhysicalMediaAlarmsAll(const char *msg, const int len)
+         {
+             //ret = GponHal_update_data();
+ 
++#if defined(_PLATFORM_BCM_BROADBAND_)
++            GPON_DML_DATA* pGponDmlData = GponMgrDml_GetData();
++#else
+             GPON_DML_DATA* pGponDmlData = GponMgrDml_GetData_locked();
++#endif
+             if(pGponDmlData != NULL)
+             {
+                 DML_PHY_MEDIA_LIST_T* pGponPhyList = &(pGponDmlData->gpon.PhysicalMedia);
+@@ -588,7 +599,10 @@ void eventcb_PhysicalMediaAlarmsAll(const char *msg, const int len)
+                 ret = Map_hal_dml_pm(pGponPhyList, event_name, event_val);
+ 
+                 //release data
++#if defined(_PLATFORM_BCM_BROADBAND_)
++#else
+                 GponMgrDml_GetData_release(pGponDmlData);
++#endif
+             }
+         }
+     }
+@@ -610,7 +624,12 @@ void eventcb_VeipAdministrativeState(const char *msg, const int len)
+     {
+         if (strstr(event_name, GPON_HAL_VEIP_EVENT))
+         {
++#if defined(_PLATFORM_BCM_BROADBAND_)
++            GPON_DML_DATA* pGponDmlData = GponMgrDml_GetData();
++#else
+             GPON_DML_DATA* pGponDmlData = GponMgrDml_GetData_locked();
++#endif
++
+             if(pGponDmlData != NULL)
+             {
+                 DML_VEIP_LIST_T* pGponVeipList = &(pGponDmlData->gpon.Veip);
+@@ -642,7 +661,10 @@ void eventcb_VeipAdministrativeState(const char *msg, const int len)
+                 }
+ 
+                 //release data
++#if defined(_PLATFORM_BCM_BROADBAND_)
++#else
+                 GponMgrDml_GetData_release(pGponDmlData);
++#endif
+             }
+ 
+         }
+@@ -669,7 +691,11 @@ void eventcb_VeipOperationalState(const char *msg, const int len)
+         {
+             //ret = GponHal_update_data();
+ 
++#if defined(_PLATFORM_BCM_BROADBAND_)
++            GPON_DML_DATA* pGponDmlData = GponMgrDml_GetData();
++#else
+             GPON_DML_DATA* pGponDmlData = GponMgrDml_GetData_locked();
++#endif
+             if(pGponDmlData != NULL)
+             {
+                 DML_VEIP_LIST_T* pGponVeipList = &(pGponDmlData->gpon.Veip);
+@@ -679,6 +705,7 @@ void eventcb_VeipOperationalState(const char *msg, const int len)
+ 
+ #if defined(WAN_MANAGER_UNIFICATION_ENABLED)
+                 gpon_hal_get_veip_index(event_name, &hal_index);
++
+                 if(hal_index > 0)
+                 {
+                     DML_VEIP_CTRL_T* pGponVeipCtrl = pGponDmlData->gpon.Veip.pdata[hal_index-1];
+@@ -703,7 +730,10 @@ void eventcb_VeipOperationalState(const char *msg, const int len)
+                 }
+ #endif
+                 //release data
++#if defined(_PLATFORM_BCM_BROADBAND_)
++#else
+                 GponMgrDml_GetData_release(pGponDmlData);
++#endif
+             }
+         }
+     }
+@@ -725,7 +755,11 @@ void eventcb_PloamRegistrationState (const char *msg, const int len)
+         {
+             //ret = GponHal_update_data();
+ 
++#if defined(_PLATFORM_BCM_BROADBAND_)
++            GPON_DML_DATA* pGponDmlData = GponMgrDml_GetData();
++#else
+             GPON_DML_DATA* pGponDmlData = GponMgrDml_GetData_locked();
++#endif
+             if(pGponDmlData != NULL)
+             {
+                 DML_PLOAM* pGponPloam = &(pGponDmlData->gpon.Ploam);
+@@ -734,7 +768,10 @@ void eventcb_PloamRegistrationState (const char *msg, const int len)
+                 ret = Map_hal_dml_ploam(pGponPloam, event_name, event_val);
+ 
+                 //release data
++#if defined(_PLATFORM_BCM_BROADBAND_)
++#else
+                 GponMgrDml_GetData_release(pGponDmlData);
++#endif
+             }
+         }
+     }

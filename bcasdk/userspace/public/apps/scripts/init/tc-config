@@ -1,0 +1,67 @@
+#!/bin/sh
+
+#tc chain id 1~4 are reserved for tc rules of IC，
+#Keep in sync with bcmdrivers/opensource/include/bcm963xx/bcm_tc.h
+
+case "$1" in
+	start)
+		echo "Configuring inital tc ingress rules "
+		tc qdisc add dev bcmsw clsact
+		tc filter add dev bcmsw ingress protocol ip prio 35 chain 4 flower ip_proto udp dst_port 67 skip_sw action iq_prio high action trap
+		tc filter add dev bcmsw ingress protocol ip prio 35 chain 4 flower ip_proto udp dst_port 68 skip_sw action iq_prio high action trap
+		tc filter add dev bcmsw ingress protocol ip prio 35 chain 4 flower ip_proto udp dst_port 546 skip_sw action iq_prio high action trap
+		tc filter add dev bcmsw ingress protocol ip prio 35 chain 4 flower ip_proto udp dst_port 547 skip_sw action iq_prio high action trap
+		tc filter add dev bcmsw ingress protocol ip prio 35 chain 4 flower ip_proto udp dst_port 2427 skip_sw action iq_prio high action trap
+		tc filter add dev bcmsw ingress protocol ip prio 35 chain 4 flower ip_proto udp dst_port 2727 skip_sw action iq_prio high action trap
+		tc filter add dev bcmsw ingress protocol ip prio 35 chain 4 flower ip_proto tcp dst_port 80 skip_sw action iq_prio high action trap
+		tc filter add dev bcmsw ingress protocol ip prio 35 chain 4 flower ip_proto tcp dst_port 8080 skip_sw action iq_prio high action trap
+		tc filter add dev bcmsw ingress protocol ip prio 35 chain 4 flower ip_proto udp dst_port 53 skip_sw action iq_prio high action trap
+		tc filter add dev bcmsw ingress protocol ip prio 35 chain 4 flower ip_proto tcp dst_port 53 skip_sw action iq_prio high action trap
+
+		tc filter add dev bcmsw ingress protocol ipv6 prio 34 chain 4 flower ip_proto udp dst_port 67 skip_sw action iq_prio high action trap
+		tc filter add dev bcmsw ingress protocol ipv6 prio 34 chain 4 flower ip_proto udp dst_port 68 skip_sw action iq_prio high action trap
+		tc filter add dev bcmsw ingress protocol ipv6 prio 34 chain 4 flower ip_proto udp dst_port 546 skip_sw action iq_prio high action trap
+		tc filter add dev bcmsw ingress protocol ipv6 prio 34 chain 4 flower ip_proto udp dst_port 547 skip_sw action iq_prio high action trap
+		tc filter add dev bcmsw ingress protocol ipv6 prio 34 chain 4 flower ip_proto udp dst_port 2427 skip_sw action iq_prio high action trap
+		tc filter add dev bcmsw ingress protocol ipv6 prio 34 chain 4 flower ip_proto udp dst_port 2727 skip_sw action iq_prio high action trap
+		tc filter add dev bcmsw ingress protocol ipv6 prio 34 chain 4 flower ip_proto tcp dst_port 80 skip_sw action iq_prio high action trap
+		tc filter add dev bcmsw ingress protocol ipv6 prio 34 chain 4 flower ip_proto tcp dst_port 8080 skip_sw action iq_prio high action trap
+		tc filter add dev bcmsw ingress protocol ipv6 prio 34 chain 4 flower ip_proto udp dst_port 53 skip_sw action iq_prio high action trap
+		tc filter add dev bcmsw ingress protocol ipv6 prio 34 chain 4 flower ip_proto tcp dst_port 53 skip_sw action iq_prio high action trap
+
+		tc filter add dev bcmsw ingress protocol ip prio 33 chain 4 flower ip_proto udp src_port 53 skip_sw action iq_prio high action trap
+		tc filter add dev bcmsw ingress protocol ip prio 33 chain 4 flower ip_proto tcp src_port 53 skip_sw action iq_prio high action trap
+
+		tc filter add dev bcmsw ingress protocol ipv6 prio 32 chain 4 flower ip_proto udp src_port 53 skip_sw action iq_prio high action trap
+		tc filter add dev bcmsw ingress protocol ipv6 prio 32 chain 4 flower ip_proto tcp src_port 53 skip_sw action iq_prio high action trap
+
+		tc filter add dev bcmsw ingress protocol 0x8863 prio 29 chain 4 flower skip_sw action iq_prio high action trap
+		tc filter add dev bcmsw ingress protocol 0x8902 prio 28 chain 4 flower skip_sw action iq_prio high action trap
+		tc filter add dev bcmsw ingress protocol 0x8809 prio 27 chain 4 flower skip_sw action iq_prio high action trap
+		tc filter add dev bcmsw ingress protocol 0x806 prio 26 chain 4 flower skip_sw action iq_prio high action trap
+
+		# RTSP Control Channel - Port 554 TCP/UDP (rtrap 5)
+		tc filter add dev bcmsw ingress protocol ip prio 20 chain 4 flower ip_proto tcp dst_port 554 skip_sw action iq_prio high action rtrap 5
+		tc filter add dev bcmsw ingress protocol ip prio 20 chain 4 flower ip_proto udp dst_port 554 skip_sw action iq_prio high action rtrap 5
+		tc filter add dev bcmsw ingress protocol ipv6 prio 21 chain 4 flower ip_proto tcp dst_port 554 skip_sw action iq_prio high action rtrap 5
+		tc filter add dev bcmsw ingress protocol ipv6 prio 21 chain 4 flower ip_proto udp dst_port 554 skip_sw action iq_prio high action rtrap 5
+
+		# RTSP Control Channel - Port 8554 TCP (rtrap 5)
+		tc filter add dev bcmsw ingress protocol ip prio 22 chain 4 flower ip_proto tcp dst_port 8554 skip_sw action iq_prio high action rtrap 5
+		tc filter add dev bcmsw ingress protocol ipv6 prio 23 chain 4 flower ip_proto tcp dst_port 8554 skip_sw action iq_prio high action rtrap 5
+
+		exit 0
+		;;
+
+	stop)
+		# nothing to do here.
+		exit 0
+		;;
+
+	*)
+		echo "$0: unrecognized option $1"
+		exit 1
+		;;
+
+esac
+

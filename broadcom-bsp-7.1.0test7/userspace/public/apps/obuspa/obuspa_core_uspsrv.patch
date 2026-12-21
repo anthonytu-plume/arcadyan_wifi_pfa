@@ -1,0 +1,382 @@
+diff -Naur obuspa_orig/src/core/usp_broker.c obuspa_new/src/core/usp_broker.c
+--- obuspa_orig/src/core/usp_broker.c	2026-06-29 07:19:23.000000000 -0700
++++ obuspa_new/src/core/usp_broker.c	2026-08-13 18:14:39.000000000 -0700
+@@ -67,6 +67,12 @@
+ #include "fd_vector.h"
+ #endif
+ 
++#ifdef BDK_USP
++#include "dm_trans.h"
++#include "group_add_vector.h"
++#include "bdk_usp.h"
++#endif
++
+ #ifndef REMOVE_USP_BROKER
+ 
+ //------------------------------------------------------------------------------
+@@ -324,6 +330,14 @@
+ int UspService_GetAllParamsForPath( usp_service_t *us, str_vector_t *usp_service_paths, kv_vector_t *usp_service_values, int depth);
+ void GetAllPathsForOptimizedUspService(dm_node_t *node, str_vector_t usp_service_paths[], int usp_remaining_depth[], str_vector_t *non_usp_service_params, int_vector_t *non_usp_service_group_ids, combined_role_t *combined_role, int depth_remaining);
+ int HandleWatchNotification(Usp__Notify *notify, usp_service_t *us);
++
++#ifdef BDK_USP
++//call vendor code to add a USP service instance
++int vendorAddUspServiceInstance(usp_service_t *us);
++int vendorRemoveUspServiceInstance(usp_service_t *us);
++//call vendor code to update read only parameters
++int vendorForceUpdateUspServiceInstance(usp_service_t *us);
++#endif
+ int Notify_ServicesTrustAdded(dm_req_t *req);
+ int Notify_ServicesTrustDeleted(dm_req_t *req);
+ int Validate_TrustEndpointID(dm_req_t *req, char *value);
+@@ -331,6 +345,7 @@
+ int NotifyChange_TrustEndpointID(dm_req_t *req, char *value);
+ int NotifyChange_TrustTargetPaths(dm_req_t *req, char *value);
+ int ProcessServicesTrustAdded(int instance);
++int ProcessServicesTrustDeleted(int instance);
+ usp_services_trust_t *FindServicesTrustByEndpointId(char *endpoint_id);
+ usp_services_trust_t *FindServicesTrustByInstance(int instance);
+ 
+@@ -351,6 +366,7 @@
+     usp_service_t *us;
+     int err = USP_ERR_OK;
+ 
++#ifndef BDK_USP
+     // Register Device.USPServices.USPService object
+     err |= USP_REGISTER_Object(DEVICE_SERVICE_ROOT ".{i}", USP_HOOK_DenyAddInstance, NULL, NULL,
+                                                            USP_HOOK_DenyDeleteInstance, NULL, NULL);
+@@ -375,6 +391,7 @@
+     err |= USP_REGISTER_DBParam_ReadWrite(DEVICE_SERVICE_TRUST_ROOT ".{i}.TargetPaths", "", Validate_TrustTargetPaths, NotifyChange_TrustTargetPaths, DM_STRING);
+ 
+     err |= USP_REGISTER_Object_UniqueKey(DEVICE_SERVICE_TRUST_ROOT ".{i}", unique_keys, NUM_ELEM(unique_keys));
++#endif //BDK_USP
+ 
+ 
+     // Exit if any errors occurred
+@@ -508,7 +525,9 @@
+ **************************************************************************/
+ int USP_BROKER_AddUspService(char *endpoint_id, mtp_conn_t *mtpc)
+ {
++#ifndef BDK_USP
+     int err;
++#endif
+     usp_service_t *us;
+     char path[MAX_DM_PATH];
+ 
+@@ -529,13 +548,27 @@
+         return USP_ERR_RESOURCES_EXCEEDED;
+     }
+ 
+-    // Exit if unable to inform this USP Service instance into the data model
+     USP_SNPRINTF(path, sizeof(path), DEVICE_SERVICE_ROOT ".%d", us->instance);
++#ifdef BDK_USP
++    // Not calling USP_DM_InformInstance() here: Device.USPServices.USPService.{i} has a
++    // vendorRefreshInstancesCb registered (ObjDevice2_Baseline_1.c), with expiry_period always -1,
++    // so RefreshInstVector() always re-queries BDK's live CMS state rather than trusting a cache.
++    // AddUspService() (just above) already created this instance for real, via
++    // vendorAddUspServiceInstance() -> GROUP_ADD_VECTOR_CreateObject() -> vendorAddGroupCb() ->
++    // bcm_generic_addObject(). So by the time USP_DM_InformInstance() would run,
++    // DM_INST_VECTOR_IsExist()'s refresh sees the instance this same call just created and reports
++    // it as already existing - guaranteed "already exists", every single time, for every USP Service.
++    // The refresh mechanism is what makes the instance visible to obuspa's schema layer here; no
++    // separate push notification is needed (mirrors the delete side, which already uses
++    // vendorRemoveUspServiceInstance() instead of DATA_MODEL_NotifyInstanceDeleted() for this reason).
++#else
++    // Exit if unable to inform this USP Service instance into the data model
+     err = USP_DM_InformInstance(path);
+     if (err != USP_ERR_OK)
+     {
+         return USP_ERR_INTERNAL_ERROR;
+     }
++#endif
+ 
+     // Add an object life event, so that subscriptions can fire if setup
+     DEVICE_SUBSCRIPTION_NotifyObjectLifeEvent(path, kSubNotifyType_ObjectCreation);
+@@ -567,8 +600,9 @@
+ void USP_BROKER_HandleUspServiceDisconnect(char *endpoint_id, uds_path_t path_type)
+ {
+     usp_service_t *us;
++#ifndef BDK_USP
+     char path[MAX_DM_PATH];
+-
++#endif
+     // Exit if we don't know anything about this endpoint
+     us = FindUspServiceByEndpoint(endpoint_id);
+     if (us == NULL)
+@@ -603,9 +637,13 @@
+         // Mark the group_id allocated to this USP Service as not-in-use
+         DeregisterBrokerVendorHooks(us);
+ 
++#ifdef BDK_USP
++        vendorRemoveUspServiceInstance(us);
++#else        
+         // Inform the data model, that this entry in the USP Service table has been deleted
+         USP_SNPRINTF(path, sizeof(path), "%s.%d", DEVICE_SERVICE_ROOT, us->instance);
+         DATA_MODEL_NotifyInstanceDeleted(path);
++#endif
+ 
+         // Finally free the USP Service, as all state related to it in the rest of the system has been undone
+         FreeUspService(us);
+@@ -768,6 +806,12 @@
+         usp__msg__free_unpacked(resp, pbuf_allocator);
+     }
+ 
++#ifdef BDK_USP
++    // regardless of accepted_paths, force vendor update of usp parameters
++    // call vendor hook to force update (these are all read only): endpointID, protocol,
++    // registered paths and isController
++    vendorForceUpdateUspServiceInstance(us);
++#endif    
+     // If any paths were accepted, then kick off a query to get the supported data model of the registered paths
+     if (accepted_paths.num_entries > 0)
+     {
+@@ -2816,12 +2860,30 @@
+     USP_ASSERT((group_id >= 0) && (group_id < NUM_ELEM(group_id_to_usp_service)));
+     group_id_to_usp_service[group_id] = us;
+ 
++#ifdef BDK_USP
++    us->instance = vendorAddUspServiceInstance(us);
++    if (us->instance == 0)
++    {
++        USP_ERR_SetMessage("%s: Vendor is unable to create a USP service", __FUNCTION__);
++    }
++#endif
+     // Mark the group_id as 'in-use' in the data model by registering group vendor hooks for it
+     RegisterBrokerVendorHooks(us);
+ 
+     // Store the connection details for this USP Service
+     UpdateUspServiceMRT(us, mtpc);
+ 
++#ifdef BDK_USP
++    // Force update of the read only USP Service params (EndpointID, Protocol, DataModelPaths, HasController)
++    // immediately on connection, so that USP Services which only call Auth() (and never Register()) are still
++    // visible with correct values - USP_BROKER_HandleRegister() will call this again later (harmlessly) for
++    // USP Services which do go on to Register(), refreshing DataModelPaths at that point
++    if (us->instance != 0)
++    {
++        vendorForceUpdateUspServiceInstance(us);
++    }
++#endif
++
+     return us;
+ }
+ 
+@@ -8504,6 +8566,144 @@
+ }
+ #endif
+ 
++#ifdef BDK_USP
++//call vendor code to add a USP service instance
++int vendorAddUspServiceInstance(usp_service_t *us)
++{
++    int instance = 0;
++    group_add_vector_t gav;
++    group_add_entry_t *gae;
++    int err;
++    dm_trans_vector_t trans;
++
++    err = DM_TRANS_Start(&trans);
++    if (err != USP_ERR_OK)
++    {
++        return instance;
++    }
++
++    GROUP_ADD_VECTOR_Init(&gav);
++    GROUP_ADD_VECTOR_AddObjectToCreate(&gav,DEVICE_SERVICE_ROOT,DEVICE_SERVICE_ROOT,GROUP_ID_USP);
++    gae = &gav.vector[0];
++    err = GROUP_ADD_VECTOR_CreateObject(gae, INTERNAL_ROLE);
++    if (err == USP_ERR_OK)
++    {
++        instance = gae->instance;
++        DM_TRANS_Commit();
++    }
++    else
++    {
++        printf("Vendor is unable to create a USP service, err %d\n",err);
++    }
++    GROUP_ADD_VECTOR_Destroy(&gav);
++    return (instance);
++}
++
++int vendorRemoveUspServiceInstance(usp_service_t *us)
++{
++    int err;
++    dm_trans_vector_t trans;
++    char fullpath[MAX_DM_PATH] = {0};
++
++    err = DM_TRANS_Start(&trans);
++    if (err != USP_ERR_OK)
++    {
++        return err;
++    }
++
++    USP_SNPRINTF(fullpath, sizeof(fullpath), "Device.USPServices.USPService.%d.", us->instance);
++    err = DATA_MODEL_DeleteInstance(fullpath, 0);
++    if (err == USP_ERR_OK)
++    {
++        err = DM_TRANS_Commit();
++    }
++    else
++    {
++        printf("Vendor is unable to remove a USP service, err %d\n",err);
++    }
++    return (err);
++}
++
++// update the read only parameters of a USP service
++int vendorForceUpdateUspServiceInstance(usp_service_t *us)
++{
++    kv_vector_t params = {0};
++    kv_pair_t *kv = NULL;
++    char fullpath[MAX_DM_PATH] = {0};
++    unsigned *param_types = NULL;
++    dm_set_group_cb_t vendorCb;
++    int failure_index = -1;
++    mtp_protocol_t protocol;
++    int i;
++    dm_trans_vector_t trans;    
++    int err;
++    
++    err = DM_TRANS_Start(&trans);
++    if (err != USP_ERR_OK)
++    {
++        return err;
++    }
++    
++    /* compose a kv_vector_t array to set, there is no need to check for error since 
++     * this is a known object.   Setting EndpointID, Protocol, DataModelPath and HasController.
++     */
++    params.num_entries = 4;
++    params.vector = USP_MALLOC((params.num_entries) * sizeof(kv_pair_t));
++    param_types = USP_MALLOC((params.num_entries) * sizeof(unsigned));
++    
++    kv = &params.vector[0];
++    USP_SNPRINTF(fullpath,sizeof(fullpath),"Device.USPServices.USPService.%d.EndpointID",us->instance);
++    kv->key = USP_STRDUP(fullpath);
++    kv->value = USP_STRDUP(us->endpoint_id);
++    param_types[0] = DM_STRING;
++
++    kv = &params.vector[1];
++    USP_SNPRINTF(fullpath,sizeof(fullpath),"Device.USPServices.USPService.%d.Protocol",us->instance);
++    kv->key = USP_STRDUP(fullpath);
++    protocol = (us->controller_mtp.protocol != kMtpProtocol_None) ? us->controller_mtp.protocol : us->agent_mtp.protocol;
++    kv->value = USP_STRDUP(DEVICE_MTP_EnumToString(protocol));
++    param_types[1] = DM_STRING;
++    
++    kv = &params.vector[2];
++    USP_SNPRINTF(fullpath,sizeof(fullpath),"Device.USPServices.USPService.%d.DataModelPaths",us->instance);
++    kv->key = USP_STRDUP(fullpath);
++    kv->value = USP_STRDUP(STR_VECTOR_ToList(&us->registered_paths));
++    param_types[2] = DM_STRING;
++    
++    kv = &params.vector[3];
++    USP_SNPRINTF(fullpath,sizeof(fullpath),"Device.USPServices.USPService.%d.HasController",us->instance);
++    kv->key = USP_STRDUP(fullpath);
++    kv->value = USP_STRDUP(TEXT_UTILS_BoolToString(us->has_controller));
++    param_types[3] = DM_BOOL;
++
++    /* call vendor function to set */
++    vendorCb = vendor_hook_callbacks.vendor_set_read_params;
++    if (vendorCb != NULL)
++    {
++        vendorCb(GROUP_ID_USP,&params,param_types,&failure_index);
++        if (failure_index > 0)
++        {
++            printf("ERROR: force setting read only param of USP service fails, failed index %d\n",failure_index);
++            err = USP_ERR_INTERNAL_ERROR;
++        }
++        else
++        {
++            err = DM_TRANS_Commit();        
++        }
++    }
++    for (i= 0; i < params.num_entries; i++)
++    {
++        kv = &params.vector[i];
++        USP_FREE(kv->key);
++        USP_FREE(kv->value);
++    }
++    USP_FREE(params.vector);
++    USP_FREE(param_types);
++    return (err);
++}
++
++#endif //BDK_USP
++
+ /*********************************************************************//**
+ **
+ ** Notify_ServicesTrustAdded
+@@ -8537,13 +8737,29 @@
+ **************************************************************************/
+ int Notify_ServicesTrustDeleted(dm_req_t *req)
+ {
++    return ProcessServicesTrustDeleted(inst1);
++}
++
++/*********************************************************************//**
++**
++** ProcessServicesTrustDeleted
++**
++** Removes the specified instance from the usp_services_trust vector
++**
++** \param   instance - instance number in Device.USPServices.Trust.{i} to remove
++**
++** \return  USP_ERR_OK if successful
++**
++**************************************************************************/
++int ProcessServicesTrustDeleted(int instance)
++{
+     usp_services_trust_t *ust;
+     int index;
+     int entries_after;
+ 
+     // Exit if unable to find the entry for this instance
+     // NOTE: We might not find it if it was never added. This could occur if deleting from the DB at startup when we detected that the database params were invalid
+-    ust = FindServicesTrustByInstance(inst1);
++    ust = FindServicesTrustByInstance(instance);
+     if (ust == NULL)
+     {
+         return USP_ERR_OK;
+@@ -8576,6 +8792,42 @@
+     return USP_ERR_OK;
+ }
+ 
++#ifdef BDK_USP
++/*********************************************************************//**
++**
++** DEVICE_USPSERVICES_TrustConfigChange
++**
++** RCL callback invoked by bdk_main when the MDM/CMS-backed Device.USPServices.Trust.{i}
++** table changes at runtime - syncs the change into obuspa core's native usp_services_trust[]
++** cache, which FindServicesTrustByEndpointId() (used to determine registration ACLs when
++** processing a Register() message) actually reads from. Without this, only Trust entries
++** present at boot (synced once via the loop in USP_BROKER_Start()) would ever be visible,
++** since Notify_ServicesTrustAdded()/Notify_ServicesTrustDeleted() (the native obuspa hooks that
++** would otherwise do this) are only registered under #ifndef BDK_USP.
++**
++** \param   instance - instance number in Device.USPServices.Trust.{i} which changed
++** \param   isDelete - TRUE if the instance was deleted, FALSE if it was added or modified
++**
++** \return  USP_ERR_OK if successful
++**
++**************************************************************************/
++int DEVICE_USPSERVICES_TrustConfigChange(unsigned int instance, int isDelete)
++{
++    // Always remove any existing cached entry for this instance first (harmless no-op if not
++    // present) - this correctly handles a Modify (re-syncing a changed EndpointID/TargetPaths)
++    // as well as a fresh Add, since ProcessServicesTrustAdded() would otherwise reject the Add
++    // as a duplicate of the stale entry it is replacing
++    ProcessServicesTrustDeleted((int)instance);
++
++    if (isDelete)
++    {
++        return USP_ERR_OK;
++    }
++
++    return ProcessServicesTrustAdded((int)instance);
++}
++#endif //BDK_USP
++
+ /*********************************************************************//**
+ **
+ ** Validate_TrustEndpointID

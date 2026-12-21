@@ -1,0 +1,925 @@
+diff -ruN libnl-3.11.0/include/netlink/netfilter/ct.h libnl/include/netlink/netfilter/ct.h
+--- libnl-3.11.0/include/netlink/netfilter/ct.h	2024-05-07 09:57:06.000000000 +0200
++++ libnl/include/netlink/netfilter/ct.h	2026-04-12 15:36:34.454327948 +0200
+@@ -129,6 +129,50 @@
+ extern int nfnl_ct_test_timestamp(const struct nfnl_ct *);
+ extern const struct nfnl_ct_timestamp *nfnl_ct_get_timestamp(const struct nfnl_ct *);
+ 
++extern int	nfnl_ct_test_ndi_id(struct nfnl_ct *);
++extern uint32_t	nfnl_ct_get_ndi_id(struct nfnl_ct *);
++extern void	nfnl_ct_set_ndi_id(struct nfnl_ct *, uint32_t);
++
++extern int	nfnl_ct_test_ndi_flags(struct nfnl_ct *);
++extern uint64_t	nfnl_ct_get_ndi_flags(struct nfnl_ct *);
++extern void	nfnl_ct_set_ndi_flags(struct nfnl_ct *, uint64_t);
++
++extern int	nfnl_ct_test_qos_dir_ifindex(const struct nfnl_ct *ct, int dir);
++extern uint32_t	nfnl_ct_get_qos_dir_ifindex(const struct nfnl_ct *ct, int dir);
++extern void	nfnl_ct_set_qos_dir_ifindex(struct nfnl_ct *ct, int dir, uint32_t ifindex);
++
++extern int	nfnl_ct_test_qos_dir_queue(const struct nfnl_ct *ct, int dir);
++extern int16_t	nfnl_ct_get_qos_dir_queue(const struct nfnl_ct *ct, int dir);
++extern void	nfnl_ct_set_qos_dir_queue(struct nfnl_ct *ct, int dir, int16_t queue);
++
++extern int	nfnl_ct_test_qos_dir_eg_prio(const struct nfnl_ct *ct, int dir);
++extern uint8_t	nfnl_ct_get_qos_dir_eg_prio(const struct nfnl_ct *ct, int dir);
++extern void	nfnl_ct_set_qos_dir_eg_prio(struct nfnl_ct *ct, int dir, uint8_t eg_prio);
++
++extern int	nfnl_ct_test_qos_dir_eg_dscp(const struct nfnl_ct *ct, int dir);
++extern uint8_t	nfnl_ct_get_qos_dir_eg_dscp(const struct nfnl_ct *ct, int dir);
++extern void	nfnl_ct_set_qos_dir_eg_dscp(struct nfnl_ct *ct, int dir, uint8_t dscp);
++
++extern int	nfnl_ct_test_qos_dir_in_dscp(const struct nfnl_ct *ct, int dir);
++extern uint8_t	nfnl_ct_get_qos_dir_in_dscp(const struct nfnl_ct *ct, int dir);
++extern void	nfnl_ct_set_qos_dir_in_dscp(struct nfnl_ct *ct, int dir, uint8_t dscp);
++
++extern int	nfnl_ct_test_qos_dir_eg_tid(const struct nfnl_ct *ct, int dir);
++extern uint8_t	nfnl_ct_get_qos_dir_eg_tid(const struct nfnl_ct *ct, int dir);
++extern void	nfnl_ct_set_qos_dir_eg_tid(struct nfnl_ct *ct, int dir, uint8_t eg_tid);
++
++extern int	nfnl_ct_test_qos_dir_in_tid(const struct nfnl_ct *ct, int dir);
++extern uint8_t	nfnl_ct_get_qos_dir_in_tid(const struct nfnl_ct *ct, int dir);
++extern void	nfnl_ct_set_qos_dir_in_tid(struct nfnl_ct *ct, int dir, uint8_t in_tid);
++
++extern int	nfnl_ct_test_qos_flags(const struct nfnl_ct *ct);
++extern uint64_t	nfnl_ct_get_qos_flags(const struct nfnl_ct *ct);
++extern void	nfnl_ct_set_qos_flags(struct nfnl_ct *ct, uint64_t flags);
++
++extern int	nfnl_ct_test_dpi_app_id(struct nfnl_ct *);
++extern uint64_t	nfnl_ct_get_dpi_app_id(struct nfnl_ct *);
++extern void	nfnl_ct_set_dpi_app_id(struct nfnl_ct *, uint64_t);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff -ruN libnl-3.11.0/include/netlink/netlink.h libnl/include/netlink/netlink.h
+--- libnl-3.11.0/include/netlink/netlink.h	2024-05-29 18:33:11.000000000 +0200
++++ libnl/include/netlink/netlink.h	2026-04-12 15:36:34.454327948 +0200
+@@ -43,6 +43,7 @@
+ extern struct nl_dump_params nl_debug_dp;
+ 
+ /* Connection Management */
++extern int			nl_connect_trx_tmo(struct nl_sock *, int, const struct timeval *, const struct timeval *);
+ extern int			nl_connect(struct nl_sock *, int);
+ extern void			nl_close(struct nl_sock *);
+ 
+diff -ruN libnl-3.11.0/include/netlink/route/link.h libnl/include/netlink/route/link.h
+--- libnl-3.11.0/include/netlink/route/link.h	2024-09-13 08:00:30.000000000 +0200
++++ libnl/include/netlink/route/link.h	2026-04-12 15:36:34.454327948 +0200
+@@ -246,6 +246,7 @@
+ extern int      rtnl_link_get_ns_fd(struct rtnl_link *);
+ extern void     rtnl_link_set_ns_pid(struct rtnl_link *, pid_t);
+ extern pid_t    rtnl_link_get_ns_pid(struct rtnl_link *);
++extern struct rtnl_link_bcm_ext *      rtnl_link_get_bcm_ext(struct rtnl_link *);
+ 
+ extern int      rtnl_link_enslave_ifindex(struct nl_sock *, int, int);
+ extern int      rtnl_link_enslave(struct nl_sock *, struct rtnl_link *,
+diff -ruN libnl-3.11.0/lib/netfilter/ct.c libnl/lib/netfilter/ct.c
+--- libnl-3.11.0/lib/netfilter/ct.c	2024-07-19 10:59:15.000000000 +0200
++++ libnl/lib/netfilter/ct.c	2026-04-12 15:36:34.454327948 +0200
+@@ -45,6 +45,7 @@
+ 	[CTA_ID]		= { .type = NLA_U32 },
+ 	[CTA_ZONE]		= { .type = NLA_U16 },
+ 	//[CTA_NAT_DST]
++	[CTA_BROADCOM]		= { .type = NLA_NESTED },
+ };
+ 
+ static struct nla_policy ct_tuple_policy[CTA_TUPLE_MAX+1] = {
+@@ -96,6 +97,39 @@
+ 	[CTA_TIMESTAMP_STOP]	= { .type = NLA_U64 },
+ };
+ 
++static struct nla_policy ct_broadcom_policy[CTA_BROADCOM_MAX + 1] = {
++	[CTA_BROADCOM_NDI]	= { .type = NLA_NESTED },
++	[CTA_BROADCOM_QOS]	= { .type = NLA_NESTED },
++	[CTA_BROADCOM_DPI]	= { .type = NLA_NESTED },
++};
++
++static struct nla_policy ct_ndi_policy[CTA_NDI_MAX + 1] = {
++	[CTA_NDI_ID]		= { .type = NLA_U32 },
++	[CTA_NDI_FLAGS]		= { .type = NLA_U64 },
++};
++
++static struct nla_policy ct_qos_dir_policy[CTA_QOS_DIR_MAX + 1] = {
++	[CTA_QOS_DIR_IFINDEX]	= { .type = NLA_U32 },
++	[CTA_QOS_DIR_QUEUE]	= { .type = NLA_S16 },
++	[CTA_QOS_DIR_EG_PRIO]	= { .type = NLA_U8 },
++	[CTA_QOS_DIR_EG_DSCP]	= { .type = NLA_U8 },
++	[CTA_QOS_DIR_IN_DSCP]	= { .type = NLA_U8 },
++	[CTA_QOS_DIR_EG_TID]	= { .type = NLA_U8 },
++	[CTA_QOS_DIR_IN_TID]	= { .type = NLA_U8 },
++};
++
++static struct nla_policy ct_qos_policy[CTA_QOS_MAX + 1] = {
++	[CTA_QOS_ORIG]		= { .type = NLA_NESTED },
++	[CTA_QOS_REPL]		= { .type = NLA_NESTED },
++	[CTA_QOS_FLAGS]		= { .type = NLA_U64 },
++};
++
++static struct nla_policy ct_dpi_policy[CTA_DPI_MAX + 1] = {
++	[CTA_DPI_APP_ID]	= { .type = NLA_U64 },
++	[CTA_DPI_DEV_MAC]	= { .type = NLA_BINARY },
++	[CTA_DPI_STATUS]	= { .type = NLA_U32 },
++};
++
+ static int ct_parse_ip(struct nfnl_ct *ct, int repl, struct nlattr *attr)
+ {
+ 	struct nlattr *tb[CTA_IP_MAX+1];
+@@ -312,6 +346,129 @@
+ 	return 0;
+ }
+ 
++static int ct_parse_ndi(struct nfnl_ct *ct, struct nlattr *attr)
++{
++	struct nlattr *tb[CTA_NDI_MAX + 1];
++	int err;
++
++	err = nla_parse_nested(tb, CTA_NDI_MAX, attr, ct_ndi_policy);
++	if (err < 0)
++		return err;
++
++	if (tb[CTA_NDI_ID])
++		nfnl_ct_set_ndi_id(ct, ntohl(nla_get_u32(tb[CTA_NDI_ID])));
++	if (tb[CTA_NDI_FLAGS])
++		nfnl_ct_set_ndi_flags(ct, ntohll(nla_get_u64(tb[CTA_NDI_FLAGS])));
++
++	return 0;
++}
++
++static int ct_parse_qos_dir(struct nfnl_ct *ct, int dir, struct nlattr *attr)
++{
++	struct nlattr *tb[CTA_QOS_DIR_MAX + 1];
++	int err;
++
++	if (!attr)
++		return 0;
++
++	err = nla_parse_nested(tb, CTA_QOS_DIR_MAX, attr, ct_qos_dir_policy);
++	if (err < 0)
++		return err;
++
++	if (tb[CTA_QOS_DIR_IFINDEX])
++		nfnl_ct_set_qos_dir_ifindex(ct, dir,
++					    ntohl(nla_get_u32(tb[CTA_QOS_DIR_IFINDEX])));
++	if (tb[CTA_QOS_DIR_QUEUE])
++		nfnl_ct_set_qos_dir_queue(ct, dir,
++					  ntohs(nla_get_s16(tb[CTA_QOS_DIR_QUEUE])));
++	if (tb[CTA_QOS_DIR_EG_PRIO])
++		nfnl_ct_set_qos_dir_eg_prio(ct, dir,
++					    nla_get_u8(tb[CTA_QOS_DIR_EG_PRIO]));
++	if (tb[CTA_QOS_DIR_EG_DSCP])
++		nfnl_ct_set_qos_dir_eg_dscp(ct, dir,
++					    nla_get_u8(tb[CTA_QOS_DIR_EG_DSCP]));
++	if (tb[CTA_QOS_DIR_IN_DSCP])
++		nfnl_ct_set_qos_dir_in_dscp(ct, dir,
++					    nla_get_u8(tb[CTA_QOS_DIR_IN_DSCP]));
++	if (tb[CTA_QOS_DIR_EG_TID])
++		nfnl_ct_set_qos_dir_eg_tid(ct, dir,
++					   nla_get_u8(tb[CTA_QOS_DIR_EG_TID]));
++	if (tb[CTA_QOS_DIR_IN_TID])
++		nfnl_ct_set_qos_dir_in_tid(ct, dir,
++					   nla_get_u8(tb[CTA_QOS_DIR_IN_TID]));
++
++	return 0;
++}
++
++static int ct_parse_qos(struct nfnl_ct *ct, struct nlattr *attr)
++{
++	struct nlattr *tb[CTA_QOS_MAX + 1];
++	int err;
++
++	err = nla_parse_nested(tb, CTA_QOS_MAX, attr, ct_qos_policy);
++	if (err < 0)
++		return err;
++
++	err = ct_parse_qos_dir(ct, 0, tb[CTA_QOS_ORIG]);
++	if (err < 0)
++		return err;
++
++	err = ct_parse_qos_dir(ct, 1, tb[CTA_QOS_REPL]);
++	if (err < 0)
++		return err;
++
++	if (tb[CTA_QOS_FLAGS])
++		nfnl_ct_set_qos_flags(ct,
++				      ntohll(nla_get_u64(tb[CTA_QOS_FLAGS])));
++
++	return 0;
++}
++
++static int ct_parse_dpi(struct nfnl_ct *ct, struct nlattr *attr)
++{
++	struct nlattr *tb[CTA_DPI_MAX + 1];
++	int err;
++
++	err = nla_parse_nested(tb, CTA_DPI_MAX, attr, ct_dpi_policy);
++	if (err < 0)
++		return err;
++
++	if (tb[CTA_DPI_APP_ID])
++		nfnl_ct_set_dpi_app_id(ct,
++			ntohll(nla_get_u64(tb[CTA_DPI_APP_ID])));
++
++	return 0;
++}
++
++static int ct_parse_broadcom(struct nfnl_ct *ct, struct nlattr *attr)
++{
++	struct nlattr *tb[CTA_BROADCOM_MAX + 1];
++	int err;
++
++	err = nla_parse_nested(tb, CTA_BROADCOM_MAX, attr,
++			       ct_broadcom_policy);
++	if (err < 0)
++		return err;
++
++	if (tb[CTA_BROADCOM_NDI]) {
++		err = ct_parse_ndi(ct, tb[CTA_BROADCOM_NDI]);
++		if (err < 0)
++			return err;
++	}
++	if (tb[CTA_BROADCOM_QOS]) {
++		err = ct_parse_qos(ct, tb[CTA_BROADCOM_QOS]);
++		if (err < 0)
++			return err;
++	};
++	if (tb[CTA_BROADCOM_DPI]) {
++		err = ct_parse_dpi(ct, tb[CTA_BROADCOM_DPI]);
++		if (err < 0)
++			return err;
++	}
++
++	return 0;
++}
++
+ static int _nfnlmsg_ct_parse(struct nlattr **tb, struct nfnl_ct *ct)
+ {
+ 	int err;
+@@ -364,6 +521,12 @@
+ 			return err;
+ 	}
+ 
++    if (tb[CTA_BROADCOM]) {
++		err = ct_parse_broadcom(ct, tb[CTA_BROADCOM]);
++		if (err < 0)
++			return err;
++	}
++
+ 	return 0;
+ }
+ 
+@@ -541,6 +704,59 @@
+ 	return -NLE_MSGSIZE;
+ }
+ 
++static int nfnl_ct_build_qos(struct nl_msg *msg, const struct nfnl_ct *ct)
++{
++	struct nlattr *qos, *qosdir;
++
++	qos = nla_nest_start(msg, CTA_BROADCOM_QOS);
++	if (!qos)
++		goto nla_put_failure;
++
++	qosdir = nla_nest_start(msg, CTA_QOS_ORIG);
++	if (!qosdir)
++		goto nla_put_failure;
++
++	if (nfnl_ct_test_qos_dir_queue(ct, 0))
++		NLA_PUT_S16(msg, CTA_QOS_DIR_QUEUE,
++			    htons(nfnl_ct_get_qos_dir_queue(ct, 0)));
++
++	nla_nest_end(msg, qosdir);
++
++	qosdir = nla_nest_start(msg, CTA_QOS_REPL);
++	if (!qosdir)
++		goto nla_put_failure;
++
++	if (nfnl_ct_test_qos_dir_queue(ct, 1))
++		NLA_PUT_S16(msg, CTA_QOS_DIR_QUEUE,
++			    htons(nfnl_ct_get_qos_dir_queue(ct, 1)));
++
++	nla_nest_end(msg, qosdir);
++
++	nla_nest_end(msg, qos);
++	return 0;
++
++nla_put_failure:
++	return -NLE_MSGSIZE;
++}
++
++static int nfnl_ct_build_broadcom(struct nl_msg *msg, const struct nfnl_ct *ct)
++{
++	struct nlattr *bcm;
++
++	bcm = nla_nest_start(msg, CTA_BROADCOM);
++	if (!bcm)
++		goto nla_put_failure;
++
++	if (nfnl_ct_build_qos(msg, ct))
++		goto nla_put_failure;
++
++	nla_nest_end(msg, bcm);
++	return 0;
++
++nla_put_failure:
++	return -NLE_MSGSIZE;
++}
++
+ static int nfnl_ct_build_message(const struct nfnl_ct *ct, int cmd, int flags,
+ 				 struct nl_msg **result)
+ {
+@@ -580,6 +796,9 @@
+ 	if (nfnl_ct_test_zone(ct))
+ 		NLA_PUT_U16(msg, CTA_ZONE, htons(nfnl_ct_get_zone(ct)));
+ 
++    if ((err = nfnl_ct_build_broadcom(msg, ct)) < 0)
++		goto err_out;
++
+ 	*result = msg;
+ 	return 0;
+ 
+diff -ruN libnl-3.11.0/lib/netfilter/ct_obj.c libnl/lib/netfilter/ct_obj.c
+--- libnl-3.11.0/lib/netfilter/ct_obj.c	2024-07-19 10:59:15.000000000 +0200
++++ libnl/lib/netfilter/ct_obj.c	2026-04-12 15:36:34.455327954 +0200
+@@ -54,6 +54,26 @@
+ #define CT_ATTR_REPL_BYTES	(1UL << 25)
+ #define CT_ATTR_TIMESTAMP	(1UL << 26)
+ #define CT_ATTR_ZONE	(1UL << 27)
++#define ONE			((uint64_t)1)
++#define CT_ATTR_NDI_ID		(ONE << 28)
++#define CT_ATTR_NDI_FLAGS	(ONE << 29)
++#define CT_ATTR_QOS_FLAGS	(ONE << 30)
++/* 31 used by 32-bit API */
++#define CT_ATTR_QOS_ORIG_IFINDEX (ONE << 32)
++#define CT_ATTR_QOS_REPL_IFINDEX (ONE << 33)
++#define CT_ATTR_QOS_ORIG_QUEUE	(ONE << 34)
++#define CT_ATTR_QOS_REPL_QUEUE	(ONE << 35)
++#define CT_ATTR_QOS_ORIG_EG_PRIO (ONE << 36)
++#define CT_ATTR_QOS_REPL_EG_PRIO (ONE << 37)
++#define CT_ATTR_QOS_ORIG_EG_DSCP (ONE << 38)
++#define CT_ATTR_QOS_REPL_EG_DSCP (ONE << 39)
++#define CT_ATTR_QOS_ORIG_IN_DSCP (ONE << 40)
++#define CT_ATTR_QOS_REPL_IN_DSCP (ONE << 41)
++#define CT_ATTR_QOS_ORIG_EG_TID	(ONE << 42)
++#define CT_ATTR_QOS_REPL_EG_TID	(ONE << 43)
++#define CT_ATTR_QOS_ORIG_IN_TID	(ONE << 44)
++#define CT_ATTR_QOS_REPL_IN_TID	(ONE << 45)
++#define CT_ATTR_DPI_APP_ID	(ONE << 46)
+ /** @endcond */
+ 
+ static void ct_free_data(struct nl_object *c)
+@@ -342,6 +362,22 @@
+ 	diff |= _DIFF_VAL(CT_ATTR_REPL_ICMP_CODE, ct_repl.proto.icmp.code);
+ 	diff |= _DIFF_VAL(CT_ATTR_REPL_PACKETS, ct_repl.packets);
+ 	diff |= _DIFF_VAL(CT_ATTR_REPL_BYTES, ct_repl.bytes);
++	diff |= _DIFF_VAL(CT_ATTR_NDI_ID,		    ct_bcm.ndi.id);
++	diff |= _DIFF_VAL(CT_ATTR_NDI_FLAGS,		ct_bcm.ndi.flags);
++	diff |= _DIFF_VAL(CT_ATTR_QOS_ORIG_QUEUE,	ct_bcm.qos.dir[0].queue);
++	diff |= _DIFF_VAL(CT_ATTR_QOS_ORIG_EG_PRIO,	ct_bcm.qos.dir[0].eg_prio);
++	diff |= _DIFF_VAL(CT_ATTR_QOS_ORIG_EG_DSCP,	ct_bcm.qos.dir[0].eg_dscp);
++	diff |= _DIFF_VAL(CT_ATTR_QOS_ORIG_IN_DSCP,	ct_bcm.qos.dir[0].in_dscp);
++	diff |= _DIFF_VAL(CT_ATTR_QOS_ORIG_EG_TID,	ct_bcm.qos.dir[0].eg_tid);
++	diff |= _DIFF_VAL(CT_ATTR_QOS_ORIG_IN_TID,	ct_bcm.qos.dir[0].in_tid);
++	diff |= _DIFF_VAL(CT_ATTR_QOS_REPL_QUEUE,	ct_bcm.qos.dir[1].queue);
++	diff |= _DIFF_VAL(CT_ATTR_QOS_REPL_EG_PRIO,	ct_bcm.qos.dir[1].eg_prio);
++	diff |= _DIFF_VAL(CT_ATTR_QOS_REPL_EG_DSCP,	ct_bcm.qos.dir[1].eg_dscp);
++	diff |= _DIFF_VAL(CT_ATTR_QOS_REPL_IN_DSCP,	ct_bcm.qos.dir[1].in_dscp);
++	diff |= _DIFF_VAL(CT_ATTR_QOS_REPL_EG_TID,	ct_bcm.qos.dir[1].eg_tid);
++	diff |= _DIFF_VAL(CT_ATTR_QOS_REPL_IN_TID,	ct_bcm.qos.dir[1].in_tid);
++	diff |= _DIFF_VAL(CT_ATTR_QOS_FLAGS,		ct_bcm.qos.flags);
++	diff |= _DIFF_VAL(CT_ATTR_DPI_APP_ID,		ct_bcm.dpi.app_id);
+ 
+ 	if (flags & LOOSE_COMPARISON)
+ 		diff |= _DIFF(CT_ATTR_STATUS, (a->ct_status ^ b->ct_status) &
+@@ -836,6 +872,182 @@
+ 	return &ct->ct_tstamp;
+ }
+ 
++int nfnl_ct_test_ndi_id(struct nfnl_ct *ct)
++{
++	return !!(ct->ce_mask & CT_ATTR_NDI_ID);
++}
++
++uint32_t nfnl_ct_get_ndi_id(struct nfnl_ct *ct)
++{
++	return ct->ct_bcm.ndi.id;
++}
++
++void nfnl_ct_set_ndi_id(struct nfnl_ct *ct, uint32_t id)
++{
++	ct->ct_bcm.ndi.id = id;
++	ct->ce_mask |= CT_ATTR_NDI_ID;
++}
++
++int nfnl_ct_test_ndi_flags(struct nfnl_ct *ct)
++{
++	return !!(ct->ce_mask & CT_ATTR_NDI_FLAGS);
++}
++
++uint64_t nfnl_ct_get_ndi_flags(struct nfnl_ct *ct)
++{
++	return ct->ct_bcm.ndi.flags;
++}
++
++void nfnl_ct_set_ndi_flags(struct nfnl_ct *ct, uint64_t flags)
++{
++	ct->ct_bcm.ndi.flags = flags;
++	ct->ce_mask |= CT_ATTR_NDI_FLAGS;
++}
++
++int nfnl_ct_test_qos_dir_ifindex(const struct nfnl_ct *ct, int dir)
++{
++	return !!(ct->ce_mask & (CT_ATTR_QOS_ORIG_IFINDEX << dir));
++}
++
++uint32_t nfnl_ct_get_qos_dir_ifindex(const struct nfnl_ct *ct, int dir)
++{
++	return ct->ct_bcm.qos.dir[dir].ifindex;
++}
++
++void nfnl_ct_set_qos_dir_ifindex(struct nfnl_ct *ct, int dir, uint32_t ifindex)
++{
++	ct->ct_bcm.qos.dir[dir].ifindex = ifindex;
++	ct->ce_mask |= CT_ATTR_QOS_ORIG_IFINDEX << dir;
++}
++
++int nfnl_ct_test_qos_dir_queue(const struct nfnl_ct *ct, int dir)
++{
++	return !!(ct->ce_mask & (CT_ATTR_QOS_ORIG_QUEUE << dir));
++}
++
++int16_t nfnl_ct_get_qos_dir_queue(const struct nfnl_ct *ct, int dir)
++{
++	return ct->ct_bcm.qos.dir[dir].queue;
++}
++
++void nfnl_ct_set_qos_dir_queue(struct nfnl_ct *ct, int dir, int16_t queue)
++{
++	ct->ct_bcm.qos.dir[dir].queue = queue;
++	ct->ce_mask |= CT_ATTR_QOS_ORIG_QUEUE << dir;
++}
++
++int nfnl_ct_test_qos_dir_eg_prio(const struct nfnl_ct *ct, int dir)
++{
++	return !!(ct->ce_mask & (CT_ATTR_QOS_ORIG_EG_PRIO << dir));
++}
++
++uint8_t nfnl_ct_get_qos_dir_eg_prio(const struct nfnl_ct *ct, int dir)
++{
++	return ct->ct_bcm.qos.dir[dir].eg_prio;
++}
++
++void nfnl_ct_set_qos_dir_eg_prio(struct nfnl_ct *ct, int dir, uint8_t eg_prio)
++{
++	ct->ct_bcm.qos.dir[dir].eg_prio = eg_prio;
++	ct->ce_mask |= CT_ATTR_QOS_ORIG_EG_PRIO << dir;
++}
++
++int nfnl_ct_test_qos_dir_eg_dscp(const struct nfnl_ct *ct, int dir)
++{
++	return !!(ct->ce_mask & (CT_ATTR_QOS_ORIG_EG_DSCP << dir));
++}
++
++uint8_t nfnl_ct_get_qos_dir_eg_dscp(const struct nfnl_ct *ct, int dir)
++{
++	return ct->ct_bcm.qos.dir[dir].eg_dscp;
++}
++
++void nfnl_ct_set_qos_dir_eg_dscp(struct nfnl_ct *ct, int dir, uint8_t dscp)
++{
++	ct->ct_bcm.qos.dir[dir].eg_dscp = dscp;
++	ct->ce_mask |= CT_ATTR_QOS_ORIG_EG_DSCP << dir;
++}
++
++int nfnl_ct_test_qos_dir_in_dscp(const struct nfnl_ct *ct, int dir)
++{
++	return !!(ct->ce_mask & (CT_ATTR_QOS_ORIG_IN_DSCP << dir));
++}
++
++uint8_t nfnl_ct_get_qos_dir_in_dscp(const struct nfnl_ct *ct, int dir)
++{
++	return ct->ct_bcm.qos.dir[dir].in_dscp;
++}
++
++void nfnl_ct_set_qos_dir_in_dscp(struct nfnl_ct *ct, int dir, uint8_t dscp)
++{
++	ct->ct_bcm.qos.dir[dir].in_dscp = dscp;
++	ct->ce_mask |= CT_ATTR_QOS_ORIG_IN_DSCP << dir;
++}
++
++int nfnl_ct_test_qos_dir_eg_tid(const struct nfnl_ct *ct, int dir)
++{
++	return !!(ct->ce_mask & (CT_ATTR_QOS_ORIG_EG_TID << dir));
++}
++
++uint8_t nfnl_ct_get_qos_dir_eg_tid(const struct nfnl_ct *ct, int dir)
++{
++	return ct->ct_bcm.qos.dir[dir].eg_tid;
++}
++
++void nfnl_ct_set_qos_dir_eg_tid(struct nfnl_ct *ct, int dir, uint8_t eg_tid)
++{
++	ct->ct_bcm.qos.dir[dir].eg_tid = eg_tid;
++	ct->ce_mask |= CT_ATTR_QOS_ORIG_EG_TID << dir;
++}
++
++int nfnl_ct_test_qos_dir_in_tid(const struct nfnl_ct *ct, int dir)
++{
++	return !!(ct->ce_mask & (CT_ATTR_QOS_ORIG_IN_TID << dir));
++}
++
++uint8_t nfnl_ct_get_qos_dir_in_tid(const struct nfnl_ct *ct, int dir)
++{
++	return ct->ct_bcm.qos.dir[dir].in_tid;
++}
++
++void nfnl_ct_set_qos_dir_in_tid(struct nfnl_ct *ct, int dir, uint8_t in_tid)
++{
++	ct->ct_bcm.qos.dir[dir].in_tid = in_tid;
++	ct->ce_mask |= CT_ATTR_QOS_ORIG_IN_TID << dir;
++}
++
++int nfnl_ct_test_qos_flags(const struct nfnl_ct *ct)
++{
++	return !!(ct->ce_mask & CT_ATTR_QOS_FLAGS);
++}
++
++uint64_t nfnl_ct_get_qos_flags(const struct nfnl_ct *ct)
++{
++	return ct->ct_bcm.qos.flags;
++}
++
++void nfnl_ct_set_qos_flags(struct nfnl_ct *ct, uint64_t flags)
++{
++	ct->ct_bcm.qos.flags = flags;
++	ct->ce_mask |= CT_ATTR_QOS_FLAGS;
++}
++
++int nfnl_ct_test_dpi_app_id(struct nfnl_ct *ct)
++{
++	return !!(ct->ce_mask & CT_ATTR_DPI_APP_ID);
++}
++
++uint64_t nfnl_ct_get_dpi_app_id(struct nfnl_ct *ct)
++{
++	return ct->ct_bcm.dpi.app_id;
++}
++
++void nfnl_ct_set_dpi_app_id(struct nfnl_ct *ct, uint64_t app_id)
++{
++	ct->ct_bcm.dpi.app_id = app_id;
++	ct->ce_mask |= CT_ATTR_DPI_APP_ID;
++}
++
+ /** @} */
+ 
+ struct nl_object_ops ct_obj_ops = {
+diff -ruN libnl-3.11.0/lib/netfilter/nl-netfilter.h libnl/lib/netfilter/nl-netfilter.h
+--- libnl-3.11.0/lib/netfilter/nl-netfilter.h	2024-07-19 10:59:15.000000000 +0200
++++ libnl/lib/netfilter/nl-netfilter.h	2026-04-12 15:36:34.455327954 +0200
+@@ -37,6 +37,43 @@
+ 	} tcp;
+ };
+ 
++struct nfnl_ct_qos_dir {
++	uint32_t		ifindex;
++	int16_t			queue;
++	uint8_t			eg_prio;
++	uint8_t			eg_dscp;
++	uint8_t			in_dscp;
++	uint8_t			eg_tid;
++	uint8_t			in_tid;
++};
++
++struct nfnl_ct_qos {
++	struct nfnl_ct_qos_dir	dir[2];
++	uint64_t		flags;
++};
++
++struct nfnl_ct_ndi {
++	uint32_t		id;
++	uint64_t		flags;
++};
++
++struct nfnl_ct_dpi {
++	uint64_t		app_id;
++	uint32_t		dev_id;
++	uint16_t		dev_category;
++	uint16_t		dev_family;
++	uint16_t		dev_vendor;
++	uint16_t		dev_os;
++	uint16_t		dev_os_class;
++	uint32_t		status;
++};
++
++struct nfnl_ct_bcm {
++	struct nfnl_ct_ndi	ndi;
++	struct nfnl_ct_qos	qos;
++	struct nfnl_ct_dpi	dpi;
++};
++
+ struct nfnl_ct {
+ 	NLHDR_COMMON
+ 
+@@ -56,6 +93,8 @@
+ 	struct nfnl_ct_dir ct_repl;
+ 
+ 	struct nfnl_ct_timestamp ct_tstamp;
++    
++    struct nfnl_ct_bcm	ct_bcm;
+ };
+ 
+ union nfnl_exp_protodata {
+diff -ruN libnl-3.11.0/lib/nl.c libnl/lib/nl.c
+--- libnl-3.11.0/lib/nl.c	2024-07-19 10:59:15.000000000 +0200
++++ libnl/lib/nl.c	2026-04-12 15:36:34.455327954 +0200
+@@ -67,7 +67,8 @@
+  * Create file descriptor and bind socket.
+  * @arg sk		Netlink socket (required)
+  * @arg protocol	Netlink protocol to use (required)
+- *
++ * @arg snd_timeo	Send socket timeout (ignored if NULL)
++ * @arg rcv_timeo	Receive socket timeout (ignored if NULL)
+  * Creates a new Netlink socket using `socket()` and binds the socket to the
+  * protocol and local port specified in the `sk` socket object. Fails if
+  * the socket is already connected.
+@@ -99,7 +100,7 @@
+  *
+  * @retval -NLE_BAD_SOCK Socket is already connected
+  */
+-int nl_connect(struct nl_sock *sk, int protocol)
++int nl_connect_trx_tmo(struct nl_sock *sk, int protocol, const struct timeval *snd_timeo, const struct timeval *rcv_timeo)
+ {
+ 	int err, flags = 0;
+ 	int errsv;
+@@ -117,12 +118,28 @@
+ 	sk->s_fd = socket(AF_NETLINK, SOCK_RAW | flags, protocol);
+ 	if (sk->s_fd < 0) {
+ 		errsv = errno;
+-		NL_DBG(4, "nl_connect(%p): socket() failed with %d (%s)\n", sk, errsv,
++		NL_DBG(4, "%s(%p): socket() failed with %d (%s)\n", __func__, sk, errsv,
+ 			nl_strerror_l(errsv));
+ 		err = -nl_syserr2nlerr(errsv);
+ 		goto errout;
+ 	}
+ 
++	if ((snd_timeo != NULL) && 
++	    (setsockopt (sk->s_fd, SOL_SOCKET, SO_SNDTIMEO, (const void *)snd_timeo, sizeof(struct timeval)) < 0)) {
++		errsv = errno;
++		NL_DBG(4,"setsockopt failed with %d (%s)\n", errsv, nl_strerror_l(errsv));
++		err = -nl_syserr2nlerr(errsv);
++		goto errout;
++	}
++
++	if ((rcv_timeo != NULL) && 
++	    (setsockopt (sk->s_fd, SOL_SOCKET, SO_RCVTIMEO, (const void *)rcv_timeo, sizeof(struct timeval)) < 0)) {
++		errsv = errno;
++		NL_DBG(4,"setsockopt failed with %d (%s)\n", errsv, nl_strerror_l(errsv));
++		err = -nl_syserr2nlerr(errsv);
++		goto errout;
++	}
++
+ 	err = nl_socket_set_buffer_size(sk, 0, 0);
+ 	if (err < 0)
+ 		goto errout;
+@@ -153,11 +170,11 @@
+ 
+ 			errsv = errno;
+ 			if (errsv == EADDRINUSE) {
+-				NL_DBG(4, "nl_connect(%p): local port %u already in use. Retry.\n", sk, (unsigned) port);
++				NL_DBG(4, "%s(%p): local port %u already in use. Retry.\n", __func__, sk, (unsigned) port);
+ 				_nl_socket_used_ports_set(used_ports, port);
+ 			} else {
+-				NL_DBG(4, "nl_connect(%p): bind() for port %u failed with %d (%s)\n",
+-					sk, (unsigned) port, errsv, nl_strerror_l(errsv));
++				NL_DBG(4, "%s(%p): bind() for port %u failed with %d (%s)\n",
++					__func__, sk, (unsigned) port, errsv, nl_strerror_l(errsv));
+ 				_nl_socket_used_ports_release_all(used_ports);
+ 				err = -nl_syserr2nlerr(errsv);
+ 				goto errout;
+@@ -170,8 +187,8 @@
+ 			   sizeof(sk->s_local));
+ 		if (err != 0) {
+ 			errsv = errno;
+-			NL_DBG(4, "nl_connect(%p): bind() failed with %d (%s)\n",
+-				sk, errsv, nl_strerror_l(errsv));
++			NL_DBG(4, "%s(%p): bind() failed with %d (%s)\n",
++				__func__, sk, errsv, nl_strerror_l(errsv));
+ 			err = -nl_syserr2nlerr(errsv);
+ 			goto errout;
+ 		}
+@@ -181,8 +198,8 @@
+ 	err = getsockname(sk->s_fd, (struct sockaddr *) &local,
+ 			  &addrlen);
+ 	if (err < 0) {
+-		NL_DBG(4, "nl_connect(%p): getsockname() failed with %d (%s)\n",
+-			sk, errno, nl_strerror_l(errno));
++		NL_DBG(4, "%s(%p): getsockname() failed with %d (%s)\n",
++			__func__, sk, errno, nl_strerror_l(errno));
+ 		err = -nl_syserr2nlerr(errno);
+ 		goto errout;
+ 	}
+@@ -215,6 +232,11 @@
+ 	return err;
+ }
+ 
++int nl_connect(struct nl_sock *sk, int protocol)
++{
++	return nl_connect_trx_tmo(sk, protocol, NULL, NULL);
++}
++
+ /**
+  * Close Netlink socket
+  * @arg sk		Netlink socket (required)
+diff -ruN libnl-3.11.0/lib/route/link.c libnl/lib/route/link.c
+--- libnl-3.11.0/lib/route/link.c	2024-10-09 07:34:30.000000000 +0200
++++ libnl/lib/route/link.c	2026-04-12 15:36:34.455327954 +0200
+@@ -74,6 +74,7 @@
+ #define LINK_ATTR_GSO_MAX_SIZE		((uint64_t) 1 << 38)
+ #define LINK_ATTR_LINKINFO_SLAVE_KIND	((uint64_t) 1 << 39)
+ #define LINK_ATTR_PERMANENT_ADDR	((uint64_t) 1 << 40)
++#define LINK_ATTR_BCM_EXT		((uint64_t) 1 << 41)
+ 
+ static struct nl_cache_ops rtnl_link_ops;
+ static struct nl_object_ops link_obj_ops;
+@@ -365,6 +366,26 @@
+ 	return 0;
+ }
+ 
++static struct nla_policy link_bcm_ext_policy[IFLA_BCM_EXT_MAX+1] = {
++	[IFLA_BCM_EXT_FLAGS]	= { .type = NLA_U32 },
++};
++
++static int link_bcm_ext_parse(struct rtnl_link_bcm_ext *ext,
++			      struct nlattr *nla)
++{
++	struct nlattr *tb[IFLA_BCM_EXT_MAX+1];
++	int err;
++
++	err = nla_parse_nested(tb, IFLA_BCM_EXT_MAX, nla, link_bcm_ext_policy);
++	if (err < 0)
++		return err;
++
++	if (tb[IFLA_BCM_EXT_FLAGS])
++		ext->lbe_flags = nla_get_u32(tb[IFLA_BCM_EXT_FLAGS]);
++
++	return 0;
++}
++
+ struct nla_policy rtln_link_policy[IFLA_MAX+1] = {
+ 	[IFLA_IFNAME]		= { .type = NLA_STRING,
+ 				    .maxlen = IFNAMSIZ },
+@@ -608,6 +629,11 @@
+ 		link->ce_mask |= LINK_ATTR_NS_PID;
+ 	}
+ 
++	if (tb[IFLA_BCM_EXT]) {
++		link_bcm_ext_parse(&link->l_bcm_ext, tb[IFLA_BCM_EXT]);
++		link->ce_mask |= LINK_ATTR_BCM_EXT;
++	}
++
+ 	return 0;
+ }
+ 
+@@ -2852,6 +2878,11 @@
+ 	return link->l_ns_pid;
+ }
+ 
++struct rtnl_link_bcm_ext *rtnl_link_get_bcm_ext(struct rtnl_link *link)
++{
++	return &link->l_bcm_ext;
++}
++
+ /** @} */
+ 
+ /**
+diff -ruN libnl-3.11.0/lib/route/nl-route.h libnl/lib/route/nl-route.h
+--- libnl-3.11.0/lib/route/nl-route.h	2024-09-13 08:00:30.000000000 +0200
++++ libnl/lib/route/nl-route.h	2026-04-12 15:36:34.456327960 +0200
+@@ -10,5 +10,7 @@
+ #include <netlink/route/tc.h>
+ 
++#include <linux/if_link.h>
++
+ #include "nl-priv-dynamic-core/object-api.h"
+ #include "nl-priv-dynamic-route/nl-priv-dynamic-route.h"
+ #include "nl-aux-core/nl-core.h"
+@@ -74,6 +76,7 @@
+ 	int l_ns_fd;
+ 	pid_t l_ns_pid;
+ 	struct rtnl_link_vf *l_vf_list;
++	struct rtnl_link_bcm_ext	l_bcm_ext;
+ };
+ 
+ struct rtnl_nh_encap {
+diff -ruN libnl-3.11.0/libnl-3.sym libnl/libnl-3.sym
+--- libnl-3.11.0/libnl-3.sym	2024-08-19 08:44:39.000000000 +0200
++++ libnl/libnl-3.sym	2026-04-12 15:36:34.456327960 +0200
+@@ -128,6 +128,7 @@
+ 	nl_cb_set_all;
+ 	nl_close;
+ 	nl_complete_msg;
++	nl_connect_trx_tmo;
+ 	nl_connect;
+ 	nl_data_alloc;
+ 	nl_data_alloc_attr;
+diff -ruN libnl-3.11.0/libnl-nf-3.sym libnl/libnl-nf-3.sym
+--- libnl-3.11.0/libnl-nf-3.sym	2024-07-19 10:59:15.000000000 +0200
++++ libnl/libnl-nf-3.sym	2026-04-12 15:36:34.456327960 +0200
+@@ -25,6 +25,7 @@
+ 	nfnl_ct_dump_request;
+ 	nfnl_ct_get;
+ 	nfnl_ct_get_bytes;
++	nfnl_ct_get_dpi_app_id;
+ 	nfnl_ct_get_dst;
+ 	nfnl_ct_get_dst_port;
+ 	nfnl_ct_get_family;
+@@ -33,8 +34,18 @@
+ 	nfnl_ct_get_icmp_type;
+ 	nfnl_ct_get_id;
+ 	nfnl_ct_get_mark;
++	nfnl_ct_get_ndi_flags;
++	nfnl_ct_get_ndi_id;
+ 	nfnl_ct_get_packets;
+ 	nfnl_ct_get_proto;
++	nfnl_ct_get_qos_dir_eg_dscp;
++	nfnl_ct_get_qos_dir_eg_prio;
++	nfnl_ct_get_qos_dir_eg_tid;
++	nfnl_ct_get_qos_dir_ifindex;
++	nfnl_ct_get_qos_dir_in_dscp;
++	nfnl_ct_get_qos_dir_in_tid;
++	nfnl_ct_get_qos_dir_queue;
++	nfnl_ct_get_qos_flags;
+ 	nfnl_ct_get_src;
+ 	nfnl_ct_get_src_port;
+ 	nfnl_ct_get_status;
+@@ -46,6 +57,7 @@
+ 	nfnl_ct_put;
+ 	nfnl_ct_query;
+ 	nfnl_ct_set_bytes;
++	nfnl_ct_set_dpi_app_id;
+ 	nfnl_ct_set_dst;
+ 	nfnl_ct_set_dst_port;
+ 	nfnl_ct_set_family;
+@@ -54,9 +66,19 @@
+ 	nfnl_ct_set_icmp_type;
+ 	nfnl_ct_set_id;
+ 	nfnl_ct_set_mark;
++	nfnl_ct_set_ndi_flags;
++	nfnl_ct_set_ndi_id;
+ 	nfnl_ct_set_packets;
+ 	nfnl_ct_set_proto;
+-	nfnl_ct_set_src;
++	nfnl_ct_set_qos_dir_eg_dscp;
++	nfnl_ct_set_qos_dir_eg_prio;
++	nfnl_ct_set_qos_dir_eg_tid;
++	nfnl_ct_set_qos_dir_ifindex;
++	nfnl_ct_set_qos_dir_in_dscp;
++	nfnl_ct_set_qos_dir_in_tid;
++	nfnl_ct_set_qos_dir_queue;
++	nfnl_ct_set_qos_flags;
++ 	nfnl_ct_set_src;
+ 	nfnl_ct_set_src_port;
+ 	nfnl_ct_set_status;
+ 	nfnl_ct_set_tcp_state;
+@@ -69,15 +91,26 @@
+ 	nfnl_ct_str2tcp_state;
+ 	nfnl_ct_tcp_state2str;
+ 	nfnl_ct_test_bytes;
+-	nfnl_ct_test_dst_port;
++	nfnl_ct_test_dpi_app_id;
++ 	nfnl_ct_test_dst_port;
+ 	nfnl_ct_test_icmp_code;
+ 	nfnl_ct_test_icmp_id;
+ 	nfnl_ct_test_icmp_type;
+ 	nfnl_ct_test_id;
+ 	nfnl_ct_test_mark;
+-	nfnl_ct_test_packets;
++	nfnl_ct_test_ndi_flags;
++	nfnl_ct_test_ndi_id;
++ 	nfnl_ct_test_packets;
+ 	nfnl_ct_test_proto;
+-	nfnl_ct_test_src_port;
++	nfnl_ct_test_qos_dir_eg_dscp;
++	nfnl_ct_test_qos_dir_eg_prio;
++	nfnl_ct_test_qos_dir_eg_tid;
++	nfnl_ct_test_qos_dir_ifindex;
++	nfnl_ct_test_qos_dir_in_dscp;
++	nfnl_ct_test_qos_dir_in_tid;
++	nfnl_ct_test_qos_dir_queue;
++	nfnl_ct_test_qos_flags;
++ 	nfnl_ct_test_src_port;
+ 	nfnl_ct_test_status;
+ 	nfnl_ct_test_tcp_state;
+ 	nfnl_ct_test_timeout;
+diff -ruN libnl-3.11.0/libnl-route-3.sym libnl/libnl-route-3.sym
+--- libnl-3.11.0/libnl-route-3.sym	2024-10-30 07:45:49.000000000 +0100
++++ libnl/libnl-route-3.sym	2026-04-12 15:36:34.456327960 +0200
+@@ -294,6 +294,7 @@
+ 	rtnl_link_get;
+ 	rtnl_link_get_addr;
+ 	rtnl_link_get_arptype;
++	rtnl_link_get_bcm_ext;
+ 	rtnl_link_get_broadcast;
+ 	rtnl_link_get_by_name;
+ 	rtnl_link_get_carrier;

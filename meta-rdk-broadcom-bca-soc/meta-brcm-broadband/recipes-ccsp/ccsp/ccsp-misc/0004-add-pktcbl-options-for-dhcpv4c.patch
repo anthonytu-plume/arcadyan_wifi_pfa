@@ -1,0 +1,74 @@
+diff --git a/source/dhcp_client_utils/dhcp_client_utils.h b/source/dhcp_client_utils/dhcp_client_utils.h
+index 72a830f..6e475df 100644
+--- a/source/dhcp_client_utils/dhcp_client_utils.h
++++ b/source/dhcp_client_utils/dhcp_client_utils.h
+@@ -93,5 +93,6 @@ void create_dir_path(const char *dirpath);
+
+ #if defined(_PLATFORM_BCM_BROADBAND_)
+ int update_global_config(char *ifname, FILE *fout);
++int get_dhcpv4_opt_list_brcm(dhcp_params * params, dhcp_opt_list ** req_opt_list, dhcp_opt_list ** send_opt_list);
+ #endif
+
+diff --git a/source/dhcp_client_utils/dhcpv4_client_utils.c b/source/dhcp_client_utils/dhcpv4_client_utils.c
+index 54c9cf2..b0891e0 100644
+--- a/source/dhcp_client_utils/dhcpv4_client_utils.c
++++ b/source/dhcp_client_utils/dhcpv4_client_utils.c
+@@ -42,6 +42,10 @@ static int get_dhcpv4_opt_list (dhcp_params * params, dhcp_opt_list ** req_opt_l
+         return FAILURE;
+     }
+ 
++#if defined(_PLATFORM_BCM_BROADBAND_)
++    get_dhcpv4_opt_list_brcm(params, req_opt_list, send_opt_list);
++#endif
++
+ #ifdef EROUTER_DHCP_OPTION_MTA
+     //syscfg for eth_wan_enabled
+     char wanoe_enable[BUFLEN_16] = {0};
+diff --git a/source/dhcp_client_utils/udhcpc_client_utils.c b/source/dhcp_client_utils/udhcpc_client_utils.c
+index fc69e10..dc2efb6 100644
+--- a/source/dhcp_client_utils/udhcpc_client_utils.c
++++ b/source/dhcp_client_utils/udhcpc_client_utils.c
+@@ -107,14 +107,14 @@ static int udhcpc_get_send_options (char * buff, size_t buff_size, dhcp_opt_list
+         return SUCCESS;
+     }
+ 
+-    char args [BUFLEN_128] = {0};
++    char args [BUFLEN_512] = {0};
+     while ((send_opt_list != NULL) && (send_opt_list->dhcp_opt_val != NULL))
+     {
+-        memset (&args, 0, BUFLEN_128);
++        memset (&args, 0, sizeof(args));
+         if (send_opt_list->dhcp_opt == DHCPV4_OPT_60)
+         {
+             // Option 60 - Vendor Class Identifier has udhcp cmd line arg "-V <option-str>"
+-            snprintf (args, BUFLEN_128, "-V %s ", send_opt_list->dhcp_opt_val);
++            snprintf (args, sizeof(args), "-V %s ", send_opt_list->dhcp_opt_val);
+         }
+         else
+         {
+@@ -126,13 +126,13 @@ static int udhcpc_get_send_options (char * buff, size_t buff_size, dhcp_opt_list
+                 free(buffer);
+             }
+ */
+-            snprintf (args, BUFLEN_128, "-x 0x%02X:%s ", send_opt_list->dhcp_opt, send_opt_list->dhcp_opt_val);
++            snprintf (args, sizeof(args), "-x 0x%02X:%s ", send_opt_list->dhcp_opt, send_opt_list->dhcp_opt_val);
+         }
+         send_opt_list = send_opt_list->next;
+         /* CID 189996 Calling risky function */
+-        if(strlen(buff) < (buff_size - BUFLEN_128))
++        if(strlen(buff) < (buff_size - sizeof(args)))
+         {
+-            strncat(buff, args, BUFLEN_128 - 1);
++            strncat(buff, args, sizeof(args) - 1);
+         }
+         else
+         {
+@@ -260,7 +260,7 @@ pid_t start_udhcpc (dhcp_params * params, dhcp_opt_list * req_opt_list, dhcp_opt
+         return FAILURE;
+     }
+ 
+-    char buff [BUFLEN_512] = {0};
++    char buff [BUFLEN_1024] = {0};
+ 
+     DBG_PRINT("%s %d: Constructing REQUEST option args to udhcpc.\n", __FUNCTION__, __LINE__);
+     if ((req_opt_list != NULL) && (udhcpc_get_req_options(buff, sizeof(buff), req_opt_list)) != SUCCESS)

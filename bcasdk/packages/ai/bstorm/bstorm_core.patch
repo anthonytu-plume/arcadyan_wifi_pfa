@@ -1,0 +1,31 @@
+--- bstorm/core/driver/linux/Makefile.kbuild.orig	2025-01-28 10:00:00.000000000 +0200
++++ bstorm/core/driver/linux/Makefile.kbuild	2025-01-28 10:00:01.000000000 +0200
+@@ -9,7 +9,7 @@
+ ifeq ($(shell grep -q dma_alloc_from_contiguous Module.symvers 2>/dev/null && echo y),y)
+ ccflags-y += -DBSTM_HAS_DMA_ALLOC_FROM_CONTIGUOUS
+ endif
+-BSTM_PMC_PATH := $(realpath $(srctree)/..)/bcmdrivers/opensource/include/include/bcm963xx/pmc
++BSTM_PMC_PATH := $(realpath $(srctree)/../..)/bcmdrivers/opensource/include/bcm963xx/pmc
+ ifeq ($(shell test -f $(BSTM_PMC_PATH)/pmc_bstorm.h && echo y),y)
+ ccflags-y += -I$(BSTM_PMC_PATH)
+ ccflags-y += -DBSTM_HAS_PMC_PLL_INIT
+--- bstorm/core/src/app/bstorm_bstm_ops.c.orig	2025-01-28 10:00:00.000000000 +0200
++++ bstorm/core/src/app/bstorm_bstm_ops.c	2025-01-28 10:00:01.000000000 +0200
+@@ -1636,7 +1636,7 @@
+     ssize_t prc;
+     (void)signum;
+     if(!sigalarm_fired) {
+-        __sighandler_t old_alarm;
++        void (*old_alarm)(int);
+         unsigned time;
+         static const char timeout[]="BSTM HW Server: Timeout reached\n";
+         prc = write(STDERR_FILENO, timeout, sizeof(timeout) - 1);
+@@ -1659,7 +1659,7 @@
+ {
+     unsigned time;
+     bstorm_result rc=BSTORM_RESULT_INITIALIZER();
+-    __sighandler_t old_alarm;
++    void (*old_alarm)(int);
+ 
+     old_alarm = signal(SIGALRM, bstorm_hw_server_sigalarm);
+     B_STORM_CONDITION(rc, old_alarm==NULL, err_alarm);

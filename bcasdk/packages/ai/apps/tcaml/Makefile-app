@@ -1,0 +1,23 @@
+EXE  := tcamld
+
+SAVED := $(EXE)_$(PROFILE_ARCH_PREBUILT).shipped
+ifneq ($(strip $(BUILD_TCAMLD_USES_LITERT)),)
+SAVED := $(EXE)_$(PROFILE_ARCH_PREBUILT)_litert.shipped
+endif
+
+ifneq ($(wildcard $(mdir)/Makefile-app.fullsrc),)
+
+include $(mdir)/Makefile-app.fullsrc
+
+else
+
+$(EXE): ../../$(SAVED)
+	cat $< > $@
+
+all install: $(EXE)
+	install -p -m 755 -t $(EXE_INSTALL_DIR) $(EXE)
+
+clean:
+
+endif
+

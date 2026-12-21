@@ -1,0 +1,75 @@
+diff --git a/source/GponManager/gponmgr_controller.c b/source/GponManager/gponmgr_controller.c
+index e2de3e5..7eb4bf4 100644
+--- a/source/GponManager/gponmgr_controller.c
++++ b/source/GponManager/gponmgr_controller.c
+@@ -55,7 +55,11 @@ ANSC_STATUS GponMgr_subscribe_hal_events(void)
+         //Veip
+         if( ret == ANSC_STATUS_SUCCESS)
+         {
+-            for(idx = 1; idx <= GPON_DATA_MAX_VEIP; idx++)
++#if defined(_PLATFORM_BCM_BROADBAND_)
++            for(idx = 1; idx <= pGponDmlData->gpon.Veip.ulQuantity; idx++)
++#else
++            for(idx = 1; idx <= GPON_DATA_MAX_VEIP; idx++)
++#endif
+             {
+                 sprintf(strName, GPON_HAL_VEIP_ADMIN_STATE, idx);
+                 ret = GponHal_Event_Subscribe(&eventcb_VeipAdministrativeState, strName, JSON_SUBSCRIBE_ON_CHANGE);
+diff --git a/source/TR-181/include/gpon_apis.h b/source/TR-181/include/gpon_apis.h
+index ef46e69..c7a1fca 100644
+--- a/source/TR-181/include/gpon_apis.h
++++ b/source/TR-181/include/gpon_apis.h
+@@ -139,7 +139,11 @@ _DML_PONMODE_ENUM
+     GPON,
+     XGPON,
+     NGPON2,
++#if defined(_PLATFORM_BCM_BROADBAND_)
++    XGSPON
++#else
+     XGPON2
++#endif
+ }
+ DML_PONMODE_ENUM;
+ 
+diff --git a/source/TR-181/middle_layer_src/gponmgr_dml_hal_param.c b/source/TR-181/middle_layer_src/gponmgr_dml_hal_param.c
+index ba8e206..4726cce 100644
+--- a/source/TR-181/middle_layer_src/gponmgr_dml_hal_param.c
++++ b/source/TR-181/middle_layer_src/gponmgr_dml_hal_param.c
+@@ -196,6 +196,29 @@ ANSC_STATUS Map_hal_dml_pm(DML_PHY_MEDIA_LIST_T* gponPhyList, char* ParamName, c
+     }
+     else if( strstr(ParamName, "PonMode"))
+     {
++#if defined(_PLATFORM_BCM_BROADBAND_)
++        //GPON(0),XG-PON(1),NG-PON2(2),XGS-PON(3)
++        if(strstr(pValue,"XG-PON"))
++        {
++            pPhyMedia->PonMode = XGPON;
++            retStatus = ANSC_STATUS_SUCCESS;
++        }
++        else if (strstr(pValue,"NG-PON2"))
++        {
++            pPhyMedia->PonMode = NGPON2;
++            retStatus = ANSC_STATUS_SUCCESS;
++        }
++        else if(strstr(pValue,"XGS-PON"))
++        {
++            pPhyMedia->PonMode = XGSPON;
++            retStatus = ANSC_STATUS_SUCCESS;
++        }
++        else
++        {
++            pPhyMedia->PonMode = GPON;
++            retStatus = ANSC_STATUS_SUCCESS;
++        }
++#else
+         //GPON(0),XGPON(1),NGPON2(2),XGPON2(3)
+         if(strstr(pValue,"GPON"))
+         {
+@@ -220,6 +243,7 @@ ANSC_STATUS Map_hal_dml_pm(DML_PHY_MEDIA_LIST_T* gponPhyList, char* ParamName, c
+             pPhyMedia->PonMode = NGPON2;
+             retStatus = ANSC_STATUS_SUCCESS;
+         }
++#endif /* _PLATFORM_BCM_BROADBAND_ */
+     }
+     else if( strstr(ParamName, "Connector"))
+     {

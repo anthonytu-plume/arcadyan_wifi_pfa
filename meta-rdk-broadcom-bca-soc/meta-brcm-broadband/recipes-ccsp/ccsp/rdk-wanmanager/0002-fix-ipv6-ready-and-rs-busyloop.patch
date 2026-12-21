@@ -1,0 +1,36 @@
+Index: b/source/WanManager/wanmgr_interface_sm.c
+===================================================================
+--- a/source/WanManager/wanmgr_interface_sm.c
++++ b/source/WanManager/wanmgr_interface_sm.c
+@@ -1050,6 +1050,7 @@ static int checkIpv6AddressIsReadyToUse(
+     FILE *fp_route     = NULL;
+     int dad_flag       = 0;
+     int route_flag     = 0;
++    static int rs_retries = 0;
+ 
+     /* Check Duplicate Address Detection (DAD) status. The way it works is that after an address is added to an interface, the operating system uses the
+     Neighbor Discovery Protocol to check if any other host on the network has the same address. The whole process will take around 3 to 4 seconds
+@@ -1107,9 +1108,20 @@ static int checkIpv6AddressIsReadyToUse(
+ 
+     if(route_flag == 0)
+     {
+-        //If the default route is not present, Send a router solicit.
+-        WanManager_send_and_receive_rs(p_VirtIf);
+-        return -1;
++        if (rs_retries < 3)
++        {
++            rs_retries++;
++            //If the default route is not present, Send a router solicit.
++            WanManager_send_and_receive_rs(p_VirtIf);
++            sleep(1);
++            return -1;
++        }
++        CcspTraceWarning(("%s %d default route not present after %d retries, continuing WAN process\n", __FUNCTION__, __LINE__, rs_retries));
++        rs_retries = 0;
++    }
++    else
++    {
++        rs_retries = 0;
+     }
+ 
+     return 0;

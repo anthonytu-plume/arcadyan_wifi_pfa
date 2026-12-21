@@ -1,0 +1,228 @@
+#!/usr/bin/env bash -x
+#
+# Copyright (C) 2013, Linaro Ltd.
+# Authored-by:  Nicolas Dechesne <nicolas.dechesne@linaro.org>
+#
+# This program is free software; you can redistribute it and/or modify
+# it under the terms of the GNU General Public License version 2 as
+# published by the Free Software Foundation.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License along
+# with this program; if not, write to the Free Software Foundation, Inc.,
+# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+#
+# export RDK_ROOT_PATH
+export RDK_ROOT_PATH=`pwd`
+# being used in utility.sh's functions
+# Respect a pre-set BCASDK_ROOT (e.g. set by runme.sh for consumer builds) so
+# rdk_check_bcasdk and rdk_set_features resolve against the correct SDK directory.
+BCASDK_ROOT="${BCASDK_ROOT:-$RDK_ROOT_PATH/bcasdk}"
+
+
+if [ "$0" = "${BASH_SOURCE}" ]; then
+    echo -e "\nERROR: This script must not be executed but sourced like below"
+    echo -e "\n. $0 \nor \nsource $0"
+    exit 1
+fi
+
+if [ -z "$BASH" -a -z "$ZSH_NAME" ] ;then
+    echo Please source this script in bash or zsh shell
+    return 1
+fi
+
+# check that we are not root!
+if [ "$(whoami)" = "root" ]; then
+    echo -e "\nERROR: do not use the BSP as root. Exiting..."
+    return 1
+fi
+
+wifi_setup_sh="${BCASDK_ROOT}/userspace/private/apps/wlan/rdk/utils/setup.sh"
+[[ -f ${wifi_setup_sh} ]] && source $wifi_setup_sh
+
+# input utility functions
+. ./meta-rdk-broadcom-bca-system/utility.sh
+
+#handle input PROFILE MACHINE config
+rdk_handle_args "$@"
+if [ $? -ne 0 ]; then
+    rdk_handle_var_cleanup
+    return 1;
+fi
+
+# Bootload need to build with gcc version>6, if host gcc version is
+# earlier than 6, need GCC6 macro to be dfined,only bootload use this
+# macro
+rdk_handle_gcc6
+if [ $? -ne 0 ]; then
+    rdk_handle_var_cleanup
+    return 1;
+fi
+
+#check bcasdk first
+rdk_check_bcasdk
+if [ $? -ne 0 ]; then
+    rdk_handle_var_cleanup
+    return 1;
+fi
+
+# download RDK-M components, if necessary
+download_rdkm()
+{
+    local RDKM_DOWNLOAD_LOCK=${RDK_ROOT_PATH}/.rdkm.lock
+
+    while true;
+    do
+        if mkdir $RDKM_DOWNLOAD_LOCK; then
+            # lock start
+            if [ -e "${RDK_ROOT_PATH}/openembedded-core/oe-init-build-env" ]; then
+                rm -rf $RDKM_DOWNLOAD_LOCK
+                # lock end
+                break
+            fi
+            echo "### Downloading RDK-M components ..."
+            local CMF_URL=$(cat ${RDK_ROOT_PATH}/rdkmanifests/cmf_revision.txt | awk '{ print $1 }')
+            local CMF_BRANCH=$(cat ${RDK_ROOT_PATH}/rdkmanifests/cmf_revision.txt | awk '{ print $2 }')
+            repo init -u ${CMF_URL} -b ${CMF_BRANCH} -m rdkb.xml
+            repo sync -j4 --no-clone-bundle
+            rm -rf $RDKM_DOWNLOAD_LOCK
+            # lock end
+        else
+            #echo "failed to lock, retrying after 5 secs."
+            sleep 5
+        fi
+    done
+}
+
+#don't downlad rdkb
+#download_rdkm
+
+# if machine is not specified, choose from options
+rdk_process_machine_options
+
+while [ -z "$MACHINE" ]; do
+    _options_count=`echo ${_options} | wc -w`
+    PS3="Please enter your choice of machine [1..${_options_count}]: "
+    select opt in `echo $_options`
+    do
+        if [ -z "$opt" ]; then
+            echo "Invalid choice"
+        else
+            MACHINE=$(echo $opt | sed 's|.*/\(.*\)\.conf\[.*\]|\1|')
+            break;
+        fi
+    done
+    unset PS3 _options_count _options
+done
+
+if [ -z "$PROFILE" ]; then
+   PROFILE=$(echo $opt | sed 's|.*\.conf\[\(.*\)\]|\1|')
+   _PROFILE_CHIP_ID=`echo $PROFILE |sed -n "s/^\([[:digit:]]\+\).*$/\1/p" `
+   _PROFILE_INPUT=1
+fi
+unset opt
+
+# source meta-rdk/setup-environment
+__target_machine=$(echo $MACHINE | sed 's/-machine//')
+__build_dir=build-${__target_machine}
+__auto_conf=rdkb-auto.conf
+source meta-rdk/setup-environment $__build_dir
+
+# check if setup is already completed.
+if [ -z "$(cat conf/bblayers.conf | grep meta-cmf-broadband)" ]; then
+    # Add CMF meta-data layers to BBLAYERS
+    echo 'BBLAYERS =+ "${RDKROOT}/meta-cmf-broadband"' >> conf/bblayers.conf
+    echo 'BBLAYERS =+ "${RDKROOT}/meta-cmf-mesh"' >> conf/bblayers.conf
+    echo 'BBLAYERS =+ "${RDKROOT}/meta-cmf"' >> conf/bblayers.conf
+
+# Add meta-rdk-opensync only if not already present.
+if [[ $(grep '^BBLAYERS' conf/bblayers.conf | grep -c 'meta-rdk-opensync') -eq 0 ]] && [[ -d  ../meta-rdk-opensync ]]
+then
+    echo 'LAYERSERIES_COMPAT_opensync = "kirkstone"' >> ../meta-rdk-opensync/conf/layer.conf
+    cat >> conf/bblayers.conf <<EOF
+BBLAYERS =+ "\${RDKROOT}/meta-rdk-opensync"
+EOF
+fi
+    # Add RDK_ROOT_PATH
+    echo "RDK_ROOT_PATH = \"${RDK_ROOT_PATH}\"" >> conf/local.conf
+    echo "BCASDK_ROOT = \"${BCASDK_ROOT}\"" >> conf/local.conf
+    echo "BCASDK_ROOT = \"${BCASDK_ROOT}\"" >> conf/bblayers.conf
+fi
+
+
+[ -e ../widgets/bca-internal-env.sh ] && \
+        source ../widgets/bca-internal-env.sh
+
+rdk_set_features
+rdk_conf_write "GCC6_COMPILER"    "${GCC6}"
+rdk_conf_write "BRCM_SOC_PROFILE" "$PROFILE"
+rdk_profile_confs=($(rdk_profile_get_conf))
+rdk_conf_write "BRCM_BOARD"       "${rdk_profile_confs[1]}"
+rdk_conf_write "BRCM_CHIP"       "${rdk_profile_confs[2]}"
+rdk_conf_add 'OVERRIDES:append = ":${CMF_GIT_BRANCH}"'
+rdk_conf_write "RDP_PROJECT"    "$(get_rdp_project_value)"
+
+rdkb_setup_wifi
+
+rdk_handle_patches $wlimpl_dir
+
+if [[ $BRCM_VOICE_ENABLE == 'n' ]]; then
+rdk_conf_add 'DISTRO_FEATURES_append = " no_mta_support"'
+rdk_conf_add 'DISTRO_FEATURES_remove = "rdkb_voice_manager_dmltr104_v2"'
+rdk_conf_add 'BBMASK += "ccsp-mta-agent"' conf/bblayers.conf
+rdk_conf_add 'BBMASK += "json-hal-server-voice"' conf/bblayers.conf
+rdk_conf_add 'BBMASK += "rdktelcovoicemanager"' conf/bblayers.conf
+rdk_conf_add 'BBMASK += "cutest-json-hal-client-voice"' conf/bblayers.conf
+rdk_conf_add 'BBMASK += "meta-rdk-broadcom-bca-soc/meta-brcm-broadband/recipes-ccsp/hal/hal-mta-generic_git.bbappend"' conf/bblayers.conf
+rdk_conf_add 'RDEPENDS_packagegroup-rdk-ccsp-broadband_remove = "cutest-json-hal-client-voice"'
+rdk_conf_add 'RDEPENDS_packagegroup-rdk-ccsp-broadband_remove = "json-hal-server-voice"'
+rdk_conf_add 'RDEPENDS_packagegroup-rdk-ccsp-broadband_remove = "rdktelcovoicemanager"'
+rdk_conf_add 'RDEPENDS_packagegroup-rdk-ccsp-broadband_remove = "ccsp-mta-agent-ccsp"'
+rdk_conf_add 'RDEPENDS_packagegroup-rdk-ccsp-broadband_remove = "ccsp-mta-agent"'
+fi
+
+if [[ $BUILD_GPON == 'n'  ]]; then
+rdk_conf_add 'RDEPENDS_packagegroup-rdk-ccsp-broadband_remove = "rdkgponmanager"'
+rdk_conf_add 'BBMASK .= "|./meta-rdk-wan/recipes-ccsp/ccsp/rdkgponmanager.bb"'
+rdk_conf_add 'BBMASK .= "|./meta-rdk-broadcom-bca-soc/meta-gpon/"'
+fi
+
+if [[ $BUILD_EPON_DPOE_OAM == 'y' ]]; then
+echo 'BBLAYERS =+ "${RDKROOT}/meta-rdk-broadcom-bca-soc/meta-epon"' >> conf/bblayers.conf
+fi
+if [[ $BRCM_WIFI_SUPPORT == 'y' ]]; then
+    wlimpl_dir="${rdk_profile_confs[0]}"
+    # Full-source SDK: WiFi source is present (emf_linux.c), so any prebuilt/ objects
+    # are stale and must be removed to force a fresh compile from source.
+    # Consumer SDK: ships wl.o/hnd.o/emf.o/igs.o as prebuilt objects and LINKS them
+    # (it does not compile WiFi from source), yet still carries inert emf_linux.c.
+    # Deleting prebuilt/ there breaks the kernel build (No rule to make .../prebuilt/wl.o),
+    # so skip the removal in consumer mode.  NOTE: the same deletion also lives in the
+    # WiFi SDK's rdkb_setup_wifi (userspace/private/apps/wlan/rdk/utils/setup.sh), which
+    # runme.sh neutralizes for consumer builds.
+    if [[ "${BCASDK_CONSUMER}" != "1" && -f ${wlimpl_dir}/main/components/router/emf/emf/emf_linux.c ]]; then
+        find ${wlimpl_dir}/main/components/router/emf -type d -name prebuilt |xargs rm -rf
+    fi
+else
+    rdk_conf_add 'BBMASK += "meta-rdk-broadband/recipes-ccsp/hal/rdk-wifi-hal.bb"' conf/bblayers.conf
+    rdk_conf_add 'RDEPENDS_packagegroup-rdk-ccsp-broadband_remove = "rdk-wifi-hal"'
+    rdk_conf_add 'BBMASK += "meta-rdk-broadband/recipes-ccsp/ccsp/ccsp-one-wifi.bb"' conf/bblayers.conf
+fi
+#meson will run qemu-native to verify builds. 
+#need to set qemu option to lower userspace address so qemu can run in container
+rdk_conf_write "QEMU_EXTRAOPTIONS_cortexa9t2hf-vfpv3"  "-B 0x10000000"
+rdk_conf_write "NGBCA_MODULAR_BB"  "y"
+# show the valid image
+echo ""
+echo "### Available Broadcom RDKM broadband targets:"
+echo ""
+echo "    rdk-generic-broadband-image"
+echo "    rdk-generic-broadband-tdk-image"
+echo ""
+
+# Unset variables
+rdk_handle_var_cleanup

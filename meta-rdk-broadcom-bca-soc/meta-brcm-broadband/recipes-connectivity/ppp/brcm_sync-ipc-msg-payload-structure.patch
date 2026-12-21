@@ -1,0 +1,105 @@
+diff -r 2a4e06ca60d3 pppd/ppp_ipc.c
+--- a/pppd/ppp_ipc.c	Wed May 14 17:23:38 2025 +0800
++++ b/pppd/ppp_ipc.c	Wed May 14 17:30:54 2025 +0800
+@@ -145,26 +145,26 @@
+ 
+     ipcMsg.msg_type = IPC_MSG_PPP_STATE_CHANGE;
+ 
+-    ipcMsg.pppEventMsg.pid = pid;
++    ipcMsg.data.pppEventMsg.pid = pid;
+ 
+-    ipcMsg.pppEventMsg.pppState = PppState;
++    ipcMsg.data.pppEventMsg.pppState = PppState;
+ 
+     if((PPP_LCP_AUTH_COMPLETED == PppState) || (PPP_LCP_VENDOR_RECEIVED == PppState))
+     {
+-	memset(ipcMsg.pppEventMsg.event.pppLcpMsg.vendormsg , '\0' ,
+-       sizeof(ipcMsg.pppEventMsg.event.pppLcpMsg.vendormsg));
+-	script_getenv("VENDOR_MESSAGE",ipcMsg.pppEventMsg.event.pppLcpMsg.vendormsg);
+-	script_getenv("LCP_AUTH_PROTO",ipcMsg.pppEventMsg.event.pppLcpMsg.authproto);
++	memset(ipcMsg.data.pppEventMsg.event.pppLcpMsg.vendormsg , '\0' ,
++       sizeof(ipcMsg.data.pppEventMsg.event.pppLcpMsg.vendormsg));
++	script_getenv("VENDOR_MESSAGE",ipcMsg.data.pppEventMsg.event.pppLcpMsg.vendormsg);
++	script_getenv("LCP_AUTH_PROTO",ipcMsg.data.pppEventMsg.event.pppLcpMsg.authproto);
+     }
+ 
+     if(PPP_INTERFACE_CONNECTING == PppState)
+     {
+-       script_getenv("AC_NAME",ipcMsg.pppEventMsg.event.pppLcpMsg.acname);
++       script_getenv("AC_NAME",ipcMsg.data.pppEventMsg.event.pppLcpMsg.acname);
+     }
+ 
+     if(PPP_INTERFACE_DISCONNECTED == PppState)
+     {
+-        ipcMsg.pppEventMsg.event.pppLcpMsg.exitStatus = status;
++        ipcMsg.data.pppEventMsg.event.pppLcpMsg.exitStatus = status;
+     }
+ 
+     if(sendSocket(ipcSockFd, &ipcMsg, sizeof(ipc_msg_payload_t)))
+@@ -195,14 +195,14 @@
+ 
+     ipcMsg.msg_type = IPC_MSG_PPP_STATE_CHANGE;
+ 
+-    ipcMsg.pppEventMsg.pid = pid;
++    ipcMsg.data.pppEventMsg.pid = pid;
+ 
+-    ipcMsg.pppEventMsg.pppState = state;
+-    snprintf(ipcMsg.pppEventMsg.event.pppIpcpMsg.ip, BUFLEN_32, ip);
+-    snprintf(ipcMsg.pppEventMsg.event.pppIpcpMsg.mask, BUFLEN_32, mask);
+-    snprintf(ipcMsg.pppEventMsg.event.pppIpcpMsg.gateway, BUFLEN_32, gateway);
++    ipcMsg.data.pppEventMsg.pppState = state;
++    snprintf(ipcMsg.data.pppEventMsg.event.pppIpcpMsg.ip, BUFLEN_32, ip);
++    snprintf(ipcMsg.data.pppEventMsg.event.pppIpcpMsg.mask, BUFLEN_32, mask);
++    snprintf(ipcMsg.data.pppEventMsg.event.pppIpcpMsg.gateway, BUFLEN_32, gateway);
+ 
+-    snprintf(ipcMsg.pppEventMsg.event.pppIpcpMsg.nameserver, BUFLEN_64, nameserver);
++    snprintf(ipcMsg.data.pppEventMsg.event.pppIpcpMsg.nameserver, BUFLEN_64, nameserver);
+ 
+     if(sendSocket(ipcSockFd, &ipcMsg, sizeof(ipc_msg_payload_t)))
+     {
+@@ -225,18 +225,18 @@
+ 
+     ipc_msg_payload_t ipcMsg = { 0 };
+ 
+-    ipcMsg.pppEventMsg.pid = pid;
++    ipcMsg.data.pppEventMsg.pid = pid;
+ 
+-    ipcMsg.pppEventMsg.pppState = state;
++    ipcMsg.data.pppEventMsg.pppState = state;
+ 
+ 
+     if(localIntfId)
+     {
+-        snprintf(ipcMsg.pppEventMsg.event.pppIpv6cpMsg.localIntfId, BUFLEN_32, localIntfId);
++        snprintf(ipcMsg.data.pppEventMsg.event.pppIpv6cpMsg.localIntfId, BUFLEN_32, localIntfId);
+     }
+     if(remoteIntfId)
+     {
+-        snprintf(ipcMsg.pppEventMsg.event.pppIpv6cpMsg.remoteIntfId, BUFLEN_32, remoteIntfId);
++        snprintf(ipcMsg.data.pppEventMsg.event.pppIpv6cpMsg.remoteIntfId, BUFLEN_32, remoteIntfId);
+     }
+ 
+     ipcMsg.msg_type = IPC_MSG_PPP_STATE_CHANGE;
+diff -r 2a4e06ca60d3 pppd/ppp_ipc.h
+--- a/pppd/ppp_ipc.h	Wed May 14 17:23:38 2025 +0800
++++ b/pppd/ppp_ipc.h	Wed May 14 17:30:54 2025 +0800
+@@ -125,7 +125,7 @@
+     PPP_STATES pppState; //lcp state
+     union
+     {
+-	 ppp_lcp_msg pppLcpMsg;
++        ppp_lcp_msg pppLcpMsg;
+         ppp_ipcp_msg pppIpcpMsg; //ncp state
+         ppp_ipv6cp_msg pppIpv6cpMsg; // ncp v6 state
+     }event;
+@@ -135,7 +135,9 @@
+ typedef struct _ipc_msg_payload_t
+ {
+     ipc_msg_type_t msg_type;
+-    ppp_event_msg pppEventMsg;
++    union {
++        ppp_event_msg pppEventMsg;
++    }data;
+ } ipc_msg_payload_t;
+ 
+ /*-------------------APIS----------------------------------------*/

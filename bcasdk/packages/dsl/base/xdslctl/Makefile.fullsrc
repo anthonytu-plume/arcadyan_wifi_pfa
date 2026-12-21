@@ -1,0 +1,47 @@
+OBJS := adslctl.o
+
+all: $(EXE)
+
+
+CFLAGS += -Werror -Wfatal-errors
+CFLAGS += -D$(BRCM_ADSL_STANDARD)
+CFLAGS += -DCONFIG_BCM9$(BRCM_CHIP)
+
+ifneq ($(strip $(BUILD_TR69_XBRCM)),)
+CFLAGS += -DADSL_MIBOBJ_PLN
+endif
+
+ifeq ($(strip $(BRCM_NTR_SUPPORT)),1)
+CFLAGS += -DNTR_SUPPORT
+else
+ifeq ($(findstring _$(strip $(BRCM_CHIP))_,_63138_63148_63158_63146_),_$(strip $(BRCM_CHIP))_)
+CFLAGS += -DNTR_SUPPORT
+endif
+endif
+
+ifeq "$(BRCM_PHY_BONDING)" "y"
+	CFLAGS += -DSUPPORT_DSL_BONDING
+endif
+
+
+LIBS := -lxdslctl
+ifneq ($(strip $(BUILD_DSL_SELT_TEST)),)
+LIBS += -lseltctl -lm
+endif
+
+
+$(EXE): $(OBJS)
+	$(CC) $(BCM_LD_FLAGS) -o $@ $(OBJS) \
+          $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH) $(LIBS)
+
+
+binaryonly_prepare:
+	-cp $(EXE) $(mdir)/$(SAVED)
+	-$(MAKE) -f $(name) clean
+	rm -f $(mdir)/*.c $(mdir)/*.h $(mdir)/Makefile.fullsrc
+
+
+# Generate and use dependencies.
+CFLAGS += -MD
+-include $(OBJS:.o=.d)
+

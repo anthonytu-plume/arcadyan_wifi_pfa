@@ -1,0 +1,89 @@
+#
+# Makefile for Seep Service application.
+# Program Executable: speedsvc
+# Set custom variables in this first section
+#
+EXE = speedsvc
+PROGRAM_NAME_ALT:=ss
+
+OBJS = speedsvc.o
+
+
+clean:
+	rm -f *.o *.d *.d.* core.* *.a output.txt $(EXE) $(LIB)
+	rm -f $(BCM_FSINSTALL_DIR)/bin/$(EXE)
+	rm -f $(BCM_FSINSTALL_DIR)/bin/$(PROGRAM_NAME_ALT)
+	rm -f $(BCM_FSINSTALL_DIR)/etc/cms_entity_info.d/$(EID_FILE)
+
+
+
+ifneq ($(strip $(BUILD_BRCM_CMS))$(strip $(BUILD_BRCM_BDK)),)
+LIBS += -lcms_msg $(CMS_COMMON_LIBS) -ldl
+endif
+
+ifneq ($(strip $(BUILD_BRCM_OPENWRT)),)
+CFLAGS += -DCONFIG_BRCM_OPENWRT
+endif
+
+ifneq ($(strip $(BUILD_RDPACTL)),)
+CFLAGS += -DCC_SPEEDSVC_OFFLOAD
+else ifneq ($(strip $(BUILD_ARCHERCTL)),)
+CFLAGS += -DCC_SPEEDSVC_OFFLOAD
+endif
+
+ifneq ($(strip $(BUILD_SPDSVC)),)
+LIBS += -lspdsvc
+endif
+
+LIBS += -lrt -lbcm_util -lgen_util -lsys_util
+CFLAGS += -DCC_BRCM_CPE
+CFLAGS += -Wall -Werror -Wfatal-errors
+
+ifneq ($(strip $(BUILD_SPDSVC)),)
+conditional_build: $(EXE)
+	mkdir -p $(BCM_FSINSTALL_DIR)/bin
+	install -m 755 $(EXE) $(BCM_FSINSTALL_DIR)/bin
+	ln -sf $(EXE) $(BCM_FSINSTALL_DIR)/bin/$(PROGRAM_NAME_ALT)
+else
+conditional_build:
+	@echo "Skipping $(EXE) (not configured)"
+endif
+
+
+#
+# Private apps and libs are allowed to include header files from the
+# private and public directories.
+#
+# WARNING: Do not modify this section unless you understand the
+# license implications of what you are doing.
+#
+ALLOWED_INCLUDE_PATHS := -I.\
+                         -I$(BCM_FSBUILD_DIR)/public/include \
+                         -I$(BCM_FSBUILD_DIR)/bcmdrivers/include
+
+
+#
+# Private apps and libs are allowed to link with libraries from the
+# private and public directories.
+#
+# WARNING: Do not modify this section unless you understand the
+# license implications of what you are doing.
+#
+ALLOWED_LIB_DIRS := /lib:/private/lib:/public/lib
+
+CUSTOM_CFLAGS +=$(SSP_TYP_COMPILER_OPTS)
+LIBS += $(SSP_TYP_LIBS)
+
+
+$(EXE): $(OBJS)
+	$(CC) $(BCM_LD_FLAGS) -o $@ $(OBJS) $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH) $(LIBS)
+
+
+# Generate and use dependencies.
+CFLAGS += -MD
+-include $(OBJS:%.o=%.d)
+
+
+# For debugging the Makefile
+shell:
+	bash -i

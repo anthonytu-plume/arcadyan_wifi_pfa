@@ -1,0 +1,85 @@
+diff --git a/source/db/wifi_db.c b/source/db/wifi_db.c
+index 13f06afa..b2105e9e 100644
+--- a/source/db/wifi_db.c
++++ b/source/db/wifi_db.c
+@@ -115,8 +115,13 @@
+             break;
+         case WIFI_FREQUENCY_5H_BAND:
+             cfg.operatingClass = 128;
++#if defined(RDKB_ONE_WIFI_PROD)
++            cfg.channel = 100;
++            cfg.channelWidth = WIFI_CHANNELBANDWIDTH_160MHZ;
++#else
+             cfg.channel = 157;
+             cfg.channelWidth = WIFI_CHANNELBANDWIDTH_80MHZ;
++#endif /* RDKB_ONE_WIFI_PROD */
+             cfg.variant = WIFI_80211_VARIANT_A | WIFI_80211_VARIANT_N | WIFI_80211_VARIANT_AC | WIFI_80211_VARIANT_AX;
+
+ #ifdef CONFIG_IEEE80211BE
+@@ -363,7 +368,14 @@
+                 cfg.u.sta_info.scan_params.channel.channel = 44;
+                 break;
+             case WIFI_FREQUENCY_5H_BAND:
++#if defined(RDKB_ONE_WIFI_PROD)
++                /* Matches the WIFI_FREQUENCY_5H_BAND radio default above:
++                 * PROD defaults this band to 160MHz, and channel 157 is not
++                 * valid for a 160MHz span on this hardware. */
++                cfg.u.sta_info.scan_params.channel.channel = 100;
++#else
+                 cfg.u.sta_info.scan_params.channel.channel = 157;
++#endif /* RDKB_ONE_WIFI_PROD */
+                 break;
+             case WIFI_FREQUENCY_6_BAND:
+                 cfg.u.sta_info.scan_params.channel.channel = 5;
+diff --git a/source/db/wifi_db_apis.c b/source/db/wifi_db_apis.c
+index 1a8cdece..2b3e7c8f 100644
+--- a/source/db/wifi_db_apis.c
++++ b/source/db/wifi_db_apis.c
+@@ -4760,6 +4760,16 @@
+         }
+
+ 	if (is_radio_band_5G(config->band) && (get_wifi_db_rfc_parameters()->dfs_rfc == true)) {
++            /* Persisted channel may be a stale UNII-3 primary that doesn't support
++             * 160MHz (only 36-64 and 100-128 do); correct it before forcing the width. */
++            bool channel_supports_160mhz = (config->channel >= 36 && config->channel <= 64) ||
++                (config->channel >= 100 && config->channel <= 128);
++            if (!channel_supports_160mhz) {
++                wifi_util_info_print(WIFI_DB, "%s:%d: radio %d channel %d does not support "
++                    "160MHz, correcting channel before forcing width\n", __func__, __LINE__,
++                    index, config->channel);
++                config->channel = (config->band == WIFI_FREQUENCY_5H_BAND) ? 100 : 44;
++            }
+             config->channelWidth = WIFI_CHANNELBANDWIDTH_160MHZ;
+             config->DfsEnabled = true;
+             cfg_changed = true;
+@@ -6882,8 +6892,14 @@
+             break;
+         case WIFI_FREQUENCY_5H_BAND:
+             cfg.operatingClass = 128;
+-            cfg.channel = 157;
++#if defined(RDKB_ONE_WIFI_PROD)
++            cfg.DfsEnabled = true;
++            cfg.channelWidth = WIFI_CHANNELBANDWIDTH_160MHZ;
++            cfg.channel = 100;
++#else
+             cfg.channelWidth = WIFI_CHANNELBANDWIDTH_80MHZ;
++            cfg.channel = 157;
++#endif /* RDKB_ONE_WIFI_PROD */
+ #if defined (_PP203X_PRODUCT_REQ_) || defined (_GREXT02ACTS_PRODUCT_REQ_)
+             cfg.variant = WIFI_80211_VARIANT_A | WIFI_80211_VARIANT_N | WIFI_80211_VARIANT_AC;
+             cfg.beaconInterval = 200;
+@@ -7116,7 +7132,14 @@
+                 cfg.u.sta_info.scan_params.channel.channel = 44;
+                 break;
+             case WIFI_FREQUENCY_5H_BAND:
++#if defined(RDKB_ONE_WIFI_PROD)
++                /* Matches the WIFI_FREQUENCY_5H_BAND radio default above:
++                 * PROD defaults this band to 160MHz, and channel 157 is not
++                 * valid for a 160MHz span on this hardware. */
++                cfg.u.sta_info.scan_params.channel.channel = 100;
++#else
+                 cfg.u.sta_info.scan_params.channel.channel = 157;
++#endif /* RDKB_ONE_WIFI_PROD */
+                 break;
+             case WIFI_FREQUENCY_6_BAND:
+                 cfg.u.sta_info.scan_params.channel.channel = 5;

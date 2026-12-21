@@ -1,0 +1,49 @@
+########################################
+# call_msg: ..\..\ONU\Common\SyncE\MSG\onu_synce_nco_status_read
+########################################
+# load atm file: ..\..\ONU\Common\D6S__SerDes\ATM\General\onu_general.csv, val_select:val
+########################################
+# cfg_class: synce_nco_read
+########################################
+# pre_order
+MOV @(0x80110640{0x1}<<2),nco_pi_bucket_get
+MOV @(0x80110640{0x1}),nco_pi_accum_overflow
+MOV @(0x80110640{0x1}<<1),nco_pi_accum_underflow
+MOV @(0x80110628),sgb_synce_nco_pi_bucket_31_0
+MOV @(0x8011062c{0x3}),sgb_synce_nco_pi_bucket_33_32
+MOV @(0x80110630),sgb_synce_nco_pi_bucket_min_31_0
+MOV @(0x80110634{0x3}),sgb_synce_nco_pi_bucket_min_33_32
+MOV @(0x80110638),sgb_synce_nco_pi_bucket_max_31_0
+MOV @(0x8011063c{0x3}),sgb_synce_nco_pi_bucket_max_33_32
+# unorder
+# post_order
+########################################
+# end of cfg_class: synce_nco_read
+########################################
+MOV 9,__RETC
+MOV nco_pi_bucket_get,__RV0
+MOV nco_pi_accum_overflow,__RV1
+MOV nco_pi_accum_underflow,__RV2
+MOV sgb_synce_nco_pi_bucket_31_0,__RV3
+MOV sgb_synce_nco_pi_bucket_33_32,__RV4
+MOV sgb_synce_nco_pi_bucket_min_31_0,__RV5
+MOV sgb_synce_nco_pi_bucket_min_33_32,__RV6
+MOV sgb_synce_nco_pi_bucket_max_31_0,__RV7
+MOV sgb_synce_nco_pi_bucket_max_33_32,__RV8
+# load atm file: ..\..\ONU\Common\D6S__SerDes\ATM\General\onu_general.csv, val_select:val
+########################################
+# cfg_class: synce_nco_clean
+########################################
+# pre_order
+MOV 0x1,@(0x80110640{0x1}<<2)
+MOV 0x1,@(0x80110640{0x1})
+MOV 0x1,@(0x80110640{0x1}<<1)
+# unorder
+# post_order
+########################################
+# end of cfg_class: synce_nco_clean
+########################################
+HALT 0
+########################################
+# end of call_msg: onu_synce_nco_status_read
+########################################

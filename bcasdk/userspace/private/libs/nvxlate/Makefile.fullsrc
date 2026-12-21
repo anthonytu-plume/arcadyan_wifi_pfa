@@ -1,0 +1,133 @@
+#
+# Makefile for libnvxlate - NVRAM Translation Library
+#
+# Copyright (C) 2026 Broadcom
+#
+# This library provides common translation logic for NVRAM operations
+# across different backends (MDM, UCI, ODL).
+#
+
+LIB = nvxlate
+
+# Save the exported CURR_DIR (source directory) as SRC_DIR before it gets overwritten
+# This is the directory where source files (src/) are located
+ifdef CURR_DIR
+SRC_DIR := $(CURR_DIR)
+else
+# Fallback: detect Makefile directory
+SRC_DIR := $(dir $(lastword $(MAKEFILE_LIST)))
+# Remove trailing slash if present
+SRC_DIR := $(patsubst %/,%,$(SRC_DIR))
+# If empty, use current directory
+ifeq ($(strip $(SRC_DIR)),)
+SRC_DIR := .
+endif
+endif
+
+# Source files (object files are built in current directory, not in src/ subdirectory)
+OBJS = nvxlate_ret.o \
+       nvxlate_backend.o \
+       nvxlate_nvn.o \
+       nvxlate_chanspec.o \
+       nvxlate_api.o \
+       nvxlate_conv.o
+
+all: install
+
+ifeq ($(BCM_MODULAR_BUILD),)
+# Old way: infer location of make.common based on pwd.
+CURR_DIR := $(shell pwd)
+BUILD_DIR:=$(subst /userspace, /userspace,$(CURR_DIR))
+BUILD_DIR:=$(subst $(eval) ,,$(wordlist 2,$(words $(BUILD_DIR)),x $(BUILD_DIR)))
+include $(BUILD_DIR)/make.common
+else
+# New Modular Build way: EXT_BUILD_DIR must be set.
+# Also point BUILD_DIR to EXT_BUILD_DIR
+BUILD_DIR := $(EXT_BUILD_DIR)
+include $(EXT_BUILD_DIR)/make.common
+endif
+
+#
+# Set our CommEngine directory (by splitting the pwd into two words
+# at /userspace and taking the first word only).
+# Then include the common defines under CommEngine.
+#
+#
+# Private apps and libs are allowed to include header files from the
+# private and public directories.
+#
+# WARNING: Do not modify this section unless you understand the
+# license implications of what you are doing.
+#
+ALLOWED_INCLUDE_PATHS := -I$(SRC_DIR)/src \
+                         -I$(BCM_FSBUILD_DIR)/public/include \
+                         -I$(BCM_FSBUILD_DIR)/private/include \
+                         -I$(BUILD_DIR)/userspace/private/libs/staged
+
+# Private apps and libs are allowed to link with libraries from the
+# private and public directories.
+#
+# WARNING: Do not modify this section unless you understand the
+# license implications of what you are doing.
+#
+ALLOWED_LIB_DIRS := /lib:/public/lib:/private/lib
+LIBS := -lstaged -ldl
+
+vpath %.c $(SRC_DIR)/src
+
+lib$(LIB).so: $(OBJS)
+	$(CC) -shared $(BCM_LD_FLAGS) $(CFLAGS) -o $@ $(OBJS) $(LIBS) $(BCM_LIB_PATH)
+
+# Dependencies
+# Enable automatic dependency generation
+CFLAGS += -MMD -MP
+-include $(OBJS:.o=.d)
+
+# Install library and headers
+install: lib$(LIB).so
+	mkdir -p $(BCM_FSBUILD_DIR)/private/include/nvxlate
+	cp -f $(SRC_DIR)/src/nvxlate.h $(BCM_FSBUILD_DIR)/private/include/
+	cp -f $(SRC_DIR)/src/nvxlate_ret.h $(BCM_FSBUILD_DIR)/private/include/nvxlate/
+	cp -f $(SRC_DIR)/src/nvxlate_types.h $(BCM_FSBUILD_DIR)/private/include/nvxlate/
+	cp -f $(SRC_DIR)/src/nvxlate_backend.h $(BCM_FSBUILD_DIR)/private/include/nvxlate/
+	cp -f $(SRC_DIR)/src/nvxlate_nvn.h $(BCM_FSBUILD_DIR)/private/include/nvxlate/
+	cp -f $(SRC_DIR)/src/nvxlate_chanspec.h $(BCM_FSBUILD_DIR)/private/include/nvxlate/
+	cp -f $(SRC_DIR)/src/nvxlate_api.h $(BCM_FSBUILD_DIR)/private/include/nvxlate/
+	cp -f $(SRC_DIR)/src/nvxlate_conv.h $(BCM_FSBUILD_DIR)/private/include/nvxlate/
+	$(INSTALL) lib$(LIB).so $(LIB_INSTALL_DIR)/
+
+# Unit test target using dummy backend
+# The dummy backend is compiled with the test, not part of the library
+.PHONY: test
+test: lib$(LIB).so
+	$(CC) $(CFLAGS) $(ALLOWED_INCLUDE_PATHS) -I$(SRC_DIR)/test \
+		-I$(BCM_FSBUILD_DIR)/public/include/json-c \
+		-o $(SRC_DIR)/test/test_nvxlate \
+		$(SRC_DIR)/test/test_nvxlate.c \
+		$(SRC_DIR)/test/nvxlate_dummy_backend.c \
+		-L. -l$(LIB) -lstaged -ljson-c $(BCM_LIB_PATH) \
+		$(BCM_RPATH_LINK_OPTION)
+	mkdir -p $(BCM_FSINSTALL_DIR)/usr/sbin
+	$(INSTALL) $(SRC_DIR)/test/test_nvxlate $(BCM_FSINSTALL_DIR)/usr/sbin
+
+clean:
+	rm -f *.o *.d
+	rm -f lib$(LIB).so*
+	rm -f $(SRC_DIR)/test/test_nvxlate
+
+distclean: clean
+
+# Binary-only distribution support
+save_binaries:
+	@if [ -f lib$(LIB).so ]; then \
+		cp lib$(LIB).so $(SRC_DIR)/lib$(LIB).so_$(PROFILE).save; \
+	fi
+
+delete_source:
+	rm -f $(SRC_DIR)/src/*.c
+	rm -f $(SRC_DIR)/src/*.h
+	rm -f $(SRC_DIR)/test/*
+	rm -f $(SRC_DIR)/Makefile.fullsrc
+	rm -f $(SRC_DIR)/*.md
+
+include $(MAKEFILE_INCLUDE)

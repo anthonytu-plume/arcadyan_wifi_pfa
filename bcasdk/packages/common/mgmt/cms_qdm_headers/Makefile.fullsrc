@@ -1,0 +1,25 @@
+# These are public API headers needed by other apps which want to call this lib.
+# Private/internal headers should not be listed here.
+HEADERS := cms_qdm.h \
+           qdm_dhcpv4.h qdm_diag.h qdm_dns.h qdm_dsl.h \
+           qdm_ethernet.h qdm_intf.h qdm_ipintf.h qdm_ipv6.h qdm_lan.h \
+           qdm_modsw_ee.h \
+           qdm_multicast.h qdm_qos.h qdm_route.h qdm_system.h \
+           qdm_tr69c.h qdm_vlan.h qdm_wifi.h \
+           qdm_xmppc.h qdm_xtm.h
+
+
+all:
+	mkdir -p $(HEADER_INSTALL_DIR)
+	install -p -m 444 -t $(HEADER_INSTALL_DIR) $(addprefix $(mdir)/,$(HEADERS))
+
+
+clean:
+	rm -f $(addprefix $(HEADER_INSTALL_DIR)/,$(HEADERS))
+
+
+# delete source files from source dir (does not know about multi-arch or mdir)
+delete_source:
+	-$(MAKE) -f $(name) clean
+	rm -f $(mdir)/*.c $(mdir)/*.h $(mdir)/Makefile.fullsrc
+

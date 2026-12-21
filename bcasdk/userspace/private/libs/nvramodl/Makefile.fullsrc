@@ -1,0 +1,188 @@
+#
+# Makefile for libnvramodl - NVRAM-ODL Bridge Library (Ambiorix backend)
+#
+# Copyright (C) 2026 Broadcom
+#
+
+LIB = nvramodl
+
+# Save the exported CURR_DIR (source directory) as SRC_DIR before it gets overwritten
+# This is the directory where source files (src/, schema/, scripts/) are located
+ifdef CURR_DIR
+SRC_DIR := $(CURR_DIR)
+else
+# Fallback: detect Makefile directory
+SRC_DIR := $(dir $(lastword $(MAKEFILE_LIST)))
+# Remove trailing slash if present
+SRC_DIR := $(patsubst %/,%,$(SRC_DIR))
+# If empty, use current directory
+ifeq ($(strip $(SRC_DIR)),)
+SRC_DIR := .
+endif
+endif
+
+# Source files (object files are built in current directory, not in src/ subdirectory)
+OBJS = nvramodl.o \
+       nvramodl_amxb.o \
+       nvramodl_mapping.o \
+       nvramodl_special.o \
+       nvramodl_special_chanspec.o \
+       nvramodl_special_lan_ifnames.o \
+       nvramodl_special_lan_wps_oob.o \
+       nvramodl_special_lan_ipv4addr.o \
+       nvramodl_special_mbss.o \
+       nvramodl_special_mobappd.o \
+       nvramodl_unmapped.o \
+       nvramodl_unset.o \
+       nvramodl_instance_resolver_radio.o \
+       nvramodl_instance_resolver_ssid.o \
+       nvramodl_instance_resolver_accesspoint.o \
+       nvramodl_helper.o \
+       gen_nvramodl_mapping.o \
+       gen_value_mappers.o
+
+all: install
+
+ifeq ($(BCM_MODULAR_BUILD),)
+# Old way: infer location of make.common based on pwd.
+CURR_DIR := $(shell pwd)
+BUILD_DIR:=$(subst /userspace, /userspace,$(CURR_DIR))
+BUILD_DIR:=$(subst $(eval) ,,$(wordlist 2,$(words $(BUILD_DIR)),x $(BUILD_DIR)))
+include $(BUILD_DIR)/make.common
+else
+# New Modular Build way: EXT_BUILD_DIR must be set.
+# Also point BUILD_DIR to EXT_BUILD_DIR
+BUILD_DIR := $(EXT_BUILD_DIR)
+include $(EXT_BUILD_DIR)/make.common
+endif
+
+# Profile-dependent selections below must come after make.common, which
+# includes the profile file that defines the BUILD_* flags.
+
+# Bridge topology backend: exactly one of these is ever linked into a given
+# libnvramodl.so, selected by BUILD_PRPL_FEEDS (see targets/config.in).
+ifeq ($(strip $(BUILD_PRPL_FEEDS)),y)
+OBJS += nvramodl_bridge_prpl.o
+else
+OBJS += nvramodl_bridge_sysdir.o
+endif
+
+# WiFi datamodel owner, independent of the bridge backend.
+include $(SRC_DIR)/nvramodl_owner.mk
+
+ifeq ($(strip $(BUILD_NEO_BDK)),y)
+CFLAGS += -DBUILD_NEO_BDK
+endif
+#
+# Set our CommEngine directory (by splitting the pwd into two words
+# at /userspace and taking the first word only).
+# Then include the common defines under CommEngine.
+#
+#
+# Private apps and libs are allowed to include header files from the
+# private and public directories.
+#
+# WARNING: Do not modify this section unless you understand the
+# license implications of what you are doing.
+#
+ALLOWED_INCLUDE_PATHS := -I$(SRC_DIR)/src \
+                         -I$(BCM_FSBUILD_DIR)/public/include \
+                         -I$(BCM_FSBUILD_DIR)/public/include/json-c \
+                         -I$(BCM_FSBUILD_DIR)/private/include \
+                         -I$(BUILD_DIR)/userspace/private/libs/staged \
+                         -I$(BUILD_DIR)/userspace/private/libs/nvxlate/src \
+                         -I$(BUILD_DIR)/userspace/public/libs/ambiorix
+
+ifeq ($(strip $(BUILD_PRPL_FEEDS)),y)
+ALLOWED_INCLUDE_PATHS += -I$(BCM_FSBUILD_DIR)/public/include/prplos
+endif
+
+# Private apps and libs are allowed to link with libraries from the
+# private and public directories.
+#
+# WARNING: Do not modify this section unless you understand the
+# license implications of what you are doing.
+#
+ALLOWED_LIB_DIRS := /lib:/public/lib:/private/lib
+LIBS := -lnvxlate -lstaged -ljson-c -lbcm_util -lwlsysutil \
+        -lamxb -lamxc -lamxd -lamxo -lamxp
+
+vpath %.c $(SRC_DIR)/src
+
+lib$(LIB).so: $(OBJS)
+	$(CC) -shared $(BCM_LD_FLAGS) $(CFLAGS) -o $@ $(OBJS) $(LIBS) $(BCM_LIB_PATH)
+
+# Dependencies
+# Enable automatic dependency generation
+CFLAGS += -MMD -MP
+-include $(OBJS:.o=.d)
+
+# Ensure generated headers are built before compiling objects
+GEN_HEADERS := $(SRC_DIR)/src/gen_nvramodl_mapping.h $(SRC_DIR)/src/gen_value_mappers.h
+$(OBJS): $(GEN_HEADERS)
+
+
+# Generate mapping table from JSON (both .c and .h files)
+# Use grouped target (&:) so parallel make only invokes the recipe once.
+# generate_static_mapping.pl always takes 4 positional args; for the pwhm
+# owner there is no git-tracked pwhm/mod-whm-brcm ODL to validate against
+# yet, so "-" is passed as the odl_file sentinel meaning "skip
+# cross-validation" (see generate_static_mapping.pl). The tr181-wifi owner
+# validates against the real tr181-wifi ODL.
+# Each WiFi datamodel owner has its own self-contained schema directory
+# (root nvram_odl_mapping.json + fragments) under schema/. Selecting an
+# owner means pointing the generators at that directory's root file --
+# neither generator script takes or needs an owner parameter itself.
+NVRAMODL_SCHEMA_OWNER_DIR := tr181_wifi
+ifeq ($(NVRAMODL_DATAMODEL_OWNER),pwhm)
+NVRAMODL_SCHEMA_OWNER_DIR := pwhm
+endif
+
+NVRAMODL_SCHEMA_ROOT := $(SRC_DIR)/schema/$(NVRAMODL_SCHEMA_OWNER_DIR)/nvram_odl_mapping.json
+
+# Track every file in the owner's schema directory, so adding/removing a
+# fragment doesn't also require updating a name list here.
+NVRAMODL_SCHEMA_FRAGMENTS := $(wildcard $(SRC_DIR)/schema/$(NVRAMODL_SCHEMA_OWNER_DIR)/*.json)
+
+ifeq ($(NVRAMODL_DATAMODEL_OWNER),pwhm)
+NVRAMODL_ODL_FILE := -
+else
+NVRAMODL_ODL_FILE := $(BUILD_DIR)/userspace/private/apps/tr181-wifi/odl/tr181-wifi_definition.odl
+endif
+
+$(SRC_DIR)/src/gen_nvramodl_mapping.c $(SRC_DIR)/src/gen_nvramodl_mapping.h &: $(NVRAMODL_SCHEMA_FRAGMENTS) $(SRC_DIR)/scripts/generate_static_mapping.pl $(filter-out -,$(NVRAMODL_ODL_FILE))
+	perl $(SRC_DIR)/scripts/generate_static_mapping.pl \
+                $(NVRAMODL_SCHEMA_ROOT) \
+                $(NVRAMODL_ODL_FILE) \
+                $(SRC_DIR)/src/gen_nvramodl_mapping.c \
+                $(SRC_DIR)/src/gen_nvramodl_mapping.h
+
+# Generate value mapper functions from JSON
+# Use grouped target (&:) so parallel make only invokes the recipe once
+$(SRC_DIR)/src/gen_value_mappers.c $(SRC_DIR)/src/gen_value_mappers.h &: $(NVRAMODL_SCHEMA_FRAGMENTS) $(SRC_DIR)/scripts/generate_value_mappers.pl
+	perl $(SRC_DIR)/scripts/generate_value_mappers.pl \
+                $(NVRAMODL_SCHEMA_ROOT) \
+                $(SRC_DIR)/src/gen_value_mappers.c \
+                $(SRC_DIR)/src/gen_value_mappers.h
+
+# Install public header
+install: lib$(LIB).so
+	mkdir -p $(BCM_FSBUILD_DIR)/private/include
+	cp -f $(SRC_DIR)/src/nvramodl_lib.h $(BCM_FSBUILD_DIR)/private/include/
+	$(INSTALL) lib$(LIB).so $(LIB_INSTALL_DIR)/
+
+clean:
+	rm -f *.o *.d
+	rm -f lib$(LIB).so*
+
+distclean: clean
+	rm -f $(SRC_DIR)/src/gen_nvramodl_mapping.c $(SRC_DIR)/src/gen_nvramodl_mapping.h
+	rm -f $(SRC_DIR)/src/gen_value_mappers.c $(SRC_DIR)/src/gen_value_mappers.h
+
+save_binaries:
+	if [ -f lib$(LIB).so ]; then cp lib$(LIB).so $(SRC_DIR)/lib$(LIB).so_$(PROFILE).save; fi
+
+delete_source:
+	rm -rf $(SRC_DIR)/{src,test,schema,scripts} $(SRC_DIR)/nvramodl_owner.mk Makefile.fullsrc
+
+include $(MAKEFILE_INCLUDE)

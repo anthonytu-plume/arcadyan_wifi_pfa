@@ -1,0 +1,404 @@
+
+APP=bstorm
+all dynamic install: conditional_build_kmod conditional_build_app
+bstorm_kmod: conditional_build_kmod
+bstorm_app: conditional_build_app
+
+ifneq ($(strip $(BUILD_BCM_BSTORM)),)
+
+CMAKE := CMAKE_BUILD_PARALLEL_LEVEL=$(BRCM_MAX_JOBS) $(if $(shell which cmake3),cmake3,cmake)
+RELEASE_FILE := $(wildcard bstorm_v26.3.0_20261016.tgz)
+
+ifeq ("$(BRCM_CHIP)", "68880")
+	BSTM_CHIP=68880
+	BSTM_CHIP_REV=b0
+	BSTM_VER=1003
+else ifeq ("$(BRCM_CHIP)", "68375")
+	BSTM_CHIP=68375
+	BSTM_CHIP_REV=b0
+	BSTM_VER=2003
+else ifeq ("$(BRCM_CHIP)", "68850")
+	BSTM_CHIP=68850
+	BSTM_CHIP_REV=a0
+	BSTM_VER=2003
+else ifeq ("$(BRCM_CHIP)", "4918")
+	BSTM_CHIP=4918
+	BSTM_CHIP_REV=a0
+	BSTM_VER=2003
+else ifeq ("$(BRCM_CHIP)", "6775")
+        BSTM_CHIP=6775
+        BSTM_CHIP_REV=a0
+        BSTM_VER=2003
+else
+	$(error unsupported BRCM_CHIP $(BRCM_CHIP))
+endif
+
+ifeq ($(USER_ARCH),aarch64)
+EXE_DIR := "./bstorm/core/out/core.$(BSTM_CHIP)$(BSTM_CHIP_REV).2.64.target/"
+DRV_TEST_EXE_DIR := "./bstorm/core/refsw/obj.9$(BSTM_CHIP).$(shell echo "$(BSTM_CHIP_REV)" | tr 'a-z' 'A-Z').64/driver/linux/test/aarch64-linux/"
+else
+EXE_DIR := "./bstorm/core/out/core_mixed.$(BSTM_CHIP)$(BSTM_CHIP_REV).2.mixed.target/"
+DRV_TEST_EXE_DIR := "./bstorm/core/refsw/obj.9$(BSTM_CHIP).$(shell echo "$(BSTM_CHIP_REV)" | tr 'a-z' 'A-Z').64/driver/linux/test/arm-linux/"
+endif
+DRV_DIR := "./bstorm/core/refsw/obj.9$(BSTM_CHIP).$(shell echo "$(BSTM_CHIP_REV)" | tr 'a-z' 'A-Z').64/driver/linux/aarch64-linux/"
+
+CURR_DIR := $(shell pwd)
+
+
+# if release tarball present use it
+ifneq ($(realpath $(RELEASE_FILE)),)
+TAR_OPTIONS := --strip-components=2
+
+bstorm/core: release_untared
+	mkdir -p bstorm/core
+	cd bstorm/core ; tar $(TAR_OPTIONS) -xvf ../../bstorm_core.tar.gz
+
+bstorm/delegate: release_untared
+	mkdir -p bstorm/delegate
+	cd bstorm/delegate ; tar $(TAR_OPTIONS) -xf ../../bstorm_delegate.tar.gz
+
+release_untared: $(RELEASE_FILE)
+	tar zxf $(RELEASE_FILE) bstorm_core.tar.gz bstorm_delegate.tar.gz && touch release_untared
+else
+-include make.remote
+endif
+
+export CFLAGS LDFLAGS
+CFLAGS=-I$(BCM_FSBUILD_DIR)/public/include -I$(TOOLCHAIN_INCLUDE_DIR) -isystem $(TOOLCHAIN_INCLUDE_DIR) -I$(CURR_DIR)/bstorm/core
+# -DNDEBUG=1 -O0
+#LDFLAGS=-L$(BCM_FSBUILD_DIR)/public/lib 
+
+BSTORM_MOD_INSTALL_DIR = $(PROFILE_DIR)/modules/lib/modules/bstorm
+BSTORM_CC = $(firstword $(CC))
+BSTORM_CXX = $(firstword $(CXX))
+
+ifneq ($(strip $(BUILD_BCM_BSTORM_LITERT)),)
+# --- LiteRT / BSTORM NPU runtime (vendor plugin, AOT) build ---
+# LiteRT sources and the host flatc come from packages/ai/oss/litert.
+LITERT_PKG_DIR := $(BUILD_DIR)/packages/ai/oss/litert
+# Must match VERSION in packages/ai/oss/litert/Makefile.
+LITERT_VERSION := 2.3.0
+LITERT_SRC := $(LITERT_PKG_DIR)/LiteRT-$(LITERT_VERSION)
+LITERT_DIR := $(LITERT_SRC)/litert
+FLATC_BINARY := $(LITERT_PKG_DIR)/host_tools_build/flatbuffers-flatc/bin/flatc
+BUILD_HOST := $(CURR_DIR)/build_host
+BUILD_TARGET := $(CURR_DIR)/build_target
+HOST_TOOLS_INSTALL := $(CURR_DIR)/host_tools
+
+# Abseil needs GCC>=10 (and its libstdc++). When the host gcc is older, use
+# a RHEL gcc-toolset if installed, else clang. The target build uses the
+# profile toolchain.
+HOST_GCC_MAJOR := $(shell cc -dumpversion 2>/dev/null | cut -d. -f1)
+HOST_GCC_TOOLSET := $(firstword $(wildcard /opt/rh/gcc-toolset-1[3-9]/root/usr/bin))
+ifeq ($(shell test $(or $(HOST_GCC_MAJOR),0) -ge 10 2>/dev/null && echo y),y)
+HOST_CC := cc
+HOST_CXX := c++
+else ifneq ($(HOST_GCC_TOOLSET),)
+HOST_CC := $(HOST_GCC_TOOLSET)/gcc
+HOST_CXX := $(HOST_GCC_TOOLSET)/g++
+else
+HOST_CC := clang
+HOST_CXX := clang++
+HOST_CXX_FLAGS_RELEASE := -O3
+endif
+HOST_CXX_FLAGS_RELEASE ?= -O3 -DNDEBUG
+
+# Host-native cmake steps must not inherit the exported cross CC/CXX/CFLAGS.
+HOST_ENV := env -u CC -u CXX -u CFLAGS -u CXXFLAGS -u LDFLAGS
+
+ifeq ($(USER_ARCH),aarch64)
+LITERT_ARCH := aarch64
+else
+$(error BUILD_BCM_BSTORM_LITERT requires aarch64 userspace (USER_ARCH=$(USER_ARCH)))
+endif
+
+bstorm_prepare: | bstorm/core
+	patch -p0 < bstorm_core.patch
+ifneq ($(USER_ARCH_AARCH64),)
+	patch -p0 < Makefile.patch
+endif
+	patch -p0 < bstorm_simple_server_quiet.patch
+	touch bstorm_prepare
+	@echo "BStorm untarred"
+
+litert_prepare: bstorm_prepare bstorm_litert_toolchains.cmake $(FLATC_BINARY)
+	mkdir -p bstorm/cmake
+	cp -f bstorm_litert_toolchains.cmake bstorm/cmake/toolchains.cmake
+	touch litert_prepare
+
+$(FLATC_BINARY):
+	$(error LiteRT host flatc not found ($(FLATC_BINARY)); packages/ai/oss/litert must be built first)
+
+conditional_build_kmod: bstorm_prepare
+	${MAKE} -C bstorm/core BSTM_CHIP=$(BSTM_CHIP) BSTM_CHIP_REV=$(BSTM_CHIP_REV) BSTORM_COMPILE_FOR_TARGET=y BSTM_PLATFORM=9$(BSTM_CHIP)$(BSTM_CHIP_REV) BSTM_TOOLCHAINS_$(BSTM_CHIP)$(BSTM_CHIP_REV).32=$(TOOLCHAIN)/bin BSTM_TOOLCHAINS_$(BSTM_CHIP)$(BSTM_CHIP_REV).64=$(KTOOLCHAIN)/bin build_linux_driver.bstm-cpe LINUX=$(KERNEL_DIR)
+	mkdir -p $(BSTORM_MOD_INSTALL_DIR)
+	install -m 644 $(DRV_DIR)bstm.ko $(BSTORM_MOD_INSTALL_DIR)
+	mkdir -p $(BCM_FSINSTALL_DIR)/bin
+	cp -d $(DRV_TEST_EXE_DIR)bstm_test $(BCM_FSINSTALL_DIR)/bin
+
+# Host tools: bstorm_compiler_plugin (libLiteRtCompilerPlugin_bstorm.so) and
+# apply_plugin_main, used to AOT-compile .tflite models on the build host.
+# Installed under $(HOST_TOOLS_INSTALL), not into the target rootfs.
+LITERT_HOST_CONFIGURED := $(BUILD_HOST)/.cmake_configured
+$(LITERT_HOST_CONFIGURED): litert_prepare
+	mkdir -p $(BUILD_HOST)
+	$(HOST_ENV) $(CMAKE) -DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_C_COMPILER=$(HOST_CC) \
+		-DCMAKE_CXX_COMPILER=$(HOST_CXX) \
+		-DCMAKE_CXX_FLAGS_RELEASE="$(HOST_CXX_FLAGS_RELEASE)" \
+		-DCMAKE_CXX_STANDARD=17 \
+		-DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+		-DTFLITE_HOST_TOOLS_DIR=$(dir $(FLATC_BINARY)) \
+		-DFLATC_EXECUTABLE=$(FLATC_BINARY) \
+		-DFLATBUFFERS_BUILD_FLATC=OFF \
+		-DBSTORM_CHIP=$(BSTM_CHIP) \
+		-DBSTORM_CHIP_REV=$(BSTM_CHIP_REV) \
+		-DBSTORM_BSTM_REV=$(BSTM_VER) \
+		-DBSTORM_CORE_SOURCE_DIR=$(CURR_DIR)/bstorm/core \
+		-S $(LITERT_DIR) \
+		-B $(BUILD_HOST)
+	touch $(LITERT_HOST_CONFIGURED)
+
+.PHONY: litert_build_host
+litert_build_host: $(LITERT_HOST_CONFIGURED)
+	$(HOST_ENV) cmake --build $(BUILD_HOST) -j$(BRCM_MAX_JOBS) --target bstorm_compiler_plugin apply_plugin_main
+	mkdir -p $(HOST_TOOLS_INSTALL)/bin $(HOST_TOOLS_INSTALL)/lib
+	install -m 755 $(BUILD_HOST)/tools/apply_plugin_main $(HOST_TOOLS_INSTALL)/bin
+	install -m 755 $(FLATC_BINARY) $(HOST_TOOLS_INSTALL)/bin
+	install -m 755 $(BUILD_HOST)/vendors/broadcom/compiler/libLiteRtCompilerPlugin_bstorm.so $(HOST_TOOLS_INSTALL)/lib
+	printf '%s\n' '$(BSTORM_PLATFORM)' > $(HOST_TOOLS_INSTALL)/platform
+
+# AOT-compile a .tflite model into a LiteRT .npu.tflite for this chip, the
+# same as "make compile_model" in LiteRT/litert/vendors/broadcom.
+BSTORM_PLATFORM := $(BSTM_CHIP)_$(shell echo "$(BSTM_CHIP_REV)" | tr 'a-z' 'A-Z')
+NPU_MODEL := $(BUILD_HOST)/trivial_$(BSTM_CHIP).npu.tflite
+
+.PHONY: litert_compile_model
+litert_compile_model: litert_build_host
+	$(HOST_ENV) $(BUILD_HOST)/tools/apply_plugin_main \
+		--cmd apply --libs $(BUILD_HOST)/vendors/broadcom/compiler \
+		--soc_manufacturer Broadcom --soc_model $(BSTORM_PLATFORM) \
+		--model trivial.tflite --o $(NPU_MODEL)
+
+# Target artifacts: libLiteRt.so, libLiteRtDispatch_bstorm.so,
+# libbstorm_core.so, bstorm_example_next, bstorm_simple_server.
+LITERT_TARGET_CONFIGURED := $(BUILD_TARGET)/.cmake_configured
+$(LITERT_TARGET_CONFIGURED): litert_prepare
+	mkdir -p $(BUILD_TARGET)
+	$(CMAKE) -DCMAKE_TOOLCHAIN_FILE=$(CURR_DIR)/bstorm/cmake/toolchains.cmake \
+		-Dtoolchain=$(TOOLCHAIN) \
+		-Dtoolchain_prefix=$(TOOLCHAIN_BIN_PREFIX) \
+		-Dtoolchain_sysroot=$(TOOLCHAIN_SYSROOT) \
+		-DBRCM_ARCH=$(LITERT_ARCH) \
+		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+		-DTFLITE_HOST_TOOLS_DIR=$(dir $(FLATC_BINARY)) \
+		-DFLATC_EXECUTABLE=$(FLATC_BINARY) \
+		-DFLATBUFFERS_BUILD_FLATC=OFF \
+		-DBSTORM_CHIP=$(BSTM_CHIP) \
+		-DBSTORM_CHIP_REV=$(BSTM_CHIP_REV) \
+		-DBSTORM_BSTM_REV=$(BSTM_VER) \
+		-DBSTORM_CORE_SOURCE_DIR=$(CURR_DIR)/bstorm/core \
+		-S $(LITERT_DIR) \
+		-B $(BUILD_TARGET)
+	touch $(LITERT_TARGET_CONFIGURED)
+
+conditional_build_app: bstorm_prepare $(LITERT_TARGET_CONFIGURED) litert_build_host $(if $(strip $(BUILD_BCM_BSTORM_TFLITE_EXAMPLES)),litert_compile_model)
+	cmake --build $(BUILD_TARGET) -j$(BRCM_MAX_JOBS) --target bstorm_dispatch_plugin bstorm_example_next bstorm_simple_server
+	mkdir -p $(BCM_FSINSTALL_DIR)/bin
+	install -m 755 $(BUILD_TARGET)/vendors/broadcom/core_build/src/app/bstorm_simple_server $(BCM_FSINSTALL_DIR)/bin
+
+ifneq ($(strip $(BUILD_BCM_BSTORM_TFLITE_EXAMPLES)),)
+	install -m 755 $(BUILD_TARGET)/vendors/broadcom/example/bstorm_example_next $(BCM_FSINSTALL_DIR)/bin
+	install -m 777 -d $(BCM_FSINSTALL_DIR)/etc/model
+	install -m 644  trivial.tflite $(BCM_FSINSTALL_DIR)/etc/model
+	install -m 644 $(NPU_MODEL) $(BCM_FSINSTALL_DIR)/etc/model
+endif
+
+	install -m 755 $(BUILD_TARGET)/vendors/broadcom/libbstorm_core.so $(BCM_FSINSTALL_DIR)/lib$(BCM_INSTALL_SUFFIX_DIR)
+	install -m 755 $(BUILD_TARGET)/vendors/broadcom/dispatch/libLiteRtDispatch_bstorm.so $(BCM_FSINSTALL_DIR)/lib$(BCM_INSTALL_SUFFIX_DIR)
+	install -m 755 $(BUILD_TARGET)/c/libLiteRt.so $(BCM_FSINSTALL_DIR)/lib$(BCM_INSTALL_SUFFIX_DIR)
+
+	install -m 755 bstorm/core/include/*.h $(BCM_FSBUILD_DIR)/private/include
+	install -m 755 $(BUILD_TARGET)/vendors/broadcom/libbstorm_core.so $(BCM_FSBUILD_DIR)/private/lib
+	install -m 755 $(BUILD_TARGET)/c/libLiteRt.so $(BCM_FSBUILD_DIR)/private/lib
+	mkdir -p $(BCM_FSBUILD_DIR)/private/include/litert/c/internal $(BCM_FSBUILD_DIR)/private/include/litert/build_common
+	install -m 644 $(LITERT_DIR)/c/*.h $(BCM_FSBUILD_DIR)/private/include/litert/c
+	install -m 644 $(LITERT_DIR)/c/internal/litert_scheduling_info.h $(BCM_FSBUILD_DIR)/private/include/litert/c/internal
+	install -m 644 $(BUILD_TARGET)/include/litert/build_common/build_config.h $(BCM_FSBUILD_DIR)/private/include/litert/build_common
+	install -m 755 bstorm_litert.sh $(INSTALL_DIR)/etc/init.d/bstorm.sh
+	(cd $(INSTALL_DIR)/etc/rc3.d; rm -f S97bstorm; ln -s ../init.d/bstorm.sh S97bstorm)
+
+# Save the built binaries for a binaryonly release
+save_binaries:
+	cp -n $(BUILD_TARGET)/vendors/broadcom/core_build/src/app/bstorm_simple_server bstorm_simple_server_$(USER_ARCH).shipped
+	cp -n $(DRV_TEST_EXE_DIR)bstm_test bstm_test_$(USER_ARCH).shipped
+	cp -n $(DRV_DIR)bstm.ko bstm.ko_$(KERNEL_ARCH).shipped
+	cp -n $(BUILD_TARGET)/vendors/broadcom/libbstorm_core.so libbstorm_core.so_$(USER_ARCH).shipped
+	cp -n $(BUILD_TARGET)/vendors/broadcom/dispatch/libLiteRtDispatch_bstorm.so libLiteRtDispatch_bstorm.so_$(USER_ARCH).shipped
+	cp -n $(BUILD_TARGET)/c/libLiteRt.so libLiteRt.so_$(USER_ARCH).shipped
+ifneq ($(strip $(BUILD_BCM_BSTORM_TFLITE_EXAMPLES)),)
+	cp -n $(BUILD_TARGET)/vendors/broadcom/example/bstorm_example_next bstorm_example_next_$(USER_ARCH).shipped
+endif
+
+else
+# --- Legacy TFLite external-delegate build ---
+
+bstorm_prepare: | bstorm/core
+	patch -p0 < bstorm_core.patch
+ifneq ($(USER_ARCH_AARCH64),)
+	patch -p0 < Makefile.patch
+endif
+	ln -sf ../oss/tensorflow/tensorflow-2.18.1 tensorflow
+	touch bstorm_prepare
+	@echo "BStorm untarred"
+
+delegate_prepare: bstorm_prepare CMakeToolchain.m4 | bstorm/delegate
+	mkdir -p  bstorm/delegate/build
+	m4 -D cc=$(BSTORM_CC) -D cxx=$(BSTORM_CXX) -D rootpath=$(TOOLCHAIN_SYSROOT) -D cpu=$(if $(filter $(USER_ARCH),aarch64),aarch64,armv8) CMakeToolchain.m4 > bstorm/delegate/build/CMakeToolchain.txt
+	touch delegate_prepare
+
+conditional_build_kmod: bstorm_prepare delegate_prepare
+	${MAKE} -C bstorm/core BSTM_CHIP=$(BSTM_CHIP) BSTM_CHIP_REV=$(BSTM_CHIP_REV) BSTORM_COMPILE_FOR_TARGET=y BSTM_PLATFORM=9$(BSTM_CHIP)$(BSTM_CHIP_REV) BSTM_TOOLCHAINS_$(BSTM_CHIP)$(BSTM_CHIP_REV).32=$(TOOLCHAIN)/bin BSTM_TOOLCHAINS_$(BSTM_CHIP)$(BSTM_CHIP_REV).64=$(KTOOLCHAIN)/bin build_linux_driver.bstm-cpe LINUX=$(KERNEL_DIR)
+	mkdir -p $(BSTORM_MOD_INSTALL_DIR)
+	install -m 644 $(DRV_DIR)bstm.ko $(BSTORM_MOD_INSTALL_DIR)
+	mkdir -p $(BCM_FSINSTALL_DIR)/bin
+	cp -d $(DRV_TEST_EXE_DIR)bstm_test $(BCM_FSINSTALL_DIR)/bin
+# Stamp file to track if CMake configure has been done for ARM delegate build
+DELEGATE_CMAKE_CONFIGURED := bstorm/delegate/build/.cmake_configured
+
+DELEGATE_CXX_FLAGS := -Wno-deprecated-declarations -include stdint.h
+# musl lacks strtoll_l/strtoull_l (flatbuffers selects them when _XOPEN_VERSION >= 700) and mallinfo
+ifneq ($(findstring musl,$(TOOLCHAIN_SYSROOT)),)
+DELEGATE_CXX_FLAGS += -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -D__NO_MALLINFO__
+endif
+
+# Configure CMake only if not already configured (prevents unnecessary rebuilds)
+$(DELEGATE_CMAKE_CONFIGURED): delegate_prepare
+	cd bstorm/delegate/build ; $(CMAKE) -D CMAKE_TOOLCHAIN_FILE=CMakeToolchain.txt \
+		-D CMAKE_VERBOSE_MAKEFILE:BOOL=OFF \
+		-D CMAKE_BUILD_TYPE=Release \
+		-D CMAKE_CXX_FLAGS="$(DELEGATE_CXX_FLAGS)" \
+		-D TFLITE_ENABLE_SHARED=ON \
+		-D BSTORM_BSTM_REV=$(BSTM_VER) \
+		-D BSTORM_CHIP=$(BSTM_CHIP) \
+		-D BSTORM_CHIP_REV=$(BSTM_CHIP_REV) \
+		-D TFLITE_ENABLE_XNNPACK=OFF \
+		-D FLATBUFFERS_BUILD_FLATC=OFF \
+		-D TFLITE_HOST_TOOLS_DIR=$(BUILD_DIR)/packages/ai/oss/tensorflow/flatc_build/_deps/flatbuffers-build \
+		../
+	touch $(DELEGATE_CMAKE_CONFIGURED)
+
+conditional_build_app: bstorm_prepare $(DELEGATE_CMAKE_CONFIGURED)
+	${MAKE} -C bstorm/core BSTORM_IGNORE_COMPILER_WARNINGS=y BSTORM_COMPILE_FOR_TARGET=y BSTM_ARCH=$(if $(filter $(USER_ARCH),aarch64),64,mixed) BSTM_CHIP=$(BSTM_CHIP) BSTM_CHIP_REV=$(BSTM_CHIP_REV) LINUX=$(KERNEL_DIR) BSTM_TOOLCHAINS_$(BSTM_CHIP)$(BSTM_CHIP_REV).32=$(TOOLCHAIN)/bin BSTM_TOOLCHAINS_$(BSTM_CHIP)$(BSTM_CHIP_REV).64=$(KTOOLCHAIN)/bin bstorm bstorm_core INSTALL_DIR=$(BCM_FSINSTALL_DIR)/lib
+	mkdir -p $(BCM_FSINSTALL_DIR)/bin
+	cp -d $(EXE_DIR)bstorm $(BCM_FSINSTALL_DIR)/bin
+	PATH=$(BUILD_DIR)/packages/ai/oss/tensorflow/protoc_build/bin:$$PATH ${MAKE} -C bstorm/delegate/build
+	# Build x86 native compiler after ARM delegate is built
+	@$(MAKE) -f Makefile.fullsrc x86_tflite_compiler
+
+ifneq ($(strip $(BUILD_BCM_BSTORM_TFLITE_EXAMPLES)),)
+	install -m 755 bstorm/delegate/build/bstorm_example $(BCM_FSINSTALL_DIR)/bin
+	install -m 777 -d $(BCM_FSINSTALL_DIR)/etc/model
+	install -m 644  trivial.tflite $(BCM_FSINSTALL_DIR)/etc/model
+endif
+
+	install -m 644 bstorm/delegate/build/libbstorm_delegate.a $(BCM_FSBUILD_DIR)/private/lib
+	install -m 755 bstorm/delegate/build/libbstorm_external_delegate.so $(BCM_FSINSTALL_DIR)/lib$(BCM_INSTALL_SUFFIX_DIR)
+
+	install -m 755 bstorm/core/include/*.h $(BCM_FSBUILD_DIR)/private/include
+	install -m 755 bstorm/delegate/bstorm_delegate.h $(BCM_FSBUILD_DIR)/private/include
+	install -m 755 bstorm/delegate/build/core/src/libbstorm_core_unified.a $(BCM_FSBUILD_DIR)/private/lib
+	# If shared libraries exist in fs.install (from bstorm_core build), copy them for linking
+	@cp -f $(BCM_FSINSTALL_DIR)/lib$(BCM_INSTALL_SUFFIX_DIR)/libbstorm_core.so $(BCM_FSBUILD_DIR)/private/lib/ 2>/dev/null || true
+	install -m 755 bstorm.sh $(INSTALL_DIR)/etc/init.d
+	(cd $(INSTALL_DIR)/etc/rc3.d; rm -f S97bstorm; ln -s ../init.d/bstorm.sh S97bstorm)
+
+# Save the built binaries for a binaryonly release
+save_binaries:
+	cp -n $(EXE_DIR)bstorm bstorm_$(USER_ARCH).shipped
+	cp -n $(DRV_TEST_EXE_DIR)bstm_test bstm_test_$(USER_ARCH).shipped
+	cp -n $(DRV_DIR)bstm.ko bstm.ko_$(KERNEL_ARCH).shipped
+	cp -n bstorm/delegate/build/libbstorm_external_delegate.so libbstorm_external_delegate.so_$(USER_ARCH).shipped
+ifneq ($(strip $(BUILD_BCM_BSTORM_TFLITE_EXAMPLES)),)
+	cp -n bstorm/delegate/build/bstorm_example bstorm_example_$(USER_ARCH).shipped
+endif
+
+endif # BUILD_BCM_BSTORM_LITERT
+
+shell:
+	bash -i
+
+
+else
+conditional_build: sanity_check
+	@echo "skipping $(APP) (not configured)"
+
+save_binaries:
+	@echo "skipping $(APP) (not configured, no binaries to save)"
+endif
+
+# Put all these clean targets outside the ifdefs so they can be called
+# regardless of chip and whether this feature is enabled.  This is needed by
+# do_consumer_release to delete src files.
+
+# Build x86 native version of bstorm_tflite_compiler for build server
+# This target is outside the conditional so it can be built independently
+# Stamp file to track if CMake configure has been done for x86 native build
+X86_CMAKE_CONFIGURED := build_x86_native/.cmake_configured
+
+$(X86_CMAKE_CONFIGURED): bstorm_prepare delegate_prepare
+	@echo "Configuring x86 native bstorm_tflite_compiler..."
+	mkdir -p build_x86_native
+	cd build_x86_native && \
+		env -i PATH=/usr/local/bin:/usr/bin:/bin \
+		HOME=$(HOME) \
+		CMAKE_BUILD_PARALLEL_LEVEL=$(BRCM_MAX_JOBS) \
+		$(if $(shell which cmake3),cmake3,cmake) \
+		-D CMAKE_C_COMPILER=/usr/bin/gcc \
+		-D CMAKE_CXX_COMPILER=/usr/bin/g++ \
+		-D CMAKE_BUILD_TYPE=Release \
+		-D CMAKE_CXX_STANDARD=17 \
+		-D CMAKE_C_FLAGS="" \
+		-D CMAKE_CXX_FLAGS="-Wno-deprecated-declarations -Wno-ignored-attributes" \
+		-D CMAKE_SYSROOT="" \
+		-D TFLITE_ENABLE_SHARED=ON \
+		-D BSTORM_BSTM_REV=$(BSTM_VER) \
+		-D BSTORM_CHIP=$(BSTM_CHIP) \
+		-D BSTORM_CHIP_REV=$(BSTM_CHIP_REV) \
+		-D TFLITE_ENABLE_XNNPACK=OFF \
+		-D FLATBUFFERS_BUILD_FLATC=OFF \
+		../bstorm/delegate/
+	touch $(X86_CMAKE_CONFIGURED)
+
+.PHONY: x86_tflite_compiler
+x86_tflite_compiler: $(X86_CMAKE_CONFIGURED)
+	@echo "Building x86 native bstorm_tflite_compiler..."
+	env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=$(HOME) \
+		$(MAKE) -C build_x86_native -j$(BRCM_MAX_JOBS) bstorm_tflite_compiler
+	mkdir -p $(BCM_FSBUILD_DIR)/ai_host_tools
+	cp -f build_x86_native/bstorm_tflite_compiler $(BCM_FSBUILD_DIR)/ai_host_tools/
+
+clean:
+	@rm -f release_untared
+	@rm -f bstorm_prepare
+	@rm -f delegate_prepare
+	@rm -f litert_prepare
+	@rm -rf build_host build_target host_tools
+	@rm -f tensorflow
+	@rm -rf bstorm
+	@rm -rf delegate
+	@rm -f *.applied
+	@rm -f *.tar *.tar.gz
+	@rm -rf build_x86_native
+	@rm -rf $(BCM_FSBUILD_DIR)/ai_host_tools/bstorm_tflite_compiler
+
+distclean: clean
+
+bcm_dorel_distclean: distclean
+
+binaryonly_distclean: distclean
+	rm -f Makefile.fullsrc make.remote
+	rm -f bstorm_tf.*.bstorm
+	rm -f *.tar.gz *.tgz *.patch *.patch.applied
+	rm -f *.m4

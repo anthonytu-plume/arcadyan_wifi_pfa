@@ -1,0 +1,222 @@
+// SPDX-License-Identifier: GPL-2.0+
+/*
+ * Manufacturing data for Freedom board (IPQ9574-WNC)
+ *
+ * This DTS describes the MFG partition DTB layout consumed by
+ * lib/prpl/mfg.c (prpl_mfg_init / parse_dtb).
+ *
+ * Build flow:
+ *   1. Compile:  dtc -I dts -O dtb -o mfg.dtb sample_mfg.dts
+ *   2. Sign:     use binman pre-load entry with /mfg/sig private key
+ *                (key must match public key embedded in U-Boot DTB at /mfg/sig)
+ *   3. Flash:    write signed output to the MFG GPT partition
+ *                (partition name set by CONFIG_PRPL_MFG_PART_NAME)
+ *
+ * Field types recognised by the parser:
+ *   type = "string"  -> FLAG_STRING  : null-terminated text
+ *   type = "raw"     -> FLAG_ARRAY   : binary byte array
+ *
+ * Optional sub-nodes:
+ *   cipher {}        -> sets is_encrypted=1, carries key_name and format
+ *   signature {}     -> sets is_signed=1, carries index
+ *
+ * Deprecated flat properties (still parsed for backward compat):
+ *   secure = <1>       -> sets mfg_entry->secure
+ *   is_encrypted = <1> -> sets mfg_entry->is_encrypted
+ *   is_signed = <1>    -> sets mfg_entry->is_signed
+ */
+
+/dts-v1/;
+
+/ {
+	MFG_DATA {
+
+		/*
+		 * BASE_MAC_ADDRESS
+		 *
+		 * Must be type "raw" and exactly 6 bytes.
+		 * The node name is matched literally in mfg.c:338 — do not rename.
+		 * U-Boot reads this in ipq_board_late_init() and sets env "ethaddr".
+		 * eth1addr .. ethNaddr are then derived by incrementing the last byte.
+		 */
+		BASE_MAC_ADDRESS {
+			id = <1>;
+			type = "raw";
+			value = [02 10 18 01 00 01];
+		};
+
+		/*
+		 * SERIAL_NUMBER
+		 *
+		 * Unique per-unit identifier assigned at manufacturing time.
+		 * Readable at runtime via: readmfg -s SERIAL_NUMBER
+		 */
+		SERIAL_NUMBER {
+			id = <2>;
+			type = "string";
+			value = "11223344";
+		};
+
+		/*
+		 * MODEL_NAME
+		 *
+		 * Board variant identifier, used for product differentiation.
+		 */
+		MODEL_NAME {
+			id = <3>;
+			type = "string";
+			value = "BCM_PRPL_GW";
+		};
+
+		/*
+		 * HW_VERSION
+		 *
+		 * Hardware revision of this board.
+		 */
+		HW_VERSION {
+			id = <4>;
+			type = "string";
+			value = "1.0";
+		};
+
+		/*
+		 * COUNTRY_CODE
+		 *
+		 * Two-character ISO 3166-1 country code used to set the
+		 * wireless regulatory domain at runtime.
+		 */
+		COUNTRY_CODE {
+			id = <5>;
+			type = "string";
+			value = "US";
+		};
+
+		/*
+		 * DEVICE_CERT
+		 *
+		 * DER-encoded device identity certificate, provisioned at
+		 * manufacturing time.  The signature sub-node marks this field
+		 * as signed (is_signed=1); callers must check
+		 * prpl_mfg_is_signed() before trusting the value.
+		 *
+		 * Replace the placeholder bytes with a real certificate blob.
+		 */
+		DEVICE_CERT {
+			id = <6>;
+			type = "string";
+			value = "-----BEGIN CERTIFICATE-----
+MIIE7zCCAtcCAQEwDQYJKoZIhvcNAQEFBQAwKTELMAkGA1UEBhMCVVMxDTALBgNV
+BAoMBEJSQ00xCzAJBgNVBAMMAmlrMB4XDTI2MTAxMzIzMjQxNFoXDTI3MTAxMzIz
+MjQxNFowUjELMAkGA1UEBhMCVVMxCzAJBgNVBAgMAkNBMQswCQYDVQQHDAJPQzEN
+MAsGA1UECgwEQlJDTTEMMAoGA1UECwwDd2JjMQwwCgYDVQQDDANpa2cwggIiMA0G
+CSqGSIb3DQEBAQUAA4ICDwAwggIKAoICAQC/Witt20OyHj30qvtF3OIdwTGnoGDl
+4/u/QGykkg4V0YPbH+v4LRhBvGOk+Yf+edC9rf4IpvC649oNVGG1M/l0l9X0QtLm
+UVCB9+/VvDBWXE6tV46b7ZKMoI1NBLcGYfnzicS+EAWAbi3+eKs53lg59ALnOTyw
+rwE35JlhdDaVk4kosMv/VbHVJlC0pQbzfouQ1OvT/Jjk39Eco4kKhAOPz45BOPPB
+W9v9TdCydAc8BQiDZYtFuuNls6YAEDC1YewP/NL8vEEYdIaW1DLURFsaK4XFEbz3
+N0RyNlshKuaDXMduZEhC9mVRuGbQcoGSCO5b1Xosh05TmHQsv+3C70vWyJ4DtFF6
+iDbSK1JSt2tmFUp0DgQkYwxEaf+debLjsoEv9vtOMk3o0ex6ZttqPJzvTLsuCYFI
+YMMuD5qU61IT9p7lmUT7akqk25dly0gquXACZOM34jVEuocc1uBXecffCWIysIVi
+STGtUkK/JaXpVoPCa9CoMgYJsUzIvO6Q2c8GJkXTTnQcXpLvmRF75kLtgFDI1KMA
+F3OvCutDLPKiaI10Gd5OOxNTRV4nD8fXi2FiJCBDocT0cjv1e5j2rdcOa3EAW+M9
+fOUTocg00huYJFPK7vjLmifA+/C7W7TN4nt7r5RLLjPH1yuCag2bszRcJROb4X/y
+jINAEwhZqNGywwIDAQABMA0GCSqGSIb3DQEBBQUAA4ICAQCj11RNzgJCOOkWjPrx
+igy7GcKNSbdnXR5d9HFFcVRTzYT0MntKJdiSgk6fApOC3kjYIoVOqIFeV9mFTUZI
+Z21vafKRq75DI58ZL5kfekHVn7FPl5UWk73TBSMTfvjPY9cNu6c1xS+YV101IhDf
+NwyFqj5VE2RQjSrkcleDCSlhvkmeOuEC52ZZpZQ5PPvgHgaTzKdYHMJPqZNjkXOV
+ATVzx1JZz0KKs4tIZbgKlLysVdfLupoPibjTaIvGroA6dX+ZCBZ7PjN8p7oYVNGA
+5Jr/5vwi9/ms6nS5NaTZrGSMMa0GRMKBftlheO+oiN4sToxmOeaARC5UycXycyII
+TKRSWHqE+Ve7dpy+QRJ74kqyb1gXTMWONu3ZnoeYZGhDTSb68ALD4xPH9+OItEBY
+YFcc337BJgRUeve63XYy+w/kH+YvKJfO/BniPlgs+mdCL3bwnwg5NLHIro4V1Vyd
+xF8+a0r3nmSIMySYTNIyJ0EnL34MGGJYqkLCdZ5YYtejGZjoA5k5KSdfOX+rhLUw
+UHgDIdpClrEoG8TYp9nYaWvu68WFxvaA3O0qM1+20UJh98MNUBRtDW+tJtzduV/k
+qPhFUCFhUpzQt4vSL/v5MHcx+Mk1xa2t4mIZZ3I3HyI0Ydns4qjc/tNB6GeNo1QR
+M0ccMAcNTfiWV8AViyo5D4jYkA==
+-----END CERTIFICATE-----";
+		};
+	     DEVICE_CERT_PRIVATE {
+			id = <9>;
+			type = "string";
+			value = "-----BEGIN PRIVATE KEY-----
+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
+n9L5QfvJwTmkvuf275Kl4TySTFHg+1jN
+-----END PRIVATE KEY-----";
+	};
+		/*
+		 * DEVICE_KEY
+		 *
+		 * AES-CBC encrypted device private key blob, provisioned at
+		 * manufacturing time.  The cipher sub-node sets is_encrypted=1
+		 * and records which key to use for decryption.
+		 * key_name must match a key available in the secure key store.
+		 *
+		 * Replace the placeholder bytes with a real ciphertext blob.
+		 */
+		DEVICE_KEY {
+			id = <7>;
+			type = "raw";
+			value = [00 01 02 03 04 05 06 07
+			         08 09 0A 0B 0C 0D 0E 0F];
+
+			cipher {
+				key_name = "device_aes_key";
+				format = "aes-cbc";
+			};
+		};
+		KDF_CTX {
+			id = <10>;
+			type = "string";
+			value = "11223344";
+		};
+
+
+	};
+};

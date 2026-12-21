@@ -1,0 +1,46 @@
+GPIO serial shift register based expanded controller:
+
+This is a bit bang serial expansion to the GPIO controller which consumes 3 or 4 standard GPIOs and expands them to up to 64 additional output only GPIOs
+via up to 8 serially connected 74595 chips.
+
+
+Serial Shift Register Based GPIO Expander Device Tree Definition
+
+DTS properties:
+
+* compatible: required compatible string, controller uses "74hc595-bitbang-gpio"
+* ngpios: total available expanded GPIOs up to 64, 8 per 74595, must be a multiple of 8
+* clk-gpio: requested GPIO for the clk line, must be active high
+* data-gpio: requested GPIO for the data line, must be active high
+* latch-gpio: requested GPIO for the latch, must be active high
+* enable-gpio: optional requested GPIO for the output enable signal, must be active low
+* clk: clock speed in Hz, maximum speed of 500kHz
+* init-value: initial GPIO values, 64 bit, optional, zero if not specified
+
+
+The chip dtsi includes the default property for the gpio expander node as follows:
+
+// cascaded 74HC595 shift registers (16 GPIOs) with 25KHz clock using gpio bitbang to control input signals
+gpio_expander: gpio_expander {
+	compatible = "74hc595-bitbang-gpio";
+	gpio-controller;
+	#gpio-cells = <2>;
+	ngpios = <16>; // example default value, can be overridden with board dts
+	clk = <25000>;  // example default value, can be overridden with board dts, 25KHz (40us period, 20us half-period) 
+	status = "disabled";
+};
+
+
+Board dts specifies the board specific properties and enable the node. Example below:
+
+&gpio_expander { // cascaded 74HC595 shift registers (16 GPIOs) with 25KHz clock using gpio bitbang to control input signals
+	ngpios = <16>;
+	clk-gpio = <&gpioc 21 GPIO_ACTIVE_HIGH>; // active high/low affects output when driving signal, active low will invert it
+	data-gpio = <&gpioc 1 GPIO_ACTIVE_HIGH>;
+	latch-gpio = <&gpioc 19 GPIO_ACTIVE_HIGH>;
+	enable-gpio = <&gpioc 5 GPIO_ACTIVE_LOW>;   // optional
+	clk = <25000>;  // 25KHz (40us period, 20us half-period)  50KHz if not specified, maximum speed of 500kHz
+	init-value = <0xa5a5a5a5 0x5a5a5a5a>; // optional 64 bit initial value
+	status = "okay";
+};
+

@@ -1,0 +1,228 @@
+diff --git a/examples/platforms/brcm/include/brcm_radio.h b/examples/platforms/brcm/include/brcm_radio.h
+index ca6215c..00aa734 100755
+--- a/examples/platforms/brcm/include/brcm_radio.h
++++ b/examples/platforms/brcm/include/brcm_radio.h
+@@ -182,6 +182,27 @@ void otPlatRadioBrcmSetThreadDutyCycle(otInstance *aInstance, const uint32_t hig
+  */
+ void otPlatRadioBrcmGetThreadDutyCycle(otInstance *aInstance, uint32_t *high_duty_cycle, uint32_t *period);
+ 
++/**
++ * Enable/disable use of QoS skip-percentage policy to raise priority
++ *
++ * @param[in]  aInstance                  The OpenThread instance structure.
++ * @param[in]  use_qos_percentage_policy  enable/disble rx-on-idle QOS skip-percentage policy
++ *
++ * @return     nothing
++ */
++void otPlatRadioBrcmSetRxOnIdleUseQosPercentagePolicy(otInstance *aInstance, uint8_t use_qos_percentage_policy);
++
++/**
++ * Read current use of QoS skip-percentage policy to raise priority
++ *
++ * @param[in]  aInstance                   The OpenThread instance structure.
++ * @param[in]  use_qos_percentage_policy   rx-on-idle QOS skip-percentage policy
++ *
++ * @return     nothing
++ */
++void otPlatRadioBrcmGetRxOnIdleUseQosPercentagePolicy(otInstance *aInstance, uint8_t *use_qos_percentage_policy);
++
++
+ /**
+  * Read RSSI of the last received frame
+  *
+diff --git a/make_brcm_ot-cli.sh b/make_brcm_ot-cli.sh
+index e74bf66..c1d21a5 100755
+--- a/make_brcm_ot-cli.sh
++++ b/make_brcm_ot-cli.sh
+@@ -9,4 +9,4 @@
+  -DOT_BACKBONE_ROUTER_MULTICAST_ROUTING=ON -DOT_BORDER_AGENT=ON -DOT_BORDER_ROUTER=ON -DOT_BORDER_ROUTING=ON \
+  -DOT_DNSSD_SERVER=ON -DOT_ECDSA=ON -DOT_SLAAC=ON -DOT_MAC_FILTER=ON -DOT_MLR=ON -DOT_PING_SENDER=ON \
+  -DOT_SRP_SERVER=ON -DOT_SERVICE=ON \
+- -DOT_COVERAGE=OFF -DBUILD_TESTING=OFF
+\ No newline at end of file
++ -DOT_COVERAGE=OFF -DBUILD_TESTING=OFF
+\ No newline at end of file
+diff --git a/make_brcm_ot-daemon.sh b/make_brcm_ot-daemon.sh
+index 159aeae..ca19936 100755
+--- a/make_brcm_ot-daemon.sh
++++ b/make_brcm_ot-daemon.sh
+@@ -10,4 +10,4 @@
+  -DOT_BACKBONE_ROUTER_MULTICAST_ROUTING=ON -DOT_BORDER_AGENT=ON -DOT_BORDER_ROUTER=ON -DOT_BORDER_ROUTING=ON \
+  -DOT_DNSSD_SERVER=ON -DOT_ECDSA=ON -DOT_SLAAC=ON -DOT_MAC_FILTER=ON -DOT_MLR=ON -DOT_PING_SENDER=ON \
+  -DOT_SRP_SERVER=ON -DOT_SERVICE=ON \
+- -DOT_COVERAGE=OFF -DBUILD_TESTING=OFF
+\ No newline at end of file
++ -DOT_COVERAGE=OFF -DBUILD_TESTING=OFF
+\ No newline at end of file
+diff --git a/src/cli/cli.cpp b/src/cli/cli.cpp
+index 8c1e36e..2084132 100644
+--- a/src/cli/cli.cpp
++++ b/src/cli/cli.cpp
+@@ -8707,6 +8707,26 @@ extern "C" otError ProcessBrcmVersion(void *aInstance, uint8_t aArgsLength, char
+     }
+ }
+ 
++/* Send PROP_SET(SPINEL_PROP_BRCM_RX_ON_IDLE_USE_QOS_PERCENTAGE_POLICY) command */
++extern "C" otError ProcessBrcmRxOnIdleQosPercentagePolicy(void *aInstance, uint8_t aArgsLength, char *aArgs[])
++{
++    uint8_t  use_qos_percentage_policy = 0;
++
++    if (aArgsLength == 0)
++    {
++        /* Read current RxOnIdleUseQosPercentagePolicy setting */
++        otPlatRadioBrcmGetRxOnIdleUseQosPercentagePolicy((otInstance *)aInstance, &use_qos_percentage_policy);
++        otCliOutputFormat("RxOnIdleUseQosPercentagePolicy: %d\n", use_qos_percentage_policy);
++    }
++    else
++    {
++        use_qos_percentage_policy = strtoul(aArgs[0], NULL, 0);
++        otPlatRadioBrcmSetRxOnIdleUseQosPercentagePolicy((otInstance *)aInstance, use_qos_percentage_policy);
++    }
++    return OT_ERROR_NONE;
++}
++
++
+ /* Get Last Rx RSSI */
+ extern "C" otError ProcessBrcmLastRxRssi(otInstance *aInstance, uint8_t aArgsLength, char *aArgs[])
+ {
+diff --git a/src/core/api/instance_api.cpp b/src/core/api/instance_api.cpp
+index c3d5d13..281dbe1 100644
+--- a/src/core/api/instance_api.cpp
++++ b/src/core/api/instance_api.cpp
+@@ -66,7 +66,7 @@
+ #endif // !defined(OPENTHREAD_BUILD_DATETIME)
+ 
+ #if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
+-#define BRCM_DAEMON_VERSION "v_0.10"
++#define BRCM_DAEMON_VERSION "v_0.11"
+ #endif
+ 
+ using namespace ot;
+diff --git a/src/core/common/log.cpp b/src/core/common/log.cpp
+index 23b7b6f..d656864 100644
+--- a/src/core/common/log.cpp
++++ b/src/core/common/log.cpp
+@@ -1,5 +1,5 @@
+ /*****************************************************************************
+-* Copyright (c) 2024, Broadcom Inc. The term "Broadcom Inc." refers          *
++* Copyright (c) 2023 - 2024, Broadcom Inc. The term "Broadcom Inc." refers   *
+ * solely to the Broadcom Inc. corporate affiliate that distributes the       *
+ * Licensed Product.                                                          *
+ *
+diff --git a/src/lib/spinel/brcm_spinel_defs.h b/src/lib/spinel/brcm_spinel_defs.h
+index 82cf452..b8ec39d 100755
+--- a/src/lib/spinel/brcm_spinel_defs.h
++++ b/src/lib/spinel/brcm_spinel_defs.h
+@@ -266,6 +266,15 @@ enum {
+      */
+     SPINEL_PROP_BRCM_THREAD_DUTY_CYCLE,
+ 
++    /**
++     * Keep RX on by using QoS skip percentage policy to raise priority if it does not get enough time for Rx
++     *
++     * Encoding:
++     *      'b' : TRUE to use QoS skip percentage policy to raise priority if it does not get enough time for Rx
++     *
++     */
++    SPINEL_PROP_BRCM_RX_ON_IDLE_USE_QOS_PERCENTAGE_POLICY = SPINEL_PROP_VENDOR__BEGIN + 0x24,
++
+     /****************************************************************
+      * Broadcom util properties
+      */
+diff --git a/src/lib/spinel/brcm_spinel_log.c b/src/lib/spinel/brcm_spinel_log.c
+index 8958405..3cbaa5d 100755
+--- a/src/lib/spinel/brcm_spinel_log.c
++++ b/src/lib/spinel/brcm_spinel_log.c
+@@ -84,7 +84,7 @@ const char *brcm_spinel_prop_key_to_cstr(spinel_prop_key_t prop_key)
+         {SPINEL_PROP_BRCM_THREAD_DUTY_CYCLE, "BRCM_THREAD_DUTY_CYCLE"},
+         {SPINEL_PROP_BRCM_BCS_TIMELINE, "BRCM_BCS_TIMELINE"},
+         {SPINEL_PROP_MULTIPAN_PRIORITY, "BRCM_MULTIPAN_PRIORITY"},
+-
++        {SPINEL_PROP_BRCM_RX_ON_IDLE_USE_QOS_PERCENTAGE_POLICY, "BRCM_RX_ON_IDLE_USE_QOS_PERCENTAGE_POLICY"},
+         /* Additional properties (currently not included in OpenThread's spinel_prop_key_to_cstr) */
+         {SPINEL_PROP_RCP_TIMESTAMP, "RCP_TIMESTAMP"},
+ 
+diff --git a/src/posix/main.c b/src/posix/main.c
+index fabf7b1..19f33c4 100644
+--- a/src/posix/main.c
++++ b/src/posix/main.c
+@@ -89,6 +89,7 @@ extern otError ProcessMultipanPriority(void *aInstance, uint8_t aArgsLength, cha
+ extern otError ProcessBcsTimeline(void *aInstance, uint8_t aArgsLength, char *aArgs[]);
+ extern otError ProcessBrcmVersion(void *aInstance, uint8_t aArgsLength, char *aArgs[]);
+ extern otError ProcessBrcmLastRxRssi(void *aInstance, uint8_t aArgsLength, char *aArgs[]);
++extern otError ProcessBrcmRxOnIdleQosPercentagePolicy(void *aInstance, uint8_t aArgsLength, char *aArgs[]);
+ #endif
+ /**
+  * Initializes NCP app.
+@@ -387,6 +388,7 @@ static const otCliCommand kCommands[] = {
+     {"timeline", ProcessBcsTimeline},
+     {"brcmversion", ProcessBrcmVersion},
+     {"brcmlastrssi", ProcessBrcmLastRxRssi},
++    {"brcmqos", ProcessBrcmRxOnIdleQosPercentagePolicy},
+ #endif
+ };
+ 
+diff --git a/src/posix/platform/brcm_radio_spinel.cpp b/src/posix/platform/brcm_radio_spinel.cpp
+index 42b54a2..e3ae6f8 100755
+--- a/src/posix/platform/brcm_radio_spinel.cpp
++++ b/src/posix/platform/brcm_radio_spinel.cpp
+@@ -124,6 +124,20 @@ void otPlatRadioBrcmGetThreadDutyCycle(otInstance *aInstance, uint32_t *high_dut
+             high_duty_cycle, period));
+ }
+ 
++/* Read use of QoS skip-percentage policy to raise priority */
++void otPlatRadioBrcmGetRxOnIdleUseQosPercentagePolicy(otInstance *aInstance, uint8_t *use_qos_percentage_policy)
++{
++    OT_UNUSED_VARIABLE(aInstance);
++    SuccessOrDie(GetRadioSpinel().Get(SPINEL_PROP_BRCM_RX_ON_IDLE_USE_QOS_PERCENTAGE_POLICY, SPINEL_DATATYPE_BOOL_S, use_qos_percentage_policy));
++}
++
++/* Enable/disable use of QoS skip-percentage policy to raise priority */
++void otPlatRadioBrcmSetRxOnIdleUseQosPercentagePolicy(otInstance *aInstance, const uint8_t use_qos_percentage_policy)
++{
++    OT_UNUSED_VARIABLE(aInstance);
++    SuccessOrDie(GetRadioSpinel().Set(SPINEL_PROP_BRCM_RX_ON_IDLE_USE_QOS_PERCENTAGE_POLICY, SPINEL_DATATYPE_BOOL_S, use_qos_percentage_policy));
++}
++
+ int8_t otPlatRadioBrcmReadLastRxRssi()
+ {
+     return GetRadioSpinel().ReadLastRxRssi();
+diff --git a/src/posix/platform/system.cpp b/src/posix/platform/system.cpp
+index 60dc1b5..fa785f4 100644
+--- a/src/posix/platform/system.cpp
++++ b/src/posix/platform/system.cpp
+@@ -72,6 +72,11 @@
+ #include "posix/platform/spinel_driver_getter.hpp"
+ #include "posix/platform/udp.hpp"
+ 
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++#include "lib/spinel/radio_spinel.hpp"
++#include "lib/spinel/brcm_spinel_defs.h"
++#endif
++
+ #ifdef BRCM_OPENTHREAD_REDIRECT_DBFW_LOG
+ #include <sys/stat.h>
+ #include <time.h>
+@@ -82,6 +87,10 @@ bool        gDryRun   = false;
+ 
+ CoprocessorType sCoprocessorType = OT_COPROCESSOR_UNKNOWN;
+ 
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++extern ot::Spinel::RadioSpinel &GetRadioSpinel(void);
++#endif
++
+ static void processStateChange(otChangedFlags aFlags, void *aContext)
+ {
+     otInstance *instance = static_cast<otInstance *>(aContext);
+@@ -449,6 +458,11 @@ otInstance *otSysInit(otPlatformConfig *aPlatformConfig)
+         platformSetUp(aPlatformConfig);
+     }
+ 
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++    SuccessOrDie(GetRadioSpinel().Set(SPINEL_PROP_BRCM_RX_ON_IDLE_USE_QOS_PERCENTAGE_POLICY, SPINEL_DATATYPE_BOOL_S, true));
++    SuccessOrDie(GetRadioSpinel().Set(SPINEL_PROP_MULTIPAN_PRIORITY, SPINEL_DATATYPE_UINT8_S, 3));
++#endif
++
+     return gInstance;
+ }
+ 

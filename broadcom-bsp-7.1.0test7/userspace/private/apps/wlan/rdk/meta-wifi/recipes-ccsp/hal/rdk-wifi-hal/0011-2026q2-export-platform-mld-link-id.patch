@@ -1,0 +1,49 @@
+--- a/platform/broadcom/platform.c
++++ b/platform/broadcom/platform.c
+@@ -5223,6 +5223,46 @@
+     return res;
+ }
+ 
++/*
++ * Report this platform's MLO provisioning to OneWifi.
++ *
++ * The Broadcom port is provisioned through the nvram "wl_mlo_config" list: one entry per wl unit,
++ * holding the MLD link id for that radio or -1 when the radio is not part of an MLD. OneWifi has
++ * no defaults for mld_link_id, so without this it can never build an MLO group and every
++ * Device.WiFi.SSID.{i}.MLDUnit stays -1.
++ *
++ * mlo_config[]/mlo_radio_map are filled in by platform_mlo_init() during platform_pre_init(), i.e.
++ * from wifi_hal_init(), long before OneWifi's start_wifi_ctrl() runs. Read those rather than
++ * re-parsing nvram: platform_mlo_init() additionally drops any radio whose driver does not
++ * advertise the "mlo" capability, and that filter must not be bypassed.
++ *
++ * Returns RETURN_OK with *mld_link_id set to a valid link id, or -1 when this radio is not an
++ * MLD link.
++ */
++INT wifi_hal_get_platform_mld_link_id(unsigned int radio_index, int *mld_link_id)
++{
++    if (mld_link_id == NULL) {
++        return RETURN_ERR;
++    }
++
++    *mld_link_id = -1;
++
++#if defined(MLO_ENAB)
++    if (radio_index >= MAX_MLO_RADIOS) {
++        return RETURN_ERR;
++    }
++
++    if ((mlo_radio_map & (1 << radio_index)) != 0) {
++        *mld_link_id = mlo_config[radio_index];
++    }
++
++    wifi_hal_dbg_print("%s:%d link_id:%d for the radio_index:%u (mlo_radio_map:%d)\n", __func__,
++        __LINE__, *mld_link_id, radio_index, mlo_radio_map);
++#endif /* MLO_ENAB */
++
++    return RETURN_OK;
++}
++
+ #if 0
+ static unsigned char platform_iface_is_mlo_ap(const char *iface)
+ {

@@ -1,0 +1,140 @@
+--- a/platform/broadcom/platform.c
++++ b/platform/broadcom/platform.c
+@@ -474,6 +474,7 @@
+ static int mlo_radio_cnt = 0; /* Number of MLO radios */
+ static int mlo_radio_map = 0; /* Bitmap, set if a radio is MLO enabled */
+ static int mlo_init_map = -1; /* Bitmap, set if creatVAP is called to init this radio */
++static int mlo_fd_map = 0; /* Bitmap, set if a radio operates in Full-Dongle (FD) mode */
+ static int mld_vapidx[MLD_UNIT_COUNT][MAX_MLO_RADIOS];
+ static int _mld_enable[MLD_UNIT_COUNT] = { 0 };
+ static int _vap_enable[MAX_VAP] = { 0 };
+@@ -656,6 +657,76 @@
+     return rc;
+ }
+ 
++#define MLO_IPC_STATUS_PATH "/proc/mlo_ipc/status"
++#define MLO_MAX_LINKS        3 /* Only 3 radios may join an MLD, so a link id is 0..2 */
++
++/*
++ * Record which radios operate in Full-Dongle mode.
++ *
++ * Despite what "bilingual MLO" suggests, the wl driver does not require the MAP (MLD link id 0) to
++ * be a Full-Dongle radio. _is_mlo_config_validated() in the driver's shared/mlo_ipc.c refuses a
++ * NIC MAP only when fewer than two of the radios in the config run in NIC mode, so a NIC MAP with
++ * a NIC AAP is accepted. What the driver then does - silently - is drop every FD radio that is
++ * still in the config out of MLO (mlo_disable_ap_bm + mlo_down for them), leaving the MLD a link
++ * short. Both of those only count radios actually present in the config, which is why they can
++ * only be judged on a complete assignment - see mlo_config_is_valid(), the one place that does.
++ *
++ * On a 6766GW (wl0/wl1 NIC 2G/5G, wl2 FD 6G) that means making wl1 the MAP while wl2 is still in
++ * the MLD yields a 2-link 2G+5G MLD with 6G gone and nothing in the data model explaining why -
++ * whereas a deliberate 2-link 2G+5G MLD that leaves wl2 out ("0 1 -1 -1") is honoured exactly as
++ * asked.
++ *
++ * Op mode per radio is published by the driver in /proc/mlo_ipc/status ("Op Mode" row, one
++ * NIC|FD|INV token per ap_unit) as soon as the radios register with MLO IPC, i.e. well before
++ * wifi_hal_init() runs. If that row cannot be read (no MLO, non-MLO driver build, renamed entry)
++ * mlo_fd_map stays 0 and no radio is taken to be FD, so this can only ever reject a config the
++ * driver would have silently degraded - never a working one.
++ *
++ * Called at the end of platform_mlo_init() and again from mlo_config_adopt().
++ */
++static void mlo_fd_map_init(void)
++{
++    char line[512];
++    int fd_map = 0;
++    FILE *fp;
++    int i;
++
++    mlo_fd_map = 0;
++
++    if ((fp = fopen(MLO_IPC_STATUS_PATH, "r")) == NULL) {
++        wifi_hal_info_print("### %s: %s unavailable, no radio treated as Full-Dongle ###\n",
++            __func__, MLO_IPC_STATUS_PATH);
++        return;
++    }
++
++    while (fgets(line, sizeof(line), fp) != NULL) {
++        const char *p;
++
++        if (strstr(line, "Op Mode") == NULL) {
++            continue;
++        }
++        if ((p = strchr(line, ':')) == NULL) {
++            break;
++        }
++        for (i = 0, p = p + 1; i < MAX_MLO_RADIOS; i++) {
++            char mode[8];
++            int len = 0;
++
++            if (sscanf(p, " %7s%n", mode, &len) != 1) {
++                break;
++            }
++            p += len;
++            if (strcmp(mode, "FD") == 0) {
++                fd_map |= 1 << i;
++            }
++        }
++        break;
++    }
++    fclose(fp);
++
++    mlo_fd_map = fd_map;
++}
++
+ int platform_mlo_init(void)
+ {
+     int i;
+@@ -693,8 +764,10 @@
+     mlo_init_map = 0;
+     memset(mld_vapidx, -1, sizeof(mld_vapidx));
+     memset(_vap_mld_unit, -1, sizeof(_vap_mld_unit));
+-    wifi_hal_info_print("### %s: wl_mlo_config=[%s] MAP=%d radio_cnt %d radio_map %d init_map %d ###\n",
+-         __func__, value, mlo_MAP, mlo_radio_cnt, mlo_radio_map, mlo_init_map);
++    mlo_fd_map_init();
++    wifi_hal_info_print("### %s: wl_mlo_config=[%s] MAP=%d radio_cnt %d radio_map %d init_map %d "
++         "fd_map 0x%x ###\n",
++         __func__, value, mlo_MAP, mlo_radio_cnt, mlo_radio_map, mlo_init_map, mlo_fd_map);
+ 
+     return mlo_radio_cnt;
+ }
+@@ -5460,6 +5533,7 @@
+     u8 mld_ap;
+     u8 old_mld_link_id;
+     int nvram_changed = 0;
++    int new_mld_link_id;
+ 
+     conf = &interface->u.ap.conf;
+     hapd = &interface->u.ap.hapd;
+@@ -5480,11 +5554,27 @@
+     radio = get_radio_by_rdk_index(vap->radio_index);
+     radio_enabled = (radio != NULL) ? radio->oper_param.enable : false;
+     mld_conf = &vap->u.bss_info.mld_info.common_info;
+-    nvram_update_wl_mlo_apply(conf->iface, 1, &nvram_changed);
++    new_mld_link_id = (!conf->disable_11be && mld_conf->mld_link_id < MAX_NUM_MLD_LINKS) ?
++        (int)mld_conf->mld_link_id : -1;
++
++#if defined(MLO_ENAB)
++    /* Clamp a link id the driver has no room for. Its range is -1..MLO_MAX_LINKS-1 and
++     * platform_mlo_init() does no range check on the next boot, so letting a bad value into nvram
++     * would make the driver drop MLO for this radio with nothing to explain it. That is the only
++     * thing decidable from one VAP: which radio holds the MAP, whether an FD radio would be
++     * dropped and whether a link id is already taken are all properties of the whole assignment,
++     * checked by mlo_config_is_valid() before the config is pushed and by the TR-181 setter
++     * (wifi_hal_validate_platform_mld_config()) before it ever reaches the data model. */
++    if (new_mld_link_id >= MLO_MAX_LINKS) {
++        wifi_hal_error_print("%s:%d: iface:%s radio_index:%u mld_link_id %d is out of the driver's "
++            "range (0..%d), leaving this radio out of the MLD\n", __func__, __LINE__, conf->iface,
++            vap->radio_index, new_mld_link_id, MLO_MAX_LINKS - 1);
++        new_mld_link_id = -1;
++    }
++#endif /* MLO_ENAB */
+ 
+-    nvram_update_wl_mlo_config(vap->radio_index,
+-        (!conf->disable_11be && mld_conf->mld_link_id < MAX_NUM_MLD_LINKS) ?
+-            mld_conf->mld_link_id : -1, &nvram_changed);
++    nvram_update_wl_mlo_apply(conf->iface, 1, &nvram_changed);
++    nvram_update_wl_mlo_config(vap->radio_index, new_mld_link_id, &nvram_changed);
+ 
+     old_mld_link_id = hapd->mld_link_id;
+     hapd->mld_link_id = platform_get_link_id_for_radio_index(vap->radio_index, vap->vap_index);

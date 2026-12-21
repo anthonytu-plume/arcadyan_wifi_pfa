@@ -1,0 +1,515 @@
+<?xml version="1.0"?>
+<xmlMandatorySingleRootNode copyright="Broadcom Limited, 2020" >
+
+
+
+<object name="InternetGatewayDevice." shortObjectName="FakeParentObject" specSource="Broadcom" profile="Unspecified" requirements="P" supportLevel="Present" />
+  <description source="BROADCOM">This is a fake object node for the DataModelDesigner to draw the object hierarchy properly.  It will not be inserted into the data model.   The Short Object Name must be FakeParentObject. </description>
+
+
+
+<object name="InternetGatewayDevice.Device." shortObjectName="FakeParentObject" specSource="Broadcom" profile="Unspecified" requirements="P" supportLevel="Present" />
+  <description source="BROADCOM">This is a fake object node for the DataModelDesigner to draw the object hierarchy properly.  It will not be inserted into the data model.   The Short Object Name must be FakeParentObject. </description>
+
+
+
+<object name="InternetGatewayDevice.Device.MQTT." shortObjectName="Dev2MqttObject" specSource="TR181" profile="Device2_MQTTClientBase:1" requirements="P" supportLevel="Present" oid="1935" lockZone="3"/>
+  <description source="TRx">MQTT Base object describing all MQTT related parameters and objects. </description>
+
+  <parameter name="ClientNumberOfEntries" type="unsignedInt" specSource="TR181" profile="Device2_MQTTClientBase:1" requirements="R" supportLevel="ReadOnly" alwaysWriteToConfigFile="true" />
+    <description source="TRx">The number of entries in the Client table. </description>
+    <description source="BROADCOM">REPORT_PROFILE: MQTTClientBase:1, MQTTClientCon:1 </description>
+
+  <parameter name="BrokerNumberOfEntries" type="unsignedInt" specSource="TR181" profile="Device2_MQTTBrokerBase:1" requirements="R" supportLevel="NotSupported" />
+    <description source="TRx">The number of entries in the Broker table. </description>
+
+
+
+<object name="InternetGatewayDevice.Device.MQTT.Capabilities." shortObjectName="Dev2MqttCapabilitiesObject" specSource="TR181" profile="Device2_MQTTClientBase:1" requirements="P" supportLevel="Present" />
+  <description source="TRx">Indicates the MQTT capabilities of the device. </description>
+
+  <parameter name="ProtocolVersionsSupported" type="string" specSource="TR181" profile="Device2_MQTTClientBase:1" requirements="R" supportLevel="ReadOnly" defaultValue="3.1,3.1.1,5.0" />
+    <description source="TRx">Comma-separated list of strings. Indicates the supported protocol versions. Each list item is an enumeration of: 3.1 (Protocol according to [MQTT31]), 3.1.1 (Protocol according to [MQTT31]), or 5.0 (Protocol according to [MQTT50]). </description>
+    <description source="BROADCOM">REPORT_PROFILE: MQTTClientBase:1, MQTTClientCon:1 </description>
+
+  <parameter name="TransportProtocolSupported" type="string" specSource="TR181" profile="Device2_MQTTClientCon:1" requirements="R" supportLevel="ReadOnly" defaultValue="TCP/IP,TLS,WebSocket" />
+    <description source="TRx">Comma-separated list of strings. Indicates the supported transport protocols. Each list item is an enumeration of: TCP/IP, TLS, or WebSocket. </description>
+
+  <parameter name="MaxNumberOfClientSubscriptions" type="unsignedInt" specSource="TR181" profile="Unspecified" requirements="R" supportLevel="ReadOnly" />
+    <description source="TRx">Indicates the maximum number of subscriptions per MQTT client, which can be stored in the Client.{i}.Subscription table. A value of 0 means no limit. </description>
+
+  <parameter name="MaxNumberOfBrokerBridges" type="unsignedInt" specSource="TR181" profile="Device2_MQTTBrokerBridgeBase:1" requirements="R" supportLevel="NotSupported" />
+    <description source="TRx">Indicates the maximum number of bridges, which can be configured in the Broker.{i}.Bridge table. A value of 0 means no limit. </description>
+
+  <parameter name="MaxNumberOfBrokerBridgeSubscriptions" type="unsignedInt" specSource="TR181" profile="Device2_MQTTBrokerBridgeBase:1" requirements="R" supportLevel="NotSupported" />
+    <description source="TRx">Indicates the maximum number of subscriptions, which can be stored per bridge instance in the Broker.{i}.Bridge.{i}.Subscription table. A value of 0 means no limit. </description>
+
+
+
+<object name="InternetGatewayDevice.Device.MQTT.Client.{i}." shortObjectName="Dev2MqttClientObject" specSource="TR181" profile="Device2_MQTTClientBase:1" requirements="PC" supportLevel="DynamicInstances" />
+  <description source="TRx">MQTT client table. Contains a list of configured MQTT clients. </description>
+
+  <parameter name="Alias" type="string" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" maxLength="64" uniqueKey="true" defaultValue="cpe-mqtt-client" autoGenerateAlias="true" />
+    <description source="TRx">A non-volatile unique key used to reference this instance. Alias provides a mechanism for a Controller to label this instance for future reference. The following mandatory constraints MUST be enforced: The value MUST NOT be empty. The value MUST start with a letter. If the value is not assigned by the Controller at creation time, the Agent MUST assign a value with an "cpe-" prefix. The value MUST NOT change once it's been assigned.</description>
+
+  <parameter name="Name" type="string" specSource="TR181" profile="Device2_MQTTClientExtended:1" requirements="W" supportLevel="ReadWrite" maxLength="64" uniqueKey="true:2" autoGenerateAlias="true" defaultValue="cpe-"/>
+    <description source="TRx">The textual name of the MQTT client. </description>
+    <description source="BROADCOM">REPORT_PROFILE: MQTTClientExtended:1, MQTTClientCon:1 </description>
+
+  <parameter name="Enable" type="boolean" specSource="TR181" profile="Device2_MQTTClientBase:1" requirements="W" supportLevel="ReadWrite" />
+    <description source="TRx">Allows to enable or disable the MQTT client. If a MQTT client gets enabled then the MQTT client has first to establish a MQTT broker session and then subscribe for all enabled topics in the Subscription. table. If the ProtocolVersion is set to 3.1 or 3.1.1 and CleanSession is set to false a subscription MUST only be sent for topics which haven't been subscribed before (see [Section 3.1.2.4/MQTT31]). If the ProtocolVersion is set to 5.0 and CleanStart is set to false a subscription MUST only be sent for topics which haven't been subscribed before (see [Section 3.1.2.4/MQTT50]). If a connected MQTT client gets disabled (Status is either Connecting or Connected) then the MQTT client has to send a MQTT DISCONNECT packet to disconnect from the MQTT broker ([Section 3.14/MQTT31],[Section 3.14/MQTT31]) or [Section 3.14/MQTT50]), before setting the Status to Disabled. </description>
+    <description source="BROADCOM">REPORT_PROFILE: MQTTClientBase:1, MQTTClientCon:1 </description>
+
+  <parameter name="Status" type="string" specSource="TR181" profile="Device2_MQTTClientBase:1" requirements="R" supportLevel="ReadOnly" validValuesArray="mqttClientStatusValues" />
+    <description source="TRx">Indicates the status of this MQTT client. Enumeration of: Disabled, Connecting, Connected, Error_Misconfigured, Error_BrokerUnreachable, or Error (OPTIONAL). The Error_Misconfigured value indicates that a necessary configuration value is undefined or invalid (e.g. The MQTT client can not use the defined port, because it is blocked). The Error_BrokerUnreachable value indicates that the connection to the MQTT broker could not be established. The Error value MAY be used by the CPE to indicate a locally defined error condition. </description>
+    <description source="BROADCOM">REPORT_PROFILE: MQTTClientBase:1, MQTTClientCon:1 </description>
+
+  <parameter name="ProtocolVersion" type="string" specSource="TR181" profile="Device2_MQTTClientBase:1" requirements="W" supportLevel="ReadWrite" />
+    <description source="TRx">The value MUST be a member of the list reported by the Capabilities.ProtocolVersionsSupported parameter. Specifies the MQTT protocol version used in the communication with the MQTT broker. </description>
+    <description source="BROADCOM">REPORT_PROFILE: MQTTClientBase:1, MQTTClientCon:1 </description>
+
+  <parameter name="EnableEncryption" type="boolean" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="true" />
+    <description source="TRx">When true, encryption MUST be used for this MQTT Client Connection. </description>
+
+  <parameter name="BrokerAddress" type="string" specSource="TR181" profile="Device2_MQTTClientBase:1" requirements="W" supportLevel="ReadWrite" maxLength="256" />
+    <description source="TRx">Host name or IP address of the MQTT Broker. </description>
+    <description source="BROADCOM">REPORT_PROFILE: MQTTClientBase:1, MQTTClientCon:1 </description>
+
+  <parameter name="BrokerPort" type="unsignedInt" specSource="TR181" profile="Device2_MQTTClientBase:1" requirements="W" supportLevel="ReadWrite" defaultValue="1883" maxValue="65535" minValue="1" />
+    <description source="TRx">Port number of the MQTT broker. </description>
+    <description source="BROADCOM">REPORT_PROFILE: MQTTClientBase:1, MQTTClientCon:1 </description>
+
+  <parameter name="TransportProtocol" type="string" specSource="TR181" profile="Device2_MQTTClientExtended:1" requirements="W" supportLevel="ReadWrite" defaultValue="TCP/IP" />
+    <description source="TRx">The value MUST be a member of the list reported by the Capabilities.TransportProtocolSupported parameter. Indicates the transport protocol to be used for the MQTT broker connection. </description>
+    <description source="BROADCOM">REPORT_PROFILE: MQTTClientExtended:1, MQTTClientCon:1 </description>
+
+  <parameter name="CleanSession" type="boolean" specSource="TR181" profile="Device2_MQTTClientBase:1" requirements="W" supportLevel="ReadWrite" defaultValue="true" />
+    <description source="TRx">The value of the MQTT clean session flag in the MQTT CONNECT packet (see [Section 3.1/MQTT31] and [Section 3.1.2.4/MQTT31]). If this flag is set to true (default), the MQTT broker will delete all subscription information after a Disconnect. A change of this parameter is only communicated to the MQTT server with the next MQTT CONNECT packet. If the change needs to be applied immediately, the command ForceReconnect() has to be executed. This parameter only applies if ProtocolVersion is set to 3.1 or 3.1.1. </description>
+    <description source="BROADCOM">REPORT_PROFILE: MQTTClientBase:1, MQTTClientCon:1 </description>
+
+  <parameter name="CleanStart" type="boolean" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="true" />
+    <description source="TRx">The value of the MQTT Clean Start flag in the MQTT CONNECT packet (see [Section 3.1.2.4/MQTT50]. If this flag is set to true (default), the MQTT broker will delete all subscription information after a Disconnect. A change of this parameter is only communicated to the MQTT server with the next MQTT CONNECT packet. If the change needs to be applied immediately, the command ForceReconnect() has to be executed.. This parameter only applies if ProtocolVersion is set to 5.0. </description>
+
+  <parameter name="WillEnable" type="boolean" specSource="TR181" profile="Device2_MQTTClientExtended:1" requirements="W" supportLevel="NotSupported" />
+    <description source="TRx">Enables or disables the will handling (see [Section 3.1/MQTT31], [Section 3.1.2.5/MQTT31]) or [Section 3.1.2.5/MQTT50]). If the connection gets enabled and this parameter is set to true and either the parameter WillTopic or WillValue are an empty string, the CPE MUST set the Status to Error_Misconfigured. A change of this parameter is only communicated to the MQTT server with the next MQTT CONNECT packet. If the change needs to be applied immediately, the command ForceReconnect() has to be executed. </description>
+
+  <parameter name="WillQoS" type="unsignedInt" specSource="TR181" profile="Device2_MQTTClientExtended:1" requirements="W" supportLevel="NotSupported" maxValue="2" minValue="0" />
+    <description source="TRx">The MQTT QoS level assigned with the will message (see [Section 3.1/MQTT31], [Section 3.1.2.6/MQTT31]) or [Section 3.1.2.6/MQTT50]). This parameter is only used if WillEnable is set to true. A change of this parameter is only communicated to the MQTT server with the next MQTT CONNECT packet. If will handling is enabled (Parameter WillEnable is set to true) and the change needs to be applied immediately, the command ForceReconnect() has to be executed. </description>
+
+  <parameter name="WillRetain" type="boolean" specSource="TR181" profile="Device2_MQTTClientExtended:1" requirements="W" supportLevel="NotSupported" />
+    <description source="TRx">Indicate to the MQTT broker to retain the Will over a Disconnect (see [Section 3.1/MQTT31], [Section 3.1.2.7/MQTT31]) or [Section 3.1.2.7/MQTT50]). This parameter is only used if WillEnable is set to true. A change of this parameter is only communicated to the MQTT server with the next MQTT CONNECT packet. If will handling is enabled (Parameter WillEnable is set to true) and the change needs to be applied immediately, the command ForceReconnect() has to be executed. </description>
+
+  <parameter name="KeepAliveTime" type="unsignedInt" specSource="TR181" profile="Device2_MQTTClientBase:1" requirements="W" supportLevel="ReadWrite" defaultValue="60" maxValue="65535" />
+    <description source="TRx">Keep Alive Time in seconds defines the maximum wait time after which a packet has to be sent to the MQTT broker (see [Section 3.1/MQTT31], [Section 3.1.2.10/MQTT31]) or [Section 3.1.2.10/MQTT50]). If no regular packet can be sent a MQTT PINGREQ packet is sent. A value of zero (0) means no keep alive packets are sent and the MQTT client is not disconnected by the server. A change of this parameter is only communicated to the MQTT server with the next MQTT CONNECT packet. If the change needs to be applied immediately, the command ForceReconnect() has to be executed. </description>
+    <description source="BROADCOM">REPORT_PROFILE: MQTTClientBase:1, MQTTClientCon:1 </description>
+
+  <parameter name="SessionExpiryInterval" type="unsignedInt" specSource="TR181" profile="Device2_MQTTClientExtended:1" requirements="W" supportLevel="NotSupported" />
+    <description source="TRx">Session expiry interval in seconds defines the wait time before a session expires after the connection has been closed by the MQTT client [Section 3.1.2.11.2/MQTT50]). This parameter only applies if ProtocolVersion is set to 5.0. </description>
+
+  <parameter name="ReceiveMaximum" type="unsignedInt" specSource="TR181" profile="Device2_MQTTClientExtended:1" requirements="W" supportLevel="NotSupported" />
+    <description source="TRx">The MQTT client uses this value to limit the number of QoS 1 and QoS 2 publications that it is willing to process concurrently (see [Section 3.1.2.11.3/MQTT50]). A change of this parameter is only communicated to the MQTT server with the next MQTT CONNECT packet. If the change needs to be applied immediately, the command ForceReconnect() has to be executed. This parameter only applies if ProtocolVersion is set to 5.0. </description>
+
+  <parameter name="MaximumPacketSize" type="unsignedInt" specSource="TR181" profile="Device2_MQTTClientExtended:1" requirements="W" supportLevel="NotSupported" />
+    <description source="TRx">The maximum packet size in byte the MQTT client can and will accept from the MQTT broker. A value of 0 means no limit. If the value is set to another value, the MQTT client will inform the broker in the next CONNECT packet [Section 3.1.2.11.4/MQTT50]). A change of this parameter is only communicated to the MQTT server with the next MQTT CONNECT packet. If the change needs to be applied immediately, the command ForceReconnect() has to be executed. This parameter only applies if ProtocolVersion is set to 5.0. </description>
+
+  <parameter name="TopicAliasMaximum" type="unsignedInt" specSource="TR181" profile="Device2_MQTTClientExtended:1" requirements="W" supportLevel="NotSupported" maxValue="65535" minValue="0" />
+    <description source="TRx">This value indicates the highest value that the MQTT client will accept as a Topic Alias sent by the Server (see [Section 3.1.2.11.5/MQTT50]). The MQTT client uses this value to limit the number of Topic Aliases that it is willing to hold on this connection. A value of 0 indicates that Topic Alias is not supported. A change of this parameter is only communicated to the MQTT server with the next MQTT CONNECT packet. If the change needs to be applied immediately, the command ForceReconnect() has to be executed. This parameter only applies if ProtocolVersion is set to 5.0. </description>
+
+  <parameter name="RequestResponseInfo" type="boolean" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" />
+    <description source="TRx">The MQTT client uses this value in a MQTT CONNECT packet to request the Server to return Response Information in the MQTT CONNACK (see [Section 3.1.2.11.6/MQTT50]). A change of this parameter is only communicated to the MQTT server with the next MQTT CONNECT packet. If the change needs to be applied immediately, the command ForceReconnect() has to be executed. This parameter only applies if ProtocolVersion is set to 5.0. </description>
+
+  <parameter name="RequestProblemInfo" type="boolean" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" />
+    <description source="TRx">This value indicates whether the Reason String or User Properties are sent in the case of failures.(see [Section 3.1.2.11.7/MQTT50]). A change of this parameter is only communicated to the MQTT server with the next MQTT CONNECT packet. If the change needs to be applied immediately, the command ForceReconnect() has to be executed. This parameter only applies if ProtocolVersion is set to 5.0. </description>
+
+  <parameter name="AuthenticationMethod" type="string" specSource="TR181" profile="Device2_MQTTClientExtended:1" requirements="W" supportLevel="NotSupported" maxLength="256" />
+    <description source="TRx">This value defines the extended authentication method to be used (see [Section 3.1.2.11.9/MQTT50]). If the parameter is empty, no extended authentication is performed. A change of this parameter is only communicated to the MQTT server with the next MQTT CONNECT packet. If the change needs to be applied immediately, the command ForceReconnect() has to be executed. This parameter only applies if ProtocolVersion is set to 5.0. </description>
+
+  <parameter name="ALPN" type="string" specSource="TR181" profile="Device2_MQTTClientExtended:1" requirements="W" supportLevel="ReadWrite" maxLength="256" defaultValue="" />
+    <description source="TRx">Comma-separated list of strings (length 0 to 256). The supported protocol(s) to be advertised in a TLS handshake using the Application-Layer Protocol Negotiation (ALPN) extension as defined in [RFC7301]. If the parameter is empty, that is an indication that ALPN is not being used. A change of this parameter is only communicated to the MQTT server with the next MQTT CONNECT packet. If the change needs to be applied immediately, the command ForceReconnect() has to be executed.</description>
+
+  <parameter name="ClientID" type="string" specSource="TR181" profile="Device2_MQTTClientExtended:1" requirements="W" supportLevel="ReadWrite" maxLength="65535" />
+    <description source="TRx">The MQTT client identifier used in the MQTT CONNECT packet (see [Section 3.1/MQTT31], [Section 3.1.3.1/MQTT31]) or [Section 3.1.3.1/MQTT50]). If ProtocolVersion is set to 3.1 or 3.1.1, this parameter MUST NOT be an empty string. If ProtocolVersion is set to 5.0, an empty string is allowed. A change of this parameter is only communicated to the MQTT server with the next MQTT CONNECT packet. If the change needs to be applied immediately, the command ForceReconnect() has to be executed. </description>
+    <description source="BROADCOM">REPORT_PROFILE: MQTTClientExtended:1, MQTTClientCon:1 </description>
+
+  <parameter name="WillDelayInterval" type="unsignedInt" specSource="TR181" profile="Device2_MQTTClientExtended:1" requirements="W" supportLevel="NotSupported" />
+    <description source="TRx">The delay in seconds after the session is disconnected, before sending the Will message [Section 3.1.3.2.2/MQTT50]). A value of 0 indicates that there is no delay. A change of this parameter is only communicated to the MQTT server with the next MQTT CONNECT packet. If will handling is enabled (Parameter WillEnable is set to true) and the change needs to be applied immediately, the command ForceReconnect() has to be executed. This parameter only applies if ProtocolVersion is set to 5.0. </description>
+
+  <parameter name="WillMessageExpiryInterval" type="unsignedInt" specSource="TR181" profile="Device2_MQTTClientExtended:1" requirements="W" supportLevel="NotSupported" />
+    <description source="TRx">The lifetime in seconds of a Will Message (see [Section 3.1.3.2.4/MQTT50]). A value of 0 indicates that no message expiry interval value is specified for in the will message properties of a CONNECT packet. This parameter only applies if ProtocolVersion is set to 5.0. </description>
+
+  <parameter name="WillContentType" type="string" specSource="TR181" profile="Device2_MQTTClientExtended:1" requirements="W" supportLevel="NotSupported" maxLength="256" />
+    <description source="TRx">Describes the type of the WillValue [Section 3.1.3.2.5/MQTT50]). A change of this parameter is only communicated to the MQTT server with the next MQTT CONNECT packet. If will handling is enabled (Parameter WillEnable is set to true) and the change needs to be applied immediately, the command ForceReconnect() has to be executed. This parameter only applies if ProtocolVersion is set to 5.0. </description>
+
+  <parameter name="WillResponseTopic" type="string" specSource="TR181" profile="Device2_MQTTClientExtended:1" requirements="W" supportLevel="NotSupported" maxLength="65535" />
+    <description source="TRx">Topic Name for a will response message. The presence of a Response Topic identifies the Will Message as a Request [Section 3.1.3.2.6/MQTT50]). If the WillResponseTopic is an empty string the will response topic will not be sent in a MQTT CONNECT packet. A change of this parameter is only communicated to the MQTT server with the next MQTT CONNECT packet. If will handling is enabled (Parameter WillEnable is set to true) and the change needs to be applied immediately, the command ForceReconnect() has to be executed. This parameter only applies if ProtocolVersion is set to 5.0. </description>
+
+  <parameter name="WillTopic" type="string" specSource="TR181" profile="Device2_MQTTClientExtended:1" requirements="W" supportLevel="NotSupported" maxLength="65535" />
+    <description source="TRx">The Topic sent in the Will Message (see [Section 3.1/MQTT31], [Section 3.1.3.3/MQTT31]) or [Section 3.1.3.3/MQTT50]). This parameter is only used if WillEnable is set to true. A change of this parameter is only communicated to the MQTT server with the next MQTT CONNECT packet. If will handling is enabled (Parameter WillEnable is set to true) and the change needs to be applied immediately, the command ForceReconnect() has to be executed. </description>
+
+  <parameter name="WillValue" type="string" specSource="TR181" profile="Device2_MQTTClientExtended:1" requirements="W" supportLevel="NotSupported" maxLength="65535" />
+    <description source="TRx">The value sent in the Will Message (see [Section 3.1/MQTT31], [Section 3.1.2.5/MQTT31]) or [Section 3.1.3.4/MQTT50]). This parameter is only used if WillEnable is set to true. A change of this parameter is only communicated to the MQTT server with the next MQTT CONNECT packet. If will handling is enabled (Parameter WillEnable is set to true) and the change needs to be applied immediately, the command ForceReconnect() has to be executed. </description>
+
+  <parameter name="Username" type="string" specSource="TR181" profile="Device2_MQTTClientExtended:1" requirements="W" supportLevel="ReadWrite" maxLength="256" />
+    <description source="TRx">Username used to authenticate the MQTT client when making a connection to the MQTT broker. The value is sent in the MQTT CONNECT packet (see [Section 3.1/MQTT31], [Section 3.1.3.4/MQTT31] or [Section 3.1.3.5/MQTT50]). For MQTT 3.1 [Section 3.1/MQTT31] recommends that the user name has 12 characters or fewer, but this is not required. If this parameter is an empty string no authentication parameters are sent in the MQTT CONNECT packet. </description>
+    <description source="BROADCOM">REPORT_PROFILE: MQTTClientExtended:1, MQTTClientCon:1 </description>
+
+  <parameter name="Password" type="string" specSource="TR181" profile="Device2_MQTTClientExtended:1" requirements="W" supportLevel="ReadWrite" maxLength="256" isTr69Password="true" isConfigPassword="true" />
+    <description source="TRx">Password used to authenticate the MQTT client when making a connection to the MQTT broker. The value is sent in the MQTT CONNECT packet (see [Section 3.1/MQTT31], [Section 3.1.3.5/MQTT31] or [Section 3.1.3.6/MQTT50]). This password is only sent in the MQTT CONNECT packet if Username is not an empty string. When read, this parameter returns an empty string, regardless of the actual value. </description>
+    <description source="BROADCOM">REPORT_PROFILE: MQTTClientExtended:1, MQTTClientCon:1 </description>
+
+  <parameter name="PublishMessageExpiryInterval" type="unsignedInt" specSource="TR181" profile="Device2_MQTTClientExtended:1" requirements="W" supportLevel="NotSupported" />
+    <description source="TRx">The lifetime in seconds of a PUBLISH Message (see [Section 3.3.2.3.3/MQTT50]). A value of 0 indicates that no message expiry interval value is included in the PUBLISH packet. This parameter only applies if ProtocolVersion is set to 5.0. </description>
+
+  <parameter name="MessageRetryTime" type="unsignedInt" specSource="TR181" profile="Device2_MQTTClientExtended:1" requirements="W" supportLevel="ReadWrite" defaultValue="5" minValue="1" />
+    <description source="TRx">Message retry time in seconds defines the wait time before a MQTT message that expects a response (QoS value of message is > 0, or PUBLISH, PUBREL, SUBSCRIBE, UNSUBSCRIBE message) is resent, because the response is not received (see [Section 4.2/MQTT31]). This parameter only applies if ProtocolVersion is set to 3.1. </description>
+    <description source="BROADCOM">REPORT_PROFILE: MQTTClientExtended:1, MQTTClientCon:1 </description>
+
+  <parameter name="ConnectRetryTime" type="unsignedInt" specSource="TR181" profile="Device2_MQTTClientExtended:1" requirements="W" supportLevel="ReadWrite" defaultValue="5" minValue="1" />
+    <description source="TRx">Connect retry time in seconds defines the wait time before a failed MQTT broker connection is retried. A failure can either be on the connection level (the TCP/IP or TLS can not be established) or on the Protocol level, the MQTT client does not receive a MQTT CONNACK packet on a MQTT CONNECT packet sent. If the parameter ConnectRetryIntervalMultiplier is defined, the MQTT client MUST use a random value between ConnectRetryTime*(ConnectRetryIntervalMultiplier/1000)^(n-1) and ConnectRetryTime*(ConnectRetryIntervalMultiplier/1000)^n for the connect retry time, with n equals the current retry number. The max number of n is 10, starting with the 11th retry always the value n = 10 is used. If the parameters ConnectRetryIntervalMultiplier and ConnectRetryMaxInterval are defined, the MQTT client MUST use the value of ConnectRetryMaxInterval if the calculated random value exceeds the value of ConnectRetryMaxInterval. </description>
+    <description source="BROADCOM">REPORT_PROFILE: MQTTClientExtended:1, MQTTClientCon:1 </description>
+
+  <parameter name="ConnectRetryIntervalMultiplier" type="unsignedInt" specSource="TR181" profile="Device2_MQTTClientCon:1" requirements="W" supportLevel="ReadWrite" defaultValue="2000" maxValue="65535" minValue="1000" />
+    <description source="TRx">Configures the retry interval multiplier. This value is expressed in units of 0.001. Hence the values of the multiplier range between 1.000 and 65.535. </description>
+
+  <parameter name="ConnectRetryMaxInterval" type="unsignedInt" specSource="TR181" profile="Device2_MQTTClientCon:1" requirements="W" supportLevel="ReadWrite" defaultValue="30720" minValue="1" />
+    <description source="TRx">The maximum reconnection wait interval, in seconds. </description>
+
+  <parameter name="ResponseInformation" type="string" specSource="TR181" profile="Device2_MQTTClientCon:1" requirements="R" supportLevel="ReadOnly" maxLength="65535" />
+    <description source="TRx">The value of the CONNACK Response Information property supplied by a MQTT 5.0 server. This value is used by a MQTT 5.0 client as the basis for the PUBLISH Response Topic property for all PUBLISH packets that expect a response. If the value of ResponseInformation is not a subset (wildcarded or precise match) of any of the Subscription.{i}.Topic values the MQTT client MUST subscribe to this Topic. </description>
+
+  <parameter name="SubscriptionNumberOfEntries" type="unsignedInt" specSource="TR181" profile="Device2_MQTTClientSubscribe:1" requirements="R" supportLevel="ReadOnly" alwaysWriteToConfigFile="true" />
+    <description source="TRx">The number of entries in the Subscription table. </description>
+
+  <parameter name="UserPropertyNumberOfEntries" type="unsignedInt" specSource="TR181" profile="Device2_MQTTClientUserProperty:1" requirements="R" supportLevel="NotSupported" />
+    <description source="TRx">The number of entries in the UserProperty table. </description>
+
+
+
+
+<object name="InternetGatewayDevice.Device.MQTT.Client.{i}.Subscription.{i}." shortObjectName="Dev2MqttClientSubscriptionObject" specSource="TR181" profile="Device2_MQTTClientSubscribe:1" requirements="PC" supportLevel="DynamicInstances" />
+  <description source="TRx">List of MQTT subscriptions handled by the MQTT client. The MQTT client MUST subscribe with the MQTT broker for all subscription instances, whose parameter Enable is set to true, when it establishes a new connection to the MQTT broker. Disabled subscription instances with Enable set to false will be ignored during connection establishment. At most one entry in this table can exist with a given value for Alias, or with a given value for Topic. On creation of a new table entry, the Agent MUST choose initial values for Alias and Topic such that the new entry does not conflict with any existing entries. The non-functional key parameter Alias is immutable and therefore MUST NOT change once it's been assigned. </description>
+
+  <parameter name="Alias" type="string" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" maxLength="64" uniqueKey="true" />
+    <description source="TRx">A non-volatile unique key used to reference this instance. Alias provides a mechanism for a Controller to label this instance for future reference. The following mandatory constraints MUST be enforced: The value MUST NOT be empty. The value MUST start with a letter. If the value is not assigned by the Controller at creation time, the Agent MUST assign a value with an "cpe-" prefix. The value MUST NOT change once it's been assigned.</description>
+
+  <parameter name="Enable" type="boolean" specSource="TR181" profile="Device2_MQTTClientSubscribe:1" requirements="W" supportLevel="ReadWrite" />
+    <description source="TRx">When a MQTT client connects to a MQTT server, it MUST send a SUBSCRIBE message including all instances with Enable set to true. If the MQTT client is already connected with the MQTT server (Status is Connected), a MQTT SUBSCRIBE or UNSUBSCRIBE message MUST be sent directly when Enable is changed to true or false, respectively. The actual status of the subscription is indicated with Status. </description>
+
+  <parameter name="Status" type="string" specSource="TR181" profile="Unspecified" requirements="R" supportLevel="ReadOnly" validValuesArray="mqttClientSubscriptionStatusValues" />
+    <description source="TRx">Indicates the status of this subscription. Enumeration of: Unsubscribed, Subscribed, Subscribing (OPTIONAL), Unsubscribing (OPTIONAL), or Error. The Subscribed value indicates that the topic was successfully subscribed with the MQTT broker, the MQTT client received the SUBACK message for this topic from the server. The Subscribing value MAY be used by the CPE to indicate that the a SUBSCRIBE message for this topic was sent, and the CPE is waiting for a SUBACK message. The Unsubscribed value indicates that the topic is not registered with the MQTT broker. The Unsubscribing value MAY be used by the CPE to indicate that the an UNSUBSCRIBE message for this topic was sent, and the CPE is waiting for an UNSUBACK message. If the Enable is set to false the status MUST be either Unsubscribed or if the unsubscription failed Error. </description>
+
+  <parameter name="Topic" type="string" specSource="TR181" profile="Device2_MQTTClientSubscribe:1" requirements="W" supportLevel="ReadWrite" maxLength="65535" uniqueKey="true:2" uniqueKeyFunctional="true" />
+    <description source="TRx">Name of the subscribed topic. Topic names may contain wildcards according to the rules specified in [Section Appendix A/MQTT31], [Section 4.7/MQTT31] or [Section 4.7/MQTT50]. </description>
+
+  <parameter name="QoS" type="unsignedInt" specSource="TR181" profile="Device2_MQTTClientSubscribe:1" requirements="W" supportLevel="ReadWrite" maxValue="2" minValue="0" />
+    <description source="TRx">The MQTT QoS level assigned with the subscription (see [Section 4.1/MQTT31], [Section 4.3/MQTT31]) or [Section 4.3/MQTT50]. </description>
+
+
+
+<object name="InternetGatewayDevice.Device.MQTT.Client.{i}.UserProperty.{i}." shortObjectName="Dev2MqttClientUserPropertyObject" specSource="TR181" profile="Device2_MQTTClientUserProperty:1" requirements="PC" supportLevel="NotSupported" />
+  <description source="TRx">List of user properties used by the MQTT client. This table only applies if ProtocolVersion is set to 5.0. At most one entry in this table can exist with a given value for Alias, or with a given value for Name. On creation of a new table entry, the Agent MUST choose initial values for Alias and Name such that the new entry does not conflict with any existing entries. The non-functional key parameter Alias is immutable and therefore MUST NOT change once it's been assigned. </description>
+
+  <parameter name="Alias" type="string" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" maxLength="64" uniqueKey="true" defaultValue="cpe-mqtt-client-userproperty" autoGenerateAlias="true" />
+    <description source="TRx">A non-volatile unique key used to reference this instance. Alias provides a mechanism for a Controller to label this instance for future reference. The following mandatory constraints MUST be enforced: The value MUST NOT be empty. The value MUST start with a letter. If the value is not assigned by the Controller at creation time, the Agent MUST assign a value with an "cpe-" prefix. The value MUST NOT change once it's been assigned.</description>
+
+  <parameter name="Enable" type="boolean" specSource="TR181" profile="Device2_MQTTClientUserProperty:1" requirements="W" supportLevel="ReadWrite" />
+    <description source="TRx">Setting Enable to true means the user property is used in the indicated control packet(s). The user property will be applied to all control packets of the same control packet type (e.g PUBLISH). </description>
+
+  <parameter name="Name" type="string" specSource="TR181" profile="Device2_MQTTClientUserProperty:1" requirements="W" supportLevel="ReadWrite" maxLength="65535" />
+    <description source="TRx">Name of the user property. </description>
+
+  <parameter name="Value" type="string" specSource="TR181" profile="Device2_MQTTClientUserProperty:1" requirements="W" supportLevel="ReadWrite" maxLength="65535" />
+    <description source="TRx">Value of the user property. </description>
+
+  <parameter name="PacketType" type="string" specSource="TR181" profile="Device2_MQTTClientUserProperty:1" requirements="W" supportLevel="ReadWrite" />
+    <description source="TRx">Comma-separated list of strings. Each entry defines the control packet type(s) in which the user property is included. Each list item is an enumeration of: AUTH (User property will be added in the AUTH control packet (see [Section 3.15.2.2.5/MQTT50])), CONNECT (User property will be added in the CONNECT packet (see [Section 3.1.3.2.8/MQTT50])), DISCONNECT (User property will be added in the DISCONNECT packet (see [Section 3.14.2.2.4/MQTT50])), PUBLISH (User property will be added in the PUBLISH packet (see [Section 3.3.2.3.7/MQTT50])), PUBACK (User property will be added in the PUBACK packet (see [Section 3.4.2.2.3/MQTT50])), PUBREC (User property will be added in the PUBREC packet (see [Section 3.5.2.2.3/MQTT50])), PUBREL (User property will be added in the PUBREL packet (see [Section 3.6.2.2.3/MQTT50])), PUBCOMP (User property will be added in the PUBCOMP packet (see [Section 3.7.2.2.3/MQTT50])), SUBSCRIBE (User property will be added in the SUBSCRIBE packet (see [Section 3.8.2.1.3/MQTT50])), UNSUBSCRIBE (User property will be added in the UNSUBSCRIBE packet (see [Section 3.10.2.1.2/MQTT50])), or WILL (User property will be added in the WILL properties (see [Section 3.1.3.2/MQTT50])). </description>
+
+
+
+<object name="InternetGatewayDevice.Device.MQTT.Client.{i}.Stats." shortObjectName="Dev2MqttClientStatsObject" specSource="TR181" profile="Device2_MQTTClientBase:1" requirements="P" supportLevel="NotSupported" />
+  <description source="TRx">Contains the MQTT client statistics and usage information. The CPE MUST reset the Stats parameters after the MQTT client gets (re-)enabled or if the MQTT client connects with a new MQTT broker (e.g. BrokerAddress has changed). The CPE MAY retain the values across a reboot if it reconnects with the same MQTT broker. </description>
+
+  <parameter name="BrokerConnectionEstablished" type="dateTime" specSource="TR181" profile="Device2_MQTTClientBase:1" requirements="R" supportLevel="ReadOnly" mayDenyActiveNotification="true" denyActiveNotification="true" />
+    <description source="TRx">Time when the MQTT broker connection was established. </description>
+
+  <parameter name="LastPublishMessageSent" type="dateTime" specSource="TR181" profile="Device2_MQTTClientExtended:1" requirements="R" supportLevel="ReadOnly" mayDenyActiveNotification="true" denyActiveNotification="true" />
+    <description source="TRx">Time when the last publish message was sent to the MQTT broker. </description>
+
+  <parameter name="LastPublishMessageReceived" type="dateTime" specSource="TR181" profile="Device2_MQTTClientExtended:1" requirements="R" supportLevel="ReadOnly" mayDenyActiveNotification="true" denyActiveNotification="true" />
+    <description source="TRx">Time when the last publish message was received from the MQTT broker. </description>
+
+  <parameter name="PublishSent" type="unsignedLong" specSource="TR181" profile="Device2_MQTTClientExtended:1" requirements="R" supportLevel="ReadOnly" mayDenyActiveNotification="true" denyActiveNotification="true" />
+    <description source="TRx">Number of publish messages sent to the MQTT broker. </description>
+
+  <parameter name="PublishReceived" type="unsignedLong" specSource="TR181" profile="Device2_MQTTClientExtended:1" requirements="R" supportLevel="ReadOnly" mayDenyActiveNotification="true" denyActiveNotification="true" />
+    <description source="TRx">Number of publish messages received from to the MQTT broker. </description>
+
+  <parameter name="SubscribeSent" type="unsignedLong" specSource="TR181" profile="Device2_MQTTClientExtended:1" requirements="R" supportLevel="ReadOnly" mayDenyActiveNotification="true" denyActiveNotification="true" />
+    <description source="TRx">Number of subscribe messages sent to the MQTT broker. </description>
+
+  <parameter name="UnSubscribeSent" type="unsignedLong" specSource="TR181" profile="Device2_MQTTClientExtended:1" requirements="R" supportLevel="ReadOnly" mayDenyActiveNotification="true" denyActiveNotification="true" />
+    <description source="TRx">Number of unsubscribe messages sent to the MQTT broker. </description>
+
+  <parameter name="MQTTMessagesSent" type="unsignedLong" specSource="TR181" profile="Device2_MQTTClientBase:1" requirements="R" supportLevel="ReadOnly" mayDenyActiveNotification="true" denyActiveNotification="true" />
+    <description source="TRx">Total number of MQTT messages sent to the MQTT broker. </description>
+
+  <parameter name="MQTTMessagesReceived" type="unsignedLong" specSource="TR181" profile="Device2_MQTTClientBase:1" requirements="R" supportLevel="ReadOnly" mayDenyActiveNotification="true" denyActiveNotification="true" />
+    <description source="TRx">Total number of MQTT messages received from the MQTT broker. </description>
+
+  <parameter name="ConnectionErrors" type="unsignedInt" specSource="TR181" profile="Device2_MQTTClientBase:1" requirements="R" supportLevel="ReadOnly" mayDenyActiveNotification="true" denyActiveNotification="true" />
+    <description source="TRx">Number of connection errors. </description>
+
+  <parameter name="PublishErrors" type="unsignedInt" specSource="TR181" profile="Device2_MQTTClientExtended:1" requirements="R" supportLevel="ReadOnly" />
+    <description source="TRx">Number of errors which prevented sending publish messages. </description>
+
+
+
+<object name="InternetGatewayDevice.Device.MQTT.Broker.{i}." shortObjectName="Dev2MqttBrokerObject" specSource="TR181" profile="Device2_MQTTBrokerBase:1" requirements="PC" supportLevel="NotSupported" />
+  <description source="TRx">MQTT broker table. Contains a list of configured MQTT brokers. </description>
+
+  <parameter name="Alias" type="string" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" maxLength="64" uniqueKey="true" defaultValue="cpe-mqtt-broker" autoGenerateAlias="true" />
+    <description source="TRx">A non-volatile unique key used to reference this instance. Alias provides a mechanism for a Controller to label this instance for future reference. The following mandatory constraints MUST be enforced: The value MUST NOT be empty. The value MUST start with a letter. If the value is not assigned by the Controller at creation time, the Agent MUST assign a value with an "cpe-" prefix. The value MUST NOT change once it's been assigned.</description>
+
+  <parameter name="Name" type="string" specSource="TR181" profile="Device2_MQTTBrokerBase:1" requirements="W" supportLevel="ReadWrite" maxLength="64" uniqueKey="true" defaultValue="cpe-mqtt-broker-name" autoGenerateAlias="true" />
+    <description source="TRx">The textual name of the MQTT broker. </description>
+
+  <parameter name="Enable" type="boolean" specSource="TR181" profile="Device2_MQTTBrokerBase:1" requirements="W" supportLevel="ReadWrite" />
+    <description source="TRx">Allows to enable or disable the MQTT broker. </description>
+
+  <parameter name="Status" type="string" specSource="TR181" profile="Device2_MQTTBrokerBase:1" requirements="R" supportLevel="ReadOnly" validValuesArray="mqttBrokerStatusValues" />
+    <description source="TRx">Indicates the status of the MQTT broker. Enumeration of: Disabled, Enabled, Error_Misconfigured, or Error (OPTIONAL). The "Error_Misconfigured" value indicates that a necessary configuration value is undefined or invalid. The "Error" value MAY be used by the CPE to indicate a locally defined error condition. </description>
+
+  <parameter name="Port" type="unsignedInt" specSource="TR181" profile="Device2_MQTTBrokerBase:1" requirements="W" supportLevel="ReadWrite" defaultValue="1883" maxValue="65535" minValue="1" />
+    <description source="TRx">Port used by the MQTT Broker. </description>
+
+  <parameter name="Interface" type="string" specSource="TR181" profile="Device2_MQTTBrokerBase:1" requirements="W" supportLevel="ReadWrite" maxLength="256" />
+    <description source="TRx">The value MUST be the Path Name of a row in the IP.Interface table. If the referenced object is deleted, the parameter value MUST be set to an empty string. If an empty string is specified, the CPE MUST bind the MQTT broker to all available interfaces. </description>
+
+  <parameter name="Username" type="string" specSource="TR181" profile="Device2_MQTTBrokerExtended:1" requirements="W" supportLevel="ReadWrite" maxLength="256" />
+    <description source="TRx">User name used to authenticate the MQTT clients, which connect to the MQTT broker. If this parameter is an empty string no authentication is used. </description>
+
+  <parameter name="Password" type="string" specSource="TR181" profile="Device2_MQTTBrokerExtended:1" requirements="W" supportLevel="ReadWrite" maxLength="256" />
+    <description source="TRx">Password used to authenticate the MQTT clients, which connect to the MQTT broker. This password is only used if Username is not an empty string. When read, this parameter returns an empty string, regardless of the actual value. </description>
+
+  <parameter name="BridgeNumberOfEntries" type="unsignedInt" specSource="TR181" profile="Device2_MQTTBrokerBridgeBase:1" requirements="R" supportLevel="ReadOnly" />
+    <description source="TRx">The number of entries in the Bridge table. </description>
+
+
+
+<object name="InternetGatewayDevice.Device.MQTT.Broker.{i}.Bridge.{i}." shortObjectName="Dev2MqttBrokerBridgeObject" specSource="TR181" profile="Device2_MQTTBrokerBridgeBase:1" requirements="PC" supportLevel="NotSupported" />
+  <description source="TRx">Configures MQTT bridges, which are used to communicate with other MQTT brokers. At most one entry in this table can exist with a given value for Alias, or with a given value for Name. On creation of a new table entry, the Agent MUST choose initial values for Alias and Name such that the new entry does not conflict with any existing entries. The non-functional key parameters Alias and Name are immutable and therefore MUST NOT change once they've been assigned. </description>
+
+  <parameter name="Alias" type="string" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" maxLength="64" uniqueKey="true" defaultValue="cpe-mqtt-broker-bridge" autoGenerateAlias="true" />
+    <description source="TRx">A non-volatile unique key used to reference this instance. Alias provides a mechanism for a Controller to label this instance for future reference. The following mandatory constraints MUST be enforced: The value MUST NOT be empty. The value MUST start with a letter. If the value is not assigned by the Controller at creation time, the Agent MUST assign a value with an "cpe-" prefix. The value MUST NOT change once it's been assigned.</description>
+
+  <parameter name="Name" type="string" specSource="TR181" profile="Device2_MQTTBrokerBridgeBase:1" requirements="W" supportLevel="ReadWrite" maxLength="64" uniqueKey="true" defaultValue="cpe-mqtt-broker-bridge-name" autoGenerateAlias="true" />
+    <description source="TRx">The textual name of the MQTT bridge used for identification. </description>
+
+  <parameter name="Enable" type="boolean" specSource="TR181" profile="Device2_MQTTBrokerBridgeBase:1" requirements="W" supportLevel="ReadWrite" />
+    <description source="TRx">Allows to enable or disable the MQTT Bridge. </description>
+
+  <parameter name="Status" type="string" specSource="TR181" profile="Device2_MQTTBrokerBridgeBase:1" requirements="R" supportLevel="ReadOnly" validValuesArray="mqttBridgeStatusValues" />
+    <description source="TRx">Indicates the status of this MQTT Bridge. Enumeration of: Disabled, Connecting, Connected, Error_Misconfigured, Error_BrokerUnreachable, or Error (OPTIONAL). The Disabled value indicates that the MQTT bridge is not in service; parameter Enable is set to false. The Connecting value indicates that the MQTT bridge is currently established. The Connected value indicates that the MQTT bridge is currently active. The Error_Misconfigured value indicates that a necessary configuration value is undefined or invalid (e.g. No active Server entry, the MQTT broker can not use the defined bridge port, because it is blocked) The Error_BrokerUnreachable value indicates that the MQTT bridge connection to the remote MQTT broker could not be established. The Error value MAY be used to indicate a locally defined error condition. </description>
+
+  <parameter name="ProtocolVersion" type="string" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" />
+    <description source="TRx">The value MUST be a member of the list reported by the Capabilities.ProtocolVersionsSupported parameter. Specifies the MQTT protocol version used in the MQTT bridge connection. </description>
+
+  <parameter name="TransportProtocol" type="string" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="TCP/IP" />
+    <description source="TRx">The value MUST be a member of the list reported by the Capabilities.TransportProtocolSupported parameter. Indicates the transport protocol to be used for the MQTT bridge connection. </description>
+
+  <parameter name="CleanSession" type="boolean" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="true" />
+    <description source="TRx">The value of the MQTT clean session flag in the MQTT CONNECT packet (see [Section 3.1/MQTT31] and [Section 3.1.2.4/MQTT31]) to establish a MQTT bridge connection. If this flag is set to true (default), the remote MQTT broker will delete all subscription information after a Disconnect. A change of this parameter is only communicated to the MQTT server with the next MQTT CONNECT packet. If the change needs to be applied immediately, the command ForceReconnect() has to be executed. This parameter only applies if ProtocolVersion is set to 3.1 or 3.1.1. </description>
+
+  <parameter name="CleanStart" type="boolean" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="true" />
+    <description source="TRx">The value of the MQTT Clean Start flag in the MQTT CONNECT packet (see [Section 3.1.2.4/MQTT50] to establish a MQTT bridge connection. If this flag is set to true (default), the remote MQTT broker will delete all subscription information after a Disconnect. A change of this parameter is only communicated to the MQTT server with the next MQTT CONNECT packet. If the change needs to be applied immediately, the command ForceReconnect() has to be executed.. This parameter only applies if ProtocolVersion is set to 5.0. </description>
+
+  <parameter name="KeepAliveTime" type="unsignedInt" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="60" maxValue="65535" />
+    <description source="TRx">Keep Alive Time in seconds defines the maximum wait time after which a packet has to be sent to the remote MQTT broker (see [Section 3.1/MQTT31], [Section 3.1.2.10/MQTT31]) or [Section 3.1.2.10/MQTT50]). If no regular packet can be sent a MQTT PINGREQ packet is sent. A value of zero (0) means no keep alive packets are sent and the bridge is not disconnected by the server. A change of this parameter is only communicated to the MQTT server with the next MQTT CONNECT packet. If the change needs to be applied immediately, the command ForceReconnect() has to be executed. </description>
+
+  <parameter name="ClientID" type="string" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" maxLength="65535" />
+    <description source="TRx">The MQTT client identifier used in the CONNECT packet (see [Section 3.1/MQTT31], [Section 3.1.3.1/MQTT31]) or [Section 3.1.3.1/MQTT50]). If ProtocolVersion is set to 3.1 or 3.1.1, this parameter MUST NOT be an empty string. If ProtocolVersion is set to 5.0, an empty string is allowed. A change of this parameter is only communicated to the MQTT server with the next MQTT CONNECT packet. If the change needs to be applied immediately, the command ForceReconnect() has to be executed. </description>
+
+  <parameter name="Username" type="string" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" maxLength="256" />
+    <description source="TRx">User name used to authenticate the MQTT broker when making a connection over the MQTT bridge. The value is sent in the MQTT CONNECT packet (see [Section 3.1/MQTT31], [Section 3.1.3.4/MQTT31] or [Section 3.1.3.5/MQTT50]). For MQTT 3.1 [Section 3.1/MQTT31] recommends that the user name has 12 characters or fewer, but this is not required. If this parameter is an empty string no authentication parameters are sent in the MQTT CONNECT packet. </description>
+
+  <parameter name="Password" type="string" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" maxLength="256" />
+    <description source="TRx">Password used to authenticate the MQTT broker when making a connection over the MQTT bridge. The value is sent in the MQTT CONNECT packet (see [Section 3.1/MQTT31], [Section 3.1.3.5/MQTT31] or [Section 3.1.3.6/MQTT50]). This password is only sent in the MQTT CONNECT packet if Username is not an empty string. When read, this parameter returns an empty string, regardless of the actual value. </description>
+
+  <parameter name="MessageRetryTime" type="unsignedInt" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="5" minValue="1" />
+    <description source="TRx">Message retry time in seconds defines the wait time before a MQTT message that expects a response (QoS value of message is > 0, or PUBLISH, PUBREL, SUBSCRIBE, UNSUBSCRIBE message) is resent, because the response is not received (see [Section 4.2/MQTT31]. This parameter only applies if ProtocolVersion is set to 3.1. </description>
+
+  <parameter name="ConnectRetryTime" type="unsignedInt" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="30" minValue="1" />
+    <description source="TRx">Connect retry time in seconds defines the wait time before a failed bridge connection is retried. A failure can either be on the connection level (e.g. the TCP/IP or TLS connection can not be established) or on the Protocol level, the MQTT client does not receive a MQTT CONNACK packet on a MQTT CONNECT packet sent. </description>
+
+  <parameter name="ServerSelectionAlgorithm" type="string" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" validValuesArray="mqttServerSelectionAlgorithmValues" />
+    <description source="TRx">The algorithm used to select a server entry from the Server table. Enumeration of: Priority (Select the server from the Server. table according to the sequence defined with the Server.{i}.Priority and Server.{i}.Weight values), RoundRobin (Select the servers round robin), or Random (Select the servers randomly). </description>
+
+  <parameter name="ServerConnection" type="string" specSource="TR181" profile="Device2_MQTTBrokerBridgeBase:1" requirements="R" supportLevel="ReadOnly" />
+    <description source="TRx">The value MUST be the Path Name of the Server. instance that is used for this Bridge, while the Status is Connecting or Connected. If the MQTT bridge is not connected the value MUST be an empty string. If the referenced object is deleted, the parameter value MUST be set to an empty string. </description>
+
+  <parameter name="ServerNumberOfEntries" type="unsignedInt" specSource="TR181" profile="Device2_MQTTBrokerBridgeBase:1" requirements="R" supportLevel="ReadOnly" />
+    <description source="TRx">The number of entries in the Server table. </description>
+
+  <parameter name="SubscriptionNumberOfEntries" type="unsignedInt" specSource="TR181" profile="Device2_MQTTBrokerBridgeBase:1" requirements="R" supportLevel="ReadOnly" />
+    <description source="TRx">The number of entries in the Subscription table. </description>
+
+
+
+<object name="InternetGatewayDevice.Device.MQTT.Broker.{i}.Bridge.{i}.ForceReconnectCommand." shortObjectName="Dev2MqttBrokerBridgeForcereconnectcommandObject" specSource="TR181" profile="Device2_MQTTBrokerExtended:1" command="true" requirements="P" supportLevel="NotSupported" />
+  <description source="TRx">Disconnects the MQTT bridge to the remote MQTT broker and reconnects it again (toggle connection). It is only effective if the MQTT bridge is currently connected to the remote MQTT broker (Parameter Status is Connected). If the MQTT bridge is in a different state, the command has no effect. This command may be used to immediately apply changes in the MQTT connection settings. </description>
+
+
+
+<object name="InternetGatewayDevice.Device.MQTT.Broker.{i}.Bridge.{i}.Server.{i}." shortObjectName="Dev2MqttBrokerBridgeServerObject" specSource="TR181" profile="Device2_MQTTBrokerBridgeBase:1" requirements="PC" supportLevel="NotSupported" />
+  <description source="TRx">Each Server instance represents a MQTT bridge server to be used for a Bridge. A remote MQTT broker, which is connected by a MQTT bridge can be reachable via several host addresses each represented by its own Server table entry. For an active MQTT bridge at least one enabled entry has to exist. If a MQTT bridge gets enabled by setting the parameter Bridge.{i}.Enable to true, which either has an empty Server table or the Server table only contains instances whose Enable is set to false, the Bridge.{i}.Status has to be set to Error_Misconfigured. Any attempt to delete an instance, which is currently in use (Bridge.{i}.ServerConnection refers to the instance to be deleted), has to be rejected. At most one entry in this table can exist with a given value for Alias, or with the same values for Address and Port. On creation of a new table entry, the Agent MUST choose initial values for Alias and Address such that the new entry does not conflict with any existing entries. The non-functional key parameter Alias is immutable and therefore MUST NOT change once it's been assigned. </description>
+
+  <parameter name="Enable" type="boolean" specSource="TR181" profile="Device2_MQTTBrokerBridgeBase:1" requirements="W" supportLevel="ReadWrite" defaultValue="false" />
+    <description source="TRx">Enables or disables this Server. </description>
+
+  <parameter name="Alias" type="string" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" maxLength="64" uniqueKey="true" defaultValue="cpe-mqtt-broker-bridge-server" autoGenerateAlias="true" />
+    <description source="TRx">A non-volatile unique key used to reference this instance. Alias provides a mechanism for a Controller to label this instance for future reference. The following mandatory constraints MUST be enforced: The value MUST NOT be empty. The value MUST start with a letter. If the value is not assigned by the Controller at creation time, the Agent MUST assign a value with an "cpe-" prefix. The value MUST NOT change once it's been assigned.</description>
+
+  <parameter name="Priority" type="unsignedInt" specSource="TR181" profile="Device2_MQTTBrokerBridgeBase:1" requirements="W" supportLevel="ReadWrite" maxValue="65535" minValue="0" />
+    <description source="TRx">The priority of this Server that is used by the Bridge when determining the Server to connect to. The Bridge MUST contact the Server with the lowest-numbered priority that the Bridge can reach as defined in [RFC2782]. The selection of Servers with the same Priority value utilizes the Weight parameter to determine which Server is selected by the Bridge. This value is only used if Bridge.{i}.ServerSelectionAlgorithm is set to Priority. </description>
+
+  <parameter name="Weight" type="long" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" maxValue="65535" minValue="-1" />
+    <description source="TRx">This parameter specifies a relative weight for entries with the same Priority. The mechanism is defined in [RFC2782]. A value of -1 indicates that the implementation of this parameter is specific to the Vendor. This value is only used if Bridge.{i}.ServerSelectionAlgorithm is set to Priority. </description>
+
+  <parameter name="Address" type="string" specSource="TR181" profile="Device2_MQTTBrokerBridgeBase:1" requirements="W" supportLevel="ReadWrite" maxLength="256" uniqueKey="true" uniqueKeyFunctional="true" />
+    <description source="TRx">Fully Qualified Domain Name (FQDN) or IP address of the MQTT broker server this Bridge connects to. If the value of this parameter is a FQDN that resolves to multiple addresses then each address SHOULD be attempted (in an implementation-specific order) until a connection can be made or all addresses are exhausted, in which case the next Server instance (based on rules defined over the selected Bridge.{i}.ServerSelectionAlgorithm) SHOULD be used. </description>
+
+  <parameter name="Port" type="unsignedInt" specSource="TR181" profile="Device2_MQTTBrokerBridgeBase:1" requirements="W" supportLevel="ReadWrite" defaultValue="1883" maxValue="65535" minValue="1" uniqueKey="true" uniqueKeyFunctional="true" />
+    <description source="TRx">Port number of the MQTT broker server this Bridge connects to. </description>
+
+
+
+<object name="InternetGatewayDevice.Device.MQTT.Broker.{i}.Bridge.{i}.Subscription.{i}." shortObjectName="Dev2MqttBrokerBridgeSubscriptionObject" specSource="TR181" profile="Device2_MQTTBrokerBridgeBase:1" requirements="PC" supportLevel="NotSupported" />
+  <description source="TRx">List of MQTT subscriptions handled over the bridge. At most one entry in this table can exist with a given value for Alias, or with the same values for Topic and Direction. On creation of a new table entry, the Agent MUST choose initial values for Alias, Topic and Direction such that the new entry does not conflict with any existing entries. The non-functional key parameter Alias is immutable and therefore MUST NOT change once it's been assigned. </description>
+
+  <parameter name="Alias" type="string" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" maxLength="64" uniqueKey="true" defaultValue="cpe-mqtt-broker-bridge-subscription" autoGenerateAlias="true" />
+    <description source="TRx">A non-volatile unique key used to reference this instance. Alias provides a mechanism for a Controller to label this instance for future reference. The following mandatory constraints MUST be enforced: The value MUST NOT be empty. The value MUST start with a letter. If the value is not assigned by the Controller at creation time, the Agent MUST assign a value with an "cpe-" prefix. The value MUST NOT change once it's been assigned.</description>
+
+  <parameter name="Enable" type="boolean" specSource="TR181" profile="Device2_MQTTBrokerBridgeBase:1" requirements="W" supportLevel="ReadWrite" />
+    <description source="TRx">Setting Enable to true activates the handling of this subscription instance. In case of incoming directions (Direction is either in or both) the topic is subscribed over the bridge at the remote MQTT broker with a MQTT SUBSCRIBE message if Enable is set to true or unsubscribed from the remote MQTT broker with a MQTT UNSUBSCRIBE message if the value is set to false. The actual status of the subscription is indicated with Status. </description>
+
+  <parameter name="Status" type="string" specSource="TR181" profile="Unspecified" requirements="R" supportLevel="ReadOnly" validValuesArray="mqttBridgeSubscriptionStatusValues" />
+    <description source="TRx">Indicates the status of this subscription. Enumeration of: Enabled, Disabled, or Error. The Enabled value indicates that the this subscription is active. In case of incoming directions (Direction is either in or both) the topic was successfully subscribed with the remote MQTT broker. The Disabled value indicates that this subscription is not used. The Error value indicates that an error occurred (e.g. an subscription could not be made with the remote MQTT broker) and the subscription is not in use. </description>
+
+  <parameter name="Topic" type="string" specSource="TR181" profile="Device2_MQTTBrokerBridgeBase:1" requirements="W" supportLevel="ReadWrite" maxLength="65535" uniqueKey="true" uniqueKeyFunctional="true" />
+    <description source="TRx">Name of the subscribed topic. Topic names may contain wildcards according to the rules specified in [Section Appendix A/MQTT31], [Section 4.7/MQTT31] or [Section 4.7/MQTT50]. </description>
+
+  <parameter name="Direction" type="string" specSource="TR181" profile="Device2_MQTTBrokerBridgeBase:1" requirements="W" supportLevel="ReadWrite" uniqueKey="true" uniqueKeyFunctional="true" validValuesArray="mqttSubscriptionDirectionValues" />
+    <description source="TRx">The direction of the subscription. Enumeration of: out (Indicates that all matching topics will be sent over the bridge to the next MQTT broker), in (Indicates that all matching topics will be received over the bridge from the next MQTT broker), or both (Indicates that all matching topics will be sent and received over the bridge). </description>
+
+  <parameter name="QoS" type="unsignedInt" specSource="TR181" profile="Device2_MQTTBrokerBridgeBase:1" requirements="W" supportLevel="ReadWrite" maxValue="2" minValue="0" />
+    <description source="TRx">The MQTT QoS level assigned with the subscription (see [Section 4.1/MQTT31], [Section 4.3/MQTT31]) or [Section 4.3/MQTT50]. </description>
+
+  <parameter name="LocalPrefix" type="string" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" />
+    <description source="TRx">The local prefix is used for remapping received topics to the local topics of the MQTT broker and to select the topics to be sent over bridge to the remote MQTT broker. In incoming direction (Direction is either in or both): For remote topics received over the bridge the MQTT broker adds the LocalPrefix in front of the received topic, before processing it. Example: Topic is "/bus/+", LocalPrefix is "/local", Direction is "in". MQTT broker receives message with topic "/bus/tr181" over bridge => MQTT broker uses topic "/local/bus/tr181" for internal processing. In outgoing direction (Direction is either out or both): For selection of the topics to be sent over the bridge the MQTT broker uses the combination of LocalPrefix and Topic to match the topics to be sent over bridge, and removes the LocalPrefix from the selected topic before sending it over the bridge.. Example: Topic is "/bus/+", LocalPrefix is "/local", Direction is "out". MQTT broker receives message with topic "/local/bus/tr181" from a MQTT client => MQTT broker sends topic "/bus/tr181" to remote MQTT broker  </description>
+
+  <parameter name="RemotePrefix" type="string" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" />
+    <description source="TRx">The remote prefix is used for remapping topics to the remote MQTT broker topic lists. In incoming direction (Direction is either in or both): For remote topics received over the bridge the MQTT broker removes the remote prefix topic from the received topic (before handling the LocalPrefix), before processing it. Example: Topic is "/bus/+", LocalPrefix is "/local", RemotePrefix is "/remote", Direction is "in". MQTT broker receives message with topic "/remote/bus/tr181" over bridge => MQTT broker uses topic "/local/bus/tr181" for internal processing. During activation of the bridge, the MQTT broker prepends the Topic with RemotePrefix topic and subscribes to the remote MQTT broker with it, in order to receive all applicable remote topics. Example: Topic is "/bus/+", RemotePrefix is "/remote", Direction is "in". MQTT broker sends a subscription to the remote MQTT broker with the topic "/remote/bus/+". In outgoing direction (Direction is either out or both): For all topics to be sent over the bridge (Direction is either out or both), the RemotePrefix will be prepended to the topic after the LocalPrefix has been processed and before sending the message over the bridge.. Example: Topic is "/bus/+", LocalPrefix is "/local", RemotePrefix is "/remote" Direction is "out". MQTT broker receives message with topic "/local/bus/tr181" from a MQTT client => MQTT broker sends topic "/remote/bus/tr181" to remote MQTT broker. </description>
+
+
+
+<object name="InternetGatewayDevice.Device.MQTT.Broker.{i}.Stats." shortObjectName="Dev2MqttBrokerStatsObject" specSource="TR181" profile="Device2_MQTTBrokerBase:1" requirements="P" supportLevel="NotSupported" />
+  <description source="TRx">The MQTT broker statistics values. These will reset with each MQTT broker start, either after reboot or if the MQTT broker gets (re-)enabled. </description>
+
+  <parameter name="TotalNumberOfClients" type="unsignedInt" specSource="TR181" profile="Device2_MQTTBrokerBase:1" requirements="R" supportLevel="ReadOnly" />
+    <description source="TRx">Total number of MQTT clients registered with the MQTT broker. </description>
+
+  <parameter name="NumberOfActiveClients" type="unsignedInt" specSource="TR181" profile="Device2_MQTTBrokerBase:1" requirements="R" supportLevel="ReadOnly" />
+    <description source="TRx">Number of MQTT clients, which have a connection with the MQTT broker established. </description>
+
+  <parameter name="NumberOfInactiveClients" type="unsignedInt" specSource="TR181" profile="Device2_MQTTBrokerExtended:1" requirements="R" supportLevel="ReadOnly" />
+    <description source="TRx">Number of MQTT clients, which have no connection with the MQTT broker established. </description>
+
+  <parameter name="Subscriptions" type="unsignedInt" specSource="TR181" profile="Unspecified" requirements="R" supportLevel="ReadOnly" mayDenyActiveNotification="true" denyActiveNotification="true" />
+    <description source="TRx">Number of subscriptions held by the MQTT broker. </description>
+
+  <parameter name="PublishSent" type="unsignedLong" specSource="TR181" profile="Device2_MQTTBrokerExtended:1" requirements="R" supportLevel="ReadOnly" mayDenyActiveNotification="true" denyActiveNotification="true" />
+    <description source="TRx">Number of publish messages sent by the MQTT broker. </description>
+
+  <parameter name="PublishReceived" type="unsignedLong" specSource="TR181" profile="Device2_MQTTBrokerExtended:1" requirements="R" supportLevel="ReadOnly" mayDenyActiveNotification="true" denyActiveNotification="true" />
+    <description source="TRx">Number of publish messages received by the MQTT broker. </description>
+
+  <parameter name="MQTTMessagesSent" type="unsignedLong" specSource="TR181" profile="Device2_MQTTBrokerBase:1" requirements="R" supportLevel="ReadOnly" mayDenyActiveNotification="true" denyActiveNotification="true" />
+    <description source="TRx">Total number of MQTT messages sent by the MQTT broker. </description>
+
+  <parameter name="MQTTMessagesReceived" type="unsignedLong" specSource="TR181" profile="Device2_MQTTBrokerBase:1" requirements="R" supportLevel="ReadOnly" mayDenyActiveNotification="true" denyActiveNotification="true" />
+    <description source="TRx">Total number of MQTT messages received by the MQTT broker. </description>
+
+  <parameter name="ConnectionErrors" type="unsignedInt" specSource="TR181" profile="Device2_MQTTBrokerBase:1" requirements="R" supportLevel="ReadOnly" mayDenyActiveNotification="true" denyActiveNotification="true" />
+    <description source="TRx">Number of connection errors. </description>
+
+  <parameter name="PublishErrors" type="unsignedInt" specSource="TR181" profile="Device2_MQTTBrokerExtended:1" requirements="R" supportLevel="ReadOnly" />
+    <description source="TRx">Number of errors which prevented sending publish messages </description>
+
+
+
+<vsaInfo>
+
+<validstringarray name="mqttClientStatusValues" />
+  <element>Disabled</element>
+  <element>Connecting</element>
+  <element>Connected</element>
+  <element>Error_Misconfigured</element>
+  <element>Error_BrokerUnreachable</element>
+  <element>Error</element>
+
+<validstringarray name="mqttClientSubscriptionStatusValues" />
+  <element>Unsubscribed</element>
+  <element>Subscribed</element>
+  <element>Subscribing</element>
+  <element>Unsubscribing</element>
+  <element>Error</element>
+
+<validstringarray name="mqttBrokerStatusValues" />
+  <element>Enabled</element>
+  <element>Disabled</element>
+  <element>Error_Misconfigured</element>
+  <element>Error</element>
+
+<validstringarray name="mqttBridgeStatusValues" />
+  <element>Disabled</element>
+  <element>Connecting</element>
+  <element>Connected</element>
+  <element>Error_Misconfigured</element>
+  <element>Error_BrokerUnreachable</element>
+  <element>Error</element>
+
+<validstringarray name="mqttServerSelectionAlgorithmValues" />
+  <element>Priority</element>
+  <element>RoundRobin</element>
+  <element>Random</element>
+
+<validstringarray name="mqttBridgeSubscriptionStatusValues" />
+  <element>Enabled</element>
+  <element>Disabled</element>
+  <element>Error</element>
+
+<validstringarray name="mqttSubscriptionDirectionValues" />
+  <element>OUT</element>
+  <element>IN</element>
+  <element>BOTH</element>
+
+</vsaInfo>
+
+
+
+<profileInfo>
+<profile name="Device2_MQTTClientBase:1" />
+<profile name="Device2_MQTTClientCon:1" />
+<profile name="Device2_MQTTClientExtended:1" />
+<profile name="Device2_MQTTClientSubscribe:1" />
+<profile name="Device2_MQTTClientUserProperty:1" />
+<profile name="Device2_MQTTBrokerBase:1" />
+<profile name="Device2_MQTTBrokerBridgeBase:1" />
+<profile name="Device2_MQTTBrokerExtended:1" />
+<profile name="Unspecified" />
+</profileInfo>
+
+
+
+</xmlMandatorySingleRootNode>
+

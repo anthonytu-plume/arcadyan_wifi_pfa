@@ -1,0 +1,35 @@
+--- tensorflow-2.18.1/tensorflow/lite/CMakeLists.txt
++++ tensorflow-2.18.1/tensorflow/lite/CMakeLists.txt
+@@ -84,10 +84,11 @@ if(${CMAKE_CROSSCOMPILING})
+   endif()
+ 
+   # Setup the host FlatBuffers compiler.
++  # Use NO_DEFAULT_PATH so we use the project-built flatc (matching headers), not /usr/bin/flatc.
+   set(FLATC_PATHS
+       ${TFLITE_HOST_TOOLS_DIR}
+       ${TFLITE_HOST_TOOLS_DIR}/bin
+       ${TFLITE_HOST_TOOLS_DIR}/flatbuffers-flatc/bin
+       )
+-  find_program(FLATC_BIN flatc PATHS ${FLATC_PATHS})
++  find_program(FLATC_BIN flatc PATHS ${FLATC_PATHS} NO_DEFAULT_PATH)
+   if(${FLATC_BIN} STREQUAL "FLATC_BIN-NOTFOUND")
+     message(FATAL_ERROR "Host 'flatc' compiler has not been found in the following locations: ${FLATC_PATHS}")
+   else()
+--- tensorflow-2.18.1/tensorflow/lite/kernels/CMakeLists.txt
++++ tensorflow-2.18.1/tensorflow/lite/kernels/CMakeLists.txt
+@@ -29,13 +29,14 @@
+ include(BuildFlatBuffers)
+ 
+ # For cross-compilation purposes a natively compiled 'flatc' compiler is required
++# Use NO_DEFAULT_PATH so we use the project-built flatc (matching headers), not /usr/bin/flatc.
+ if(${CMAKE_CROSSCOMPILING})
+   set(FLATC_PATHS
+       ${TFLITE_HOST_TOOLS_DIR}
+       ${TFLITE_HOST_TOOLS_DIR}/bin
+       ${TFLITE_HOST_TOOLS_DIR}/flatbuffers-flatc/bin
+       )
+-  find_program(FLATC_BIN flatc PATHS ${FLATC_PATHS})
++  find_program(FLATC_BIN flatc PATHS ${FLATC_PATHS} NO_DEFAULT_PATH)
+   if(${FLATC_BIN} STREQUAL "FLATC_BIN-NOTFOUND")
+     message(FATAL_ERROR "Natively compiled 'flatc' compiler has not been found in the following\
+     locations: ${FLATC_PATHS}")

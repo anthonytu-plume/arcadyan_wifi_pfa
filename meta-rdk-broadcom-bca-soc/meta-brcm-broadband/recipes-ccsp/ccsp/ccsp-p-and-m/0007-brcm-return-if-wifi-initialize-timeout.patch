@@ -1,0 +1,13 @@
+--- git.orig/custom/comcast/source/TR-181/custom_sbapi/cosa_x_comcast_com_gre_apis.c
++++ git/custom/comcast/source/TR-181/custom_sbapi/cosa_x_comcast_com_gre_apis.c
+@@ -435,6 +435,10 @@ static void* circuit_id_init_thread(void
+     }
+     if (counter == CIRCUIT_ID_TIMEOUT){
+         CcspTraceError(("%s : Waiting for WiFi timed out...\n", __FUNCTION__));
++#if defined (_PLATFORM_BCM_BROADBAND_)
++        //do not continue before wifi initialized.
++        return NULL;
++#endif
+     }
+     ret = hotspot_update_circuit_ids(1, INITIAL_SNOOPER_QUEUE);
+     

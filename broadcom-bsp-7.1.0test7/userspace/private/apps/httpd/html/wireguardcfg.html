@@ -1,0 +1,461 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+<html>
+<head>
+  <meta HTTP-EQUIV='Pragma' CONTENT='no-cache'>
+  <link rel="stylesheet" href='stylemain.css' type='text/css'>
+  <link rel="stylesheet" href='colors.css' type='text/css'>
+  <title>Add WireGuard Tunnel</title>
+  <script language="javascript" src="util.js"></script>
+  <script language="javascript">
+<!-- hide
+
+/* Session key injected once per page load */
+var wgSessionKey = <%ejGetOther(sessionKey)%>;
+/* First free UDP listen port from 51820 upward (avoids bind conflicts) */
+var wgSuggestListenPort = <%ejGetOther(wgSuggestListenPort)%>;
+/* Existing peer endpoints from MDM: [["host",51820], ...] */
+var wgExistingPeerEndpoints = <%ejGetOther(wgExistingPeerEndpoints)%>;
+if (!Array.isArray(wgExistingPeerEndpoints))
+    wgExistingPeerEndpoints = [];
+
+/* Custom dialog (native alert() title is always the host, e.g. 192.168.1.1 says) */
+function wgShowConfigError(msg) {
+    var b = document.getElementById('wgErrBody');
+    var o = document.getElementById('wgErrOverlay');
+    var x = document.getElementById('wgErrBox');
+    if (b) b.textContent = msg;
+    if (o) o.style.display = 'block';
+    if (x) x.style.display = 'block';
+}
+function wgHideConfigError() {
+    var o = document.getElementById('wgErrOverlay');
+    var x = document.getElementById('wgErrBox');
+    if (o) o.style.display = 'none';
+    if (x) x.style.display = 'none';
+}
+
+function showPrivateKey(cb) {
+    var pk = document.getElementsByName('wgPrivKey')[0];
+    pk.type = cb.checked ? 'text' : 'password';
+}
+
+/* ------------------------------------------------------------------ *
+ *  Server / Client mode toggle
+ *  Server: Listen Port = suggested free port (51820+), Peer Endpoint hidden
+ *  Client: Listen Port = 0,     Peer Endpoint rows visible
+ * ------------------------------------------------------------------ */
+function applyMode(mode) {
+    var lpInput   = document.getElementsByName('wgListenPort')[0];
+    var epAddrRow = document.getElementById('rowEPAddr');
+    var epPortRow = document.getElementById('rowEPPort');
+    var epAddrIn  = document.getElementsByName('wgPeerEPAddr')[0];
+    var epPortIn  = document.getElementsByName('wgPeerEPPort')[0];
+    var kaInput   = document.getElementsByName('wgPeerKeepalive')[0];
+    var sug       = (typeof wgSuggestListenPort !== 'undefined' && wgSuggestListenPort !== '') ?
+                        String(wgSuggestListenPort) : '51820';
+
+    if (mode === 'server') {
+        lpInput.value               = sug;
+        epAddrIn.value              = '';
+        epPortIn.value              = '';
+        epAddrRow.style.display     = 'none';
+        epPortRow.style.display     = 'none';
+        kaInput.value               = '0';
+    } else {
+        lpInput.value               = '0';
+        epAddrRow.style.display     = '';
+        epPortRow.style.display     = '';
+        epPortIn.value              = '51820';
+        kaInput.value               = '25';
+    }
+}
+
+/* ------------------------------------------------------------------ *
+ *  WireGuard key format validation
+ *  Valid key: 44 base64 characters, last char '='
+ * ------------------------------------------------------------------ */
+function isValidWgKey(key) {
+    if (!key || key.length !== 44) return false;
+    if (key.charAt(43) !== '=') return false;
+    return /^[A-Za-z0-9+/]{43}=$/.test(key);
+}
+
+/* ------------------------------------------------------------------ *
+ *  CIDR validation (IPv4 prefix 0-32, IPv6 prefix 0-128)
+ * ------------------------------------------------------------------ */
+function validateCIDR(val, fieldName) {
+    var label = fieldName || 'Address';
+    if (val === '') return true;
+
+    var parts = val.split('/');
+    if (parts.length !== 2) {
+        alert(label + ': must be in CIDR notation (e.g. 10.0.0.1/24)');
+        return false;
+    }
+    var prefix = parseInt(parts[1], 10);
+    var isIPv6  = parts[0].indexOf(':') !== -1;
+    var maxPfx  = isIPv6 ? 128 : 32;
+    if (isNaN(prefix) || prefix < 0 || prefix > maxPfx) {
+        alert(label + ': prefix length must be 0-' + maxPfx);
+        return false;
+    }
+    return true;
+}
+
+/* Validate comma-separated CIDR list */
+function validateCIDRList(val, fieldName) {
+    if (val === '') return true;
+    var cidrs = val.split(',');
+    for (var i = 0; i < cidrs.length; i++) {
+        if (!validateCIDR(cidrs[i].trim(), fieldName)) return false;
+    }
+    return true;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Generate New Keypair (AJAX)
+ * ------------------------------------------------------------------ */
+function generateKeypair() {
+    var btn = document.getElementById('genKeyBtn');
+    btn.disabled = true;
+    btn.value = 'Generating...';
+
+    var xhr = new XMLHttpRequest();
+    var url = 'wireguardcfg.cmd?action=genkey_plain&sessionKey=' + wgSessionKey;
+    xhr.open('GET', url, true);
+    xhr.onreadystatechange = function() {
+        if (xhr.readyState !== 4) return;
+        btn.disabled = false;
+        btn.value = 'Generate New Keypair';
+        if (xhr.status === 200 && xhr.responseText.indexOf('|') !== -1) {
+            var parts = xhr.responseText.split('|');
+            document.getElementsByName('wgPrivKey')[0].value = parts[0];
+            document.getElementsByName('wgPubKeyDisplay')[0].value = parts[1] || '';
+        } else {
+            alert('Key generation failed. Please try again.');
+        }
+    };
+    xhr.send(null);
+}
+
+/* ------------------------------------------------------------------ *
+ *  Derive public key when private key field loses focus
+ * ------------------------------------------------------------------ */
+function onPrivKeyBlur() {
+    var privKey = document.getElementsByName('wgPrivKey')[0].value.trim();
+    if (!isValidWgKey(privKey)) {
+        document.getElementsByName('wgPubKeyDisplay')[0].value = '';
+        return;
+    }
+    var xhr = new XMLHttpRequest();
+    var url = 'wireguardcfg.cmd?action=pubkey_plain&wgPrivKey='
+              + encodeURIComponent(privKey)
+              + '&sessionKey=' + wgSessionKey;
+    xhr.open('GET', url, true);
+    xhr.onreadystatechange = function() {
+        if (xhr.readyState !== 4) return;
+        if (xhr.status === 200 && xhr.responseText !== 'ERROR')
+            document.getElementsByName('wgPubKeyDisplay')[0].value = xhr.responseText;
+        else
+            document.getElementsByName('wgPubKeyDisplay')[0].value = '';
+    };
+    xhr.send(null);
+}
+
+/* ------------------------------------------------------------------ *
+ *  Apply via XHR: keep form values, show server error, focus field
+ * ------------------------------------------------------------------ */
+function focusWgField(name) {
+    var list = document.getElementsByName(name);
+    if (!list || !list.length) return;
+    var el = list[0];
+    try {
+        el.focus();
+        if (typeof el.select === 'function' &&
+            (el.type === 'text' || el.type === 'password'))
+            el.select();
+    } catch (e) {}
+}
+
+function wgBuildApplyQuery(actionVal) {
+    function g(n) {
+        var a = document.getElementsByName(n);
+        return (a && a[0]) ? a[0].value : '';
+    }
+    function enc(s) { return encodeURIComponent(s); }
+    return 'action=' + enc(actionVal)
+        + '&sessionKey=' + enc(String(wgSessionKey))
+        + '&wgName=' + enc(g('wgName'))
+        + '&wgPrivKey=' + enc(g('wgPrivKey'))
+        + '&wgListenPort=' + enc(g('wgListenPort'))
+        + '&wgMTU=' + enc(g('wgMTU'))
+        + '&wgAddresses=' + enc(g('wgAddresses'))
+        + '&wgPeerPubKey=' + enc(g('wgPeerPubKey'))
+        + '&wgPeerAllowedIPs=' + enc(g('wgPeerAllowedIPs'))
+        + '&wgPeerEPAddr=' + enc(g('wgPeerEPAddr'))
+        + '&wgPeerEPPort=' + enc(g('wgPeerEPPort'))
+        + '&wgPeerKeepalive=' + enc(g('wgPeerKeepalive'));
+}
+
+function submitApplyXhr() {
+    var btn = document.getElementById('wgApplyBtn');
+    var qs = wgBuildApplyQuery('apply_xhr');
+    var xhr = new XMLHttpRequest();
+    xhr.open('GET', 'wireguardcfg.cmd?' + qs, true);
+    xhr.onreadystatechange = function() {
+        if (xhr.readyState !== 4) return;
+        if (btn) {
+            btn.disabled = false;
+            btn.value = 'Apply / Save';
+        }
+        if (xhr.status !== 200) {
+            wgShowConfigError('Save failed (HTTP ' + xhr.status + ').');
+            return;
+        }
+        var t = xhr.responseText.replace(/\r\n/g, '\n');
+        var lines = t.split('\n');
+        if (lines[0] === 'OK') {
+            var sk = parseInt(lines[1], 10);
+            if (!isNaN(sk)) wgSessionKey = sk;
+            location = 'wireguardcfg.cmd?action=view&sessionKey=' + wgSessionKey;
+            return;
+        }
+        if (lines[0].indexOf('ERR|') === 0) {
+            var rest = lines[0].substring(4);
+            var p = rest.indexOf('|');
+            var field = (p >= 0) ? rest.substring(0, p) : 'wgName';
+            var msg = (p >= 0) ? rest.substring(p + 1) : rest;
+            var sk2 = parseInt(lines[1], 10);
+            if (!isNaN(sk2)) wgSessionKey = sk2;
+            wgShowConfigError(msg);
+            focusWgField(field);
+            return;
+        }
+        wgShowConfigError('Unexpected response from server.');
+    };
+    if (btn) {
+        btn.disabled = true;
+        btn.value = 'Saving...';
+    }
+    xhr.send(null);
+}
+
+/* ------------------------------------------------------------------ *
+ *  Form validation before submit
+ * ------------------------------------------------------------------ */
+function validateAndSubmit() {
+    var privKey     = document.getElementsByName('wgPrivKey')[0].value.trim();
+    var addresses   = document.getElementsByName('wgAddresses')[0].value.trim();
+    var peerPubKey  = document.getElementsByName('wgPeerPubKey')[0].value.trim();
+    var allowedIPs  = document.getElementsByName('wgPeerAllowedIPs')[0].value.trim();
+    var listenPort  = document.getElementsByName('wgListenPort')[0].value.trim();
+    var mtu         = document.getElementsByName('wgMTU')[0].value.trim();
+    var peerEPPort  = document.getElementsByName('wgPeerEPPort')[0].value.trim();
+    var peerEPAddr  = document.getElementsByName('wgPeerEPAddr')[0].value.trim();
+
+    if (!isValidWgKey(privKey)) {
+        alert('Private Key must be a valid WireGuard key (44 base64 chars ending with =).');
+        return false;
+    }
+
+    if (addresses !== '' && !validateCIDRList(addresses, 'Local Tunnel IP')) return false;
+    if (allowedIPs !== '' && !validateCIDRList(allowedIPs, 'Allowed IPs')) return false;
+
+    if (peerPubKey !== '' && !isValidWgKey(peerPubKey)) {
+        alert('Remote Peer\'s Public Key must be a valid WireGuard key (44 base64 chars ending with =).');
+        return false;
+    }
+
+    var lp = parseInt(listenPort, 10);
+    if (listenPort !== '' && (isNaN(lp) || lp < 0 || lp > 65535)) {
+        alert('Listen Port must be 0-65535.');
+        return false;
+    }
+
+    var m = parseInt(mtu, 10);
+    if (mtu !== '' && (isNaN(m) || m < 68 || m > 65535)) {
+        alert('MTU must be 68-65535.');
+        return false;
+    }
+
+    var epPortRow = document.getElementById('rowEPPort');
+    var epAddrRow = document.getElementById('rowEPAddr');
+    var epPortHidden = (epPortRow.style.display === 'none');
+    var epAddrHidden = (epAddrRow.style.display === 'none');
+    var ep = parseInt(peerEPPort, 10);
+    if (!epPortHidden && peerEPPort !== '' && (isNaN(ep) || ep < 1 || ep > 65535)) {
+        alert('Peer Endpoint Port must be 1-65535.');
+        return false;
+    }
+
+    /* Client: same remote address + UDP port as an existing tunnel */
+    if (!epAddrHidden && peerEPAddr !== '' && Array.isArray(wgExistingPeerEndpoints) &&
+        wgExistingPeerEndpoints.length > 0) {
+        var effEpPort = (peerEPPort === '') ? 51820 : parseInt(peerEPPort, 10);
+        if (isNaN(effEpPort))
+            effEpPort = 51820;
+        var wj;
+        for (wj = 0; wj < wgExistingPeerEndpoints.length; wj++) {
+            var ex = wgExistingPeerEndpoints[wj];
+            if (!ex || ex.length < 2)
+                continue;
+            var exAddr = String(ex[0]).trim();
+            var exPort = parseInt(ex[1], 10);
+            if (isNaN(exPort))
+                exPort = 51820;
+            if (exAddr === peerEPAddr && exPort === effEpPort) {
+                alert('Another tunnel already uses peer ' + peerEPAddr +
+                      ' UDP port ' + effEpPort + '. Use a different address or port.');
+                return false;
+            }
+        }
+    }
+
+    submitApplyXhr();
+    return true;
+}
+
+function cancelClick() {
+    location = 'wireguardcfg.cmd?action=view';
+}
+
+// done hiding -->
+  </script>
+  <script language="javascript">
+  /* Initialise to Client mode after page load */
+  window.onload = function() { applyMode('client'); };
+  </script>
+</head>
+<body>
+<blockquote>
+<form id='wgForm'>
+
+<b>Add WireGuard Tunnel</b><br><br>
+Configure a new WireGuard VPN tunnel connection.<br>
+<table border='0' cellpadding='2'>
+  <tr>
+    <td>
+      <input type='radio' name='wgMode' value='client' checked onclick='applyMode("client")'> Client
+      &nbsp;&nbsp;
+      <input type='radio' name='wgMode' value='server' onclick='applyMode("server")'> Server
+    </td>
+  </tr>
+</table>
+<br>
+
+<table border='0' cellpadding='4'>
+
+  <!-- ============================================================
+       Interface section
+       ============================================================ -->
+  <tr><td colspan='2'><b>Interface</b></td></tr>
+
+  <tr>
+    <td>Interface Name (optional, e.g. wg0):</td>
+    <td><input type='text' name='wgName' size='16' maxlength='15'
+               placeholder='auto'></td>
+  </tr>
+
+  <tr>
+    <td>Private Key:</td>
+    <td>
+      <input type='password' name='wgPrivKey' size='50' maxlength='44'
+             onblur='onPrivKeyBlur()'>
+      &nbsp;
+      <input type='checkbox' onchange='showPrivateKey(this)'> Show
+    </td>
+  </tr>
+
+  <tr>
+    <td>Public Key (auto-derived, read-only):</td>
+    <td>
+      <input type='text' name='wgPubKeyDisplay' size='50' maxlength='44'
+             readonly style='background:#eee'>
+    </td>
+  </tr>
+
+  <tr>
+    <td>&nbsp;</td>
+    <td>
+      <input type='button' id='genKeyBtn' value='Generate New Keypair'
+             onclick='generateKeypair()'>
+    </td>
+  </tr>
+
+  <tr>
+    <td>Local Tunnel IP (e.g. 10.0.0.1/24):</td>
+    <td><input type='text' name='wgAddresses' size='40' maxlength='255'></td>
+  </tr>
+
+  <tr>
+    <td>Listen Port (Server: suggested free from 51820 / Client: 0 for random):</td>
+    <td><input type='text' name='wgListenPort' size='8' maxlength='5'
+               value='0'></td>
+  </tr>
+
+  <tr>
+    <td>MTU:</td>
+    <td><input type='text' name='wgMTU' size='8' maxlength='5'
+               value='1420'></td>
+  </tr>
+
+  <!-- ============================================================
+       Peer section
+       ============================================================ -->
+  <tr><td colspan='2'><br><b>Peer</b></td></tr>
+
+  <tr>
+    <td>Remote Peer's Public Key:</td>
+    <td><input type='text' name='wgPeerPubKey' size='50' maxlength='44'></td>
+  </tr>
+
+  <tr>
+    <td>IPs route to peer (e.g. 0.0.0.0/0 for all traffic):</td>
+    <td><input type='text' name='wgPeerAllowedIPs' size='40' maxlength='511'></td>
+  </tr>
+
+  <tr id='rowEPAddr'>
+    <td>Remote Server Address:</td>
+    <td><input type='text' name='wgPeerEPAddr' size='40' maxlength='255'></td>
+  </tr>
+
+  <tr id='rowEPPort'>
+    <td>Peer Endpoint Port:</td>
+    <td><input type='text' name='wgPeerEPPort' size='8' maxlength='5'
+               value='51820'></td>
+  </tr>
+
+  <tr>
+    <td>Keepalive (Recommended 25 for Clients behind NAT):</td>
+    <td><input type='text' name='wgPeerKeepalive' size='8' maxlength='5'
+               value='25'></td>
+  </tr>
+
+  <!-- ============================================================
+       Buttons
+       ============================================================ -->
+  <tr>
+    <td colspan='2'><br>
+      <input type='button' id='wgApplyBtn' value='Apply / Save'
+             onclick='return validateAndSubmit()'>
+      &nbsp;
+      <input type='button' value='Cancel'
+             onclick='cancelClick()'>
+    </td>
+  </tr>
+
+</table>
+</form>
+
+<div id="wgErrOverlay" style="display:none;position:fixed;left:0;top:0;width:100%;height:100%;
+  background:#000;opacity:0.4;z-index:9998;" onclick="wgHideConfigError()"></div>
+<div id="wgErrBox" style="display:none;position:fixed;left:50%;top:25%;width:420px;margin-left:-210px;
+  border:2px solid #444;background:#fff;padding:16px;z-index:9999;text-align:left;">
+  <div style="font-weight:bold;font-size:15px;margin-bottom:12px;">Wireguard Tunnel Config Error !</div>
+  <div id="wgErrBody" style="margin-bottom:16px;white-space:pre-wrap;"></div>
+  <input type="button" value="OK" onclick="wgHideConfigError()">
+</div>
+
+</blockquote>
+</body>
+</html>

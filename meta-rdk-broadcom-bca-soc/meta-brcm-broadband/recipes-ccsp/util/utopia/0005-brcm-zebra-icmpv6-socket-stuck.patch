@@ -1,0 +1,37 @@
+--- git.orig/source/service_routed/service_routed.c
++++ git/source/service_routed/service_routed.c
+@@ -1234,6 +1234,12 @@ STATIC int gen_zebra_conf(int sefd, toke
+            prefix, orig_prefix, lan_addr);
+ #endif
+ 
++#if defined(_PLATFORM_BCM_BROADBAND_)
++    //Zebra will unconditionally open and listen an icmpv6 socket
++    //Here to add this line of config to trigger read from the socket unconditionally
++    fprintf(fp, "interface %s\n", lan_if);
++    fprintf(fp, "   no ipv6 nd suppress-ra\n");
++#endif
+ #if defined(_COSA_FOR_BCI_)
+     if ((strlen(prefix) || strlen(orig_prefix)) && bEnabled)
+ #else
+@@ -1261,8 +1267,10 @@ STATIC int gen_zebra_conf(int sefd, toke
+             syscfg_set_commit(NULL, "router_other_flag", "1");
+         }
+ #endif
++#if !defined(_PLATFORM_BCM_BROADBAND_)
+         fprintf(fp, "interface %s\n", lan_if);
+         fprintf(fp, "   no ipv6 nd suppress-ra\n");
++#endif
+ #if defined (_HUB4_PRODUCT_REQ_) && (!defined (_WNXL11BWL_PRODUCT_REQ_))
+         if(strlen(orig_prefix)) 
+         { //SKYH4-1765: we add only the latest prefix data to zebra.conf.
+@@ -1777,8 +1785,9 @@ STATIC int gen_zebra_conf(int sefd, toke
+ 		}
+ 	}
+     
+-
++#if !defined(_PLATFORM_BCM_BROADBAND_)
+     fprintf(fp, "interface %s\n", lan_if);
++#endif
+     fprintf(fp, "   ip irdp multicast\n");
+ 
+     } //for (i = 0; i < enabled_iface_num; i++)

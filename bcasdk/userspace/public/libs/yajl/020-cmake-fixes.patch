@@ -1,0 +1,40 @@
+diff -Naur yajl-2.1.0-orig/reformatter/CMakeLists.txt yajl-2.1.0/reformatter/CMakeLists.txt
+--- yajl-2.1.0-orig/reformatter/CMakeLists.txt	2014-03-19 12:58:29.000000000 +0800
++++ yajl-2.1.0/reformatter/CMakeLists.txt	2026-05-20 15:33:55.375840894 +0800
+@@ -35,9 +35,7 @@
+ ENDIF (NOT WIN32)
+ 
+ # copy the binary into the output directory
+-GET_TARGET_PROPERTY(binPath json_reformat LOCATION)
+-
+ ADD_CUSTOM_COMMAND(TARGET json_reformat POST_BUILD
+-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${binPath} ${binDir})
++    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:json_reformat> ${binDir})
+ 
+ INSTALL(TARGETS json_reformat RUNTIME DESTINATION bin)
+diff -Naur yajl-2.1.0-orig/src/CMakeLists.txt yajl-2.1.0/src/CMakeLists.txt
+--- yajl-2.1.0-orig/src/CMakeLists.txt	2014-03-19 12:58:29.000000000 +0800
++++ yajl-2.1.0/src/CMakeLists.txt	2026-05-20 15:33:55.380503716 +0800
+@@ -67,7 +67,7 @@
+ FOREACH (header ${PUB_HDRS})
+   SET (header ${CMAKE_CURRENT_SOURCE_DIR}/${header})
+ 
+-  EXEC_PROGRAM(${CMAKE_COMMAND} ARGS -E copy_if_different ${header} ${incDir})
++  execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different ${header} ${incDir})
+ 
+   ADD_CUSTOM_COMMAND(TARGET yajl_s POST_BUILD
+       COMMAND ${CMAKE_COMMAND} -E copy_if_different ${header} ${incDir})
+diff -Naur yajl-2.1.0-orig/verify/CMakeLists.txt yajl-2.1.0/verify/CMakeLists.txt
+--- yajl-2.1.0-orig/verify/CMakeLists.txt	2014-03-19 12:58:29.000000000 +0800
++++ yajl-2.1.0/verify/CMakeLists.txt	2026-05-20 15:33:55.378091997 +0800
+@@ -29,9 +29,7 @@
+ TARGET_LINK_LIBRARIES(json_verify yajl_s)
+ 
+ # copy in the binary
+-GET_TARGET_PROPERTY(binPath json_verify LOCATION)
+-
+ ADD_CUSTOM_COMMAND(TARGET json_verify POST_BUILD
+-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${binPath} ${binDir})
++    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:json_verify> ${binDir})
+ 
+ INSTALL(TARGETS json_verify RUNTIME DESTINATION bin)

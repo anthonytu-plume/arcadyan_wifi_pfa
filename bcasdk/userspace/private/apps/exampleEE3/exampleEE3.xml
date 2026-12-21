@@ -1,0 +1,142 @@
+<?xml version="1.0"?>
+<object name="/com/broadcom/exampleEE3" xmlns:doc="http://www.freedesktop.org/dbus/1.0/doc.dtd">
+  <interface name="com.broadcom.exampleEE3">
+    <method name='ChangeDuState'>
+      <arg direction='in' type='i' name='reqId'>
+        <doc:doc><doc:summary>
+          Request ID to be included in the ChangeDuStateCompleteResponse method call for verification purpose
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='u' name='operation'>
+        <doc:doc><doc:summary>
+          State change operation defined by OpenplatDuOperation enum in openplat.h
+          One of: 'install', 'update', 'uninstall'
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='url'>
+        <doc:doc><doc:summary>
+          URL as defined in RFC 3986 that specifies the location of software module package. This URL must not include the userinfo component defined in RFC 3986. Maximum length: 1024 characters
+          URL is required for install or update operation.
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='username'>
+        <doc:doc><doc:summary>
+          Username to authenticate with the file server. Maximum length: 256 characters
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='password'>
+        <doc:doc><doc:summary>
+          Password to authenticate with the file server. Maximum length: 256 characters
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='packageId'>
+        <doc:doc><doc:summary>
+          Package unique ID. Maximum length: 48 characters
+          Specify the existing package to be updated or uninstalled. This parameter is not required for install operation, where it can be empty.
+          This is the package ID specified by the EE, and sent to openplat_md via the ChangeDuStateCompleteResponse call when the package was installed.
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='s' name='response'>
+        <doc:doc><doc:summary>
+          Response message with success or error information. Maximum length: 256 characters
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='u' name='result'>
+        <doc:doc><doc:summary>
+          Operation result code defined by BcmRet enum in bcm_retcodes.h
+        </doc:summary></doc:doc>
+      </arg>
+      <doc:doc><doc:description>
+        This method is called by openplat_md to request for state change operation of a package.
+        EE manager shall call the ChangeDuStateCompleteResponse method on openplat_md after operation completes.
+      </doc:description></doc:doc>
+    </method>
+    <method name='ChangeEuState'>
+      <arg direction='in' type='i' name='reqId'>
+        <doc:doc><doc:summary>
+          Request ID to be included in the ChangeEuStateCompleteResponse method call for verification purpose
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='u' name='execution'>
+        <doc:doc><doc:summary>
+          State change execution defined by OpenplatEuExecution enum in openplat.h
+          One of: 'start', 'stop'
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='euuid'>
+        <doc:doc><doc:summary>
+          EUUID of the application for state change execution. Maximum length: 64 characters
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='s' name='response'>
+        <doc:doc><doc:summary>
+          Response message with success or error information. Maximum length: 256 characters
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='u' name='result'>
+        <doc:doc><doc:summary>
+          Execution result code defined by BcmRet enum in bcm_retcodes.h
+        </doc:summary></doc:doc>
+      </arg>
+      <doc:doc><doc:description>
+        This method is called by openplat_md to request for state change execution of an application.
+        EE manager shall call the ChangeEuStateCompleteResponse method on openplat_md after execution completes.
+      </doc:description></doc:doc>
+    </method>
+    <method name='RequestEuStatus'>
+      <arg direction='in' type='i' name='reqId'>
+        <doc:doc><doc:summary>
+          Request ID
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='euuid'>
+        <doc:doc><doc:summary>
+          EUUID of application to request for status. Maximum length: 64 characters
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='u' name='status'>
+        <doc:doc><doc:summary>
+          Application state change status defined by OpenplatEuStatus enum in openplat.h
+          One of: 'Idle', 'Starting', 'Active', 'Stopping'
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='u' name='executionFaultCode'>
+        <doc:doc><doc:summary>
+          Application state change fault code defined by OpenplatEuFaultCode enum in openplat.h
+          One of: 'NoFault', 'FailureOnStart', 'FailureOnAutoStart', 'FailureOnStop', 'FailureWhileActive', 'DependencyFailure', 'UnStartable'
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='s' name='executionFaultMsg'>
+        <doc:doc><doc:summary>
+          Detail explanation about the fault. Maximum length: 256 characters
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='i' name='diskSpaceInUse'>
+        <doc:doc><doc:summary>
+          The amount of disk space measured in kilobytes currently being used by this appication.
+          -1 MUST be used for ExecutionUnit where this parameter is not applicable.
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='i' name='memoryInUse'>
+        <doc:doc><doc:summary>
+          The amount of physical RAM measured in kilobytes currently being used by this application.
+          -1 MUST be used for application where this parameter is not applicable.
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='s' name='response'>
+        <doc:doc><doc:summary>
+          Response message with success or error information. Maximum length: 256 characters
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='u' name='result'>
+        <doc:doc><doc:summary>
+          Execution result code defined by BcmRet enum in bcm_retcodes.h
+        </doc:summary></doc:doc>
+      </arg>
+      <doc:doc><doc:description>
+        Request the status and statistics of an application
+      </doc:description></doc:doc>
+    </method>
+    <signal name='ExampleEE3Termination' />
+  </interface>
+</object>

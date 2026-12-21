@@ -1,0 +1,76 @@
+diff -ur ori_miniupnpd-2.3.11/configure miniupnpd-2.3.11/configure
+--- ori_miniupnpd-2.3.11/configure	2026-09-17 15:05:11.207136169 +0800
++++ miniupnpd-2.3.11/configure	2026-09-17 15:05:11.215136870 +0800
+@@ -633,19 +633,7 @@
+ 		MAKEFILE=Makefile.linux
+ 		echo "#define USE_NETFILTER 1" >> ${CONFIGFILE}
+ 		echo "#define USE_IPTABLES  1" >> ${CONFIGFILE}
+-		if [ "$PKG_CONFIG" ] ; then
+-			if pkg_detect --atleast-version=1.4.3 libiptc; then
+-				IPTABLES_143=1
+-			elif pkg_detect libiptc; then
+-				:
+-			else
+-				echo "Warning: no libiptc pkg-config found"
+-			fi
+-			if pkg_detect --atleast-version=1.0.2 libnetfilter_conntrack \
+-			              --atleast-version=1.0.3 libmnl; then
+-				echo "CPPFLAGS += -DUSE_NFCT" >> ${CONFIG_MK}
+-			fi
+-		elif [ "$IPTABLESPATH" ] ; then
++		if [ "$IPTABLESPATH" ] ; then
+ 			echo "CPPFLAGS += -I${IPTABLESPATH}/include/" >> ${CONFIG_MK}
+ 			echo "LDFLAGS += -L${IPTABLESPATH}/libiptc/" >> ${CONFIG_MK}
+ 			if [ "$OS_NAME" != "OpenWrt" ]; then
+@@ -759,39 +747,8 @@
+ 	fi
+ fi
+ 
+-# libcap variants
+-case $OS_FAMILY in
+-	Linux)
+-		if [ "$PKG_CONFIG" ] ; then
+-			if pkg_detect libcap-ng; then
+-				echo "#define HAS_LIBCAP_NG" >> ${CONFIGFILE}
+-			elif pkg_detect libcap; then
+-				echo "#define HAS_LIBCAP" >> ${CONFIGFILE}
+-			fi
+-		else
+-			echo "WARNING: no pkg-config, cannot detect libcap/libcap-ng"
+-		fi
+-		;;
+-esac
+-
+ # UUID API
+-case $OS_FAMILY in
+-	Linux)
+-		if pkg_detect uuid; then
+-			echo "#define LIB_UUID" >> ${CONFIGFILE}
+-		else
+-			echo "Warning: uuid pkg-config not found"
+-		fi
+-		;;
+-	*)
+-		if grep uuid_create /usr/include/uuid.h > /dev/null 2>&1 ; then
+-			echo "#define BSD_UUID" >> ${CONFIGFILE}
+-		fi
+-		if grep uuid_generate /usr/include/uuid/uuid.h > /dev/null 2>&1 ; then
+-			echo "#define LIB_UUID" >> ${CONFIGFILE}
+-		fi
+-		;;
+-esac
++echo "#define LIB_UUID" >> ${CONFIGFILE}
+ 
+ # OpenSSL : only with IGDv2 enabled
+ if [ -n "$HTTPS" ] && [ -n "$IGD2" ] ; then
+diff -ur ori_miniupnpd-2.3.11/Makefile.linux miniupnpd-2.3.11/Makefile.linux
+--- ori_miniupnpd-2.3.11/Makefile.linux	2026-09-17 15:05:11.203135819 +0800
++++ miniupnpd-2.3.11/Makefile.linux	2026-09-17 15:05:11.215136870 +0800
+@@ -79,6 +79,7 @@
+ 	miniupnpd_functions.sh)
+ 
+ #LDLIBS += -lnfnetlink
++LDLIBS += -lssl -ldl -lcrypto -ldl -luuid 
+ 
+ EXECUTABLES = miniupnpd miniupnpdctl
+ 

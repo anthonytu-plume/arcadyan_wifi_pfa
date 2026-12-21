@@ -1,0 +1,326 @@
+#include "6776.dtsi"
+
+
+/ {
+	buttons {
+		compatible = "brcm,buttons";
+		reset_button {
+			ext_irq = <&bca_extintr 26 GPIO_ACTIVE_LOW (BCA_EXTINTR_TYPE_LOW_LEVEL | BCA_EXTINTR_TYPE_SENSE_EDGE)>;
+			press {
+				print = "Button Press -- Hold for 5s to do restore to default";
+			};
+			hold {
+				rst_to_dflt = <5>;
+			};
+			release {
+				reset = <0>;
+			};
+		};
+		ses_button {
+			ext_irq = <&bca_extintr 25 GPIO_ACTIVE_LOW (BCA_EXTINTR_TYPE_LOW_LEVEL | BCA_EXTINTR_TYPE_SENSE_EDGE)>;
+			release {
+				ses_short_period = <0>;
+				ses_long_period = <3>;
+			};
+		};
+	};
+};
+
+&mdio_bus {
+
+	pinctrl-names = "default";
+	pinctrl-0 = <&a_eth_mdc_pin_62 &a_eth_mdio_pin_63>;
+
+	/* Port PHY mapping:
+	    xport.0     (vp0) port_xphy <-------> phy_xphy
+	    xport.1     (vp1) port_sgmii0 <-----> phy_serdes0   - phy_cascade0 (mezzanine)
+	    xport.2     (vp2) port_sgmii1 <-----> phy_serdes1   - phy_cascade1 (mezzanine)
+	 */
+
+	phy_xphy:phy_xphy {
+		status = "okay";
+	};
+
+	phy_cascade0:phy_cascade0 {
+		on-mezzanine;
+		reg = <15>;
+		alt-reg = <15 20>;
+		shared-ref-clk-mhz = <80>;
+		status = "okay";
+		enet-phy-lane-swap;
+		phy-reset-gpio = <&gpioc 38 GPIO_ACTIVE_LOW>;
+	};
+	phy_cascade1:phy_cascade1 {
+		on-mezzanine;
+		reg = <24>;
+		alt-reg = <21 24>;
+		shared-ref-clk-mhz = <80>;
+		status = "okay";
+		enet-phy-lane-swap;
+		phy-reset-gpio = <&gpioc 37 GPIO_ACTIVE_LOW>;
+	};
+	phy_serdes0:phy_serdes0 {
+		phy-handle = <&phy_cascade0>;
+		status = "okay";
+	};
+	phy_serdes1:phy_serdes1 {
+		phy-handle = <&phy_cascade1>;
+		status = "okay";
+	};
+};
+
+&switch0 {
+	ports {
+		port_xphy {
+			network-leds=<&led29 &led30 &led31>;
+			status = "okay";
+		};
+
+		port_sgmii0 {
+			status = "okay";
+		};
+
+		port_sgmii1 {
+			status = "okay";
+		};
+	};
+};
+
+&led_ctrl {
+	pinctrl-names = "default";
+	pinctrl-0 = <&b_ser_led_clk_pin_11 &b_ser_led_data_pin_10 &b_ser_led_mask_pin_12>;
+	serial-shifters-installed = <4>;
+	serial-data-polarity-high;
+
+	led31: serial-port_0-led_2 {
+		active_high;
+		crossbar-output = <31>; // XPHY_SPD_LED_10G
+		link = <(LED_SPEED_10G)>;
+		status = "okay";
+	};
+
+	led30: serial-port_0-led_1 {
+		active_high;
+		crossbar-output = <30>; // XPHY_SPD_LED_1G
+		link = <(LED_SPEED_1G)>;
+		status = "okay";
+	};
+
+	led29: serial-port_0-led_0 {
+		active_high;
+		crossbar-output = <29>; // XPHY_LINK/ACT_LED
+		activity = <(LED_SPEED_1G | LED_SPEED_100)>;
+		status = "okay";
+	};
+
+	led28: sw_serial_led_28 {
+		active_high;
+		crossbar-output = <28>;
+		status = "okay";
+	};
+
+	led27: sw_serial_led_27 {
+		active_high;
+		crossbar-output = <27>;
+		status = "okay";
+	};
+
+	led26: sw_serial_led_26 {
+		active_high;
+		crossbar-output = <26>;
+		status = "okay";
+	};
+
+	led25: sw_serial_led_25 {
+		active_high;
+		crossbar-output = <25>;
+		status = "okay";
+	};
+
+	led24: sw_serial_led_24 {
+		active_high;
+		crossbar-output = <24>;
+		status = "okay";
+	};
+
+	led23: sw_serial_led_23 {
+		active_high;
+		crossbar-output = <23>;
+		status = "okay";
+	};
+
+	led22: sw_serial_led_22 {
+		active_high;
+		crossbar-output = <22>;
+		status = "okay";
+	};
+
+	led21: sw_serial_led_21 {
+		active_high;
+		crossbar-output = <21>;
+		status = "okay";
+	};
+
+	led20: sw_serial_led_20 {
+		active_high;
+		crossbar-output = <20>;
+		status = "okay";
+	};
+
+	led19: sw_serial_led_19 {
+		active_high;
+		crossbar-output = <19>;
+		status = "okay";
+	};
+
+	led18: sw_serial_led_18 {
+		active_high;
+		crossbar-output = <18>;
+		status = "okay";
+	};
+
+	led17: sw_serial_led_17 {
+		active_high;
+		crossbar-output = <17>;
+		status = "okay";
+	};
+
+	led16: sw_serial_led_16 {
+		active_high;
+		crossbar-output = <16>;
+		status = "okay";
+	};
+
+	led15: sw_serial_led_15 {
+		active_high;
+		crossbar-output = <15>;
+		status = "okay";
+	};
+
+	led14: sw_serial_led_14 {
+		active_high;
+		crossbar-output = <14>;
+		status = "okay";
+	};
+
+	led13: sw_serial_led_13 {
+		active_high;
+		crossbar-output = <13>;
+		status = "okay";
+	};
+
+	led12: sw_serial_led_12 {
+		active_high;
+		crossbar-output = <12>;
+		status = "okay";
+	};
+
+	led11: sw_serial_led_11 {
+		active_high;
+		crossbar-output = <11>;
+		status = "okay";
+	};
+
+	led10: sw_serial_led_10 {
+		active_high;
+		crossbar-output = <10>;
+		status = "okay";
+	};
+
+	led09: sw_serial_led_9 {
+		active_high;
+		crossbar-output = <9>;
+		status = "okay";
+	};
+
+	led08: sw_serial_led_8 {
+		active_high;
+		crossbar-output = <8>;
+		status = "okay";
+	};
+
+	led07: sw_serial_led_7 {
+		active_high;
+		crossbar-output = <7>;
+		status = "okay";
+	};
+
+	led06: sw_serial_led_6 {
+		active_high;
+		crossbar-output = <6>;
+		status = "okay";
+	};
+
+	led05: sw_serial_led_5 {
+		active_high;
+		crossbar-output = <5>;
+		status = "okay";
+	};
+
+	led04: sw_serial_led_4 {
+		active_high;
+		crossbar-output = <4>;
+		status = "okay";
+	};
+
+	led03: sw_serial_led_3 {
+		active_high;
+		crossbar-output = <3>;
+		status = "okay";
+	};
+
+	led02: sw_serial_led_2 {
+		active_high;
+		crossbar-output = <2>;
+		status = "okay";
+	};
+
+	led01: sw_serial_led_1 {
+		active_high;
+		crossbar-output = <1>;
+		status = "okay";
+	};
+
+	led00: sw_serial_led_0 {
+		active_high;
+		crossbar-output = <0>;
+		status = "okay";
+	};
+};    
+
+&usb_ctrl {
+	pinctrl-names="default";
+	pinctrl-0 = <&usb0_pwr_pins &usb1_pwr_pins>;
+	status = "okay";
+	xhci-enable;
+	pwron-bias-pull-up;
+};
+
+&usb0_xhci {
+	status = "okay";
+};
+
+#if defined(CONFIG_BCM_PCIE_HCD) || defined(CONFIG_BCM_PCIE_HCD_MODULE)
+/**********************************************************************/
+/* GPIO: Add one define per GPIO (individual or shared) regulator     */
+/*       - Skip if no GPIO regulators in use                          */
+/**********************************************************************/
+#define PCIE0_REG_GPIO_EN0     20   /* PCIE0_PWR_EN for vreg_pcie0_en0 node */
+#define PCIE0_REG_POLARITY_EN0 GPIO_ACTIVE_HIGH
+
+#define PCIE1_REG_GPIO_EN0     21   /* PCIE1_PWR_EN for vreg_pcie1_en0 node */
+#define PCIE1_REG_POLARITY_EN0 GPIO_ACTIVE_HIGH
+
+#include "../bcm_pcie_regulator.dtsi"
+
+/**********************************************************************/
+/* PCIe: Add status = "okay" for each PCIe slots of this boiard       */
+/*       - Skip if this is a derivative board (already done in base)  */
+/**********************************************************************/
+&pcie0 {
+	status = "okay";
+};
+&pcie1 {
+	status = "okay";
+};
+#endif //#if defined(CONFIG_BCM_PCIE_HCD) || defined(CONFIG_BCM_PCIE_HCD_MODULE)

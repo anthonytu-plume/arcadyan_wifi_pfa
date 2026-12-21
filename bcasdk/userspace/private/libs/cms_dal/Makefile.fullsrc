@@ -1,0 +1,62 @@
+OBJS := dal_main.o dal2_main.o \
+       dal_wan.o \
+       dal_lan.o dal2_lan.o dal2_bridging.o \
+       dal_auth.o dal_route.o \
+       dal_virtualserver.o dal_parentalcntrl.o dal_urlfilter.o \
+       dal_sec.o dal2_sec.o  \
+       dal_qos.o dal2_qos.o \
+       dal_pmap.o  dal_cert.o dal_ethswitch.o dal_ddns.o dal_network.o dal_iptunnel.o \
+       dal_pmirror.o dal2_pmirror.o \
+       dal_diag.o dal_dnsproxy.o \
+       dal_dns.o dal2_dns.o dal2_dns6.o \
+       dal_eth.o dal2_eth.o dal_dsl.o dal2_dsl.o \
+       dal_porttriggering.o dal_ipsec.o dal_pwrmngt.o \
+       dal_multicast.o dal_l2tpac.o dal2_l2tpac.o dal2_l2tpns.o dal_storageservice.o dal_pptpac.o dal2_pptpns.o dal_autodetection.o \
+       dal_modsw_ee.o \
+       dal_gponwan.o dal_eponwan.o \
+       dal2_wifiwan.o \
+       dal2_wan.o dal2_wan6.o dal_lan6.o dal2_lan6.o \
+       dal2_ip.o dal2_ip6.o dal2_ppp.o dal2_ethernet.o dal2_nat.o dal2_route.o dal2_ipsec.o \
+       dal2_dhcp.o dal2_iptunnel.o dal2_diag.o dal2_virtualserver.o dal2_porttriggering.o \
+       dal2_pcp.o dal_stun.o dal_ethlag.o dal2_vxlan.o dal2_gre.o dal2_wireguard.o
+
+ifneq ($(strip $(BRCM_VOICE_SUPPORT)),)
+OBJS += dal_voice_common.o
+
+ifneq ($(strip $(BUILD_DM_TR104_V2)),)
+    OBJS += dal2_voice.o
+else
+    OBJS += dal_voice.o
+endif
+
+CUSTOM_CFLAGS += $(CMS_DMP_FLAGS)
+endif
+
+ifeq ($(strip $(BUILD_SPDSVC)), y)
+OBJS += dal_spdsvc.o
+endif
+
+ifneq ($(strip $(BUILD_OPENVSWITCH)),)
+OBJS += dal_openVS.o dal2_openVS.o
+endif
+
+ifneq ($(strip $(BUILD_NEO_BDK)),)
+    OBJS += dal_amxbridge.o
+    CFLAGS += -DBUILD_NEO_BDK
+endif
+
+CFLAGS += -Werror -Wfatal-errors
+
+$(LIB): $(OBJS)
+	$(CC) -shared $(BCM_LD_FLAGS) -Wl,--whole-archive,-soname,$(notdir $@) -o $@ $(OBJS) -Wl,--no-whole-archive
+
+
+binaryonly_prepare:
+	-cp $(LIB) $(mdir)/$(SAVED)
+	-$(MAKE) -f $(name) clean
+	rm -f $(mdir)/*.c $(mdir)/*.h $(mdir)/Makefile.fullsrc
+
+
+# Generate and use dependencies.
+CFLAGS += -MD
+-include $(OBJS:%.o=%.d)

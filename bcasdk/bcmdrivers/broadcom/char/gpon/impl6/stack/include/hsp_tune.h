@@ -1,0 +1,146 @@
+/*
+* <:copyright-BRCM:2024:proprietary:gpon
+* 
+*    Copyright (c) 2024 Broadcom 
+*    All Rights Reserved
+* 
+*  This program is the proprietary software of Broadcom and/or its
+*  licensors, and may only be used, duplicated, modified or distributed pursuant
+*  to the terms and conditions of a separate, written license agreement executed
+*  between you and Broadcom (an "Authorized License").  Except as set forth in
+*  an Authorized License, Broadcom grants no license (express or implied), right
+*  to use, or waiver of any kind with respect to the Software, and Broadcom
+*  expressly reserves all rights in and to the Software and all intellectual
+*  property rights therein.  IF YOU HAVE NO AUTHORIZED LICENSE, THEN YOU HAVE
+*  NO RIGHT TO USE THIS SOFTWARE IN ANY WAY, AND SHOULD IMMEDIATELY NOTIFY
+*  BROADCOM AND DISCONTINUE ALL USE OF THE SOFTWARE.
+* 
+*  Except as expressly set forth in the Authorized License,
+* 
+*  1. This program, including its structure, sequence and organization,
+*     constitutes the valuable trade secrets of Broadcom, and you shall use
+*     all reasonable efforts to protect the confidentiality thereof, and to
+*     use this information only in connection with your use of Broadcom
+*     integrated circuit products.
+* 
+*  2. TO THE MAXIMUM EXTENT PERMITTED BY LAW, THE SOFTWARE IS PROVIDED "AS IS"
+*     AND WITH ALL FAULTS AND BROADCOM MAKES NO PROMISES, REPRESENTATIONS OR
+*     WARRANTIES, EITHER EXPRESS, IMPLIED, STATUTORY, OR OTHERWISE, WITH
+*     RESPECT TO THE SOFTWARE.  BROADCOM SPECIFICALLY DISCLAIMS ANY AND
+*     ALL IMPLIED WARRANTIES OF TITLE, MERCHANTABILITY, NONINFRINGEMENT,
+*     FITNESS FOR A PARTICULAR PURPOSE, LACK OF VIRUSES, ACCURACY OR
+*     COMPLETENESS, QUIET ENJOYMENT, QUIET POSSESSION OR CORRESPONDENCE
+*     TO DESCRIPTION. YOU ASSUME THE ENTIRE RISK ARISING OUT OF USE OR
+*     PERFORMANCE OF THE SOFTWARE.
+* 
+*  3. TO THE MAXIMUM EXTENT PERMITTED BY LAW, IN NO EVENT SHALL BROADCOM OR
+*     ITS LICENSORS BE LIABLE FOR (i) CONSEQUENTIAL, INCIDENTAL, SPECIAL,
+*     INDIRECT, OR EXEMPLARY DAMAGES WHATSOEVER ARISING OUT OF OR IN ANY
+*     WAY RELATING TO YOUR USE OF OR INABILITY TO USE THE SOFTWARE EVEN
+*     IF BROADCOM HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGES;
+*     OR (ii) ANY AMOUNT IN EXCESS OF THE AMOUNT ACTUALLY PAID FOR THE
+*     SOFTWARE ITSELF OR U.S. $1, WHICHEVER IS GREATER. THESE LIMITATIONS
+*     SHALL APPLY NOTWITHSTANDING ANY FAILURE OF ESSENTIAL PURPOSE OF ANY
+*     LIMITED REMEDY.
+* :> 
+*/
+
+#ifndef __HSP_TUNE_H__
+#define __HSP_TUNE_H__
+
+
+#include "pon_sm_common.h"
+#include "hsp_general.h"
+
+
+
+/******************************************************************************/
+/*                                                                            */
+/* Description:                                                               */
+/*                                                                            */
+/*   Tune Rx  channel at NGPON2 tunable TRX                                   */
+/*                                                                            */
+/*   Input:                                                                   */
+/*      rx_channel = 0         -- set next channel                            */
+/*                   1..4      -- set specific channel                        */
+/******************************************************************************/
+PON_ERROR_DTE hsp_tune_rx(int rx_channel);
+
+/******************************************************************************/
+/*                                                                            */
+/* Description:                                                               */
+/*                                                                            */
+/* Tune Tx  channel at NGPON2 tunable TRX                                     */
+/*                                                                            */
+/*   Input:                                                                   */
+/*      tx_channel = 0         -- set next channel                            */
+/*                   1..4      -- set specific channel                        */
+/******************************************************************************/
+PON_ERROR_DTE hsp_tune_tx(int tx_channel);
+
+/******************************************************************************/
+/*                                                                            */
+/* Description:                                                               */
+/*                                                                            */
+/*   Set max NGPON2 channels number                                           */
+/*   Shall be called before the state machine attempts to tune                */
+/*                                                                            */
+/******************************************************************************/
+void hsp_tune_set_max_chn(uint8_t max_chn) ;
+/******************************************************************************/
+/*                                                                            */
+/* Description:                                                               */
+/*                                                                            */
+/* set password required for some NGPON2 TRXes                                */
+/*                                                                            */
+/******************************************************************************/
+PON_ERROR_DTE hsp_tune_set_pass(void);
+
+/******************************************************************************/
+/*                                                                            */
+/* Description:                                                               */
+/*                                                                            */
+/* Get current DS channel number                                              */
+/*                                                                            */
+/******************************************************************************/
+int8_t hsp_tune_get_current_rx_channel (void);
+int8_t hsp_tune_get_cached_current_rx_channel (void);
+
+
+/******************************************************************************/
+/*                                                                            */
+/* Description:                                                               */
+/*                                                                            */
+/* Get current US channel number                                              */
+/*                                                                            */
+/******************************************************************************/
+int8_t hsp_tune_get_current_tx_channel (void);
+int8_t hsp_tune_get_cached_current_tx_channel (void);
+void hsp_tune_init_cached(void);
+
+struct tune_work {
+    struct work_struct work;
+    PON_ERROR_DTE (*hsp_tune)(int channel);
+    int8_t channel;
+};
+
+void hsp_tune(struct work_struct *work);
+
+#define HSP_TUNE(ch, func) \
+{ \
+    struct tune_work *tune_work = kmalloc(sizeof(struct tune_work), GFP_ATOMIC); \
+    if (!tune_work) \
+        printk("%s: error: kmalloc failed\n", __FUNCTION__); \
+    else \
+    { \
+        INIT_WORK(&tune_work->work, hsp_tune); \
+        tune_work->hsp_tune = func; \
+        tune_work->channel = (ch); \
+        schedule_work(&tune_work->work); \
+    } \
+}
+
+#define HSP_TUNE_RX(ch) HSP_TUNE(ch, hsp_tune_rx)
+#define HSP_TUNE_TX(ch) HSP_TUNE(ch, hsp_tune_tx)
+
+#endif /* __HSP_TUNE_H__ */

@@ -1,0 +1,22 @@
+diff --git a/source/TR-181/board_sbapi/cosa_ethernet_apis.c b/source/TR-181/board_sbapi/cosa_ethernet_apis.c
+index d641857..d41bdda 100644
+--- a/source/TR-181/board_sbapi/cosa_ethernet_apis.c
++++ b/source/TR-181/board_sbapi/cosa_ethernet_apis.c
+@@ -3787,6 +3787,17 @@ static ANSC_STATUS CosaDmlMapWanCPEtoEthInterfaces(char* pInterface, unsigned in
+             //Compare name
+             if (0 == strcmp(acParamValue, gpstEthGInfo[iEthLoopCount].Name))
+             {
++#if defined(_PLATFORM_BCM_BROADBAND_)
++                // To reconfigure the WAN port queues
++                v_secure_system("tmctl porttmuninit --devtype 0 --if %s", acParamValue);
++                v_secure_system("tmctl porttminit --devtype 0 --if %s --numqueues 8 --flag 1 ", acParamValue);
++
++                // To start ethernet WAN interface
++                CcspHalExtSw_setEthWanPort(iEthLoopCount);
++                sleep(1);
++                v_secure_system("ifconfig %s up", acParamValue);
++#endif
++
+ #if !defined(AUTOWAN_ENABLE) || defined(WAN_MANAGER_UNIFICATION_ENABLED)
+                 //Set PHY path
+                memset(acParamValue, 0, sizeof(acParamValue));

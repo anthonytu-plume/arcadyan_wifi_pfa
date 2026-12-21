@@ -1,0 +1,255 @@
+#!/bin/bash
+
+# Portions of this code may have been modified by generative ai.
+
+source $TARGETS_DIR/buildFS_COMM
+
+# Stripping unneeded module symbols
+function strip_kernel_modules()
+{
+    local ROOTFS=$1
+    local CONFIG_KALLSYMS=$2
+    local KSTRIP=$3
+    echo "Stripping kernel modules..."
+    find $ROOTFS/lib/modules -name "*.ko"
+    if [ "$CONFIG_KALLSYMS" == "y" ]; then
+        #if KALLSYMS is enabled only strip debug symbols from all modules, this helps
+        #to retain symbols of static functions
+        find $ROOTFS/lib/modules -name '*.ko' | parl_flist_cmd "$KSTRIP --strip-debug" -l
+    else
+        #Modules that need parameters cannot be stripped
+        $ROOTFS/lib/modules -name '*.ko' ! -name 'ip*.ko' | parl_flist_cmd "$KSTRIP --strip-unneeded" -l
+        # However do strip debug symbols, in case debug symbols are included
+        find $ROOTFS/lib/modules -name 'ip*.ko' | parl_flist_cmd "$KSTRIP --strip-debug" -l
+    fi
+}
+
+# function generate_drivers_list: to generate module install script
+# parameter $1: BCM_DRIVERS_SCRIPT
+# parameter $2: ROOTFS
+# parameter $3: LINUX_VER_STR
+# parameter $4: BRCM_CHIP
+function generate_drivers_list()
+{
+  local BCM_DRIVERS_SCRIPT=$1
+  local ROOTFS=$2
+  local LINUX_VER_STR=$3
+  local BRCM_CHIP=$4
+
+  line_num=0
+  TMP_DRIVERS_SH_BASE=${BCM_DRIVERS_SCRIPT}.sh.tmp
+  cat $ROOTFS/etc/init.d/${BCM_DRIVERS_SCRIPT}.head > $ROOTFS/etc/init.d/${BCM_DRIVERS_SCRIPT}.sh
+  cat $ROOTFS/etc/init.d/${BCM_DRIVERS_SCRIPT}.list | ( while IFS= read -r driver_line
+  do
+     let line_num=line_num+1
+     parl_token_get
+     (
+     TMP_DRIVERS_SH=${line_num}.${TMP_DRIVERS_SH_BASE}
+     read a b c <<< $driver_line
+     if echo $a | egrep -q '^\s*(#.*)?$'
+     then
+      if echo $a | egrep -q '^\s*(#KP:.*)?$'
+      then
+         echo "${driver_line:4}" >> $ROOTFS/etc/init.d/${TMP_DRIVERS_SH}
+      else
+         echo "$a $b" >> $ROOTFS/etc/init.d/${TMP_DRIVERS_SH}
+      fi
+     else
+       if echo $a | egrep -q '^-!'
+       then
+         eval v=\$${a:2}
+       elif echo $a | egrep -q '^-'
+       then
+         eval v=\$${a:1}
+         if [ -z "$v" ]
+         then
+           v=y
+         else
+           v=
+         fi
+       fi
+       if echo $a | egrep -q '^-'
+       then
+         echo "considering $a for $b $c"
+         if [ -z "$v" ]
+         then
+           echo "passed"
+           a=$b
+           b=$c
+           c=
+         else
+           echo "skipped"
+           a=NEVER
+         fi
+       fi
+       # Special insmod needed for rdpa/rdpa_prv ko depend on rdpa_prv existence and pspctl
+       if echo $a | egrep -q 'extra/rdpa.ko'
+       then
+         if test -e  $ROOTFS/lib/modules/$LINUX_VER_STR/extra/rdpa.ko || test -e  $ROOTFS/lib/modules/$LINUX_VER_STR/extra/rdpa_prv.ko
+         then
+           echo -e "if test -e  /lib/modules/$LINUX_VER_STR/extra/rdpa_prv.ko\nthen" >> $ROOTFS/etc/init.d/${TMP_DRIVERS_SH}
+           echo -e "  if echo \$(/bin/pspctl dump OperationMode) | grep -q 'FC'\n  then" >> $ROOTFS/etc/init.d/${TMP_DRIVERS_SH}
+           echo -e "    insmod /lib/modules/$LINUX_VER_STR/extra/rdpa.ko $b $c\n    echo 'FC operation mode loaded!'" >> $ROOTFS/etc/init.d/${TMP_DRIVERS_SH}
+           echo "  else" >> $ROOTFS/etc/init.d/${TMP_DRIVERS_SH}
+           echo -e "    insmod /lib/modules/$LINUX_VER_STR/extra/rdpa_prv.ko $b $c\n    echo 'Provision operation mode loaded!'" >> $ROOTFS/etc/init.d/${TMP_DRIVERS_SH}
+           echo "  fi" >> $ROOTFS/etc/init.d/${TMP_DRIVERS_SH}
+           echo -e "else\n  insmod /lib/modules/$LINUX_VER_STR/$a $b $c" >> $ROOTFS/etc/init.d/${TMP_DRIVERS_SH}
+           echo "fi" >> $ROOTFS/etc/init.d/${TMP_DRIVERS_SH}
+         fi
+       elif echo $a | egrep -q 'extra/pktflow.ko'
+       then
+         if test -e  $ROOTFS/lib/modules/$LINUX_VER_STR/extra/rdpa_prv.ko
+         then
+           echo -e "if echo \$(/bin/pspctl dump OperationMode) | grep -q 'FC'\nthen" >> $ROOTFS/etc/init.d/${TMP_DRIVERS_SH}
+           echo -e "  insmod /lib/modules/$LINUX_VER_STR/$a $b $c" >> $ROOTFS/etc/init.d/${TMP_DRIVERS_SH}
+           echo "fi" >> $ROOTFS/etc/init.d/${TMP_DRIVERS_SH}
+         else
+           echo -e "insmod /lib/modules/$LINUX_VER_STR/$a $b $c" >> $ROOTFS/etc/init.d/${TMP_DRIVERS_SH}
+         fi
+       elif echo $a | egrep -q 'extra/pktrunner.ko'
+       then
+         if test -e  $ROOTFS/lib/modules/$LINUX_VER_STR/extra/rdpa_prv.ko
+         then
+           echo -e "if echo \$(/bin/pspctl dump OperationMode) | grep -q 'FC'\nthen" >> $ROOTFS/etc/init.d/${TMP_DRIVERS_SH}
+           echo -e "  insmod /lib/modules/$LINUX_VER_STR/$a $b $c" >> $ROOTFS/etc/init.d/${TMP_DRIVERS_SH}
+           echo "fi" >> $ROOTFS/etc/init.d/${TMP_DRIVERS_SH}
+         else
+           echo -e "insmod /lib/modules/$LINUX_VER_STR/$a $b $c" >> $ROOTFS/etc/init.d/${TMP_DRIVERS_SH}
+         fi
+       elif echo $a | egrep -q 'extra/bcm_spdsvc.ko|extra/bcm_tcpspdtest.ko'
+       then
+         if test -e  $ROOTFS/lib/modules/$LINUX_VER_STR/$a
+         then
+           echo -e "if test -e  /lib/modules/$LINUX_VER_STR/extra/rdpa_prv.ko\n then" >> $ROOTFS/etc/init.d/${TMP_DRIVERS_SH}
+           echo -e "  if echo \$(/bin/pspctl dump OperationMode) | grep -q 'FC'\n  then" >> $ROOTFS/etc/init.d/${TMP_DRIVERS_SH}
+           echo "    insmod /lib/modules/$LINUX_VER_STR/$a $b $c" >> $ROOTFS/etc/init.d/${TMP_DRIVERS_SH}
+           echo "  fi" >> $ROOTFS/etc/init.d/${TMP_DRIVERS_SH}
+           echo -e "else\n  insmod /lib/modules/$LINUX_VER_STR/$a $b $c" >> $ROOTFS/etc/init.d/${TMP_DRIVERS_SH}
+           echo "fi" >> $ROOTFS/etc/init.d/${TMP_DRIVERS_SH}
+         fi
+       elif echo $a | egrep -q -w '^pause$'
+       then
+         echo "echo 'hit Enter to continue' ; read" >> $ROOTFS/etc/init.d/${TMP_DRIVERS_SH}
+       else
+         if test -e  $ROOTFS/lib/modules/$LINUX_VER_STR/$a
+         then
+           echo "insmod /lib/modules/$LINUX_VER_STR/$a $b $c" >> $ROOTFS/etc/init.d/${TMP_DRIVERS_SH}
+         fi
+       fi
+     fi
+     parl_token_free
+     )&
+  done
+  parl_wait
+  )
+
+  # Reorder and combine parallel processing results
+  ( cd $ROOTFS/etc/init.d; ls *.${TMP_DRIVERS_SH_BASE} | sort -n -t '.' -k 1 |  xargs cat >> $ROOTFS/etc/init.d/${BCM_DRIVERS_SCRIPT}.sh )
+  rm -f $ROOTFS/etc/init.d/*.${TMP_DRIVERS_SH_BASE}
+
+  # 63158 does not support 'wanconf --preload', delete it for now
+  if [ "$BRCM_CHIP" == "63158" ]; then
+      sed -i '/wanconf --preload/d' $ROOTFS/etc/init.d/${BCM_DRIVERS_SCRIPT}.sh
+  fi
+
+  cat $ROOTFS/etc/init.d/${BCM_DRIVERS_SCRIPT}.tail >> $ROOTFS/etc/init.d/${BCM_DRIVERS_SCRIPT}.sh
+  sed -e 1d $ROOTFS/etc/init.d/${BCM_DRIVERS_SCRIPT}.sh > $ROOTFS/etc/init.d/${BCM_DRIVERS_SCRIPT}.sh1
+  cat - $ROOTFS/etc/init.d/${BCM_DRIVERS_SCRIPT}.sh1 <<ENDEND > $ROOTFS/etc/init.d/${BCM_DRIVERS_SCRIPT}.sh
+#!/bin/sh
+
+function interactive_insmod() {
+    if [ ! -r /proc/environment/insmod_pause ] || [[ "\$yesall" == "yes" ]]; then
+        /sbin/insmod \$*
+        return
+    fi
+    echo ready to insmod \$*
+    echo "[y]" to insmod this module, "[s]" to skip this module, "[a]" to insmod all
+    read r
+    case "\$r" in
+        y|Y)
+            /sbin/insmod \$*
+            ;;
+        s|S)
+            echo skipping
+            ;;
+        a|A)
+            yesall="yes"
+            /sbin/insmod \$*
+            ;;
+        *)
+            ;;
+      esac
+}
+
+alias insmod=interactive_insmod
+
+ENDEND
+  rm $ROOTFS/etc/init.d/${BCM_DRIVERS_SCRIPT}.sh1
+  chmod +x $ROOTFS/etc/init.d/${BCM_DRIVERS_SCRIPT}.sh
+  rm -f $ROOTFS/etc/init.d/${BCM_DRIVERS_SCRIPT}.tail
+  rm -f $ROOTFS/etc/init.d/${BCM_DRIVERS_SCRIPT}.head
+  rm -f $ROOTFS/etc/init.d/${BCM_DRIVERS_SCRIPT}.list
+}
+
+# function generate_blacklist_conf: generate /etc/modprobe.d/blacklist.conf to
+# prevent udev/hotplug from auto-loading modules that are explicitly managed by
+# bcm-base-drivers, bcm-late-drivers, and bcm-wlan-drivers.
+# Parses the already-generated .sh scripts (build-time conditionals already
+# resolved, .list sources already removed) for the wired/base driver set, and
+# uses a static superset for the WLAN driver set whose module list is assembled
+# entirely at runtime via file-existence probes and nvram overrides.
+# parameter $1: ROOTFS
+function generate_blacklist_conf()
+{
+    local ROOTFS=$1
+    local BLACKLIST_DIR=$ROOTFS/etc/modprobe.d
+    local BLACKLIST_FILE=$BLACKLIST_DIR/blacklist.conf
+
+    # Full superset of modules that bcm-wlan-drivers.sh may load at runtime.
+    # Includes the core list (hnd emf igs dhd wl), all conditional modules
+    # probed by file-existence checks (cfg80211 firmware_class wlshared aux
+    # rdk_nlhal), and the mfg-mode substitution variants (hnd_mfgtest
+    # wl_mfgtest).  Blacklisting a non-existent module is harmless, so using
+    # the full superset is safer than probing the rootfs at build time.
+    local wlan_modules="cfg80211 firmware_class wlshared hnd hnd_mfgtest emf igs dhd wl wl_mfgtest aux rdk_nlhal"
+    # wantypedet is managed by wanconf, do not auto-load
+    local other_modules="wantypedet"
+
+    mkdir -p $BLACKLIST_DIR
+
+    {
+        echo "# Auto-generated by build_rdkb_rootfs -- DO NOT EDIT"
+        echo "# Prevents udev/hotplug from auto-loading modules that are"
+        echo "# explicitly managed by bcm-base-drivers, bcm-late-drivers,"
+        echo "# and bcm-wlan-drivers."
+        echo ""
+
+        echo "# --- bcm-base-drivers / bcm-late-drivers ---"
+        for script in \
+            $ROOTFS/etc/init.d/bcm-base-drivers.sh \
+            $ROOTFS/etc/init.d/bcm-late-drivers.sh
+        do
+            [ -f "$script" ] || continue
+            sed -n 's|.*insmod.*/lib/modules/[^/]*/\([^ ]*\)\.ko.*|\1|p' "$script" \
+                | sed 's|.*/||' \
+                | sort -u \
+                | while read modname; do
+                    echo "blacklist $modname"
+                  done
+        done
+
+        echo ""
+        echo "# --- bcm-wlan-drivers ---"
+        for modname in $wlan_modules; do
+            echo "blacklist $modname"
+        done
+
+        echo ""
+        echo "# --- other modules ---"
+        for modname in $other_modules; do
+            echo "blacklist $modname"
+        done
+    } > $BLACKLIST_FILE
+
+    echo "Generated $BLACKLIST_FILE"
+}

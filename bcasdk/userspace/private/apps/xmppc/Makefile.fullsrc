@@ -1,0 +1,119 @@
+EXE   = xmppc
+OBJS  = xmppc_main.o xmppc_conn.o
+
+all dynamic install : conditional_build
+
+
+#
+# Set our CommEngine directory (by splitting the pwd into two words
+# at /userspace and taking the first word only).
+# Then include the common defines under CommEngine.
+# You do not need to modify this part.
+#
+CURR_DIR := $(shell pwd)
+BUILD_DIR:=$(subst /userspace, /userspace,$(CURR_DIR))
+BUILD_DIR:=$(subst $(eval) ,,$(wordlist 2,$(words $(BUILD_DIR)),x $(BUILD_DIR)))
+
+include $(BUILD_DIR)/make.common
+
+ifeq ($(strip $(BRCM_USER_SSP)),y)
+LIBS   += $(SSP_LIBS) 
+CFLAGS += $(SSP_TYP_COMPILER_OPTS)
+endif
+
+ifneq ($(strip $(BUILD_BRCM_BDK)),)
+# Remove all mdm_cbk_* and bcm_*_hal libs from CMS_CORE_LIBS and only
+# link with mdm_cbk_tr69
+MDM_CORE_LIBS := $(patsubst -lmdm_cbk_%,,$(CMS_CORE_LIBS))
+MDM_CORE_LIBS := $(patsubst -lbcm_%_hal,,$(MDM_CORE_LIBS))
+MDM_CORE_LIBS += -lcms_core -lmdm_cbk_tr69
+endif
+
+ifneq ($(strip $(BUILD_BRCM_CMS)),)
+MDM_CORE_LIBS := $(CMS_CORE_LIBS)
+endif
+
+LIBS  = -lcms_msg $(CMS_COMMON_LIBS) $(MDM_CORE_LIBS)
+LIBS += -lexpat -lstrophe -lpthread -lresolv
+
+
+clean:
+	rm -f *.o *.d $(EXE)
+	rm -f $(BCM_FSINSTALL_DIR)/bin/$(EXE)
+
+binaryonly_dist_clean: clean generic_binaryonly_dist_clean
+	rm -f Makefile.fullsrc
+
+
+
+ifneq ($(strip $(BUILD_BRCM_CMS))$(strip $(BUILD_BRCM_BDK)),)
+ifneq ($(strip $(BUILD_TR69C_SSL)),)
+ifneq ($(strip $(BUILD_XMPP)),)
+
+do_install: $(EXE)
+	mkdir -p $(BCM_FSINSTALL_DIR)/bin
+	$(INSTALL) -p -m 755 -t $(BCM_FSINSTALL_DIR)/bin $(EXE)
+
+conditional_build: do_install
+
+else
+conditional_build: sanity_check
+	@echo "Skipping $(EXE) (not configured)"
+endif
+else
+conditional_build: sanity_check
+	@echo "Skipping $(EXE) (TR69C SSL not configured)"
+endif
+else
+conditional_build: sanity_check
+	@echo "Skipping $(EXE) (CMS/BDK not configured)"
+endif
+
+
+#
+# Private apps and libs are allowed to include from private and public.
+#
+# WARNING: Do not modify this section unless you understand the
+# license implications of what you are doing.
+#
+ALLOWED_INCLUDE_PATHS := -I. -I..\
+                         -I$(BUILD_DIR)/userspace/private/include  \
+                         -I$(BCM_FSBUILD_DIR)/public/include \
+                         -I$(BCM_FSBUILD_DIR)/private/include
+
+#
+# Private apps and libs are allowed to link with libraries from the
+# private and public directories.
+#
+# WARNING: Do not modify this section unless you understand the
+# license implications of what you are doing.
+#
+ALLOWED_LIB_DIRS := /lib:/usr/lib:/private/lib:/public/lib
+
+
+# Set flags if user wants to link with OpenSSL
+ifneq ($(strip $(BUILD_TR69C_SSL)),)
+CFLAGS += -DUSE_SSL -DORIGINAL_OPENSSL
+LIBS += -lssl -lcrypto
+endif
+
+
+# treat all warnings as errors
+CUSTOM_CFLAGS += -Werror -Wfatal-errors
+
+
+#
+# Implicit rule will make the .c into a .o
+# Implicit rule is $(CC) -c $(CPPFLAGS) $(CFLAGS)
+# See Section 10.2 of Gnu Make manual
+# 
+$(EXE): $(OBJS)
+	$(CC) $(BCM_LD_FLAGS) -o $@ $(OBJS) $(CMS_RPATH_OPTION) $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH) $(LIBS)
+
+
+# Generate and use dependencies.
+CFLAGS += -MD
+-include $(OBJS:%.o=%.d)
+
+shell:
+	bash -i

@@ -1,0 +1,150 @@
+diff -urN gst-libav-1.24.12.orig/ext/libav/gstavcodecmap.c gst-libav-1.24.12/ext/libav/gstavcodecmap.c
+--- gst-libav-1.24.12.orig/ext/libav/gstavcodecmap.c	2025-01-30 04:12:29.000000000 +0800
++++ gst-libav-1.24.12/ext/libav/gstavcodecmap.c	2026-09-24 10:36:21.547964008 +0800
+@@ -34,7 +34,9 @@
+ 
+ #include <gst/video/video.h>
+ #include <gst/audio/audio.h>
++#if GST_CHECK_VERSION(1, 24, 0)
+ #include <gst/audio/gstdsd.h>
++#endif
+ #include <gst/pbutils/codec-utils.h>
+ 
+ /* IMPORTANT: Keep this sorted by the ffmpeg channel masks */
+@@ -766,6 +768,7 @@
+         rates = l_rates;
+         break;
+       }
++#if GST_CHECK_VERSION(1, 24, 0)
+       case AV_CODEC_ID_DSD_LSBF:
+       case AV_CODEC_ID_DSD_MSBF:
+       case AV_CODEC_ID_DSD_LSBF_PLANAR:
+@@ -796,6 +799,7 @@
+         rates = l_rates;
+         break;
+       }
++#endif
+       default:
+         break;
+     }
+@@ -2525,6 +2529,7 @@
+           gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/G729",
+           NULL);
+       break;
++#if GST_CHECK_VERSION(1, 24, 0)
+     case AV_CODEC_ID_DSD_LSBF:
+     case AV_CODEC_ID_DSD_MSBF:
+     case AV_CODEC_ID_DSD_LSBF_PLANAR:
+@@ -2565,6 +2570,7 @@
+ 
+       break;
+     }
++#endif
+     case AV_CODEC_ID_APTX:
+       caps =
+           gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/aptx",
+diff -urN gst-libav-1.24.12.orig/ext/libav/gstavdemux.c gst-libav-1.24.12/ext/libav/gstavdemux.c
+--- gst-libav-1.24.12.orig/ext/libav/gstavdemux.c	2025-01-30 04:12:29.000000000 +0800
++++ gst-libav-1.24.12/ext/libav/gstavdemux.c	2026-09-24 10:36:21.548451904 +0800
+@@ -30,7 +30,9 @@
+ /* #include <ffmpeg/avi.h> */
+ #include <gst/gst.h>
+ #include <gst/base/gstflowcombiner.h>
++#if GST_CHECK_VERSION(1, 24, 0)
+ #include <gst/audio/gstdsd.h>
++#endif
+ 
+ #include "gstav.h"
+ #include "gstavcodecmap.h"
+@@ -1526,6 +1528,7 @@
+     stream->discont = FALSE;
+   }
+ 
++#if GST_CHECK_VERSION(1, 24, 0)
+   /* If we are demuxing planar DSD data, add the necessary
+    * meta to inform downstream about the planar layout. */
+   switch (avstream->codecpar->codec_id) {
+@@ -1555,6 +1558,7 @@
+     default:
+       break;
+   }
++#endif
+ 
+   GST_DEBUG_OBJECT (demux,
+       "Sending out buffer time:%" GST_TIME_FORMAT " size:%" G_GSIZE_FORMAT,
+diff -urN gst-libav-1.24.12.orig/ext/libav/gstavviddec.c gst-libav-1.24.12/ext/libav/gstavviddec.c
+--- gst-libav-1.24.12.orig/ext/libav/gstavviddec.c	2025-01-30 04:12:29.000000000 +0800
++++ gst-libav-1.24.12/ext/libav/gstavviddec.c	2026-09-24 10:36:48.787601422 +0800
+@@ -1257,8 +1257,10 @@
+   gboolean decoder_par_set = FALSE;
+   gint demuxer_num = 1, demuxer_denom = 1;
+   gint decoder_num = 1, decoder_denom = 1;
++#if GST_CHECK_VERSION(1, 24, 0)
+   GstVideoCodecFrame *out_frame;
+   GstFFMpegVidDecVideoFrame *out_dframe;
++#endif
+ 
+   if (in_info->par_n && in_info->par_d) {
+     demuxer_num = in_info->par_n;
+@@ -1285,6 +1287,7 @@
+   if (decoder_par_set && !demuxer_par_set)
+     goto use_decoder_par;
+ 
++#if GST_CHECK_VERSION(1, 24, 0)
+   /* Special case for some encoders which provide an 1:2 pixel aspect ratio
+    * for HEVC interlaced content, possibly to work around decoders that don't
+    * support field-based interlacing. Add some defensive checks to check for
+@@ -1306,6 +1309,7 @@
+         ffmpegdec->pic_width, ffmpegdec->pic_height);
+     goto use_demuxer_par;
+   }
++#endif
+ 
+   /* Both the demuxer and the decoder provide a PAR. If one of
+    * the two PARs is 1:1 and the other one is not, use the one
+@@ -2680,9 +2684,12 @@
+     if (in_plugin->id == AV_CODEC_ID_RAWVIDEO ||
+         in_plugin->id == AV_CODEC_ID_V210 ||
+         in_plugin->id == AV_CODEC_ID_V210X ||
++#if LIBAVCODEC_VERSION_MAJOR < 63
+         in_plugin->id == AV_CODEC_ID_V308 ||
+         in_plugin->id == AV_CODEC_ID_V408 ||
+-        in_plugin->id == AV_CODEC_ID_V410 || in_plugin->id == AV_CODEC_ID_R210
++        in_plugin->id == AV_CODEC_ID_V410 ||
++#endif
++        in_plugin->id == AV_CODEC_ID_R210
+ #if LIBAVCODEC_VERSION_MAJOR < 61
+         || in_plugin->id == AV_CODEC_ID_AYUV
+ #endif
+diff -urN gst-libav-1.24.12.orig/ext/libav/gstavvidenc.c gst-libav-1.24.12/ext/libav/gstavvidenc.c
+--- gst-libav-1.24.12.orig/ext/libav/gstavvidenc.c	2025-01-30 04:12:29.000000000 +0800
++++ gst-libav-1.24.12/ext/libav/gstavvidenc.c	2026-09-24 10:36:44.536601734 +0800
+@@ -1028,9 +1028,12 @@
+     if (in_plugin->id == AV_CODEC_ID_RAWVIDEO ||
+         in_plugin->id == AV_CODEC_ID_V210 ||
+         in_plugin->id == AV_CODEC_ID_V210X ||
++#if LIBAVCODEC_VERSION_MAJOR < 63
+         in_plugin->id == AV_CODEC_ID_V308 ||
+         in_plugin->id == AV_CODEC_ID_V408 ||
+-        in_plugin->id == AV_CODEC_ID_V410 || in_plugin->id == AV_CODEC_ID_R210
++        in_plugin->id == AV_CODEC_ID_V410 ||
++#endif
++        in_plugin->id == AV_CODEC_ID_R210
+ #if LIBAVCODEC_VERSION_MAJOR < 61
+         || in_plugin->id == AV_CODEC_ID_AYUV
+ #endif
+diff -urN gst-libav-1.24.12.orig/meson.build gst-libav-1.24.12/meson.build
+--- gst-libav-1.24.12.orig/meson.build	2025-01-30 04:12:29.000000000 +0800
++++ gst-libav-1.24.12/meson.build	2026-09-24 10:36:21.549015285 +0800
+@@ -83,9 +83,9 @@
+ endforeach
+ 
+ if gst_version_is_stable
+-  gst_req = '>= @0@.@1@.0'.format(gst_version_major, gst_version_minor)
++  gst_req = '>= 1.20.0'
+ else
+-  gst_req = '>= ' + gst_version
++  gst_req = '>= 1.20.0'
+ endif
+ 
+ gst_dep = dependency('gstreamer-1.0', version : gst_req,

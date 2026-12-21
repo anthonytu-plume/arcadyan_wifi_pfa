@@ -1,0 +1,63 @@
+#!/bin/bash
+nft flush ruleset
+
+# add default tables/chains
+
+nft add table ip ip_filter
+nft 'add chain ip ip_filter Input { type filter hook input priority filter; policy accept; }'
+nft 'add chain ip ip_filter Forward { type filter hook forward priority filter; policy accept; }'
+nft 'add chain ip ip_filter Output { type filter hook output priority filter; policy accept; }'
+nft 'add chain ip ip_filter Prerouting { type filter hook prerouting priority filter; policy accept; }'
+nft 'add chain ip ip_filter Postrouting { type filter hook postrouting priority filter; policy accept; }'
+
+nft add table ip ip_mangle
+nft 'add chain ip ip_mangle Output { type route hook output priority mangle; policy accept; }'
+nft 'add chain ip ip_mangle Prerouting { type filter hook prerouting priority mangle; policy accept; }'
+nft 'add chain ip ip_mangle Postrouting { type filter hook postrouting priority mangle; policy accept; }'
+
+nft add table ip ip_nat
+nft 'add chain ip ip_nat Prerouting { type nat hook prerouting priority dstnat; policy accept; }'
+nft 'add chain ip ip_nat Postrouting { type nat hook postrouting priority srcnat; policy accept; }'
+
+# ip6 family
+nft add table ip6 ip6_filter
+nft 'add chain ip6 ip6_filter Input { type filter hook input priority filter; policy accept; }'
+nft 'add chain ip6 ip6_filter Forward { type filter hook forward priority filter; policy accept; }'
+nft 'add chain ip6 ip6_filter Output { type filter hook output priority filter; policy accept; }'
+nft 'add chain ip6 ip6_filter Prerouting { type filter hook prerouting priority filter; policy accept; }'
+nft 'add chain ip6 ip6_filter Postrouting { type filter hook postrouting priority filter; policy accept; }'
+
+nft add table ip6 ip6_mangle
+nft 'add chain ip6 ip6_mangle Output { type route hook output priority mangle; policy accept; }'
+nft 'add chain ip6 ip6_mangle Prerouting { type filter hook prerouting priority mangle; policy accept; }'
+nft 'add chain ip6 ip6_mangle Postrouting { type filter hook postrouting priority mangle; policy accept; }'
+
+# bridge family
+nft add table bridge br_filter
+nft 'add chain bridge br_filter Input { type filter hook input priority filter; policy accept; }'
+nft 'add chain bridge br_filter Forward { type filter hook forward priority filter; policy accept; }'
+nft 'add chain bridge br_filter Output { type filter hook output priority filter; policy accept; }'
+nft 'add chain bridge br_filter Prerouting { type filter hook prerouting priority filter; policy accept; }'
+nft 'add chain bridge br_filter Postrouting { type filter hook postrouting priority filter; policy accept; }'
+
+nft add table bridge br_nat
+nft 'add chain bridge br_nat Prerouting { type filter hook prerouting priority dstnat; policy accept; }'
+
+# dscp auto marking
+nft add chain bridge br_filter vtag-ftos
+nft add rule bridge br_filter vtag-ftos vlan pcp 0 ip  dscp set cs0 counter
+nft add rule bridge br_filter vtag-ftos vlan pcp 1 ip  dscp set cs1 counter
+nft add rule bridge br_filter vtag-ftos vlan pcp 2 ip  dscp set cs2 counter
+nft add rule bridge br_filter vtag-ftos vlan pcp 3 ip  dscp set cs3 counter
+nft add rule bridge br_filter vtag-ftos vlan pcp 4 ip  dscp set cs4 counter
+nft add rule bridge br_filter vtag-ftos vlan pcp 5 ip  dscp set cs5 counter
+nft add rule bridge br_filter vtag-ftos vlan pcp 6 ip  dscp set cs6 counter
+nft add rule bridge br_filter vtag-ftos vlan pcp 7 ip  dscp set cs7 counter
+nft add rule bridge br_filter vtag-ftos vlan pcp 0 ip6 dscp set cs0 counter
+nft add rule bridge br_filter vtag-ftos vlan pcp 1 ip6 dscp set cs1 counter
+nft add rule bridge br_filter vtag-ftos vlan pcp 2 ip6 dscp set cs2 counter
+nft add rule bridge br_filter vtag-ftos vlan pcp 3 ip6 dscp set cs3 counter
+nft add rule bridge br_filter vtag-ftos vlan pcp 4 ip6 dscp set cs4 counter
+nft add rule bridge br_filter vtag-ftos vlan pcp 5 ip6 dscp set cs5 counter
+nft add rule bridge br_filter vtag-ftos vlan pcp 6 ip6 dscp set cs6 counter
+nft add rule bridge br_filter vtag-ftos vlan pcp 7 ip6 dscp set cs7 counter

@@ -1,0 +1,41 @@
+#include "6775.dtsi"
+
+&memory_controller {
+	memcfg = <(BP_DDR_TYPE_DDR4		| \
+		BP_DDR_SPEED_1333_19_19_19	| \
+		BP_DDR_TOTAL_SIZE_2048MB	| \
+		BP_DDR_DEVICE_WIDTH_16		| \
+		BP_DDR_TOTAL_WIDTH_16BIT	| \
+		BP_DDR_6775_DEFAULT		| \
+		BP_DDR_CONFIG_DEBUG)>;
+};
+
+&usb_ctrl {
+	pinctrl-names="default";
+	pinctrl-0 = <&usb0_pwr_pins &usb1_pwr_pins>;
+	status = "okay";
+	xhci-enable;
+	pwron-bias-pull-up;
+};
+
+&usb0_xhci {
+	status = "okay";
+};
+
+&mdio_bus {
+	/* Port PHY mapping:
+	    xport.0     port_xphy <-------> phy_xphy
+	 */
+
+	phy_xphy:phy_xphy {
+		status = "okay";
+	};
+};
+
+&switch0 {
+	ports {
+		port_xphy {
+			status = "okay";
+		};
+	};
+};

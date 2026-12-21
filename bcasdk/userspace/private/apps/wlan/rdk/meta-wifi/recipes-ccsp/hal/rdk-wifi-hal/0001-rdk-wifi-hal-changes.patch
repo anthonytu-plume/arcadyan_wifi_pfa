@@ -1,0 +1,554 @@
+diff --git a/platform/broadcom/platform.c b/platform/broadcom/platform.c
+index 69bfeaf..37f9e88 100644
+--- a/platform/broadcom/platform.c
++++ b/platform/broadcom/platform.c
+@@ -18,7 +18,7 @@
+ #include <string.h>
+ #endif // defined (ENABLED_EDPD)
+ 
+-#if defined(TCXB7_PORT) || defined(TCXB8_PORT) || defined(XB10_PORT) 
++#if defined(TCXB7_PORT) || defined(TCXB8_PORT) || defined(XB10_PORT) || defined(RDKB_ONE_WIFI_PROD)
+ #include <rdk_nl80211_hal.h>
+ #include <sys/mman.h>
+ #include <sys/stat.h>
+@@ -26,9 +26,9 @@
+ #include <semaphore.h>
+ #include <stdint.h>
+ #include <unistd.h>
+-#endif // TCXB7_PORT || TCXB8_PORT || XB10_PORT 
++#endif // TCXB7_PORT || TCXB8_PORT || XB10_PORT || RDKB_ONE_WIFI_PROD
+ 
+-#if defined(TCXB7_PORT) || defined(TCXB8_PORT) || defined(XB10_PORT) || defined(SCXER10_PORT)
++#if defined(TCXB7_PORT) || defined(TCXB8_PORT) || defined(XB10_PORT) || defined(SCXER10_PORT) || defined(RDKB_ONE_WIFI_PROD)
+ #undef ENABLE
+ #undef BW_20MHZ
+ #undef BW_40MHZ
+@@ -43,7 +43,7 @@
+ #else
+ #include <wifi/wlioctl.h>
+ #endif
+-#endif // TCXB7_PORT || TCXB8_PORT || XB10_PORT || SCXER10_PORT
++#endif // TCXB7_PORT || TCXB8_PORT || XB10_PORT || SCXER10_PORT || RDKB_ONE_WIFI_PROD
+ 
+ #if defined(SCXER10_PORT) && defined(CONFIG_IEEE80211BE)
+ static bool l_eht_set = false;
+@@ -643,6 +643,18 @@ int platform_set_radio_pre_init(wifi_radio_index_t index, wifi_radio_operationPa
+         }
+     }
+ 
++    snprintf(param_name, sizeof(param_name), "wl%d_reg_mode", index);
++    if (operationParam->DfsEnabled) {
++        set_string_nvram_param(param_name, "h");
++    } else {
++        set_string_nvram_param(param_name, "d");
++    }
++
++    if (radio->oper_param.DfsEnabled != operationParam->DfsEnabled) {
++        /* sometimes spectrum management is not enabled by nvram */
++        enable_spect_management(index, operationParam->DfsEnabled);
++    }
++
+ #if defined(CONFIG_IEEE80211BE) && defined(SCXER10_PORT)
+     platform_set_eht(index, (operationParam->variant & WIFI_80211_VARIANT_BE) ? true : false);
+ #endif
+@@ -925,6 +937,12 @@ int platform_get_radius_key_default(char *radius_key)
+     }
+     return 0;
+ }
++
++static int file_exists(const char *filename) {
++    struct stat buffer;
++    return (stat(filename, &buffer) == 0);
++}
++
+ int platform_get_ssid_default(char *ssid, int vap_index){
+     char value[BUFFER_LENGTH_WIFIDB] = {0};
+     FILE *fp = NULL;
+@@ -934,7 +952,11 @@ int platform_get_ssid_default(char *ssid, int vap_index){
+ #if defined(SKYSR300_PORT) || defined(SKYSR213_PORT)
+         fp = popen("grep \"FACTORYSSID=\" /tmp/serial.txt | cut -d '=' -f2 | tr -d '\r\n'","r");
+ #else
+-        fp = popen("grep \"Default 2.4 GHz SSID:\" /tmp/factory_nvram.data | cut -d ':' -f2 | cut -d ' ' -f2","r");
++        if (file_exists("/tmp/factory_nvram.data")) {
++            fp = popen("grep \"Default 2.4 GHz SSID:\" /tmp/factory_nvram.data | cut -d ':' -f2 | cut -d ' ' -f2","r");
++        }else {
++            return nvram_get_current_ssid(ssid, vap_index);
++        }
+ #endif
+ 
+         if(fp != NULL) {
+@@ -1730,7 +1752,7 @@ int nvram_get_mgmt_frame_power_control(int vap_index, int* output_dbm)
+     return RETURN_OK;
+ }
+ 
+-#if defined(TCXB7_PORT) || defined(TCXB8_PORT) || defined(XB10_PORT) 
++#if defined(TCXB7_PORT) || defined(TCXB8_PORT) || defined(XB10_PORT) || defined(RDKB_ONE_WIFI_PROD)
+ 
+ static int get_radio_phy_temp_handler(struct nl_msg *msg, void *arg)
+ {
+@@ -1851,7 +1873,7 @@ int platform_get_radio_phytemperature(wifi_radio_index_t index,
+     return RETURN_OK;
+ }
+ 
+-#endif // TCXB7_PORT || TCXB8_PORT || XB10_PORT 
++#endif // TCXB7_PORT || TCXB8_PORT || XB10_PORT || RDKB_ONE_WIFI_PROD
+ 
+ #if defined (ENABLED_EDPD)
+ /* EDPD - WLAN Power down control support APIs. */
+@@ -2192,7 +2214,7 @@ int platform_get_vendor_oui(char *vendor_oui, int vendor_oui_len)
+ }
+ #endif /*_SR213_PRODUCT_REQ_ */
+ 
+-#if defined(TCXB7_PORT) || defined(TCXB8_PORT) || defined(XB10_PORT) 
++#if defined(TCXB7_PORT) || defined(TCXB8_PORT) || defined(XB10_PORT) || defined(RDKB_ONE_WIFI_PROD)
+ 
+ typedef struct sta_list {
+     mac_address_t *macs;
+@@ -3100,7 +3122,7 @@ INT wifi_getRadioTransmitPower(INT radioIndex, ULONG *tx_power)
+     return wifi_hal_getRadioTransmitPower(radioIndex, tx_power);
+ }
+ 
+-#endif // TCXB7_PORT || TCXB8_PORT || XB10_PORT || SCXER10_PORT
++#endif // TCXB7_PORT || TCXB8_PORT || XB10_PORT || SCXER10_PORT || RDKB_ONE_WIFI_PROD
+ 
+ int platform_set_dfs(wifi_radio_index_t index, wifi_radio_operationParam_t *operationParam)
+ {
+@@ -3117,7 +3139,7 @@ int platform_set_dfs(wifi_radio_index_t index, wifi_radio_operationParam_t *oper
+     return RETURN_OK;
+ }
+ 
+-#if defined(TCXB7_PORT) || defined(TCXB8_PORT) || defined(XB10_PORT) || defined(SCXER10_PORT)
++#if defined(TCXB7_PORT) || defined(TCXB8_PORT) || defined(XB10_PORT) || defined(SCXER10_PORT) || defined(RDKB_ONE_WIFI_PROD)
+ 
+ static int get_rates(char *ifname, int *rates, size_t rates_size, unsigned int *num_rates)
+ {
+@@ -3380,7 +3402,7 @@ int platform_get_radio_caps(wifi_radio_index_t index)
+ {
+     return RETURN_OK;
+ }
+-#endif // TCXB7_PORT || TCXB8_PORT || XB10_PORT || SCXER10_PORT
++#endif // TCXB7_PORT || TCXB8_PORT || XB10_PORT || SCXER10_PORT || RDKB_ONE_WIFI_PROD
+ 
+ #if defined(SCXER10_PORT) && defined(CONFIG_IEEE80211BE)
+ static bool platform_radio_state(wifi_radio_index_t index)
+diff --git a/src/Makefile.am b/src/Makefile.am
+index eee855a..84e42e1 100644
+--- a/src/Makefile.am
++++ b/src/Makefile.am
+@@ -77,6 +77,11 @@ librdk_wifihal_la_CPPFLAGS += -I$(top_srcdir)/../platform/broadcom
+ librdk_wifihal_la_SOURCES += ../platform/broadcom/platform.c
+ endif
+ 
++if RDKB_ONE_WIFI_PROD
++librdk_wifihal_la_CPPFLAGS += -I$(top_srcdir)/../platform/broadcom
++librdk_wifihal_la_SOURCES += ../platform/broadcom/platform.c
++endif
++
+ if SCXER10_PORT
+ librdk_wifihal_la_CPPFLAGS += -I$(top_srcdir)/../platform/broadcom
+ librdk_wifihal_la_SOURCES += ../platform/broadcom/platform.c
+diff --git a/src/configure.ac b/src/configure.ac
+index 0a5543f..faccc5c 100644
+--- a/src/configure.ac
++++ b/src/configure.ac
+@@ -49,6 +49,7 @@ AM_CONDITIONAL([SKYSR300_PORT], [test "x$SKYSR300_PORT" = "xtrue"])
+ AM_CONDITIONAL([XLE_PORT], [test "x$XLE_PORT" = "xtrue"])
+ AM_CONDITIONAL([TCXB8_PORT], [test "x$TCXB8_PORT" = "xtrue"])
+ AM_CONDITIONAL([XB10_PORT], [test "x$XB10_PORT" = "xtrue"])
++AM_CONDITIONAL([RDKB_ONE_WIFI_PROD], [test "x$RDKB_ONE_WIFI_PROD" = "xtrue"])
+ AM_CONDITIONAL([SCXER10_PORT], [test "x$SCXER10_PORT" = "xtrue"])
+ AM_CONDITIONAL([SKYSR213_PORT], [test "x$SKYSR213_PORT" = "xtrue"])
+ AM_CONDITIONAL([CMXB7_PORT], [test "x$CMXB7_PORT" = "xtrue"])
+diff --git a/src/wifi_hal_nl80211.c b/src/wifi_hal_nl80211.c
+index 7656ee8..2e6d606 100644
+--- a/src/wifi_hal_nl80211.c
++++ b/src/wifi_hal_nl80211.c
+@@ -64,12 +64,12 @@
+ #include "sme.h"
+ #endif
+ 
+-#if defined(TCXB7_PORT) || defined(TCXB8_PORT) || defined(XB10_PORT)
++#if defined(TCXB7_PORT) || defined(TCXB8_PORT) || defined(XB10_PORT) || defined(RDKB_ONE_WIFI_PROD)
+ #include <rdk_nl80211_hal.h>
+ #endif
+ 
+ 
+-#if defined(TCXB7_PORT) || defined(TCXB8_PORT) || defined(XB10_PORT)
++#if defined(TCXB7_PORT) || defined(TCXB8_PORT) || defined(XB10_PORT) || defined(RDKB_ONE_WIFI_PROD)
+ #include <rdk_nl80211_hal.h>
+ #endif
+ 
+@@ -1201,7 +1201,7 @@ int process_frame_mgmt(wifi_interface_info_t *interface, struct ieee80211_mgmt *
+ #ifdef WIFI_HAL_VERSION_3_PHASE2
+         callbacks->mgmt_frame_rx_callback(vap->vap_index, &mgmt_frame);
+ #else
+-#if defined(RDK_ONEWIFI) && (defined(TCXB7_PORT) || defined(CMXB7_PORT) || defined(TCXB8_PORT) || defined(XB10_PORT) || defined(TCHCBRV2_PORT) || defined(SCXER10_PORT) || defined(VNTXER5_PORT))
++#if defined(RDK_ONEWIFI) && (defined(TCXB7_PORT) || defined(CMXB7_PORT) || defined(TCXB8_PORT) || defined(XB10_PORT) || defined(TCHCBRV2_PORT) || defined(SCXER10_PORT) || defined(VNTXER5_PORT) || defined(RDKB_ONE_WIFI_PROD))
+         callbacks->mgmt_frame_rx_callback(vap->vap_index, sta, (unsigned char *)mgmt, len, mgmt_type, dir, sig_dbm, phy_rate);
+ #else
+         callbacks->mgmt_frame_rx_callback(vap->vap_index, sta, (unsigned char *)mgmt, len, mgmt_type, dir);
+@@ -1349,7 +1349,7 @@ int process_mgmt_frame(struct nl_msg *msg, void *arg)
+     if (tb[NL80211_ATTR_RX_SIGNAL_DBM]) {
+         sig_dbm = nla_get_u32(tb[NL80211_ATTR_RX_SIGNAL_DBM]);
+     }
+-#if  (defined(TCXB7_PORT) || defined(CMXB7_PORT) || defined(TCXB8_PORT) || defined(TCHCBRV2_PORT) || defined(XB10_PORT) || defined(SCXER10_PORT) || defined(VNTXER5_PORT))
++#if  (defined(TCXB7_PORT) || defined(CMXB7_PORT) || defined(TCXB8_PORT) || defined(TCHCBRV2_PORT) || defined(XB10_PORT) || defined(SCXER10_PORT) || defined(VNTXER5_PORT) || defined(RDKB_ONE_WIFI_PROD))
+     if (tb[NL80211_ATTR_RX_PHY_RATE_INFO]) {
+         phy_rate = nla_get_u32(tb[NL80211_ATTR_RX_PHY_RATE_INFO]);
+     }
+@@ -2814,6 +2814,11 @@ int nl80211_create_bridge(const char *if_name, const char *br_name)
+     int ap_index;
+ #endif
+     is_hotspot_interface = is_wifi_hal_vap_hotspot_from_interfacename(if_name);
++#if defined (RDKB_ONE_WIFI_PROD)
++    const char *suffix = "xl";
++    char if_name_new[IFNAMSIZ] = "";
++#endif /* RDKB_ONE_WIFI_PROD */
++
+ 
+ #if defined(VNTXER5_PORT)
+     if (strncmp(if_name, "mld", 3) == 0) {
+@@ -2888,17 +2893,43 @@ int nl80211_create_bridge(const char *if_name, const char *br_name)
+         return -1;
+     }
+ 
++#if defined (RDKB_ONE_WIFI_PROD)
++    if ((strlen(if_name) + strlen(suffix)) < IFNAMSIZ) {
++        strncpy(if_name_new, if_name, sizeof(if_name_new));
++        strcat(if_name_new, suffix);
++        if (!(device = rtnl_link_get_by_name(link_cache, if_name_new))) {
++            device = rtnl_link_get_by_name(link_cache, if_name);
++            if_name_new[0] = '\0';
++        }
++    } else {
++        device = rtnl_link_get_by_name(link_cache, if_name);
++    }
++#else
++    device = rtnl_link_get_by_name(link_cache, if_name);
++#endif /* RDKB_ONE_WIFI_PROD */
++
+     if(device == NULL) {
+ 	wifi_hal_error_print("%s:%d: bridge:%s failed to get link for device:%s\n", __func__,
+             __LINE__, br_name, if_name);
+         return -1;
+     }
+ 
++#if defined (RDKB_ONE_WIFI_PROD)
++    wifi_hal_info_print("%s:%d: bridge:%s enslave device %s\n", __func__, __LINE__, br_name,
++        (if_name_new[0] !='\0') ? if_name_new : if_name);
++#else
+     wifi_hal_info_print("%s:%d: bridge:%s enslave device %s\n", __func__, __LINE__, br_name,
+         if_name);
++#endif /* RDKB_ONE_WIFI_PROD */
+     if (rtnl_link_enslave(sk, bridge, device)) {
++#if defined (RDKB_ONE_WIFI_PROD)
++        wifi_hal_info_print("%s:%d: bridge:%s failed to enslave device %s\n", __func__, __LINE__,
++            br_name, (if_name_new[0] !='\0') ? if_name_new : if_name);
++#else
+         wifi_hal_info_print("%s:%d: bridge:%s failed to enslave device %s\n", __func__, __LINE__,
+             br_name, if_name);
++#endif /* RDKB_ONE_WIFI_PROD */
++
+         nl_cache_free(link_cache);
+         nl_socket_free(sk);
+         return -1;
+@@ -5233,6 +5264,13 @@ int init_nl80211()
+         g_wifi_hal.radio_info[i].index = -1;
+     }
+     init_interface_map();
++
++    #ifdef RDKB_ONE_WIFI_PROD
++    /* Remap the interfaces depending on the Wiphy enumeration
++    * in the kernel */
++    remap_wifi_interface_name_index_map();
++    #endif /* RDKB_ONE_WIFI_PROD */
++
+ #if !defined(VNTXER5_PORT) && !defined(TCXB7_PORT) && !defined(TCXB8_PORT) && \
+     !defined(XB10_PORT) && !defined(SCXER10_PORT)
+     msg = nl80211_drv_cmd_msg(g_wifi_hal.nl80211_id, NULL, NLM_F_DUMP, NL80211_CMD_GET_WIPHY);
+@@ -6488,7 +6526,8 @@ int nl80211_disconnect_sta(wifi_interface_info_t *interface)
+     return -1;
+ }
+ 
+-#if defined(TCXB7_PORT) || defined(TCXB8_PORT) || defined(XB10_PORT)
++#if defined(TCXB7_PORT) || defined(TCXB8_PORT) || defined(XB10_PORT) || defined(RDKB_ONE_WIFI_PROD)
++#if defined(CONFIG_WIFI_EMULATOR)
+ #define SEM_NAME "/semlock"
+ 
+ int wifi_hal_emu_set_neighbor_stats(unsigned int radio_index, bool emu_state,
+@@ -7127,6 +7166,7 @@ int wifi_hal_emu_set_radio_channel_stats(unsigned int radio_index, bool emu_stat
+ 
+     return 0;
+ }
++#endif /* CONFIG_WIFI_EMULATOR */
+ #endif
+ 
+ #define MAX_PWD_LEN 64
+@@ -13291,7 +13331,7 @@ int     wifi_drv_set_key(const char *ifname, void *priv, enum wpa_alg alg,
+     msg = nl80211_drv_cmd_msg(g_wifi_hal.nl80211_id, interface, 0, NL80211_CMD_SET_KEY);
+ 
+     nla_put_u8(msg, NL80211_ATTR_KEY_IDX, params->key_idx);
+-#if defined(TCXB7_PORT) || defined(TCXB8_PORT) || defined(XB10_PORT) || defined(SCXER10_PORT) || defined (TCHCBRV2_PORT) || defined(_PLATFORM_RASPBERRYPI_)
++#if defined(TCXB7_PORT) || defined(TCXB8_PORT) || defined(XB10_PORT) || defined(SCXER10_PORT) || defined (TCHCBRV2_PORT) || defined(_PLATFORM_RASPBERRYPI_) || defined(RDKB_ONE_WIFI_PROD)
+     // NL80211_KEY_DEFAULT_BEACON enum is not defined in broadcom nl80211.h header
+     nla_put_flag(msg, wpa_alg_bip(params->alg) ? NL80211_ATTR_KEY_DEFAULT_MGMT : NL80211_ATTR_KEY_DEFAULT);
+ #else
+diff --git a/src/wifi_hal_nl80211_events.c b/src/wifi_hal_nl80211_events.c
+index 4f05c0e..b5cb343 100644
+--- a/src/wifi_hal_nl80211_events.c
++++ b/src/wifi_hal_nl80211_events.c
+@@ -293,7 +293,7 @@ static void nl80211_frame_tx_status_event(wifi_interface_info_t *interface, stru
+     wifi_steering_event_t steering_evt;
+     wifi_frame_t mgmt_frame;
+     int sig_dbm = -100;
+-#if  (defined(TCXB7_PORT) || defined(CMXB7_PORT) || defined(TCXB8_PORT) || defined(XB10_PORT) || defined (TCHCBRV2_PORT) || defined(SCXER10_PORT) || defined(VNTXER5_PORT))
++#if  (defined(TCXB7_PORT) || defined(CMXB7_PORT) || defined(TCXB8_PORT) || defined(XB10_PORT) || defined (TCHCBRV2_PORT) || defined(SCXER10_PORT) || defined(VNTXER5_PORT) || defined(RDKB_ONE_WIFI_PROD))
+     int phy_rate = 60;
+ #endif
+ 
+@@ -324,7 +324,7 @@ static void nl80211_frame_tx_status_event(wifi_interface_info_t *interface, stru
+     if (tb[NL80211_ATTR_RX_SIGNAL_DBM]) {
+         sig_dbm = nla_get_u32(tb[NL80211_ATTR_RX_SIGNAL_DBM]);
+     }
+-#if  (defined(TCXB7_PORT) || defined(CMXB7_PORT) || defined(TCXB8_PORT) || defined(XB10_PORT) || defined(SCXER10_PORT) || defined (TCHCBRV2_PORT) || defined(VNTXER5_PORT))
++#if  (defined(TCXB7_PORT) || defined(CMXB7_PORT) || defined(TCXB8_PORT) || defined(XB10_PORT) || defined(SCXER10_PORT) || defined (TCHCBRV2_PORT) || defined(VNTXER5_PORT) || defined(RDKB_ONE_WIFI_PROD))
+     if (tb[NL80211_ATTR_RX_PHY_RATE_INFO]) {
+         phy_rate = nla_get_u32(tb[NL80211_ATTR_RX_PHY_RATE_INFO]);
+     }
+@@ -487,7 +487,7 @@ static void nl80211_frame_tx_status_event(wifi_interface_info_t *interface, stru
+ #ifdef WIFI_HAL_VERSION_3_PHASE2
+             callbacks->mgmt_frame_rx_callback(vap->vap_index, &mgmt_frame);
+ #else
+-#if defined(RDK_ONEWIFI) && (defined(TCXB7_PORT) || defined(CMXB7_PORT) || defined(TCXB8_PORT) || defined(XB10_PORT) || defined(SCXER10_PORT) || defined (TCHCBRV2_PORT) || defined(VNTXER5_PORT))
++#if defined(RDK_ONEWIFI) && (defined(TCXB7_PORT) || defined(CMXB7_PORT) || defined(TCXB8_PORT) || defined(XB10_PORT) || defined(SCXER10_PORT) || defined (TCHCBRV2_PORT) || defined(VNTXER5_PORT) || defined(RDKB_ONE_WIFI_PROD))
+             callbacks->mgmt_frame_rx_callback(vap->vap_index, sta, (unsigned char *)event.tx_status.data,
+                 event.tx_status.data_len, mgmt_type, dir, sig_dbm, phy_rate);
+ #else
+diff --git a/src/wifi_hal_nl80211_utils.c b/src/wifi_hal_nl80211_utils.c
+index 9bbddd2..4d808e7 100644
+--- a/src/wifi_hal_nl80211_utils.c
++++ b/src/wifi_hal_nl80211_utils.c
+@@ -45,10 +45,10 @@ static wifi_interface_name_idex_map_t *interface_index_map = NULL;
+ #else
+ #define INTERFACE_MAP_JSON "/nvram/InterfaceMap.json"
+ 
+-static const wifi_interface_name_idex_map_t *interface_index_map;
++static wifi_interface_name_idex_map_t *interface_index_map;
+ static unsigned int interface_index_map_size;
+ 
+-static const wifi_interface_name_idex_map_t static_interface_index_map[] = {
++wifi_interface_name_idex_map_t static_interface_index_map[] = {
+ #ifdef RASPBERRY_PI_PORT
+ #if !defined(PLATFORM_LINUX)
+     {0, 0,  "wlan0",     "brlan0",    0,    0,     "private_ssid_2g"},
+@@ -293,6 +293,33 @@ static const wifi_interface_name_idex_map_t static_interface_index_map[] = {
+     {0, 0,  "wl0",     "",    0,    14,     "mesh_sta_2g"},
+     {1, 1,  "wl1",     "",    0,    15,     "mesh_sta_5g"},
+ #endif
++
++#ifdef RDKB_ONE_WIFI_PROD
++{0, 0,  "wl0.1",   "brlan0",   100,   0,      "private_ssid_2g"},
++{2, 1,  "wl1.1",   "brlan0",   100,   1,      "private_ssid_5g"},
++{0, 0,  "wl0.2",   "brlan1",   101,   2,      "iot_ssid_2g"},
++{2, 1,  "wl1.2",   "brlan1",   101,   3,      "iot_ssid_5g"},
++{0, 0,  "wl0.3",   "brlan2",   102,   4,      "hotspot_open_2g"},
++{2, 1,  "wl1.3",   "brlan3",   103,   5,      "hotspot_open_5g"},
++{0, 0,  "wl0.4",   "br106",    106,   6,      "lnf_psk_2g"},
++{2, 1,  "wl1.4",   "br106",    106,   7,      "lnf_psk_5g"},
++{0, 0,  "wl0.5",   "brlan4",   104,   8,      "hotspot_secure_2g"},
++{2, 1,  "wl1.5",   "brlan5",   105,   9,      "hotspot_secure_5g"},
++{0, 0,  "wl0.6",   "br106",    106,   10,     "lnf_radius_2g"},
++{2, 1,  "wl1.6",   "br106",    106,   11,     "lnf_radius_5g"},
++{0, 0,  "wl0.7",   "brlan112", 112,   12,     "mesh_backhaul_2g"},
++{2, 1,  "wl1.7",   "brlan113", 113,   13,     "mesh_backhaul_5g"},
++{0, 0,  "wl0",     "",         0,     14,     "mesh_sta_2g"},
++{2, 1,  "wl1",     "",         0,     15,     "mesh_sta_5g"},
++#ifdef RDKB_ONE_WIFI_3_RADIO_SUPPORT
++{1, 2,  "wl2.1",   "brlan0",   100,   16,     "private_ssid_6g"},
++{1, 2,  "wl2.2",   "brlan1",   101,   17,     "iot_ssid_6g"},
++{1, 2,  "wl2.3",   "bropen6g", 2253,  18,     "hotspot_open_6g"},
++{1, 2,  "wl2.5",   "brsecure6g",2256, 20,     "hotspot_secure_6g"},
++{1, 2,  "wl2.7",   "brlan114", 114,   22,     "mesh_backhaul_6g"},
++{1, 2,  "wl2",     "",         0,     23,     "mesh_sta_6g"},
++#endif /* RDKB_ONE_WIFI_3_RADIO_SUPPORT */
++#endif /* RDKB_ONE_WIFI_PROD */
+     // for Intel based platforms
+ };
+ #endif
+@@ -350,6 +377,14 @@ static const radio_interface_mapping_t static_radio_interface_map[] = {
+     { 0, 0, "radio1", "wlan0"},
+ #endif
+ #endif
++
++#if defined(RDKB_ONE_WIFI_PROD)
++    { 2, 0, "radio1", "wl0"},
++    { 1, 1, "radio2", "wl1"},
++#ifdef RDKB_ONE_WIFI_3_RADIO_SUPPORT
++    { 0, 2, "radio3", "wl2"},
++#endif
++#endif	
+ };
+ #endif
+ 
+@@ -688,6 +723,39 @@ const wifi_driver_info_t  driver_info = {
+     platform_get_radio_caps,
+ #endif
+     
++#ifdef RDKB_ONE_WIFI_PROD // for Broadcom based platforms
++    "rdkb",
++    "dhd",
++    {"rdkb","rdkb","cm","cm","Model Description","Model URL","267","WPS Access Point","Manufacturer URL"},
++    platform_pre_init,
++    platform_post_init,
++    platform_set_radio,
++    platform_set_radio_pre_init,
++    platform_pre_create_vap,
++    platform_create_vap,
++    platform_get_ssid_default,
++    platform_get_keypassphrase_default,
++    platform_get_radius_key_default,
++    platform_get_wps_pin_default,
++    platform_get_country_code_default,
++    platform_wps_event,
++    platform_flags_init,
++    platform_get_aid,
++    platform_free_aid,
++    platform_sync_done,
++    platform_update_radio_presence,
++    platform_set_txpower,
++    platform_set_offload_mode,
++    platform_get_acl_num,
++    platform_get_chanspec_list,
++    platform_set_acs_exclusion_list,
++    platform_get_vendor_oui,
++    platform_set_neighbor_report,
++    platform_get_radio_phytemperature,
++    platform_set_dfs,
++    platform_get_radio_caps,
++#endif
++
+ };
+ 
+ static struct wifiCountryEnumStrMap wifi_country_map[] =
+@@ -1975,6 +2043,93 @@ static int find_country_code_match(const char *const cc[], const char *const cou
+     return RETURN_ERR;
+ }
+ 
++#ifdef RDKB_ONE_WIFI_PROD
++#define NUM_RADIOS 3
++
++static bool parse_wiphy_band_mapping(FILE *fp, int *pcie_index) {
++    char line[LINE_MAX];
++    int curr_phy_idx;
++    bool in_wiphy = false;
++
++    while (fgets(line, sizeof(line), fp)) {
++        // Detect start of Wiphy
++        char *wiphy_ptr = strstr(line, "Wiphy ");
++        if (wiphy_ptr == line) {
++            // Example: "Wiphy phy2"
++            if (sscanf(line, "Wiphy phy%d", &curr_phy_idx) == 1) {
++                in_wiphy = true;
++            }
++            continue;
++        }
++        // If in a Wiphy stanza, look for "Band N:"
++        if (in_wiphy) {
++            // Skip leading spaces
++            char *trimmed = line;
++            while (*trimmed == ' ' || *trimmed == '\t') ++trimmed;
++
++            // Look for "Band N:"
++            if (strncmp(trimmed, "Band ", 5) == 0) {
++                int band_num;
++                if (sscanf(trimmed, "Band %d:", &band_num) == 1) {
++                    --band_num; /* The iw tool prints nl_band->nla_type + 1 */
++                    if (curr_phy_idx < NUM_RADIOS &&
++                        ((band_num < NUM_NL80211_BANDS) && (band_num >= 0)))
++                        pcie_index[curr_phy_idx] = ((band_num == NL80211_BAND_6GHZ) ? 2 : band_num);
++                    else {
++                        wifi_hal_error_print("%s:%d: Recieved phy_index:%d Num Radios:%d \
++                            band_num:%d NUM_NL80211_BANDS:%d\n", __func__, __LINE__, \
++                            curr_phy_idx, NUM_RADIOS, band_num, NUM_NL80211_BANDS);
++                        return false;
++                    }
++                } else {
++                    wifi_hal_error_print("%s:%d: Unable to read the band num %s\n", __func__, __LINE__, trimmed);
++                    return false;
++                }
++                in_wiphy = false;
++            }
++        }
++    }
++    return true;
++}
++static void remap_phy_index(wifi_interface_name_idex_map_t *map, int map_size, const int *pcie_index, int pcie_size)
++{
++    for (int i = 0; i < map_size; ++i) {
++        if (!map[i].interface_name)
++            continue;
++
++        // Find the digit after "wl" (e.g., wl0.1, wl1, etc)
++        char *p = map[i].interface_name;
++        if (strncmp(p, "wl", 2) != 0)
++            continue;
++
++        p += 2;
++        if (!isdigit((unsigned char)*p))
++            continue;
++
++        int idx = *p - '0';  // Get the integer
++        if (idx < 0 || idx >= pcie_size)
++            continue;
++        if (pcie_index[idx] != -1) {
++            map[i].phy_index = pcie_index[idx];
++        } else {
++            wifi_hal_error_print("%s:%d: idx:%d doesnt exist \n", __func__, __LINE__, idx);
++        }
++    }
++}
++
++void remap_wifi_interface_name_index_map() {
++    FILE *fp;
++    int pcie_index[NUM_RADIOS] = {-1, -1, -1};
++
++    fp = popen("iw list", "r");
++    if (parse_wiphy_band_mapping(fp, pcie_index)) {
++        remap_phy_index(interface_index_map, interface_index_map_size, pcie_index, NUM_RADIOS);
++    }
++    pclose(fp);
++}
++
++#endif /* RDKB_ONE_WIFI_PROD */
++
+ int get_wifi_op_class_info(wifi_countrycode_type_t country_code, wifi_country_radio_op_class_t *op_classes)
+ {
+     if (country_code > wifi_countrycode_ZW) {
+diff --git a/src/wifi_hal_priv.h b/src/wifi_hal_priv.h
+index a0b88f9..f1b7351 100644
+--- a/src/wifi_hal_priv.h
++++ b/src/wifi_hal_priv.h
+@@ -766,6 +766,7 @@ int     nl80211_interface_enable(const char *ifname, bool enable);
+ void    nl80211_steering_event(UINT steeringgroupIndex, wifi_steering_event_t *event);
+ int     nl80211_connect_sta(wifi_interface_info_t *interface);
+ #if defined(TCXB7_PORT) || defined(TCXB8_PORT) || defined(XB10_PORT)
++#if defined(CONFIG_WIFI_EMULATOR)
+ 
+ typedef struct {
+     bool emu_enable;
+@@ -779,6 +780,7 @@ int     wifi_hal_emu_set_assoc_clients_stats(unsigned int vap_index, bool emu_st
+ int     wifi_hal_emu_set_radio_temp (unsigned int radio_index, bool emu_state, int temperature, unsigned int phy_index, unsigned int interface_index);
+ int     wifi_hal_emu_set_radio_diag_stats(unsigned int radio_index, bool emu_state, wifi_radioTrafficStats2_t *radio_diag_stat, unsigned int count, unsigned int phy_index, unsigned int interface_index);
+ int     wifi_hal_emu_set_neighbor_stats(unsigned int radio_index, bool emu_state, wifi_neighbor_ap2_t *neighbor_stats, unsigned int count);
++#endif //CONFIG_WIFI_EMULATOR
+ #endif
+ int     nl80211_start_scan(wifi_interface_info_t *interface, uint flags,
+         unsigned int num_freq, unsigned int  *freq_list, unsigned int dwell_time,
+@@ -1162,4 +1164,7 @@ static inline enum nl80211_iftype wpa_driver_nl80211_if_type(enum wpa_driver_if_
+     }
+ }
+ 
++#ifdef RDKB_ONE_WIFI_PROD
++void remap_wifi_interface_name_index_map();
++#endif /* RDKB_ONE_WIFI_PROD */
+ #endif // WIFI_HAL_PRIV_H

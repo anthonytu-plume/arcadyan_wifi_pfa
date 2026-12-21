@@ -1,0 +1,59 @@
+{
+  "app-name": "lcmSuperRobot",
+  "vendor": "Broadcom Ltd.",
+  "version": "1.0",
+  "description": "lcmSuperRobot receives messages from lcmMaster and performs operation requested",
+  "process":
+  {
+    "args": [
+      "lcmSuperRobot"
+    ]
+  },
+  "linux":
+  {
+    "resources":
+    {
+      "cpu": {
+        "quota": 20,
+        "period": 100,
+      },
+      "memory": {
+        "limit": 17000000,
+      },
+      "flash-size": "239KB",
+      "network-setup": {"mode":"Primary"},
+      "devices": [
+        {
+          "allow": false
+        },
+        {
+          "allow": true,
+          "major": 5,
+          "minor": 0,
+          "type":"c",
+          "access":"mrw"
+        }
+      ]
+    },
+    "devices": [
+      {
+        "path": "/dev/tty",
+        "type": "c",
+        "major": 5,
+        "minor": 0
+      }
+    ]
+  },
+  "dependency":
+  {
+    "libraries": "cms_msg,cms_util,bcm_util,gen_util,sys_util"
+  },
+  "mounts": [
+    {
+       "destination": "/tmp/openplat_msg_bus",
+       "source": "/tmp/openplat_msg_bus",
+       "type": "none",
+       "options": ["rw", "bind", "create=file"]
+    },
+  ]
+}

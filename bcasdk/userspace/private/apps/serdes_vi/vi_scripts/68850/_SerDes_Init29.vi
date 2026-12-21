@@ -1,0 +1,247 @@
+
+########    REDWOOD PLL-&-TX Init29: EPON_2510gG  RX=25G(OS2) NRZ / TX=10G(OS5) NRZ     ########
+################################################################################################
+
+
+
+
+###########################################################################################
+####################  		PLL  Init 		###################################
+########################################################################################### 
+
+MOV 0x1,@(0x8200000c{0x1})
+SLEEP 4000
+MOV 0x1,@(0x8200000c{0x1}<<1)
+
+MOV 0xff,@(0x8200304c{0xff}) 
+MOV 0x3,@(0x82000030{0x7f})  
+MOV 0x1,@(0x82000030{0x7f}<<8)
+MOV 0x3,@(0x82000038{0x7f})  
+MOV 0x1,@(0x82000038{0x7f}<<8)  
+
+MOV 0x0,@(0x82000010{0x1}<<20)        
+MOV 0x700,@(0x82000010{0xffff}) 
+MOV 0xff,@(0x82000018{0xff}<<16) 
+MOV 0xff,@(0x82000018{0xff}<<8) 
+MOV 0x0,@(0x82000018{0xff}) 
+MOV 0x0,@(0x82000020{0xff}) 
+MOV 0xff,@(0x82000020{0xff}<<8) 
+MOV 0xff,@(0x82000020{0xff}<<16) 
+
+MOV 0x0,@(0x82000020{0xff}<<24)       # 03/02 update
+
+#MOV 0x0,@(0x82a30c9c{0x1}<<2)                     # commented out because it's part of PLL power up
+MOV 0x0,@(0x82a00404{0x1}<<1)                          # not in Python, issue with uC
+MOV 0x1,@(0x82a00404{0x1}<<4)                # not in Python
+
+
+
+MOV 0x0,@(0x82a30610{0x1}<<13) # added to default value to reset state
+MOV 0x1,@(0x82a30c9c{0x1}<<2)          # in Python: PLL pwr up
+MOV 0x0,@(0x82a30464{0x1}<<11)         # in Python: PLL pwr up
+MOV 0x0,@(0x82a30458{0x1}<<10)       # not in python will add in python
+SLEEP 1000000    #sleep 1ms
+MOV 0x0,@(0x82a30c9c{0x1}<<2)
+SLEEP 1000000    #sleep 1ms
+
+# IEEE Configure PLL  VCO=51562.5MHz @ Ref.Clock=155.52MHz 
+# (fractional PLL: NDIV=0xa5, FRAC_H=0x3, FRAC_L=0x190e, VCO=51562.5MHz)
+# ##############
+  # MOV 0x0,@(0x82a30470{0x1}<<3)      # in Python: PLL pwr up
+  # MOV 0xa5,@(0x82a30468{0x3ff})   # in Python: PLL pwr up
+  # MOV 0x3,@(0x82a30470{0x3}) # in Python: PLL pwr up
+  # MOV 0x190e,@(0x82a3046c{0xffff}) # in Python: PLL pwr up
+  # MOV 0x0,@(0x82a30470{0x1}<<2)
+  # MOV 0x1,@(0x82a30464{0x1}<<4)       # fractional PLL mode
+  # MOV 0x1,@(0x82a30464{0x3}<<12)      # in Python: PLL pwr up
+  # MOV 0x1,@(0x82a30470{0x1}<<3)      # in Python: PLL pwr up
+  # MOV 0x0,@(0x82a30470{0x1}<<3)      # in Python: PLL pwr up
+
+# IEEE Configure PLL VCO=51562.5MHz @ Ref.Clock=156.25MHz Divider=165 
+# ( PLL: NDIV=165=0xA5 , FRAC_Div=0, VCO=51562.5MHz)
+# ##############
+MOV 0x0,@(0x82a30470{0x1}<<3)      # in Python: PLL pwr up
+MOV 0xA5,@(0x82a30468{0x3ff})   # in Python: PLL pwr up
+MOV 0x0,@(0x82a30470{0x3}) # in Python: PLL pwr up
+MOV 0x0,@(0x82a3046c{0xffff}) # in Python: PLL pwr up
+MOV 0x0,@(0x82a30470{0x1}<<2)
+MOV 0x0,@(0x82a30464{0x1}<<4)       # fractional PLL mode
+MOV 0x1,@(0x82a30464{0x3}<<12)      # in Python: PLL pwr up
+MOV 0x1,@(0x82a30470{0x1}<<3)      # in Python: PLL pwr up
+MOV 0x0,@(0x82a30470{0x1}<<3)      # in Python: PLL pwr up
+
+##############################
+MOV 0x1,@(0x82a30464{0x1}<<11)         # in Python: PLL pwr up
+MOV 0x1,@(0x82a30458{0x1}<<10)       # not in python, will add in python
+MOV 0x1,@(0x82a30610{0x1}<<13)
+
+#  # Check for PLL Lock
+STMO 100000000 # Max Timeout to wait for Lock , max-wait=100[mSec]
+WAITBITS @(0x82a30020{0x1}<<9),0x1  
+SLEEP 10000000    #sleep 10m
+MOV @(0x82a30020{0x1}<<9),pll_lock
+
+
+
+###########################################################################################
+####################  		TX  Init 		###################################
+###########################################################################################            
+MOV 0x1,@(0x82244010{0x1})     # in Python: TX pwr up
+MOV 0x1,@(0x82244008{0x1})   # in Python: TX pwr up 
+MOV 0x3,@(0x8224400c{0x7}<<13)      # default is 0b011, only want to toggle LSB for reset, bit[2:1] adjust CM # will check with RDB
+
+MOV 0x0,@(0x82244008{0x1}<<15)  # #(self.tx_reg.TX_CONTROL_2, (("ams_tx_elec_idle_aux", 0),),)
+MOV 0x1,@(0x82244004{0x1})     # in Python: TX pwr up
+MOV 0x0,@(0x82244000{0x1}<<14)         ##(self.tx_reg.TX_CONTROL_0, (("ams_tx_pd_d2c",        0),),)
+MOV 0x1,@(0x8224400c{0x1}<<4)        # in Python: TX pwr up
+
+MOV 0x1,@(0x82244004{0x1}<<2)  #(self.tx_reg.TX_CONTROL_1, (("ams_tx_ro_dis",        1),),)
+MOV 0x1,@(0x82244008{0x1}<<1) #(self.tx_reg.TX_CONTROL_2, (("ams_tx_ro_rate",       1),),)
+MOV 0x1,@(0x8224400c{0x3}<<8)      #(self.tx_reg.TX_CONTROL_3, (("ams_tx_dq",            1),),)
+MOV 0x4,@(0x8224400c{0x7}<<10)  #(self.tx_reg.TX_CONTROL_3, (("ams_tx_cm_mux",        4),),)
+
+MOV 0x0,@(0x82244010{0x1})     # in Python: TX pwr up
+MOV 0x0,@(0x82244008{0x1})   # in Python: TX pwr up
+MOV 0x2,@(0x8224400c{0x7}<<13)      # 0b010
+
+MOV 0x0,@(0x82240300{0x3f}<<4) # not in Python, probably necessary
+MOV 0x1,@(0x82a30470{0x1}<<13)        # EPON mode: enable CLK4PCS
+MOV 0x0,@(0x82248004{0x1})   # not in Python, probably necessary
+MOV 0x3,@(0x82248000{0x3f})                 # not in Python, probably necessary
+MOV 0x1,@(0x82248000{0x1}<<15)                     # not in Python, probably necessary
+MOV 0x0,@(0x82248000{0x1}<<6)                # not in Python, probably necessary
+MOV 0x1,@(0x82248000{0x1}<<14)                    # not in Python, probably necessary
+MOV 0x1,@(0x82248004{0x1})   # not in Python, probably necessary
+
+# Improving TX signal for ASGB_TOP_HSP0_TX_CTL.cfg_osgb_gbox_hsp0_tx_baud_rate_mode =1  (default value 1) 
+# OSR = 1: set_ams_tx_ticksel_loadgen = 0, set_ams_tx_ticksel_retime = 0
+# OSR = 2 or 5: set_ams_tx_ticksel_loadgen = 4, set_ams_tx_ticksel_retime = 4
+#    if mode in ['PAM4_100G_MM','NRZ_50G_MM','NRZ_50G',]:  
+#          ams_tx_control_0.set_ams_tx_ticksel_loadgen(0), ams_tx_control_0.set_ams_tx_ticksel_retime(0)
+#    else: 
+#          ams_tx_control_0.set_ams_tx_ticksel_loadgen(4), ams_tx_control_0.set_ams_tx_ticksel_retime(4)  
+MOV 0x4,@(0x82244000{0x7}<<10)
+MOV 0x4,@(0x82244000{0x7}<<7)
+
+###########################################################################################
+####################  		RX AFE PowerUp 		###################################
+###########################################################################################    
+
+# pre_order
+MOV 0x0,@(0x82202004{0x1}<<30)
+MOV 0x0,@(0x82202004{0x1}<<29)
+MOV 0x0,@(0x82202004{0x1}<<28)
+MOV 0x0,@(0x82202004{0x1}<<2)
+MOV 0x0,@(0x82202004{0x1}<<1)
+MOV 0x0,@(0x82202004{0x1})
+SLEEP 0x2710
+# unorder
+# post_order
+########################################
+# end of cfg_class: set_resetb_register_zero
+########################################
+########################################
+# cfg_class: power_up_1_rx_A
+########################################
+# pre_order
+MOV 0x0,@(0x82202018{0x1}<<1)
+MOV 0x0,@(0x82202018{0x3}<<18)
+SLEEP 0x2710
+MOV 0x6,@(0x82202008{0x7}<<27)
+SLEEP 0xc350
+# unorder
+# post_order
+########################################
+# end of cfg_class: power_up_1_rx_A
+########################################
+########################################
+# cfg_class: set_rbus_defaults
+########################################
+# pre_order
+MOV 0x0,@(0x82202020{0x3}<<30)
+MOV 0x1,@(0x82202020{0x3}<<12)
+MOV 0x2,@(0x82202020{0x3}<<9)
+MOV 0x4,@(0x82202020{0xf})
+
+# unorder
+# post_order
+########################################
+# end of cfg_class: set_rbus_defaults
+########################################
+########################################
+# cfg_class: power_up_1_rx_B
+########################################
+# pre_order
+MOV 0x0,@(0x82202018{0x1}<<26)
+MOV 0x3,@(0x82202018{0x3}<<24)
+# 03/02 update
+#MOV 0x1,@(0x82202018{0x1}<<3)
+#MOV 0x1,@(0x82202018{0x1}<<2)
+SLEEP 0x2710
+# unorder
+# post_order
+########################################
+# end of cfg_class: power_up_1_rx_B
+########################################
+########################################
+# cfg_class: set_powerdn_register_zero
+########################################
+# pre_order
+MOV 0x0,@(0x82202000{0x1}<<20)
+SLEEP 0x2710
+MOV 0x0,@(0x82202000{0x1}<<23)
+SLEEP 0x2710
+MOV 0x0,@(0x82202000{0x1}<<6)
+SLEEP 0x2710
+MOV 0x0,@(0x82202000{0x1}<<5)
+SLEEP 0x2710
+MOV 0x0,@(0x82202000{0x1}<<4)
+SLEEP 0x2710
+MOV 0x0,@(0x82202000{0x1}<<3)
+SLEEP 0x2710
+MOV 0x0,@(0x82202000{0x1}<<2)
+SLEEP 0x2710
+MOV 0x0,@(0x82202000{0x1}<<26)
+SLEEP 0x2710
+MOV 0x0,@(0x82202000{0x1}<<25)
+SLEEP 0x2710
+MOV 0x0,@(0x82202000{0x1}<<24)
+SLEEP 0x2710
+SLEEP 0xc350
+# unorder
+# post_order
+########################################
+# end of cfg_class: set_powerdn_register_zero
+########################################
+########################################
+# cfg_class: power_up_1_rx_C
+########################################
+# pre_order
+SLEEP 0xc350
+MOV 0x1,@(0x82202004{0x1})
+MOV 0x1,@(0x82202004{0x1}<<1)
+SLEEP 0xc350
+MOV 0x1,@(0x82202004{0x1}<<2)
+MOV 0x1,@(0x82202004{0x1}<<30)
+MOV 0x1,@(0x82202004{0x1}<<29)
+MOV 0x1,@(0x82202004{0x1}<<28)
+SLEEP 0x2710
+MOV 0x7,@(0x82202028{0x7}<<29)
+MOV 0x2,@(0x8220203c{0x7}<<18)
+# unorder
+# post_order
+########################################
+# end of cfg_class: power_up_1_rx_C
+########################################
+
+
+# DEBUG code - this sections allowed RX data to get to MAC correcty
+MOV 0x2,@(0x822810b4{0x1ffe})  
+MOV 0x1,@(0x822810e0{0x1}) 
+
+
+# List of Return values
+MOV 1,__RETC
+MOV pll_lock,__RV0
+
+HALT 0

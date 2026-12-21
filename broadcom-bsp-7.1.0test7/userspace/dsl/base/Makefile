@@ -1,0 +1,13 @@
+default: all
+
+CURR_DIR := $(shell pwd)
+BUILD_DIR:=$(subst /userspace, /userspace,$(CURR_DIR))
+BUILD_DIR:=$(subst $(eval) ,,$(wordlist 2,$(words $(BUILD_DIR)),x $(BUILD_DIR)))
+include $(BUILD_DIR)/make.common
+
+
+all:
+	$(MAKE) -C $(BCM_PKGDIR)/dsl/base
+
+clean:
+	$(MAKE) -C $(BCM_PKGDIR)/dsl/base clean

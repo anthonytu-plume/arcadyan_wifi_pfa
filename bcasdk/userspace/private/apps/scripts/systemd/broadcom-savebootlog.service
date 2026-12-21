@@ -1,0 +1,15 @@
+[Unit]
+Description=Save First of Dmesg
+DefaultDependencies=no
+Conflicts=shutdown.target
+# Explicitly wait for the Broadcom drivers to finish installing
+After=broadcom-drivers.service
+
+[Service]
+EnvironmentFile=/etc/broadcom_service_env.conf
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c '/bin/dmesg > /var/tmp/bootupmessages'
+
+[Install]
+WantedBy=sysinit.target

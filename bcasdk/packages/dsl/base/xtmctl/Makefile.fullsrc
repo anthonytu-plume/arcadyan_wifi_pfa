@@ -1,0 +1,28 @@
+OBJS := xtmctl.o
+
+all: $(EXE)
+
+CFLAGS += -Werror -Wfatal-errors
+
+ifeq ($(findstring _$(strip $(BRCM_CHIP))_,_63158_63146_),_$(strip $(BRCM_CHIP))_)
+CFLAGS += -DXTM_PORT_SHAPING
+endif
+
+LIBS := -lxtmctl -lbcm_flashutil -lbcm_boardctl -lbcm_util -lsys_util -lgen_util -lrt
+
+
+$(EXE): $(OBJS)
+	$(CC) $(BCM_LD_FLAGS) -o $@ $(OBJS) \
+          $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH) $(LIBS)
+
+
+binaryonly_prepare:
+	-cp $(EXE) $(mdir)/$(SAVED)
+	-$(MAKE) -f $(name) clean
+	rm -f $(mdir)/*.c $(mdir)/*.h $(mdir)/Makefile.fullsrc
+
+
+# Generate and use dependencies.
+CFLAGS += -MD
+-include $(OBJS:.o=.d)
+

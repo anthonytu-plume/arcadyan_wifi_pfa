@@ -1,0 +1,137 @@
+/**************************************************************/
+//This script create 3 kinds of servicesw with CLI commands.
+//Every veip0.x represents 1 kind of service. 
+/**************************************************************/
+
+//////////////////////////////////////////////////////////////
+//IPv4 IPOE service set up commands.
+//veip0.1, no vlan, ipv4.
+//wan ip: 10.10.10.10.
+//netmask: 255.255.254.0.
+//gateway: 10.10.10.11.
+//dns: 1.1.1.1, 2.2.2.2.
+//my ONU's start mac address is 00:10:18:00:00:00.
+//so route mac veip0.1 is 00:10:18:00:00:04.
+//////////////////////////////////////////////////////////////
+
+ip link add link veip0 name veip0.1 type macvlan mode private
+
+tc qdisc add dev veip0 clsact
+
+tc qdisc add dev veip0.1 clsact
+
+ip link set veip0.1 allmulticast on
+
+ip link set veip0.1 multicast on
+
+echo 1 > /proc/sys/net/ipv4/conf/veip0/arp_ignore
+
+ifconfig veip0.1 down
+
+ifconfig veip0.1 10.10.10.10 hw ether 00:10:18:00:00:04
+
+ifconfig veip0.1 up
+
+tc filter add dev epon0 ingress pri 65534 matchall action drop
+
+tc filter add dev epon0 egress pri 65534 matchall action drop
+
+tc filter add dev epon0 ingress pri 1000 u32 match mark 0x0 0x7F00000 action goto chain 100
+
+tc filter add dev epon0 ingress pri 100 chain 100 flower num_of_vlans 0 action mirred egress redirect dev veip0
+
+tc filter add dev epon0 ingress pri 1002 u32 match mark 0x1F00000 0x7F00000 action goto chain 200
+
+tc filter add dev epon0 ingress pri 100 chain 200 flower num_of_vlans 0 action mirred egress redirect dev veip0
+
+tc filter add dev epon0 egress pri 1000 u32 match mark 0x0 0x7F00000 action pass
+
+tc filter add dev veip0 ingress pri 1000 flower dst 00:10:18:00:00:04 num_of_vlans 0 action pass
+
+// iptables config
+iptables -w -t nat -D PREROUTING -i br0 -d 192.168.1.1 -p udp --dport 53 -j DNAT --to 128.9.0.107
+
+iptables -w -t nat -A PREROUTING -i br0 -d 192.168.1.1 -p udp --dport 53 -j DNAT --to 128.9.0.107
+
+iptables -w -t nat -D PREROUTING -i br0 -d 192.168.1.1 -p udp --dport 53 -j DNAT --to 128.9.0.107
+
+iptables -w -t nat -D POSTROUTING -o veip0.1 -s 192.168.1.0/255.255.255.0 -j MASQUERADE
+
+iptables -w -t nat -A POSTROUTING -o veip0.1 -s 192.168.1.0/255.255.255.0 -j MASQUERADE
+
+iptables -w -D FORWARD -i veip0.1 -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
+
+iptables -w -D FORWARD -o veip0.1 -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
+
+iptables -w -I FORWARD -i veip0.1 -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
+
+iptables -w -I FORWARD -o veip0.1 -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
+
+// alternative nft config
+nft 'delete rule ip ip_nat Postrouting handle xxx'             /* xxx: rule oif handle id */
+
+nft 'add rule ip ip_nat Postrouting oifname veip0.1 ip saddr 192.168.1.0/24 counter masquerade'
+
+nft 'delete rule ip ip_filter Forward handle xxx'              /* xxx: rule iif handle id */
+
+nft 'delete rule ip ip_filter Forward handle xxx'              /* xxx: rule oif handle id */
+
+nft 'insert rule ip ip_filter Forward iifname veip0.1 tcp flags & (syn|rst) == syn counter tcp option maxseg size set rt mtu'
+
+nft 'insert rule ip ip_filter Forward oifname veip0.1 tcp flags & (syn|rst) == syn counter tcp option maxseg size set rt mtu'
+
+route del default
+
+route add default gw 10.10.10.100 dev veip0.1
+
+////////////////////////////////////////////////////////////////////
+//IPv6 bridge service set up commands.
+//veip0.2, no tag, ipv6 only. 
+//This bridge should include 3 UNI, lan-0, lan-1 and lan-2 only.
+////////////////////////////////////////////////////////////////////
+
+ip link add link veip0 name veip0.2 type vfrwd
+
+tc qdisc add dev veip0.2 clsact
+
+ip link set veip0.2 multicast on
+
+ifconfig veip0.2 up
+
+brctl addif br0 veip0.2
+
+brctl delif br0 eth3.0
+
+tc filter add dev veip0 ingress pri 2000 protocol 0x86dd flower num_of_vlans 0 action mirred egress redirect dev veip0.2 
+
+tc filter add dev veip0.2 egress pri 2000 protocol 0x86dd flower num_of_vlans 0 action skbedit mark 0x0/0x7F00000 skbedit mark 0x0/0x1F pass
+
+////////////////////////////////////////////////////////////////////
+//The 2nd bridge service simulating VOIP binding with lan-3.
+//veip0.3, do not care vlan, only care link and UNI index.
+//This bridge should include lan-3 only.
+////////////////////////////////////////////////////////////////////
+
+ip link add link veip0 name veip0.3 type vfrwd
+
+tc qdisc add dev veip0.3 clsact
+
+ip link set veip0.3 multicast on
+
+ifconfig veip0.3 up
+
+brctl addbr br1
+
+ifconfig br1 up
+
+brctl addif br1 veip0.3
+
+brctl addif br1 eth3.0
+
+tc filter add dev epon0 egress pri 3000 u32 match mark 0x100000 0x7F00000 action pass
+
+tc filter add dev veip0.3 egress pri 3000 matchall action skbedit mark 0x100000/0x7F00000 pass
+
+tc filter add dev epon0 ingress pri 3000 u32 match mark 0x100000 0x7F00000 action mirred egress redirect dev veip0
+
+tc filter add dev veip0 ingress pri 3000 u32 match mark 0x100000 0x7F00000 action mirred egress redirect dev veip0.3

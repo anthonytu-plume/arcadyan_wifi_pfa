@@ -1,0 +1,20 @@
+##########################################################################
+##
+## Copyright 2021 Broadcom
+##
+############################################################################
+
+[Unit]
+Description=voice JSON HAL Server service
+# JSON HAL voice server is needed to configure voice and get voice parameters using JSON, in case higher
+#  level (such as Telco voice manager) uses JSON client for communicating with the voice application
+
+[Service]
+# 30 seconds delay is needed to ensure that shared memory is ready when voice starts. 
+#  If this is not done, voice may have startup errors if all non-volatile memory is erased on bootup
+ExecStartPre=/bin/sh -c 'sleep 30'
+ExecStart=/bin/sh -c '/usr/bin/json_hal_server_voice /etc/json_hal/json_hal_server_voice_config.json'
+StandardOutput=syslog+console
+
+[Install]
+WantedBy=multi-user.target

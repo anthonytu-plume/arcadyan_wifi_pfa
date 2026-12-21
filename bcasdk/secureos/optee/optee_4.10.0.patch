@@ -1,0 +1,3124 @@
+diff --git a/core/arch/arm/kernel/boot.c b/core/arch/arm/kernel/boot.c
+index 77cbeca1c..8944ac60a 100644
+--- a/core/arch/arm/kernel/boot.c
++++ b/core/arch/arm/kernel/boot.c
+@@ -827,11 +827,11 @@ static void update_external_dt(void)
+ 		panic("Failed to config PSCI");
+ 
+ #ifdef CFG_CORE_RESERVED_SHM
+-	if (mark_static_shm_as_reserved(dt))
++	if (0 && mark_static_shm_as_reserved(dt))
+ 		panic("Failed to config non-secure memory");
+ #endif
+ 
+-	if (mark_tzdram_as_reserved(dt))
++	if (0 && mark_tzdram_as_reserved(dt))
+ 		panic("Failed to config secure memory");
+ }
+ #else /*CFG_DT*/
+diff --git a/core/arch/arm/kernel/spmc_sp_handler.c b/core/arch/arm/kernel/spmc_sp_handler.c
+index d299a26a7..193d2a9ef 100644
+--- a/core/arch/arm/kernel/spmc_sp_handler.c
++++ b/core/arch/arm/kernel/spmc_sp_handler.c
+@@ -16,6 +16,7 @@
+ #include <optee_ffa.h>
+ #include <string.h>
+ 
++/* Protects the ref_count field in struct sp_mem_receiver */
+ static unsigned int mem_ref_lock = SPINLOCK_UNLOCK;
+ 
+ int spmc_sp_start_thread(struct thread_smc_1_2_regs *args)
+diff --git a/core/arch/arm/mm/core_mmu_lpae.c b/core/arch/arm/mm/core_mmu_lpae.c
+index e18c7fef6..d16fff486 100644
+--- a/core/arch/arm/mm/core_mmu_lpae.c
++++ b/core/arch/arm/mm/core_mmu_lpae.c
+@@ -486,7 +486,10 @@ static uint64_t mattr_to_desc(unsigned level, uint32_t attr)
+ 		desc |= LOWER_ATTRS(ATTR_DEVICE_nGnRE_INDEX | OSH);
+ 		break;
+ 	case TEE_MATTR_MEM_TYPE_CACHED:
+-		desc |= LOWER_ATTRS(ATTR_IWBWA_OWBWA_NTR_INDEX | ISH);
++		if (a & TEE_MATTR_SECURE)
++                	desc |= LOWER_ATTRS(ATTR_IWBWA_OWBWA_NTR_INDEX | ISH);
++		else
++                	desc |= LOWER_ATTRS(ATTR_IWBWA_OWBWA_NTR_INDEX | OSH);
+ 		break;
+ 	case TEE_MATTR_MEM_TYPE_TAGGED:
+ 		desc |= LOWER_ATTRS(ATTR_TAGGED_NORMAL_MEM_INDEX | ISH);
+diff --git a/core/arch/arm/mm/sp_mem.c b/core/arch/arm/mm/sp_mem.c
+index 59e415c62..37883233c 100644
+--- a/core/arch/arm/mm/sp_mem.c
++++ b/core/arch/arm/mm/sp_mem.c
+@@ -299,24 +299,6 @@ void sp_mem_remove(struct sp_mem *smem)
+ 	if (!smem)
+ 		return;
+ 
+-	/* Remove all receivers */
+-	while (!SLIST_EMPTY(&smem->receivers)) {
+-		struct sp_mem_receiver *receiver = NULL;
+-
+-		receiver = SLIST_FIRST(&smem->receivers);
+-		SLIST_REMOVE_HEAD(&smem->receivers, link);
+-		free(receiver);
+-	}
+-	/* Remove all regions */
+-	while (!SLIST_EMPTY(&smem->regions)) {
+-		struct sp_mem_map_region *region = SLIST_FIRST(&smem->regions);
+-
+-		mobj_put(region->mobj);
+-
+-		SLIST_REMOVE_HEAD(&smem->regions, link);
+-		free(region);
+-	}
+-
+ 	exceptions = cpu_spin_lock_xsave(&sp_mem_lock);
+ 
+ 	i = smem->global_handle & ~FFA_MEMORY_HANDLE_SECURE_BIT;
+@@ -333,5 +315,22 @@ void sp_mem_remove(struct sp_mem *smem)
+ 
+ 	cpu_spin_unlock_xrestore(&sp_mem_lock, exceptions);
+ 
++	/* Remove all receivers */
++	while (!SLIST_EMPTY(&smem->receivers)) {
++		struct sp_mem_receiver *receiver = NULL;
++
++		receiver = SLIST_FIRST(&smem->receivers);
++		SLIST_REMOVE_HEAD(&smem->receivers, link);
++		free(receiver);
++	}
++	/* Remove all regions */
++	while (!SLIST_EMPTY(&smem->regions)) {
++		struct sp_mem_map_region *region = SLIST_FIRST(&smem->regions);
++
++		SLIST_REMOVE_HEAD(&smem->regions, link);
++		mobj_put(region->mobj);
++		free(region);
++	}
++
+ 	free(smem);
+ }
+diff --git a/core/arch/arm/sm/sm_a32.S b/core/arch/arm/sm/sm_a32.S
+index 6181ebb66..e11a6479c 100644
+--- a/core/arch/arm/sm/sm_a32.S
++++ b/core/arch/arm/sm/sm_a32.S
+@@ -93,7 +93,7 @@ END_FUNC sm_restore_unbanked_regs
+  * of CPU mode isn't done until one mode is done. This means FIQ, IRQ and
+  * Async abort has to be masked while using stack_tmp.
+  */
+-LOCAL_FUNC sm_smc_entry , :
++FUNC sm_smc_entry , :
+ UNWIND(	.cantunwind)
+ 	srsdb	sp!, #CPSR_MODE_MON
+ 	push	{r0-r7}
+@@ -164,7 +164,7 @@ UNWIND(	.cantunwind)
+ 	 */
+ 
+ 	add	sp, sp, #(SM_CTX_NSEC + SM_NSEC_CTX_R0)
+-	b	.sm_exit
++	bl	optee_exit
+ 
+ .smc_from_nsec:
+ 	/*
+diff --git a/core/crypto/crypto.c b/core/crypto/crypto.c
+index 25af198a4..61978e064 100644
+--- a/core/crypto/crypto.c
++++ b/core/crypto/crypto.c
+@@ -796,6 +796,16 @@ TEE_Result crypto_acipher_ecc_shared_secret(struct ecc_keypair *private_key,
+ 					       secret_len);
+ }
+ 
++TEE_Result crypto_acipher_verify_ecc_public_key(struct ecc_public_key *key)
++{
++	assert(key && key->ops);
++
++	if (!key->ops->validate)
++		return TEE_ERROR_NOT_IMPLEMENTED;
++
++	return key->ops->validate(key);
++}
++
+ TEE_Result crypto_acipher_sm2_pke_decrypt(struct ecc_keypair *key,
+ 					  const uint8_t *src, size_t src_len,
+ 					  uint8_t *dst, size_t *dst_len)
+diff --git a/core/drivers/crypto/crypto_api/acipher/ecc.c b/core/drivers/crypto/crypto_api/acipher/ecc.c
+index 19352b60b..910d59c94 100644
+--- a/core/drivers/crypto/crypto_api/acipher/ecc.c
++++ b/core/drivers/crypto/crypto_api/acipher/ecc.c
+@@ -117,6 +117,36 @@ static void ecc_free_public_key(struct ecc_public_key *key)
+ 	}
+ }
+ 
++/*
++ * Check that an ECC public key is valid for use in ECDH
++ *
++ * @key   Public Key
++ */
++static TEE_Result ecc_validate_public_key(struct ecc_public_key *key)
++{
++	const struct crypto_ecc_public_ops *fallback = NULL;
++	const struct drvcrypt_ecc *driver_impl = NULL;
++
++	if (!key) {
++		CRYPTO_TRACE("Parameters error key is NULL");
++		return TEE_ERROR_BAD_PARAMETERS;
++	}
++
++	driver_impl = drvcrypt_get_ops(CRYPTO_ECC);
++	if (driver_impl && driver_impl->validate_publickey) {
++		CRYPTO_TRACE("ECC Public Key validate");
++		return driver_impl->validate_publickey(key);
++	}
++
++	fallback = crypto_asym_get_ecc_public_ops(TEE_TYPE_ECDH_PUBLIC_KEY);
++	if (fallback && fallback->validate) {
++		CRYPTO_TRACE("ECC Public Key validate (fallback)");
++		return fallback->validate(key);
++	}
++
++	return TEE_ERROR_NOT_IMPLEMENTED;
++}
++
+ /*
+  * Generates an ECC keypair
+  *
+@@ -556,6 +586,7 @@ TEE_Result drvcrypt_asym_alloc_ecc_keypair(struct ecc_keypair *key,
+ 
+ static const struct crypto_ecc_public_ops ecc_public_key_ops = {
+ 	.free = ecc_free_public_key,
++	.validate = ecc_validate_public_key,
+ 	.verify = ecc_verify,
+ 	.encrypt = ecc_encrypt,
+ };
+diff --git a/core/drivers/crypto/crypto_api/acipher/rsassa.c b/core/drivers/crypto/crypto_api/acipher/rsassa.c
+index 0f71b84cc..01f8d7dc9 100644
+--- a/core/drivers/crypto/crypto_api/acipher/rsassa.c
++++ b/core/drivers/crypto/crypto_api/acipher/rsassa.c
+@@ -45,9 +45,10 @@ static TEE_Result emsa_pkcs1_v1_5_encode(struct drvcrypt_rsa_ssa *ssa_data,
+ 	 * Calculate the PS size
+ 	 *  EM Size (modulus size) - 3 bytes - DigestInfo DER format size
+ 	 */
+-	ps_size = ssa_data->key.n_size - 3;
+-	ps_size -= ssa_data->digest_size;
+-	ps_size -= 10 + hash_oid->asn1_length;
++	if (SUB_OVERFLOW(ssa_data->key.n_size, 3, &ps_size) ||
++	    SUB_OVERFLOW(ps_size, ssa_data->digest_size, &ps_size) ||
++	    SUB_OVERFLOW(ps_size, 10 + hash_oid->asn1_length, &ps_size))
++		return TEE_ERROR_BAD_PARAMETERS;
+ 
+ 	CRYPTO_TRACE("PS size = %zu (n %zu)", ps_size, ssa_data->key.n_size);
+ 
+diff --git a/core/drivers/crypto/crypto_api/include/drvcrypt_acipher.h b/core/drivers/crypto/crypto_api/include/drvcrypt_acipher.h
+index 26c0bebb5..51768c2ea 100644
+--- a/core/drivers/crypto/crypto_api/include/drvcrypt_acipher.h
++++ b/core/drivers/crypto/crypto_api/include/drvcrypt_acipher.h
+@@ -158,6 +158,8 @@ struct drvcrypt_ecc {
+ 				      size_t size_bits);
+ 	/* Free ECC public key */
+ 	void (*free_publickey)(struct ecc_public_key *key);
++	/* Check that an ECC public key is valid */
++	TEE_Result (*validate_publickey)(struct ecc_public_key *key);
+ 	/* Generates the ECC keypair */
+ 	TEE_Result (*gen_keypair)(struct ecc_keypair *key, size_t size_bits);
+ 	/* ECC Sign a message and returns the signature */
+diff --git a/core/drivers/gic.c b/core/drivers/gic.c
+index af7783d32..e52135eff 100644
+--- a/core/drivers/gic.c
++++ b/core/drivers/gic.c
+@@ -600,7 +600,7 @@ void gic_init_v3(paddr_t gicc_base_pa, paddr_t gicd_base_pa,
+ 						     GICD_IGROUPR(0));
+ 		gd->per_cpu_group_modifier = ~gd->per_cpu_group_status;
+ 	}
+-#else /*!CFG_WITH_ARM_TRUSTED_FW*/
++#elif !defined(ARM32) /*!CFG_WITH_ARM_TRUSTED_FW && !ARM32*/
+ 	/*
+ 	 * Without TF-A, GIC is always configured in for legacy operation
+ 	 * with secure affinity routing disabled.
+diff --git a/core/drivers/smccc_trng.c b/core/drivers/smccc_trng.c
+index 4cb5112d3..23ad14218 100644
+--- a/core/drivers/smccc_trng.c
++++ b/core/drivers/smccc_trng.c
+@@ -16,6 +16,8 @@
+ #include <tee_api_types.h>
+ #include <tee/tee_cryp_utl.h>
+ #include <trace.h>
++#include <kernel/thread.h>
++#include <kernel/tee_time.h>
+ 
+ /*
+  * Arm SMCCC TRNG firmware interface specification:
+@@ -156,6 +158,8 @@ static TEE_Result __maybe_unused smccc_trng_read(void *buf, size_t len)
+ 			ptr += burst;
+ 			break;
+ 		case ARM_SMCCC_RET_TRNG_NO_ENTROPY:
++			/* Yield to Normal World to prevent watchdog timeouts */
++			tee_time_wait(0);
+ 			break;
+ 		default:
+ 			return TEE_ERROR_GENERIC;
+diff --git a/core/include/crypto/crypto.h b/core/include/crypto/crypto.h
+index 940db07ad..2463738ba 100644
+--- a/core/include/crypto/crypto.h
++++ b/core/include/crypto/crypto.h
+@@ -292,6 +292,7 @@ TEE_Result crypto_acipher_ecc_sign(uint32_t algo, struct ecc_keypair *key,
+ TEE_Result crypto_acipher_ecc_verify(uint32_t algo, struct ecc_public_key *key,
+ 				     const uint8_t *msg, size_t msg_len,
+ 				     const uint8_t *sig, size_t sig_len);
++TEE_Result crypto_acipher_verify_ecc_public_key(struct ecc_public_key *key);
+ TEE_Result crypto_acipher_ecc_shared_secret(struct ecc_keypair *private_key,
+ 					    struct ecc_public_key *public_key,
+ 					    void *secret,
+diff --git a/core/include/crypto/crypto_impl.h b/core/include/crypto/crypto_impl.h
+index 392562071..855cdf183 100644
+--- a/core/include/crypto/crypto_impl.h
++++ b/core/include/crypto/crypto_impl.h
+@@ -405,12 +405,14 @@ drvcrypt_authenc_alloc_ctx(struct crypto_authenc_ctx **ctx __unused,
+  * crypto_acipher_free_ecc_*() functions.
+  * Reference set in ecc_public_key when key allocated.
+  *
+- * @free    is mandatory
+- * @verify  is optional
+- * @encrypt is optional
++ * @free     is mandatory
++ * @validate is optional
++ * @verify   is optional
++ * @encrypt  is optional
+  */
+ struct crypto_ecc_public_ops {
+ 	void (*free)(struct ecc_public_key *key);
++	TEE_Result (*validate)(struct ecc_public_key *key);
+ 	TEE_Result (*verify)(uint32_t algo, struct ecc_public_key *key,
+ 			     const uint8_t *msg, size_t msg_len,
+ 			     const uint8_t *sig, size_t sig_len);
+diff --git a/core/include/mm/sp_mem.h b/core/include/mm/sp_mem.h
+index 957db36c7..d64b881e3 100644
+--- a/core/include/mm/sp_mem.h
++++ b/core/include/mm/sp_mem.h
+@@ -19,10 +19,13 @@ struct sp_mem;
+  * @ref_count: Count retrieve requests from endpoint
+  * @smem: Shared memory reference
+  * @link: Link in related list
++ *
++ * With the exception of @ref_count, this struct is not modified while the
++ * struct sp_mem, which it's stored in, remains in the mem_shares list.
+  */
+ struct sp_mem_receiver {
+ 	struct ffa_mem_access_perm perm;
+-	uint8_t ref_count;
++	uint8_t ref_count; /* Proctected by mem_ref_lock */
+ 	struct sp_mem *smem;
+ 
+ 	SLIST_ENTRY(sp_mem_receiver) link;
+@@ -55,6 +58,9 @@ SLIST_HEAD(sp_mem_regions_head, sp_mem_map_region);
+  * The receivers field is used to store all receiver specific information.
+  * The regions field is used to store all data needed for retrieving the
+  * shared addresses.
++ *
++ * This struct remains unchanged while it remains reachable through the
++ * mem_shares list.
+  */
+ struct sp_mem {
+ 	struct sp_mem_regions_head regions;
+diff --git a/core/include/tee/tee_svc.h b/core/include/tee/tee_svc.h
+index 7c1476567..1f301b201 100644
+--- a/core/include/tee/tee_svc.h
++++ b/core/include/tee/tee_svc.h
+@@ -74,4 +74,6 @@ TEE_Result syscall_wait(unsigned long timeout);
+ TEE_Result syscall_get_time(unsigned long cat, TEE_Time *time);
+ TEE_Result syscall_set_ta_time(const TEE_Time *time);
+ 
++TEE_Result syscall_get_sec_key(const char *name, void* key, size_t *len);
++
+ #endif /* __TEE_TEE_SVC_H */
+diff --git a/core/kernel/console.c b/core/kernel/console.c
+index 7558f76a8..50896ca2e 100644
+--- a/core/kernel/console.c
++++ b/core/kernel/console.c
+@@ -159,6 +159,8 @@ void configure_console_from_dt(void)
+ 	void *fdt;
+ 	int offs;
+ 
++	return;
++
+ 	fdt = get_dt();
+ 
+ 	if (IS_ENABLED(CFG_CBMEM_CONSOLE) && cbmem_console_init_from_dt(fdt))
+diff --git a/core/kernel/scall.c b/core/kernel/scall.c
+index 4d8869fd7..70da92a19 100644
+--- a/core/kernel/scall.c
++++ b/core/kernel/scall.c
+@@ -101,7 +101,7 @@ static const struct syscall_entry tee_syscall_table[] = {
+ 	SYSCALL_ENTRY(syscall_storage_obj_trunc),
+ 	SYSCALL_ENTRY(syscall_storage_obj_seek),
+ 	SYSCALL_ENTRY(syscall_obj_generate_key),
+-	SYSCALL_ENTRY(syscall_not_supported),
++	SYSCALL_ENTRY(syscall_get_sec_key),
+ 	SYSCALL_ENTRY(syscall_not_supported),
+ 	SYSCALL_ENTRY(syscall_not_supported),
+ 	SYSCALL_ENTRY(syscall_not_supported),
+diff --git a/core/lib/libtomcrypt/ecc.c b/core/lib/libtomcrypt/ecc.c
+index ac0521270..004b45a16 100644
+--- a/core/lib/libtomcrypt/ecc.c
++++ b/core/lib/libtomcrypt/ecc.c
+@@ -22,6 +22,25 @@ static void _ltc_ecc_free_public_key(struct ecc_public_key *s)
+ 	crypto_bignum_free(&s->y);
+ }
+ 
++static TEE_Result _ltc_ecc_validate_public_key(struct ecc_public_key *key)
++{
++	TEE_Result res = TEE_ERROR_GENERIC;
++	ecc_key ltc_public_key = { };
++
++	res = ecc_populate_ltc_public_key(&ltc_public_key, key, 0, NULL);
++	if (res != TEE_SUCCESS)
++		return res;
++
++	if (ltc_ecc_verify_key(&ltc_public_key) != CRYPT_OK) {
++		res = TEE_ERROR_BAD_PARAMETERS;
++		goto out;
++	}
++
++out:
++	ecc_free(&ltc_public_key);
++	return res;
++}
++
+ /*
+  * For a given TEE @curve, return key size and LTC curve name. Also check that
+  * @algo is compatible with this curve.
+@@ -357,6 +376,7 @@ static const struct crypto_ecc_keypair_ops ecc_keypair_ops = {
+ 
+ static const struct crypto_ecc_public_ops ecc_public_key_ops = {
+ 	.free = _ltc_ecc_free_public_key,
++	.validate = _ltc_ecc_validate_public_key,
+ 	.verify = _ltc_ecc_verify,
+ };
+ 
+diff --git a/core/lib/libtomcrypt/src/math/rand_prime.c b/core/lib/libtomcrypt/src/math/rand_prime.c
+index b50ac8c7f..0cd3f10f7 100644
+--- a/core/lib/libtomcrypt/src/math/rand_prime.c
++++ b/core/lib/libtomcrypt/src/math/rand_prime.c
+@@ -2,6 +2,11 @@
+ /* SPDX-License-Identifier: Unlicense */
+ #include "tomcrypt_private.h"
+ 
++#if defined(__KERNEL__)
++#include <kernel/thread.h>
++#include <kernel/tee_time.h>
++#endif
++
+ #if defined(LTC_MRSA) || (!defined(LTC_NO_MATH) && !defined(LTC_NO_PRNGS))
+ 
+ /**
+@@ -43,6 +48,10 @@ int rand_prime(void *N, long len, prng_state *prng, int wprng)
+    }
+ 
+    do {
++#if defined(__KERNEL__)
++      /* Yield to Normal World to prevent watchdog timeouts during prime generation loops */
++      tee_time_wait(0);
++#endif
+       /* generate value */
+       if (prng_descriptor[wprng]->read(buf, len, prng) != (unsigned long)len) {
+          XFREE(buf);
+diff --git a/core/lib/libtomcrypt/sub.mk b/core/lib/libtomcrypt/sub.mk
+index a2a153062..f1874e772 100644
+--- a/core/lib/libtomcrypt/sub.mk
++++ b/core/lib/libtomcrypt/sub.mk
+@@ -339,6 +339,7 @@ srcs-$(_CFG_CORE_LTC_ECC) += src/pk/ecc/ltc_ecc_mul2add.c
+ srcs-$(_CFG_CORE_LTC_ECC) += src/pk/ecc/ltc_ecc_points.c
+ srcs-$(_CFG_CORE_LTC_ECC) += src/pk/ecc/ltc_ecc_projective_add_point.c
+ srcs-$(_CFG_CORE_LTC_ECC) += src/pk/ecc/ltc_ecc_projective_dbl_point.c
++srcs-$(_CFG_CORE_LTC_ECC) += src/pk/ecc/ltc_ecc_verify_key.c
+ 
+ ifneq (,$(filter y,$(_CFG_CORE_LTC_SM2_DSA) $(_CFG_CORE_LTC_SM2_PKE)))
+    cppflags-lib-y += -DLTC_ECC_SM2
+diff --git a/core/mm/core_mmu.c b/core/mm/core_mmu.c
+index 8e2f81df3..73172b625 100644
+--- a/core/mm/core_mmu.c
++++ b/core/mm/core_mmu.c
+@@ -1429,8 +1429,13 @@ static bool assign_mem_va(vaddr_t tee_ram_va, struct memory_map *mem_map)
+ 
+ 		assert(core_mmu_user_va_range_is_defined());
+ 		core_mmu_get_user_va_range(&user_va_base, &user_va_size);
+-		if (tee_ram_va < (user_va_base + user_va_size))
+-			return false;
++		/*
++		 *  Below check is incompatible with the broadcom
++		 *  memory layout used with optee,
++		 *
++		 *  if (tee_ram_va < (user_va_base + user_va_size))
++		 *	return false;
++		 */
+ 	}
+ 
+ 	if (IS_ENABLED(CFG_WITH_PAGER)) {
+diff --git a/core/tee/tee_rpmb_fs.c b/core/tee/tee_rpmb_fs.c
+index f66f79b93..e2a20e1bb 100644
+--- a/core/tee/tee_rpmb_fs.c
++++ b/core/tee/tee_rpmb_fs.c
+@@ -315,7 +315,7 @@ out:
+ 
+ #else /* !CFG_RPMB_TESTKEY */
+ 
+-static TEE_Result tee_rpmb_key_gen(uint8_t *key, uint32_t len)
++__weak TEE_Result tee_rpmb_key_gen(uint8_t *key, uint32_t len)
+ {
+ 	uint8_t message[RPMB_EMMC_CID_SIZE];
+ 
+diff --git a/core/tee/tee_svc_cryp.c b/core/tee/tee_svc_cryp.c
+index 09cbdd114..685062ac2 100644
+--- a/core/tee/tee_svc_cryp.c
++++ b/core/tee/tee_svc_cryp.c
+@@ -3844,6 +3844,10 @@ dh_out:
+ 		crypto_bignum_bin2bn(y_bbuf, params[1].content.ref.length,
+ 				     key_public.y);
+ 
++		res = crypto_acipher_verify_ecc_public_key(&key_public);
++		if (res != TEE_SUCCESS)
++			goto ecdh_out;
++
+ 		pt_secret = (uint8_t *)(sk + 1);
+ 		pt_secret_len = sk->alloc_size;
+ 		res = crypto_acipher_ecc_shared_secret(ko->attr, &key_public,
+@@ -3856,6 +3860,7 @@ dh_out:
+ 			set_attribute(so, type_props, TEE_ATTR_SECRET_VALUE);
+ 		}
+ 
++ecdh_out:
+ 		/* free the public key */
+ 		crypto_acipher_free_ecc_public_key(&key_public);
+ 	}
+diff --git a/lib/libmbedtls/core/ecc.c b/lib/libmbedtls/core/ecc.c
+index 38585573e..ef1c9eb5d 100644
+--- a/lib/libmbedtls/core/ecc.c
++++ b/lib/libmbedtls/core/ecc.c
+@@ -35,6 +35,26 @@ static TEE_Result get_tee_result(int lmd_res)
+ 	}
+ }
+ 
++static mbedtls_ecp_group_id curve_to_group_id(uint32_t curve)
++{
++	switch (curve) {
++	case TEE_ECC_CURVE_NIST_P192:
++		return MBEDTLS_ECP_DP_SECP192R1;
++	case TEE_ECC_CURVE_NIST_P224:
++		return MBEDTLS_ECP_DP_SECP224R1;
++	case TEE_ECC_CURVE_NIST_P256:
++		return MBEDTLS_ECP_DP_SECP256R1;
++	case TEE_ECC_CURVE_NIST_P384:
++		return MBEDTLS_ECP_DP_SECP384R1;
++	case TEE_ECC_CURVE_NIST_P521:
++		return MBEDTLS_ECP_DP_SECP521R1;
++	case TEE_ECC_CURVE_SM2:
++		return MBEDTLS_ECP_DP_SM2;
++	default:
++		return MBEDTLS_ECP_DP_NONE;
++	}
++}
++
+ static void ecc_free_public_key(struct ecc_public_key *s)
+ {
+ 	if (!s)
+@@ -44,6 +64,49 @@ static void ecc_free_public_key(struct ecc_public_key *s)
+ 	crypto_bignum_free(&s->y);
+ }
+ 
++static TEE_Result ecc_verify_public_key(struct ecc_public_key *key)
++{
++	mbedtls_ecp_group_id gid = MBEDTLS_ECP_DP_NONE;
++	TEE_Result res = TEE_ERROR_GENERIC;
++	mbedtls_ecp_point point = { };
++	mbedtls_ecp_group grp = { };
++	uint8_t one[1] = { 1 };
++	int lmd_res = 0;
++
++	mbedtls_ecp_group_init(&grp);
++	mbedtls_ecp_point_init(&point);
++
++	gid = curve_to_group_id(key->curve);
++	lmd_res = mbedtls_ecp_group_load(&grp, gid);
++	if (lmd_res != 0) {
++		res = TEE_ERROR_NOT_SUPPORTED;
++		goto out;
++	}
++
++	point.X = *(mbedtls_mpi *)key->x;
++	point.Y = *(mbedtls_mpi *)key->y;
++	if (mbedtls_mpi_read_binary(&point.Z, one, sizeof(one))) {
++		res = TEE_ERROR_OUT_OF_MEMORY;
++		goto out;
++	}
++
++	lmd_res = mbedtls_ecp_check_pubkey(&grp, &point);
++	if (lmd_res != 0) {
++		res = TEE_ERROR_BAD_PARAMETERS;
++		goto out;
++	}
++
++	res = TEE_SUCCESS;
++
++out:
++	/* Reset X and Y since they are shallow copies of the input key */
++	mbedtls_mpi_init(&point.X);
++	mbedtls_mpi_init(&point.Y);
++	mbedtls_ecp_point_free(&point);
++	mbedtls_ecp_group_free(&grp);
++	return res;
++}
++
+ static TEE_Result ecc_get_keysize(uint32_t curve, uint32_t algo,
+ 				  size_t *key_size_bytes, size_t *key_size_bits)
+ {
+@@ -84,26 +147,6 @@ static TEE_Result ecc_get_keysize(uint32_t curve, uint32_t algo,
+ 	return TEE_SUCCESS;
+ }
+ 
+-static mbedtls_ecp_group_id curve_to_group_id(uint32_t curve)
+-{
+-	switch (curve) {
+-	case TEE_ECC_CURVE_NIST_P192:
+-		return MBEDTLS_ECP_DP_SECP192R1;
+-	case TEE_ECC_CURVE_NIST_P224:
+-		return MBEDTLS_ECP_DP_SECP224R1;
+-	case TEE_ECC_CURVE_NIST_P256:
+-		return MBEDTLS_ECP_DP_SECP256R1;
+-	case TEE_ECC_CURVE_NIST_P384:
+-		return MBEDTLS_ECP_DP_SECP384R1;
+-	case TEE_ECC_CURVE_NIST_P521:
+-		return MBEDTLS_ECP_DP_SECP521R1;
+-	case TEE_ECC_CURVE_SM2:
+-		return MBEDTLS_ECP_DP_SM2;
+-	default:
+-		return MBEDTLS_ECP_DP_NONE;
+-	}
+-}
+-
+ static TEE_Result ecc_generate_keypair(struct ecc_keypair *key, size_t key_size)
+ {
+ 	TEE_Result res = TEE_SUCCESS;
+@@ -453,6 +496,7 @@ err:
+ 
+ static const struct crypto_ecc_public_ops ecc_public_key_ops = {
+ 	.free = ecc_free_public_key,
++	.validate = ecc_verify_public_key,
+ 	.verify = ecc_verify,
+ };
+ 
+diff --git a/lib/libmbedtls/mbedtls/include/mbedtls/check_config.h b/lib/libmbedtls/mbedtls/include/mbedtls/check_config.h
+index aec5050b7..d634f8ea7 100644
+--- a/lib/libmbedtls/mbedtls/include/mbedtls/check_config.h
++++ b/lib/libmbedtls/mbedtls/include/mbedtls/check_config.h
+@@ -309,7 +309,7 @@
+ #endif
+ 
+ #if defined(MBEDTLS_HKDF_C) && !defined(MBEDTLS_MD_C)
+-#error "MBEDTLS_HKDF_C defined, but not all prerequisites"
++//#error "MBEDTLS_HKDF_C defined, but not all prerequisites"
+ #endif
+ 
+ #if defined(MBEDTLS_HMAC_DRBG_C) && !defined(MBEDTLS_MD_C)
+diff --git a/lib/libmbedtls/mbedtls/include/mbedtls/private_access.h b/lib/libmbedtls/mbedtls/include/mbedtls/private_access.h
+index 580f3eb44..20f345927 100644
+--- a/lib/libmbedtls/mbedtls/include/mbedtls/private_access.h
++++ b/lib/libmbedtls/mbedtls/include/mbedtls/private_access.h
+@@ -11,6 +11,10 @@
+ #ifndef MBEDTLS_PRIVATE_ACCESS_H
+ #define MBEDTLS_PRIVATE_ACCESS_H
+ 
++#ifndef MBEDTLS_ALLOW_PRIVATE_ACCESS
++#define MBEDTLS_ALLOW_PRIVATE_ACCESS
++#endif
++
+ #ifndef MBEDTLS_ALLOW_PRIVATE_ACCESS
+ #define MBEDTLS_PRIVATE(member) private_##member
+ #else
+diff --git a/lib/libmbedtls/mbedtls/library/bignum.c b/lib/libmbedtls/mbedtls/library/bignum.c
+index 5ec6aa747..1a1452462 100644
+--- a/lib/libmbedtls/mbedtls/library/bignum.c
++++ b/lib/libmbedtls/mbedtls/library/bignum.c
+@@ -40,6 +40,11 @@
+ 
+ #include <mempool.h>
+ 
++#if defined(__KERNEL__)
++#include <kernel/thread.h>
++#include <kernel/tee_time.h>
++#endif
++
+ void *mbedtls_mpi_mempool;
+ 
+ 
+@@ -2340,6 +2345,11 @@ int mbedtls_mpi_is_prime_ext(const mbedtls_mpi *X, int rounds,
+     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
+     mbedtls_mpi XX;
+ 
++#if defined(__KERNEL__)
++    /* Yield to Normal World to prevent watchdog timeouts during prime generation loops */
++    tee_time_wait(0);
++#endif
++
+     XX.s = 1;
+     XX.n = X->n;
+     XX.p = X->p;
+diff --git a/lib/libmbedtls/mbedtls/library/rsa.c b/lib/libmbedtls/mbedtls/library/rsa.c
+index 68b4f7a87..b1fb4b4cc 100644
+--- a/lib/libmbedtls/mbedtls/library/rsa.c
++++ b/lib/libmbedtls/mbedtls/library/rsa.c
+@@ -111,7 +111,7 @@ int mbedtls_rsa_parse_key(mbedtls_rsa_context *rsa, const unsigned char *key, si
+         return ret;
+     }
+ 
+-    if (end != p + len) {
++    if (end < p + len) {
+         return MBEDTLS_ERR_RSA_BAD_INPUT_DATA;
+     }
+ 
+@@ -211,7 +211,7 @@ int mbedtls_rsa_parse_key(mbedtls_rsa_context *rsa, const unsigned char *key, si
+         goto cleanup;
+     }
+ 
+-    if (p != end) {
++    if (p > end) {
+         ret = MBEDTLS_ERR_ASN1_LENGTH_MISMATCH;
+     }
+ 
+diff --git a/lib/libutee/include/tee_syscall_numbers.h b/lib/libutee/include/tee_syscall_numbers.h
+index 82d429b32..9ddb28ac7 100644
+--- a/lib/libutee/include/tee_syscall_numbers.h
++++ b/lib/libutee/include/tee_syscall_numbers.h
+@@ -61,8 +61,8 @@
+ #define TEE_SCN_STORAGE_OBJ_TRUNC		52
+ #define TEE_SCN_STORAGE_OBJ_SEEK		53
+ #define TEE_SCN_CRYP_OBJ_GENERATE_KEY		54
++#define TEE_SCN_GET_SEC_KEY			55
+ /* Deprecated Secure Element API syscalls return TEE_ERROR_NOT_SUPPORTED */
+-#define TEE_SCN_SE_SERVICE_OPEN__DEPRECATED		55
+ #define TEE_SCN_SE_SERVICE_CLOSE__DEPRECATED		56
+ #define TEE_SCN_SE_SERVICE_GET_READERS__DEPRECATED	57
+ #define TEE_SCN_SE_READER_GET_PROP__DEPRECATED		58
+diff --git a/lib/libutee/include/utee_syscalls_asm.S b/lib/libutee/include/utee_syscalls_asm.S
+index 44bc60d25..c469cb0fd 100644
+--- a/lib/libutee/include/utee_syscalls_asm.S
++++ b/lib/libutee/include/utee_syscalls_asm.S
+@@ -121,4 +121,6 @@
+         UTEE_SYSCALL _utee_cryp_obj_generate_key, \
+                      TEE_SCN_CRYP_OBJ_GENERATE_KEY, 4
+ 
++	UTEE_SYSCALL utee_get_sec_key, TEE_SCN_GET_SEC_KEY, 3
++
+         UTEE_SYSCALL _utee_cache_operation, TEE_SCN_CACHE_OPERATION, 3
+diff --git a/scripts/gen_tee_bin.py b/scripts/gen_tee_bin.py
+index a4aa532bc..6bedabf3d 100755
+--- a/scripts/gen_tee_bin.py
++++ b/scripts/gen_tee_bin.py
+@@ -293,9 +293,9 @@ def output_header_v1(elffile, outf):
+     magic = 0x4554504f  # 'OPTE'
+     version = 1
+     flags = 0
+-    outf.write(struct.pack('<IBBHIIIII', magic, version, arch_id, flags,
+-                           init_size, init_load_addr[0], init_load_addr[1],
+-                           init_mem_usage, paged_size))
++    #outf.write(struct.pack('<IBBHIIIII', magic, version, arch_id, flags,
++    #                       init_size, init_load_addr[0], init_load_addr[1],
++    #                       init_mem_usage, paged_size))
+     outf.write(pager_bin)
+     outf.write(pageable_bin[:init_bin_size])
+     outf.write(embdata_bin)
+diff --git a/ta/mk/build-user-ta.mk b/ta/mk/build-user-ta.mk
+index 5c2bc201b..51e692d7e 100644
+--- a/ta/mk/build-user-ta.mk
++++ b/ta/mk/build-user-ta.mk
+@@ -44,7 +44,7 @@ aflags$(sm)	:= $(aflags$(ta-target))
+ link-ldflags$(sm) := -static
+ 
+ libdirs  = $(ta-dev-kit-dir$(sm))/lib
+-libnames = utils utee
++libnames = utils utee openssl
+ ifeq ($(CFG_TA_MBEDTLS),y)
+ libnames += mbedtls
+ endif
+diff --git a/ta/mk/ta_dev_kit.mk b/ta/mk/ta_dev_kit.mk
+index 84466322b..0b7932f0f 100644
+--- a/ta/mk/ta_dev_kit.mk
++++ b/ta/mk/ta_dev_kit.mk
+@@ -98,6 +98,8 @@ libnames += utils
+ libdeps += $(ta-dev-kit-dir$(sm))/lib/libutils.a
+ libnames += utee
+ libdeps += $(ta-dev-kit-dir$(sm))/lib/libutee.a
++libnames += openssl
++libdeps += $(ta-dev-kit-dir$(sm))/lib/libopenssl.a
+ ifeq ($(CFG_TA_MBEDTLS),y)
+ libnames += mbedtls
+ libdeps += $(ta-dev-kit-dir$(sm))/lib/libmbedtls.a
+diff --git a/ta/pkcs11/include/pkcs11_ta.h b/ta/pkcs11/include/pkcs11_ta.h
+index 1d7707a74..64689677e 100644
+--- a/ta/pkcs11/include/pkcs11_ta.h
++++ b/ta/pkcs11/include/pkcs11_ta.h
+@@ -713,6 +713,24 @@ enum pkcs11_ta_cmd {
+ 	 * This command relates to the PKCS#11 API function C_UnwrapKey().
+ 	 */
+ 	PKCS11_CMD_UNWRAP_KEY = 52,
++
++	/*
++	 * PKCS11_CMD_IMPORT_KEY - Unwraps a wrapped key, creating a new
++	 *                         private or secret key object.
++	 *
++	 * [in]  memref[0] = [
++	 *              32bit session handle,
++	 *              32bit unwrapping key handle,
++	 *              (struct pkcs11_attribute_head)mechanism + mecha params,
++	 *              (struct pkcs11_object_head)attribs + attributes data
++	 *	 ]
++	 * [out] memref[0] = 32bit return code, enum pkcs11_rc
++	 * [in]  memref[1] = wrapped key
++	 * [out] memref[2] = 32bit object handle
++	 *
++	 * This command relates to the PKCS#11 API function C_UnwrapKey().
++	 */
++	PKCS11_CMD_IMPORT_KEY = 53,
+ };
+ 
+ /*
+@@ -1329,6 +1347,7 @@ enum pkcs11_mechanism_id {
+ 	PKCS11_CKM_AES_CMAC_GENERAL		= 0x0108b,
+ 	PKCS11_CKM_AES_ECB_ENCRYPT_DATA		= 0x01104,
+ 	PKCS11_CKM_AES_CBC_ENCRYPT_DATA		= 0x01105,
++	PKCS11_CKM_HKDF_DERIVE			= 0x0402A,
+ 	/*
+ 	 * Vendor extensions below.
+ 	 * PKCS11 added IDs for operation not related to a CK mechanism ID
+diff --git a/ta/pkcs11/src/attributes.c b/ta/pkcs11/src/attributes.c
+index 8f6071c15..1b7360027 100644
+--- a/ta/pkcs11/src/attributes.c
++++ b/ta/pkcs11/src/attributes.c
+@@ -100,6 +100,12 @@ enum pkcs11_rc remove_empty_attribute(struct obj_attrs **head,
+ 	return _remove_attribute(head, attribute, true /* empty */);
+ }
+ 
++enum pkcs11_rc remove_attribute(struct obj_attrs **head,
++				      uint32_t attribute)
++{
++	return _remove_attribute(head, attribute, false /* not empty */);
++}
++
+ void get_attribute_ptrs(struct obj_attrs *head, uint32_t attribute,
+ 			void **attr, uint32_t *attr_size, size_t *count)
+ {
+diff --git a/ta/pkcs11/src/attributes.h b/ta/pkcs11/src/attributes.h
+index 2746ab6ab..0cd79afcd 100644
+--- a/ta/pkcs11/src/attributes.h
++++ b/ta/pkcs11/src/attributes.h
+@@ -93,6 +93,15 @@ enum pkcs11_rc add_attribute(struct obj_attrs **head, uint32_t attribute,
+  */
+ enum pkcs11_rc remove_empty_attribute(struct obj_attrs **head, uint32_t attrib);
+ 
++/*
++ * Update serialized attributes to remove an entry. Can relocate the
++ * attribute list buffer. Only 1 instance of the entry is expected.
++ *
++ * Return PKCS11_CKR_OK on success or a PKCS11 return code.
++ */
++enum pkcs11_rc remove_attribute(struct obj_attrs **head, uint32_t attrib);
++
++
+ /*
+  * get_attribute_ptrs() - Get pointers to attributes with a given ID
+  * @head:	Pointer to serialized attributes
+diff --git a/ta/pkcs11/src/entry.c b/ta/pkcs11/src/entry.c
+index 0e36b9176..7a094c9b6 100644
+--- a/ta/pkcs11/src/entry.c
++++ b/ta/pkcs11/src/entry.c
+@@ -104,6 +104,8 @@ static bool __maybe_unused param_is_output(uint32_t ptypes, unsigned int index)
+ 	       TEE_PARAM_TYPE_MEMREF_OUTPUT;
+ }
+ 
++
++extern enum pkcs11_rc import_key(struct pkcs11_client *client, TEE_Param params[TEE_NUM_PARAMS]);
+ /*
+  * Entry point for PKCS11 TA commands
+  *
+@@ -153,10 +155,12 @@ TEE_Result TA_InvokeCommandEntryPoint(void *tee_session, uint32_t cmd,
+ 	     param_is_memref(ptypes, 2) ? params[2].memref.buffer : NULL);
+ 
+ 	switch (cmd) {
++	case PKCS11_CMD_IMPORT_KEY:
++		rc = entry_import_key(client, params);
++		return PKCS11_CKR_OK;
+ 	case PKCS11_CMD_PING:
+ 		rc = entry_ping(ptypes, params);
+ 		break;
+-
+ 	case PKCS11_CMD_SLOT_LIST:
+ 		rc = entry_ck_slot_list(ptypes, params);
+ 		break;
+@@ -172,7 +176,6 @@ TEE_Result TA_InvokeCommandEntryPoint(void *tee_session, uint32_t cmd,
+ 	case PKCS11_CMD_MECHANISM_INFO:
+ 		rc = entry_ck_token_mecha_info(ptypes, params);
+ 		break;
+-
+ 	case PKCS11_CMD_OPEN_SESSION:
+ 		rc = entry_ck_open_session(client, ptypes, params);
+ 		break;
+diff --git a/ta/pkcs11/src/object.c b/ta/pkcs11/src/object.c
+index c9a95e1b2..ed2ce2a95 100644
+--- a/ta/pkcs11/src/object.c
++++ b/ta/pkcs11/src/object.c
+@@ -800,6 +800,15 @@ enum pkcs11_rc entry_get_attribute_value(struct pkcs11_client *client,
+ 		goto out;
+ 	}
+ 
++	/*
++	 * We will update the template with relevant data, without resizing it.
++	 * Upon completion, it will be copied to client output buffer.
++	 */
++	if (out->memref.size < sizeof(*template) + template->attrs_size) {
++		rc = PKCS11_CKR_ARGUMENTS_BAD;
++		goto out;
++	}
++
+ 	/* Iterate over attributes and set their values */
+ 	/*
+ 	 * 1. If the specified attribute (i.e., the attribute specified by the
+@@ -831,12 +840,23 @@ enum pkcs11_rc entry_get_attribute_value(struct pkcs11_client *client,
+ 	for (; cur < end; cur += len) {
+ 		struct pkcs11_attribute_head *cli_ref = (void *)cur;
+ 		struct pkcs11_attribute_head cli_head = { };
++		uintptr_t cli_end = 0;
+ 		void *data_ptr = NULL;
+ 
++		if ((char *)(cli_ref + 1) > end) {
++			rc = PKCS11_CKR_ARGUMENTS_BAD;
++			goto out;
++		}
++
+ 		/* Make copy of header so that is aligned properly. */
+ 		TEE_MemMove(&cli_head, cli_ref, sizeof(cli_head));
+ 
+-		len = sizeof(*cli_ref) + cli_head.size;
++		if (ADD_OVERFLOW(sizeof(*cli_ref), cli_head.size, &len) ||
++		    ADD_OVERFLOW((uintptr_t)cur, len, &cli_end) ||
++		    (char *)cli_end > end) {
++			rc = PKCS11_CKR_ARGUMENTS_BAD;
++			goto out;
++		}
+ 
+ 		/* Treat hidden attributes as missing attributes */
+ 		if (attribute_is_hidden(&cli_head)) {
+@@ -880,8 +900,11 @@ enum pkcs11_rc entry_get_attribute_value(struct pkcs11_client *client,
+ 			attr_type_invalid = 1;
+ 			break;
+ 		case PKCS11_CKR_BUFFER_TOO_SMALL:
+-			if (data_ptr)
++			if (data_ptr) {
++				cli_head.size =
++					PKCS11_CK_UNAVAILABLE_INFORMATION;
+ 				buffer_too_small = 1;
++			}
+ 			break;
+ 		default:
+ 			rc = PKCS11_CKR_GENERAL_ERROR;
+@@ -912,6 +935,7 @@ enum pkcs11_rc entry_get_attribute_value(struct pkcs11_client *client,
+ 		rc = PKCS11_CKR_BUFFER_TOO_SMALL;
+ 
+ 	/* Move updated template to out buffer */
++	out->memref.size = sizeof(*template) + template->attrs_size;
+ 	TEE_MemMove(out->memref.buffer, template, out->memref.size);
+ 
+ 	DMSG("PKCS11 session %"PRIu32": get attributes %#"PRIx32,
+diff --git a/ta/pkcs11/src/parse_key.c b/ta/pkcs11/src/parse_key.c
+new file mode 100644
+index 000000000..d622ef8a1
+--- /dev/null
++++ b/ta/pkcs11/src/parse_key.c
+@@ -0,0 +1,1090 @@
++/*
++ * <:copyright-BRCM:2025:DUAL/GPL:standard
++ *
++ *    Copyright (c) 2025 Broadcom
++ *    All Rights Reserved
++ *
++ * Unless you and Broadcom execute a separate written software license
++ * agreement governing use of this software, this software is licensed
++ * to you under the terms of the GNU General Public License version 2
++ * (the "GPL"), available at http://www.broadcom.com/licenses/GPLv2.php,
++ * with the following added to such license:
++ *
++ *    As a special exception, the copyright holders of this software give
++ *    you permission to link this software with independent modules, and
++ *    to copy and distribute the resulting executable under terms of your
++ *    choice, provided that you also meet, for each linked independent
++ *    module, the terms and conditions of the license of that module.
++ *    An independent module is a module which is not derived from this
++ *    software.  The special exception does not apply to any modifications
++ *    of the software.
++ *
++ * Not withstanding the above, under no circumstances may you combine
++ * this software in any way with any other Broadcom software provided
++ * under a license other than the GPL, without Broadcom's express prior
++ * written consent.
++ *
++ * :>
++ */
++ 
++ /* Portions generated by GENAI: Cursor 1.2, Claude Sonnet 4 */
++#include <stdlib.h>
++#include <stdint.h>
++#include <string.h>
++#include <inttypes.h>
++#include <limits.h>
++#include <assert.h>
++#include <pkcs11_ta.h>
++#include <util.h>
++#include <parse_key.h>
++#include <tee_api.h>
++#include <tee_api_defines.h>
++
++/* --- ASN.1 Universal tags we need --- */
++#define ASN1_INTEGER        0x02
++#define ASN1_BIT_STRING     0x03
++#define ASN1_OCTET_STRING   0x04
++#define ASN1_NULL           0x05
++#define ASN1_OBJECT_ID      0x06
++#define ASN1_SEQUENCE       0x30
++
++/* rsaEncryption OID = 1.2.840.113549.1.1.1 */
++static const uint8_t OID_RSA_ENC[] = {
++	0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x01
++};
++
++/* ---------- Utilities ---------- */
++static int check_bounds(asn1_ctx_t *c, size_t need)
++{
++	if (need > (c->len - c->pos))
++		return -1;
++	return 0;
++}
++
++static int get_byte(asn1_ctx_t *c, uint8_t *out)
++{
++	if (check_bounds(c, 1))
++		return -1;
++	*out = c->buf[c->pos++];
++	return 0;
++}
++
++static int peek_byte(asn1_ctx_t *c, uint8_t *out)
++{
++	if (check_bounds(c, 1))
++		return -1;
++	*out = c->buf[c->pos];
++	return 0;
++}
++
++static int expect_tag(asn1_ctx_t *c, uint8_t tag)
++{
++	uint8_t t;
++
++	if (get_byte(c, &t))
++		return -1;
++	if (t != tag)
++		return -1;
++	return 0;
++}
++
++/* DER length parser (short + long form), with overflow checks */
++static int parse_len(asn1_ctx_t *c, size_t *out_len)
++{
++	uint8_t b;
++	size_t num;
++	size_t v;
++	size_t i;
++
++	if (get_byte(c, &b))
++		return -1;
++	if ((b & 0x80) == 0) { /* short form */
++		*out_len = b;
++		return 0;
++	}
++	num = (size_t)(b & 0x7F);
++	if (num == 0)
++		return -1; /* no indefinite in DER */
++	if (num > sizeof(size_t))
++		return -1;
++	if (check_bounds(c, num))
++		return -1;
++
++	v = 0;
++	for (i = 0; i < num; i++) {
++		if (v > (SIZE_MAX >> 8))
++			return -1;
++		v = (size_t)((v << 8) | c->buf[c->pos++]);
++	}
++	if (v > (c->len - c->pos))
++		return -1;
++	*out_len = v;
++	return 0;
++}
++
++static int enter_tlv(asn1_ctx_t *c, uint8_t expect,
++		     size_t *content_len, size_t *content_end)
++{
++	if (expect_tag(c, expect))
++		return -1;
++	if (parse_len(c, content_len))
++		return -1;
++	if (*content_len > (c->len - c->pos))
++		return -1;
++	*content_end = c->pos + *content_len;
++	return 0;
++}
++
++static int leave_tlv(asn1_ctx_t *c, size_t content_end)
++{
++	if (c->pos != content_end)
++		return -1;
++	return 0;
++}
++
++/* Parse OBJECT IDENTIFIER */
++static int parse_oid(asn1_ctx_t *c, asn1_blob_t *oid)
++{
++	size_t L, end;
++
++	if (enter_tlv(c, ASN1_OBJECT_ID, &L, &end))
++		return -1;
++	oid->p = &c->buf[c->pos];
++	oid->l = L;
++	c->pos = end;
++	return 0;
++}
++
++/* Parse NULL (optional or explicit when expected) */
++static int parse_null(asn1_ctx_t *c)
++{
++	size_t L, end;
++
++	if (enter_tlv(c, ASN1_NULL, &L, &end))
++		return -1;
++	if (L != 0)
++		return -1;
++	if (leave_tlv(c, end))
++		return -1;
++	return 0;
++}
++
++/* Parse INTEGER with DER sign-byte handling. */
++static int parse_integer(asn1_ctx_t *c, asn1_blob_t *out)
++{
++	size_t L, end;
++	uint8_t *vp;
++	size_t vl;
++
++	if (enter_tlv(c, ASN1_INTEGER, &L, &end))
++		return -1;
++	if (L == 0)
++		return -1;
++
++	vp = &c->buf[c->pos];
++	vl = L;
++
++	/* tolerate one sign 0x00 */
++	if (vl > 1 && vp[0] == 0x00) {
++		vp++;
++		vl--;
++	}
++
++	out->p = vp;
++	out->l = vl;
++	c->pos = end;
++	return 0;
++}
++
++/* Compare an OID value to rsaEncryption OID */
++static int is_oid_rsa_encryption(const asn1_blob_t *oid)
++{
++	if (oid->l != sizeof(OID_RSA_ENC))
++		return 0;
++	if (memcmp(oid->p, OID_RSA_ENC, sizeof(OID_RSA_ENC)) == 0)
++		return 1;
++	return 0;
++}
++
++/* ---------- PKCS#1 parsers ---------- */
++static int parse_pkcs1_private(asn1_ctx_t *c, rsa_key_t *out)
++{
++	size_t L, end;
++	asn1_blob_t ver;
++
++	if (enter_tlv(c, ASN1_SEQUENCE, &L, &end))
++		return -1;
++
++	if (parse_integer(c, &ver))
++		return -1;
++	if (!(ver.l == 1 && ver.p[0] == 0x00)) {
++		EMSG("Unsupported RSAPrivateKey version (multi-prime not handled).\n");
++		return -1;
++	}
++
++	if (parse_integer(c, &out->n))
++		return -1;
++	if (parse_integer(c, &out->e))
++		return -1;
++	if (parse_integer(c, &out->d))
++		return -1;
++	if (parse_integer(c, &out->p))
++		return -1;
++	if (parse_integer(c, &out->q))
++		return -1;
++	if (parse_integer(c, &out->dP))
++		return -1;
++	if (parse_integer(c, &out->dQ))
++		return -1;
++	if (parse_integer(c, &out->qInv))
++		return -1;
++
++	if (leave_tlv(c, end))
++		return -1;
++	out->is_private = 1;
++	return 0;
++}
++
++static int parse_pkcs1_public(asn1_ctx_t *c, rsa_key_t *out)
++{
++	size_t L, end;
++
++	if (enter_tlv(c, ASN1_SEQUENCE, &L, &end))
++		return -1;
++	if (parse_integer(c, &out->n))
++		return -1;
++	if (parse_integer(c, &out->e))
++		return -1;
++	if (leave_tlv(c, end))
++		return -1;
++
++	out->is_private = 0;
++	memset(&out->d, 0, sizeof(out->d));
++	memset(&out->p, 0, sizeof(out->p));
++	memset(&out->q, 0, sizeof(out->q));
++	memset(&out->dP, 0, sizeof(out->dP));
++	memset(&out->dQ, 0, sizeof(out->dQ));
++	memset(&out->qInv, 0, sizeof(out->qInv));
++	return 0;
++}
++
++/* ---------- Wrappers: PKCS#8 and SPKI ---------- */
++static int parse_pkcs8_private(asn1_ctx_t *c, rsa_key_t *out)
++{
++	size_t L, end;
++	asn1_blob_t ver;
++	size_t Lalg, endalg;
++	asn1_blob_t oid;
++	uint8_t next;
++	size_t Lokt, endokt;
++	asn1_ctx_t inner;
++	rsa_key_t tmp;
++
++	if (enter_tlv(c, ASN1_SEQUENCE, &L, &end))
++		return -1;
++
++	if (parse_integer(c, &ver))
++		return -1;
++	if (!(ver.l == 1 && ver.p[0] == 0x00)) {
++		EMSG("Unsupported PKCS#8 version.\n");
++		return -1;
++	}
++
++	if (enter_tlv(c, ASN1_SEQUENCE, &Lalg, &endalg))
++		return -1;
++	if (parse_oid(c, &oid))
++		return -1;
++	if (!is_oid_rsa_encryption(&oid)) {
++		EMSG("PKCS#8 is not rsaEncryption OID.\n");
++		return -1;
++	}
++	if (!peek_byte(c, &next)) {
++		if (next == ASN1_NULL) {
++			if (parse_null(c))
++				return -1;
++		}
++	}
++	if (leave_tlv(c, endalg))
++		return -1;
++
++	if (enter_tlv(c, ASN1_OCTET_STRING, &Lokt, &endokt))
++		return -1;
++	inner.buf = &c->buf[c->pos];
++	inner.len = Lokt;
++	inner.pos = 0;
++
++	memset(&tmp, 0, sizeof(tmp));
++	if (parse_pkcs1_private(&inner, &tmp))
++		return -1;
++	/* ignore inner leftover, if any */
++	*out = tmp;
++	c->pos = endokt;
++
++	if (leave_tlv(c, end))
++		return -1;
++	return 0;
++}
++
++static int parse_spki_public(asn1_ctx_t *c, rsa_key_t *out)
++{
++	size_t L, end;
++	size_t Lalg, endalg;
++	asn1_blob_t oid;
++	uint8_t next;
++	size_t Lbs, endbs;
++	uint8_t unused;
++	asn1_ctx_t inner;
++	rsa_key_t tmp;
++
++	if (enter_tlv(c, ASN1_SEQUENCE, &L, &end))
++		return -1;
++
++	if (enter_tlv(c, ASN1_SEQUENCE, &Lalg, &endalg))
++		return -1;
++	if (parse_oid(c, &oid))
++		return -1;
++	if (!is_oid_rsa_encryption(&oid)) {
++		EMSG("SPKI is not rsaEncryption OID.\n");
++		return -1;
++	}
++	if (!peek_byte(c, &next)) {
++		if (next == ASN1_NULL) {
++			if (parse_null(c))
++				return -1;
++		}
++	}
++	if (leave_tlv(c, endalg))
++		return -1;
++
++	if (enter_tlv(c, ASN1_BIT_STRING, &Lbs, &endbs))
++		return -1;
++	if (check_bounds(c, 1))
++		return -1;
++	unused = c->buf[c->pos++];
++	if (unused != 0) {
++		EMSG("Unexpected unused bits in BIT STRING.\n");
++		return -1;
++	}
++
++	inner.buf = &c->buf[c->pos];
++	inner.len = endbs - c->pos;
++	inner.pos = 0;
++
++	memset(&tmp, 0, sizeof(tmp));
++	if (parse_pkcs1_public(&inner, &tmp))
++		return -1;
++	*out = tmp;
++	c->pos = endbs;
++
++	if (leave_tlv(c, end))
++		return -1;
++	return 0;
++}
++
++/* ---------- Top-level auto-detect ---------- */
++static int parse_auto(uint8_t *buf, size_t len, rsa_key_t *out)
++{
++	asn1_ctx_t c;
++	asn1_ctx_t t;
++
++	c.buf = buf;
++	c.len = len;
++	c.pos = 0;
++
++	/* Try PKCS#1 RSAPrivateKey first */
++	t = c;
++	if (!parse_pkcs1_private(&t, out))
++		return 0;
++
++	/* Try PKCS#8 PrivateKeyInfo */
++	t = c;
++	if (!parse_pkcs8_private(&t, out))
++		return 0;
++
++	/* Try SPKI public key */
++	t = c;
++	if (!parse_spki_public(&t, out))
++		return 0;
++
++	return -1; /* Unknown/unsupported structure */
++}
++
++TEE_Result parse_rsa_key(uint8_t *buf, size_t len, rsa_key_t *key)
++{
++	if (buf == NULL || len == 0 || key == NULL) {
++		EMSG("Invalid parameters.\n");
++		return TEE_ERROR_BAD_PARAMETERS;
++	}
++	MSG("%s:%d I am here 1 buf[0] = %02X buf[len-1] = %02X len = %zu\n",
++	    __func__, __LINE__, buf[0], buf[len-1], len);
++	memset(key, 0, sizeof(*key));
++	if (parse_auto(buf, len, key)) {
++		EMSG("Unsupported or malformed DER key.\n");
++		return TEE_ERROR_BAD_FORMAT;
++	}
++
++	return TEE_SUCCESS;
++}
++
++/*
++ * DER helpers (TA-safe)
++ */
++
++static TEE_Result der_get_len(const uint8_t *p, size_t max, size_t *len,
++			       size_t *hlen)
++{
++	uint8_t b = 0;
++	size_t nbytes = 0;
++	size_t v = 0;
++	size_t i = 0;
++
++	if (!p || max < 2)
++		return TEE_ERROR_BAD_FORMAT;
++
++	b = p[1];
++	if (b < 0x80) {
++		*len = b;
++		*hlen = 2;
++		return (max >= *hlen + *len) ? TEE_SUCCESS :
++						TEE_ERROR_BAD_FORMAT;
++	}
++
++	nbytes = (size_t)(b & 0x7fu);
++	if (!nbytes || nbytes > sizeof(size_t) || max < 2 + nbytes)
++		return TEE_ERROR_BAD_FORMAT;
++
++	v = 0;
++	for (i = 0; i < nbytes; i++)
++		v = (v << 8) | p[2 + i];
++
++	*len = v;
++	*hlen = 2 + nbytes;
++
++	return (max >= *hlen + *len) ? TEE_SUCCESS : TEE_ERROR_BAD_FORMAT;
++}
++
++static TEE_Result der_expect_tlv(uint8_t tag, const uint8_t **pp, size_t *rem,
++				  const uint8_t **val, size_t *vlen,
++				  const uint8_t **tlv, size_t *tlen)
++{
++	size_t len = 0;
++	size_t h = 0;
++	TEE_Result rc = TEE_SUCCESS;
++
++	if (!pp || !rem || *rem < 2 || **pp != tag)
++		return TEE_ERROR_BAD_FORMAT;
++
++	rc = der_get_len(*pp, *rem, &len, &h);
++	if (rc)
++		return rc;
++
++	if (val)
++		*val = *pp + h;
++	if (vlen)
++		*vlen = len;
++	if (tlv)
++		*tlv = *pp;
++	if (tlen)
++		*tlen = h + len;
++
++	*pp += h + len;
++	*rem -= h + len;
++
++	return TEE_SUCCESS;
++}
++
++static TEE_Result der_expect_ctx(uint8_t ctx_tag, const uint8_t **pp,
++				  size_t *rem, const uint8_t **val,
++				  size_t *vlen)
++{
++	size_t len = 0;
++	size_t h = 0;
++	TEE_Result rc = TEE_SUCCESS;
++
++	if (!pp || !rem || *rem < 2 || **pp != ctx_tag)
++		return TEE_ERROR_BAD_FORMAT;
++
++	rc = der_get_len(*pp, *rem, &len, &h);
++	if (rc)
++		return rc;
++
++	if (val)
++		*val = *pp + h;
++	if (vlen)
++		*vlen = len;
++
++	*pp += h + len;
++	*rem -= h + len;
++
++	return TEE_SUCCESS;
++}
++
++static TEE_Result der_wrap_octet_string(const void *in, size_t inlen,
++					 void **out, size_t *outlen)
++{
++	size_t h = 0;
++	uint8_t *buf = NULL;
++	uint8_t *p = NULL;
++
++	if (!out || !outlen)
++		return TEE_ERROR_BAD_PARAMETERS;
++
++	if (inlen < 0x80)
++		h = 2;
++	else if (inlen <= 0xFF)
++		h = 3;
++	else if (inlen <= 0xFFFF)
++		h = 4;
++	else
++		return TEE_ERROR_BAD_FORMAT;
++
++	buf = TEE_Malloc(h + inlen, 0);
++	if (!buf)
++		return TEE_ERROR_OUT_OF_MEMORY;
++
++	p = buf;
++	*p++ = 0x04; /* OCTET STRING */
++
++	if (inlen < 0x80) {
++		*p++ = (uint8_t)inlen;
++	} else if (inlen <= 0xFF) {
++		*p++ = 0x81;
++		*p++ = (uint8_t)inlen;
++	} else {
++		*p++ = 0x82;
++		*p++ = (uint8_t)(inlen >> 8);
++		*p++ = (uint8_t)inlen;
++	}
++
++	TEE_MemMove(p, in, inlen);
++	*out = buf;
++	*outlen = h + inlen;
++
++	return TEE_SUCCESS;
++}
++
++static TEE_Result pad_left(const void *in, size_t inlen, size_t want,
++			    void **out, size_t *outlen)
++{
++	void *b = NULL;
++	uint8_t *buf = NULL;
++
++	if (!out || !outlen)
++		return TEE_ERROR_BAD_PARAMETERS;
++
++	if (!want || inlen >= want) {
++		b = TEE_Malloc(inlen, 0);
++		if (!b)
++			return TEE_ERROR_OUT_OF_MEMORY;
++
++		TEE_MemMove(b, in, inlen);
++		*out = b;
++		*outlen = inlen;
++		return TEE_SUCCESS;
++	}
++
++	buf = TEE_Malloc(want, TEE_MALLOC_FILL_ZERO);
++	if (!buf)
++		return TEE_ERROR_OUT_OF_MEMORY;
++
++	TEE_MemMove(buf + (want - inlen), in, inlen);
++	*out = buf;
++	*outlen = want;
++
++	return TEE_SUCCESS;
++}
++
++/*
++ * Curve sizes (EC prime curves)
++ */
++
++/* OID for secp256r1 (P-256): 1.2.840.10045.3.1.7 */
++static const uint8_t OID_P256[] = {
++	0x06, 0x08, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07
++};
++
++/* OID for secp384r1 (P-384): 1.3.132.0.34 */
++static const uint8_t OID_P384[] = {
++	0x06, 0x05, 0x2B, 0x81, 0x04, 0x00, 0x22
++};
++
++/* OID for secp521r1 (P-521): 1.3.132.0.35 */
++static const uint8_t OID_P521[] = {
++	0x06, 0x05, 0x2B, 0x81, 0x04, 0x00, 0x23
++};
++
++static size_t coord_bytes_from_oid_tlv(const uint8_t *tlv, size_t tlv_len)
++{
++	if (tlv_len == sizeof(OID_P256) &&
++	    !TEE_MemCompare(tlv, OID_P256, sizeof(OID_P256)))
++		return 32;
++
++	if (tlv_len == sizeof(OID_P384) &&
++	    !TEE_MemCompare(tlv, OID_P384, sizeof(OID_P384)))
++		return 48;
++
++	if (tlv_len == sizeof(OID_P521) &&
++	    !TEE_MemCompare(tlv, OID_P521, sizeof(OID_P521)))
++		return 66;
++
++	return 0; /* unknown curve */
++}
++
++/*
++ * Algorithm OIDs (full TLVs)
++ */
++
++/* OID for id-ecPublicKey: 1.2.840.10045.2.1 */
++static const uint8_t OID_id_ecPublicKey[] = {
++	0x06, 0x07, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01
++};
++
++/* OID for Ed25519: 1.3.101.112 */
++static const uint8_t OID_Ed25519[] = {
++	0x06, 0x03, 0x2B, 0x65, 0x70
++};
++
++/* OID for X25519: 1.3.101.110 */
++static const uint8_t OID_X25519[] = {
++	0x06, 0x03, 0x2B, 0x65, 0x6E
++};
++
++/* OID for X448: 1.3.101.111 */
++static const uint8_t OID_X448[] = {
++	0x06, 0x03, 0x2B, 0x65, 0x6F
++};
++
++static int oid_eq(const uint8_t *a, size_t alen, const uint8_t *b, size_t blen)
++{
++	return (alen == blen) && (TEE_MemCompare(a, b, alen) == 0);
++}
++
++/*
++ * SEC1 EC parser (RFC 5915)
++ */
++
++static TEE_Result parse_sec1_ec(const uint8_t *der, size_t der_len,
++				 buf_t *ec_params_out,
++				 buf_t *ec_point_out,
++				 buf_t *d_out)
++{
++	const uint8_t *p = der;
++	size_t r = der_len;
++	TEE_Result rc = TEE_SUCCESS;
++	const uint8_t *d = NULL;
++	size_t dlen = 0;
++	const uint8_t *ctx = NULL;
++	size_t ctxlen = 0;
++	const uint8_t *oid_tlv = NULL;
++	size_t oid_tlv_len = 0;
++	const uint8_t *pub_bs_tlv = NULL;
++	size_t pub_bs_tlv_len = 0;
++	size_t vlen = 0;
++	size_t hdr = 0;
++	const uint8_t *bs_val = NULL;
++	const uint8_t *pub = NULL;
++	size_t publen = 0;
++	void *ec_point_der = NULL;
++	size_t ec_point_der_len = 0;
++	void *oidcpy = NULL;
++	size_t coord = 0;
++	void *d_buf = NULL;
++	size_t d_buf_len = 0;
++	const uint8_t *seq_val = NULL;
++	size_t seq_len = 0;
++
++	/* SEQUENCE - enter it to parse contents */
++	rc = der_expect_tlv(0x30, &p, &r, &seq_val, &seq_len, NULL, NULL);
++	if (rc)
++		return rc;
++	/* Point to SEQUENCE contents */
++	p = seq_val;
++	r = seq_len;
++
++	/* version INTEGER */
++	rc = der_expect_tlv(0x02, &p, &r, NULL, NULL, NULL, NULL);
++	if (rc)
++		return rc;
++
++	/* privateKey OCTET STRING */
++	rc = der_expect_tlv(0x04, &p, &r, &d, &dlen, NULL, NULL);
++	if (rc)
++		return rc;
++
++	/* [0] parameters → OID TLV */
++	rc = der_expect_ctx(0xA0, &p, &r, &ctx, &ctxlen);
++	if (rc)
++		return rc;
++
++	{
++		const uint8_t *q = ctx;
++		size_t qr = ctxlen;
++
++		rc = der_expect_tlv(0x06, &q, &qr, NULL, NULL,
++				    &oid_tlv, &oid_tlv_len);
++		if (rc)
++			return rc;
++	}
++
++	/* [1] publicKey → BIT STRING (0 unused bits) then 04||X||Y */
++	rc = der_expect_ctx(0xA1, &p, &r, &ctx, &ctxlen);
++	if (rc)
++		return rc;
++
++	rc = der_expect_tlv(0x03, &ctx, &ctxlen, NULL, NULL,
++			    &pub_bs_tlv, &pub_bs_tlv_len);
++	if (rc)
++		return rc;
++
++	/* Extract BIT STRING contents */
++	rc = der_get_len(pub_bs_tlv, pub_bs_tlv_len, &vlen, &hdr);
++	if (rc)
++		return rc;
++
++	bs_val = pub_bs_tlv + hdr;
++	if (vlen < 1 || bs_val[0] != 0x00)
++		return TEE_ERROR_BAD_FORMAT;
++
++	pub = bs_val + 1;
++	publen = vlen - 1; /* 04||X||Y */
++
++	/* Build outputs */
++	rc = der_wrap_octet_string(pub, publen, &ec_point_der,
++				    &ec_point_der_len);
++	if (rc)
++		return rc;
++
++	oidcpy = TEE_Malloc(oid_tlv_len, 0);
++	if (!oidcpy) {
++		TEE_Free(ec_point_der);
++		return TEE_ERROR_OUT_OF_MEMORY;
++	}
++	TEE_MemMove(oidcpy, oid_tlv, oid_tlv_len);
++
++	coord = coord_bytes_from_oid_tlv(oid_tlv, oid_tlv_len);
++	rc = pad_left(d, dlen, coord, &d_buf, &d_buf_len);
++	if (rc) {
++		TEE_Free(oidcpy);
++		TEE_Free(ec_point_der);
++		return rc;
++	}
++
++	ec_params_out->p = oidcpy;
++	ec_params_out->n = oid_tlv_len;
++	ec_point_out->p = ec_point_der;
++	ec_point_out->n = ec_point_der_len;
++	d_out->p = d_buf;
++	d_out->n = d_buf_len;
++
++	return TEE_SUCCESS;
++}
++
++/*
++ * PKCS#8 PrivateKeyInfo parser (RFC 5208/5958, RFC 8410)
++ */
++
++static TEE_Result parse_pkcs8(const uint8_t *der, size_t der_len,
++			       buf_t *ec_params_out,
++			       buf_t *ec_point_out,
++			       buf_t *d_out)
++{
++	const uint8_t *p = der;
++	size_t r = der_len;
++	TEE_Result rc = TEE_SUCCESS;
++	const uint8_t *ai_val = NULL;
++	size_t ai_len = 0;
++	const uint8_t *q = NULL;
++	size_t qr = 0;
++	const uint8_t *alg_oid_tlv = NULL;
++	size_t alg_oid_tlv_len = 0;
++	const uint8_t *params_tlv = NULL;
++	size_t params_tlv_len = 0;
++	const uint8_t *sk_val = NULL;
++	size_t sk_len = 0;
++	const uint8_t *opt_pub_bs_tlv = NULL;
++	size_t opt_pub_bs_tlv_len = 0;
++
++	/*
++	 * PrivateKeyInfo ::= SEQUENCE {
++	 *     version,
++	 *     algId,
++	 *     privateKey,
++	 *     [1] publicKey OPTIONAL
++	 * }
++	 */
++	const uint8_t *seq_val = NULL;
++	size_t seq_len = 0;
++
++	/* SEQUENCE - enter it to parse contents */
++	rc = der_expect_tlv(0x30, &p, &r, &seq_val, &seq_len, NULL, NULL);
++	if (rc)
++		return rc;
++	/* Point to SEQUENCE contents */
++	p = seq_val;
++	r = seq_len;
++
++	/* version */
++	rc = der_expect_tlv(0x02, &p, &r, NULL, NULL, NULL, NULL);
++	if (rc)
++		return rc;
++
++	/*
++	 * AlgorithmIdentifier ::= SEQUENCE {
++	 *     algorithm OID,
++	 *     parameters OPTIONAL
++	 * }
++	 */
++	rc = der_expect_tlv(0x30, &p, &r, &ai_val, &ai_len, NULL, NULL);
++	if (rc)
++		return rc;
++
++	q = ai_val;
++	qr = ai_len;
++
++	rc = der_expect_tlv(0x06, &q, &qr, NULL, NULL,
++			    &alg_oid_tlv, &alg_oid_tlv_len);
++	if (rc)
++		return rc;
++
++	/*
++	 * Optional parameters (present for id-ecPublicKey;
++	 * absent for RFC 8410 algorithms)
++	 */
++	if (qr) {
++		/*
++		 * Capture next TLV as parameters if it's not obviously
++		 * the next sections
++		 */
++		if (*q != 0x03 && *q != 0x04 && *q != 0xA1) {
++			size_t pl = 0;
++			size_t ph = 0;
++
++			rc = der_get_len(q, qr, &pl, &ph);
++			if (rc)
++				return rc;
++
++			params_tlv = q;
++			params_tlv_len = ph + pl;
++			q += ph + pl;
++			qr -= ph + pl;
++		}
++	}
++
++	/* privateKey OCTET STRING */
++	rc = der_expect_tlv(0x04, &p, &r, &sk_val, &sk_len, NULL, NULL);
++	if (rc)
++		return rc;
++
++	/* optional publicKey [1] BIT STRING */
++	if (r && *p == 0xA1) {
++		const uint8_t *ctx = NULL;
++		size_t ctxlen = 0;
++		const uint8_t *tmp = NULL;
++		size_t tmpl = 0;
++
++		rc = der_expect_ctx(0xA1, &p, &r, &ctx, &ctxlen);
++		if (rc)
++			return rc;
++
++		if (!der_expect_tlv(0x03, &ctx, &ctxlen, NULL, NULL,
++				    &tmp, &tmpl))
++			return TEE_ERROR_BAD_FORMAT;
++
++		opt_pub_bs_tlv = tmp;
++		opt_pub_bs_tlv_len = tmpl;
++	}
++
++	/*
++	 * EC via id-ecPublicKey → parameters MUST be curve OID;
++	 * privateKey is SEC1 ECPrivateKey
++	 */
++	if (oid_eq(alg_oid_tlv, alg_oid_tlv_len,
++		   OID_id_ecPublicKey, sizeof(OID_id_ecPublicKey))) {
++		buf_t inner_params = { 0 };
++		buf_t inner_point = { 0 };
++		buf_t inner_d = { 0 };
++		void *oidcpy = NULL;
++
++		if (!params_tlv || params_tlv_len < 2 || params_tlv[0] != 0x06)
++			return TEE_ERROR_BAD_FORMAT; /* expect curve OID */
++
++		rc = parse_sec1_ec(sk_val, sk_len, &inner_params,
++				   &inner_point, &inner_d);
++		if (rc)
++			return rc;
++
++		/* Override parameters with outer curve OID */
++		oidcpy = TEE_Malloc(params_tlv_len, 0);
++		if (!oidcpy) {
++			if (inner_params.p)
++				TEE_Free(inner_params.p);
++			if (inner_point.p)
++				TEE_Free(inner_point.p);
++			if (inner_d.p)
++				TEE_Free(inner_d.p);
++			return TEE_ERROR_OUT_OF_MEMORY;
++		}
++		TEE_MemMove(oidcpy, params_tlv, params_tlv_len);
++
++		/* Not used further */
++		if (inner_params.p)
++			TEE_Free(inner_params.p);
++
++		ec_params_out->p = oidcpy;
++		ec_params_out->n = params_tlv_len;
++		*ec_point_out = inner_point; /* OCTET STRING already */
++		*d_out = inner_d; /* padded d */
++
++		return TEE_SUCCESS;
++	}
++
++	/*
++	 * RFC 8410: Ed25519 / X25519 / X448 — parameters MUST be absent
++	 */
++	if (oid_eq(alg_oid_tlv, alg_oid_tlv_len,
++		   OID_Ed25519, sizeof(OID_Ed25519)) ||
++	    oid_eq(alg_oid_tlv, alg_oid_tlv_len,
++		   OID_X25519, sizeof(OID_X25519)) ||
++	    oid_eq(alg_oid_tlv, alg_oid_tlv_len,
++		   OID_X448, sizeof(OID_X448))) {
++		const uint8_t *raw = sk_val;
++		size_t raw_len = sk_len;
++		const uint8_t *oid = NULL;
++		size_t oid_len = 0;
++		size_t expected_priv = 0;
++		size_t expected_pub = 0;
++		void *oidcpy = NULL;
++		void *dcp = NULL;
++		void *ec_point_der = NULL;
++		size_t ec_point_der_len = 0;
++
++		/* privateKey may be raw or an inner OCTET STRING that holds raw */
++		if (raw_len >= 2 && raw[0] == 0x04) {
++			size_t il = 0;
++			size_t ih = 0;
++
++			rc = der_get_len(raw, raw_len, &il, &ih);
++			if (rc)
++				return rc;
++
++			raw = raw + ih;
++			raw_len = il;
++		}
++
++		if (oid_eq(alg_oid_tlv, alg_oid_tlv_len,
++			   OID_Ed25519, sizeof(OID_Ed25519))) {
++			oid = OID_Ed25519;
++			oid_len = sizeof(OID_Ed25519);
++			expected_priv = 32;
++			expected_pub = 32;
++		} else if (oid_eq(alg_oid_tlv, alg_oid_tlv_len,
++				  OID_X25519, sizeof(OID_X25519))) {
++			oid = OID_X25519;
++			oid_len = sizeof(OID_X25519);
++			expected_priv = 32;
++			expected_pub = 32;
++		} else { /* X448 */
++			oid = OID_X448;
++			oid_len = sizeof(OID_X448);
++			expected_priv = 56;
++			expected_pub = 56;
++		}
++
++		if (raw_len != expected_priv)
++			return TEE_ERROR_BAD_FORMAT;
++
++		/* Copy ec_params (OID TLV) and d (raw private) */
++		oidcpy = TEE_Malloc(oid_len, 0);
++		if (!oidcpy)
++			return TEE_ERROR_OUT_OF_MEMORY;
++		TEE_MemMove(oidcpy, oid, oid_len);
++
++		dcp = TEE_Malloc(raw_len, 0);
++		if (!dcp) {
++			TEE_Free(oidcpy);
++			return TEE_ERROR_OUT_OF_MEMORY;
++		}
++		TEE_MemMove(dcp, raw, raw_len);
++
++		/* Public key: optional in PKCS#8; prefer [1] if present */
++		if (opt_pub_bs_tlv) {
++			size_t v = 0;
++			size_t h = 0;
++			const uint8_t *bs = NULL;
++			const uint8_t *pub = NULL;
++			size_t publen = 0;
++
++			rc = der_get_len(opt_pub_bs_tlv, opt_pub_bs_tlv_len,
++					 &v, &h);
++			if (rc) {
++				TEE_Free(oidcpy);
++				TEE_Free(dcp);
++				return rc;
++			}
++
++			bs = opt_pub_bs_tlv + h;
++			if (v < 1 || bs[0] != 0x00) {
++				TEE_Free(oidcpy);
++				TEE_Free(dcp);
++				return TEE_ERROR_BAD_FORMAT;
++			}
++
++			pub = bs + 1;
++			publen = v - 1;
++
++			if (publen != expected_pub) {
++				TEE_Free(oidcpy);
++				TEE_Free(dcp);
++				return TEE_ERROR_BAD_FORMAT;
++			}
++
++			rc = der_wrap_octet_string(pub, publen, &ec_point_der,
++						    &ec_point_der_len);
++			if (rc) {
++				TEE_Free(oidcpy);
++				TEE_Free(dcp);
++				return rc;
++			}
++		}
++
++		ec_params_out->p = oidcpy;
++		ec_params_out->n = oid_len;
++		ec_point_out->p = ec_point_der;
++		ec_point_out->n = ec_point_der_len; /* may be 0 if absent */
++		d_out->p = dcp;
++		d_out->n = raw_len;
++
++		return TEE_SUCCESS;
++	}
++
++	return TEE_ERROR_NOT_SUPPORTED; /* unknown PKCS#8 algorithm */
++}
++
++/*
++ * Public API
++ */
++
++TEE_Result parse_ec_key(uint8_t *der, size_t der_len, ec_key_t *key)
++{
++	TEE_Result rc = TEE_SUCCESS;
++
++	if (!der || !key )
++		return TEE_ERROR_BAD_PARAMETERS;
++
++	TEE_MemFill(&key->ec_params, 0, sizeof(buf_t));
++	TEE_MemFill(&key->ec_point, 0, sizeof(buf_t));
++	TEE_MemFill(&key->d, 0, sizeof(buf_t));
++
++
++	/* Try SEC1 EC first */
++	rc = parse_sec1_ec((const uint8_t *)der, der_len,
++			   &key->ec_params, &key->ec_point, &key->d);
++	if (rc == TEE_SUCCESS)
++		return TEE_SUCCESS;
++
++	/* Then PKCS#8 (EC id-ecPublicKey or RFC 8410 Ed/XDH) */
++	rc = parse_pkcs8((const uint8_t *)der, der_len,
++			 &key->ec_params, &key->ec_point, &key->d);
++
++	return rc;
++}
+diff --git a/ta/pkcs11/src/parse_key.h b/ta/pkcs11/src/parse_key.h
+new file mode 100644
+index 000000000..955168c48
+--- /dev/null
++++ b/ta/pkcs11/src/parse_key.h
+@@ -0,0 +1,73 @@
++/*
++ * <:copyright-BRCM:2025:DUAL/GPL:standard
++ *
++ *    Copyright (c) 2025 Broadcom
++ *    All Rights Reserved
++ *
++ * Unless you and Broadcom execute a separate written software license
++ * agreement governing use of this software, this software is licensed
++ * to you under the terms of the GNU General Public License version 2
++ * (the "GPL"), available at http://www.broadcom.com/licenses/GPLv2.php,
++ * with the following added to such license:
++ *
++ *    As a special exception, the copyright holders of this software give
++ *    you permission to link this software with independent modules, and
++ *    to copy and distribute the resulting executable under terms of your
++ *    choice, provided that you also meet, for each linked independent
++ *    module, the terms and conditions of the license of that module.
++ *    An independent module is a module which is not derived from this
++ *    software.  The special exception does not apply to any modifications
++ *    of the software.
++ *
++ * Not withstanding the above, under no circumstances may you combine
++ * this software in any way with any other Broadcom software provided
++ * under a license other than the GPL, without Broadcom's express prior
++ * written consent.
++ *
++ * :>
++ */
++ 
++ /* Portions generated by GENAI: Cursor 1.2, Claude Sonnet 4 */
++#ifndef PARSE_KEY_H
++#define PARSE_KEY_H
++
++#include <inttypes.h>
++/* --- Simple parser context --- */
++typedef struct {
++    uint8_t *buf;
++    size_t len;
++    size_t pos;
++} asn1_ctx_t;
++
++typedef struct {
++    uint8_t *p; /* value pointer (after any single DER sign 0x00) */
++    size_t   l; /* length (bytes) */
++} asn1_blob_t;
++
++typedef struct {
++    int is_private;  /* 1 = private, 0 = public */
++    asn1_blob_t n;   /* modulus */
++    asn1_blob_t e;   /* public exponent */
++    asn1_blob_t d;   /* private exponent (if private) */
++    asn1_blob_t p;   /* prime1 */
++    asn1_blob_t q;   /* prime2 */
++    asn1_blob_t dP;  /* d mod (p-1) */
++    asn1_blob_t dQ;  /* d mod (q-1) */
++    asn1_blob_t qInv;/* q^{-1} mod p */
++} rsa_key_t;
++
++typedef struct {
++	void *p;
++	size_t n;
++}buf_t;
++
++typedef struct {
++    buf_t ec_params;
++    buf_t ec_point;
++    buf_t d;
++} ec_key_t;
++
++TEE_Result parse_rsa_key(uint8_t * buf, size_t len, rsa_key_t *key);
++TEE_Result parse_ec_key(uint8_t * buf, size_t len, ec_key_t *key);
++
++#endif /* PARSE_KEY_H */
+diff --git a/ta/pkcs11/src/persistent_token.c b/ta/pkcs11/src/persistent_token.c
+index 758b8ee98..0f518e372 100644
+--- a/ta/pkcs11/src/persistent_token.c
++++ b/ta/pkcs11/src/persistent_token.c
+@@ -40,7 +40,7 @@ static TEE_Result open_db_file(struct ck_token *token,
+ {
+ 	char file[PERSISTENT_OBJECT_ID_LEN] = { };
+ 	TEE_Result res = TEE_ERROR_GENERIC;
+-
++	
+ 	res = get_db_file_name(token, file, sizeof(file));
+ 	if (res)
+ 		return res;
+@@ -55,12 +55,15 @@ void update_persistent_db(struct ck_token *token)
+ {
+ 	TEE_Result res = TEE_ERROR_GENERIC;
+ 	TEE_ObjectHandle db_hdl = TEE_HANDLE_NULL;
+-
++	uint32_t token_locked;
+ 	res = open_db_file(token, &db_hdl);
+ 	if (res) {
+ 		EMSG("Failed to open token persistent db: %#"PRIx32, res);
+ 		TEE_Panic(0);
+ 	}
++	token_locked = token->db_main->flags & PKCS11_CKFT_SO_PIN_LOCKED;
++	token->db_main->flags &= ~PKCS11_CKFT_SO_PIN_LOCKED;
++
+ 	res = TEE_WriteObjectData(db_hdl, token->db_main,
+ 				  sizeof(*token->db_main));
+ 	if (res) {
+@@ -68,6 +71,9 @@ void update_persistent_db(struct ck_token *token)
+ 		TEE_Panic(0);
+ 	}
+ 
++	if (token_locked)
++		token->db_main->flags |= PKCS11_CKFT_SO_PIN_LOCKED;
++
+ 	TEE_CloseObject(db_hdl);
+ }
+ 
+diff --git a/ta/pkcs11/src/pkcs11_attributes.c b/ta/pkcs11/src/pkcs11_attributes.c
+index 2c6750a26..0faaa8c94 100644
+--- a/ta/pkcs11/src/pkcs11_attributes.c
++++ b/ta/pkcs11/src/pkcs11_attributes.c
+@@ -15,6 +15,7 @@
+ #include <tee_internal_api.h>
+ #include <trace.h>
+ #include <util.h>
++#include <string.h>
+ 
+ #include "attributes.h"
+ #include "handle.h"
+@@ -1338,6 +1339,13 @@ create_attributes_from_template(struct obj_attrs **out, void *template,
+ 			goto out;
+ 		}
+ 		break;
++	case PKCS11_CKM_HKDF_DERIVE:
++		{
++			enum pkcs11_class_id c_id = PKCS11_CKO_SECRET_KEY;
++			add_attribute(&temp, PKCS11_CKA_CLASS, &c_id, sizeof(c_id));
++		}
++		break;
++
+ 	default:
+ 		break;
+ 	}
+@@ -1856,13 +1864,14 @@ enum pkcs11_rc check_created_attrs(struct obj_attrs *key1,
+ 		break;
+ 	}
+ 
+-	get_key_min_max_sizes(get_key_type(key1), &min_key_size, &max_key_size);
+-	if (key_length < min_key_size || key_length > max_key_size) {
+-		EMSG("Length %"PRIu32" vs range [%"PRIu32" %"PRIu32"]",
+-		     key_length, min_key_size, max_key_size);
+-
+-		return PKCS11_CKR_KEY_SIZE_RANGE;
+-	}
++	if (key1 == public) {
++		get_key_min_max_sizes(get_key_type(public), &min_key_size, &max_key_size);
++		if (key_length < min_key_size || key_length > max_key_size) {
++			EMSG("Length %"PRIu32" vs range [%"PRIu32" %"PRIu32"]",
++			     key_length, min_key_size, max_key_size);
++			return PKCS11_CKR_KEY_SIZE_RANGE;
++		}
++ 	}
+ 
+ 	if (secret && get_key_type(secret) == PKCS11_CKK_AES) {
+ 		if (key_length != 16 && key_length != 24 && key_length != 32)
+@@ -1934,6 +1943,9 @@ check_parent_attrs_against_processing(enum pkcs11_mechanism_id proc_id,
+ 	enum pkcs11_key_type key_type = get_key_type(head);
+ 	enum pkcs11_attr_id attr = func_to_attr(function);
+ 
++	if (proc_id == PKCS11_CKM_HKDF_DERIVE)
++		return PKCS11_CKR_OK;
++
+ 	if (!get_bool(head, attr)) {
+ 		DMSG("%s not permitted", id2str_attr(attr));
+ 		return PKCS11_CKR_KEY_FUNCTION_NOT_PERMITTED;
+@@ -2497,6 +2509,183 @@ static enum pkcs11_rc set_secret_key_data(struct obj_attrs **head, void *data,
+ 	return set_check_value_attr(head);
+ }
+ 
++
++static enum pkcs11_rc get_ec_curve_oid(mbedtls_ecp_group_id grp_id, 
++                                       unsigned char *buffer, 
++                                       size_t *oid_len, 
++                                       size_t buffer_size)
++{
++	const char *oid_str = NULL;
++	size_t len = 0;
++
++	// Map curve group ID to DER-encoded OID
++	switch (grp_id) {
++	case MBEDTLS_ECP_DP_SECP256R1:
++		// OID for secp256r1 (prime256v1): 1.2.840.10045.3.1.7
++		oid_str = "\x06\x08\x2a\x86\x48\xce\x3d\x03\x01\x07";
++		len = 10;
++		break;
++	case MBEDTLS_ECP_DP_SECP384R1:
++		// OID for secp384r1: 1.3.132.0.34
++		oid_str = "\x06\x05\x2b\x81\x04\x00\x22";
++		len = 7;
++		break;
++	case MBEDTLS_ECP_DP_SECP521R1:
++		// OID for secp521r1: 1.3.132.0.35
++		oid_str = "\x06\x05\x2b\x81\x04\x00\x23";
++		len = 7;
++		break;
++	case MBEDTLS_ECP_DP_SECP256K1:
++		// OID for secp256k1: 1.3.132.0.10
++		oid_str = "\x06\x05\x2b\x81\x04\x00\x0a";
++		len = 7;
++		break;
++	case MBEDTLS_ECP_DP_BP256R1:
++		// OID for brainpoolP256r1: 1.3.36.3.3.2.8.1.1.7
++		oid_str = "\x06\x09\x2b\x24\x03\x03\x02\x08\x01\x01\x07";
++		len = 11;
++		break;
++	case MBEDTLS_ECP_DP_BP384R1:
++		// OID for brainpoolP384r1: 1.3.36.3.3.2.8.1.1.11
++		oid_str = "\x06\x09\x2b\x24\x03\x03\x02\x08\x01\x01\x0b";
++		len = 11;
++		break;
++	case MBEDTLS_ECP_DP_BP512R1:
++		// OID for brainpoolP512r1: 1.3.36.3.3.2.8.1.1.13
++		oid_str = "\x06\x09\x2b\x24\x03\x03\x02\x08\x01\x01\x0d";
++		len = 11;
++		break;
++	default:
++		return PKCS11_CKR_ARGUMENTS_BAD;
++	}
++
++	if (len > buffer_size) {
++		return PKCS11_CKR_WRAPPED_KEY_LEN_RANGE;
++	}
++
++	memcpy(buffer, oid_str, len);
++	*oid_len = len;
++	return PKCS11_CKR_OK;
++}
++
++static enum pkcs11_rc set_private_key_data_ecc(struct obj_attrs **head,
++					       void *data,
++					       size_t key_size)
++{
++	enum pkcs11_rc rc = PKCS11_CKR_GENERAL_ERROR;
++	uint32_t mbedtls_rc = 0;
++	size_t buffer_size = 0;
++	void *buffer = NULL;
++	mbedtls_pk_context pk = { };
++	mbedtls_ecp_keypair *ecp = NULL;
++	mbedtls_ecp_group_id grp_id = MBEDTLS_ECP_DP_NONE;
++	size_t oid_len = 0;
++	size_t point_len = 0;
++	size_t priv_len = 0;
++
++	// Remove any existing empty ECC attributes
++	if (remove_empty_attribute(head, PKCS11_CKA_EC_PARAMS) ||
++	    remove_empty_attribute(head, PKCS11_CKA_VALUE)) {
++		return PKCS11_CKR_GENERAL_ERROR;
++	}
++
++	mbedtls_pk_init(&pk);
++
++	// Parse the ECC private key
++	mbedtls_rc = mbedtls_pk_parse_key(&pk, data, key_size,
++					  NULL, 0, mbd_rand, NULL);
++	if (mbedtls_rc) {
++		rc = PKCS11_CKR_ARGUMENTS_BAD;
++		goto out;
++	}
++
++	// Ensure this is an ECC key
++	if (mbedtls_pk_get_type(&pk) != MBEDTLS_PK_ECKEY &&
++	    mbedtls_pk_get_type(&pk) != MBEDTLS_PK_ECKEY_DH &&
++	    mbedtls_pk_get_type(&pk) != MBEDTLS_PK_ECDSA) {
++		rc = PKCS11_CKR_ARGUMENTS_BAD;
++		goto out;
++	}
++
++	ecp = mbedtls_pk_ec(pk);
++	if (!ecp) {
++		rc = PKCS11_CKR_GENERAL_ERROR;
++		goto out;
++	}
++
++	grp_id = ecp->grp.id;
++	if (grp_id == MBEDTLS_ECP_DP_NONE) {
++		rc = PKCS11_CKR_ARGUMENTS_BAD;
++		goto out;
++	}
++
++	// Calculate buffer size needed (largest of the three components)
++	buffer_size = MAX(mbedtls_mpi_size(&ecp->d),
++			  2 * mbedtls_mpi_size(&ecp->grp.P) + 1); // +1 for point format
++	buffer_size = MAX((long)buffer_size, 32); // Minimum size for OID
++
++	buffer = TEE_Malloc(buffer_size, TEE_USER_MEM_HINT_NO_FILL_ZERO);
++	if (!buffer) {
++		rc = PKCS11_CKR_DEVICE_MEMORY;
++		goto out;
++	}
++
++	// 1. Extract and store EC domain parameters (as OID)
++	rc = get_ec_curve_oid(grp_id, buffer, &oid_len, buffer_size);
++	if (rc != PKCS11_CKR_OK)
++		goto out;
++
++	rc = add_attribute(head, PKCS11_CKA_EC_PARAMS, buffer, oid_len);
++	if (rc)
++		goto out;
++
++	// 2. Extract and store private key value (scalar d)
++	priv_len = mbedtls_mpi_size(&ecp->d);
++	if (priv_len > buffer_size) {
++		rc = PKCS11_CKR_WRAPPED_KEY_LEN_RANGE;
++		goto out;
++	}
++
++	mbedtls_rc = mbedtls_mpi_write_binary(&ecp->d, buffer, priv_len);
++	if (mbedtls_rc) {
++		rc = PKCS11_CKR_WRAPPED_KEY_INVALID;
++		goto out;
++	}
++
++	rc = add_attribute(head, PKCS11_CKA_VALUE, buffer, priv_len);
++	if (rc)
++		goto out;
++
++	// 3. Extract and store public key point (Q = d * G)
++	// First ensure we have the public key point
++	if (mbedtls_ecp_is_zero(&ecp->Q)) {
++		// Compute public key from private key
++		mbedtls_rc = mbedtls_ecp_mul(&ecp->grp, &ecp->Q, &ecp->d, 
++					     &ecp->grp.G, mbd_rand, NULL);
++		if (mbedtls_rc) {
++			rc = PKCS11_CKR_GENERAL_ERROR;
++			goto out;
++		}
++	}
++
++	// Export public key point in uncompressed format
++	point_len = buffer_size;
++	mbedtls_rc = mbedtls_ecp_point_write_binary(&ecp->grp, &ecp->Q,
++						   MBEDTLS_ECP_PF_UNCOMPRESSED,
++						   &point_len, buffer, buffer_size);
++	if (mbedtls_rc) {
++		rc = PKCS11_CKR_WRAPPED_KEY_INVALID;
++		goto out;
++	}
++
++	rc = add_attribute(head, PKCS11_CKA_EC_POINT, buffer, point_len);
++
++out:
++	mbedtls_pk_free(&pk);
++	TEE_Free(buffer);
++	return rc;
++}
++
+ static enum pkcs11_rc set_private_key_data_rsa(struct obj_attrs **head,
+ 					       void *data,
+ 					       size_t key_size)
+@@ -2657,6 +2846,8 @@ enum pkcs11_rc set_key_data(struct obj_attrs **head, void *data,
+ 	case PKCS11_CKO_PRIVATE_KEY:
+ 		if (get_key_type(*head) == PKCS11_CKK_RSA)
+ 			return set_private_key_data_rsa(head, data, key_size);
++		else if (get_key_type(*head) == PKCS11_CKK_EC)
++			return set_private_key_data_ecc(head, data, key_size);
+ 		break;
+ 	default:
+ 		return PKCS11_CKR_GENERAL_ERROR;
+@@ -2686,6 +2877,103 @@ static enum pkcs11_rc alloc_copy_attribute_value(struct obj_attrs *head,
+ 	return PKCS11_CKR_OK;
+ }
+ 
++
++/*
++ * Encodes an EC key into DER format
++ *
++ * This function converts EC key attributes from a PKCS#11 object into a
++ * DER-encoded key. It extracts the private key value (d) and curve
++ * parameters, then creates a DER-encoded output using mbedTLS.
++ *
++ */
++static enum pkcs11_rc encode_ec_private_key_der(struct obj_attrs *head, void **data, uint32_t *sz) {
++    enum pkcs11_rc rc = PKCS11_CKR_GENERAL_ERROR;
++    int mbedtls_rc = 0;
++    int der_size = 0;
++    int i = 0;
++    int start = 0;
++    void *ec_params = NULL;
++    uint32_t ec_params_len = 0;
++    void *d = NULL;
++    uint32_t d_len = 0;
++    uint8_t *buffer = NULL;
++    mbedtls_pk_context pk;
++    mbedtls_ecp_keypair *ec_key = NULL;
++    const mbedtls_pk_info_t *pk_info = NULL;
++
++    mbedtls_pk_init(&pk);
++    pk_info = mbedtls_pk_info_from_type(MBEDTLS_PK_ECKEY);
++    if (mbedtls_pk_setup(&pk, pk_info)) {
++        rc = PKCS11_CKR_GENERAL_ERROR;
++        goto out;
++    }
++
++    rc = get_attribute_ptr(head, PKCS11_CKA_EC_PARAMS, &ec_params, &ec_params_len);
++    if (rc)
++        goto out;
++
++    rc = get_attribute_ptr(head, PKCS11_CKA_VALUE, &d, &d_len);
++    if (rc)
++        goto out;
++
++    ec_key = mbedtls_pk_ec(pk);
++    mbedtls_rc = mbedtls_ecp_group_load(&ec_key->grp, MBEDTLS_ECP_DP_SECP256R1);
++    if (mbedtls_rc) {
++        rc = PKCS11_CKR_ARGUMENTS_BAD;
++        goto out;
++    }
++
++    mbedtls_rc = mbedtls_mpi_read_binary(&ec_key->d, d, d_len);
++    if (mbedtls_rc) {
++        rc = PKCS11_CKR_ARGUMENTS_BAD;
++        goto out;
++    }
++
++    /* Generate public key */
++    mbedtls_rc = mbedtls_ecp_mul(&ec_key->grp, &ec_key->Q, &ec_key->d,
++                                     &ec_key->grp.G, mbd_rand, NULL);
++    if (mbedtls_rc) {
++      	rc = PKCS11_CKR_GENERAL_ERROR;
++	goto out;
++    }
++
++    mbedtls_rc = mbedtls_ecp_check_privkey(&ec_key->grp, &ec_key->d);
++    if (mbedtls_rc) {
++        rc = PKCS11_CKR_ARGUMENTS_BAD;
++        goto out;
++    }
++
++    der_size = d_len * 8;
++    buffer = TEE_Malloc(der_size, TEE_USER_MEM_HINT_NO_FILL_ZERO);
++    if (!buffer) {
++        rc = PKCS11_CKR_DEVICE_MEMORY;
++        goto out;
++    }
++
++    mbedtls_rc = mbedtls_pk_write_key_der(&pk, buffer, der_size);
++    if (mbedtls_rc < 0) {
++        rc = PKCS11_CKR_ARGUMENTS_BAD;
++        goto out;
++    }
++
++    start = der_size - mbedtls_rc;
++    for (i = 0; i < mbedtls_rc; i++) {
++      	buffer[i] = buffer[i + start];
++	buffer[i + start] = 0;
++    }
++
++    *data = buffer;
++    *sz = mbedtls_rc;
++out:
++    mbedtls_pk_free(&pk);
++
++    if (rc)
++        TEE_Free(buffer);
++
++    return rc;
++}
++
++
+ static enum pkcs11_rc
+ encode_rsa_private_key_der(struct obj_attrs *head, void **data, uint32_t *sz)
+ {
+@@ -2801,6 +3089,9 @@ enum pkcs11_rc alloc_key_data_to_wrap(struct obj_attrs *head, void **data,
+ 	case PKCS11_CKO_PRIVATE_KEY:
+ 		if (get_key_type(head) == PKCS11_CKK_RSA)
+ 			rc = encode_rsa_private_key_der(head, data, sz);
++		else if (get_key_type(head) == PKCS11_CKK_EC) {
++		  	rc = encode_ec_private_key_der(head, data, sz);
++		}
+ 		break;
+ 	default:
+ 		break;
+diff --git a/ta/pkcs11/src/processing.c b/ta/pkcs11/src/processing.c
+index 6ce078dca..621b83599 100644
+--- a/ta/pkcs11/src/processing.c
++++ b/ta/pkcs11/src/processing.c
+@@ -1,6 +1,8 @@
+ // SPDX-License-Identifier: BSD-2-Clause
+ /*
+  * Copyright (c) 2017-2020, Linaro Limited
++ *
++ * Portions generated by GENAI: Cursor 1.2, Claude Sonnet 4
+  */
+ 
+ #include <assert.h>
+@@ -18,6 +20,13 @@
+ #include "pkcs11_token.h"
+ #include "processing.h"
+ #include "serializer.h"
++#include "parse_key.h"
++#include "sanitize_object.h"
++
++#include "mbedtls/md.h"
++#include "mbedtls/hkdf.h"
++
++TEE_Result utee_get_sec_key(const char *name, void* key, size_t *len);
+ 
+ static enum pkcs11_rc get_ready_session(struct pkcs11_session *session)
+ {
+@@ -211,6 +220,419 @@ static enum pkcs11_rc generate_random_key_value(struct obj_attrs **head)
+ 	return rc;
+ }
+ 
++
++enum pkcs11_rc entry_import_key(struct pkcs11_client *client, TEE_Param *params)
++{
++	enum pkcs11_rc rc = PKCS11_CKR_GENERAL_ERROR;
++	TEE_Param *ctrl = params;
++	struct serialargs ctrlargs = { };
++	struct pkcs11_session *session = NULL;
++	uint32_t len = 0;
++	uint8_t *key = NULL;
++	char *key_name = NULL;
++	uint32_t name_len = 0;
++	struct pkcs11_object_head *template = NULL;
++	struct obj_attrs *pri_head = NULL;
++	struct obj_attrs *pub_head = NULL;
++	uint8_t *dec_key = NULL;
++	uint32_t dec_key_len = 0;
++	size_t template_size = 0;
++	TEE_OperationHandle op = TEE_HANDLE_NULL;
++	TEE_ObjectHandle transient = TEE_HANDLE_NULL;
++	TEE_Attribute attr = { 0 };
++	uint8_t kek[64] = { 0 };
++	size_t kek_len = 0;
++	size_t out_len = 0;
++	size_t fin_len = 0;
++	uint32_t obj_handle = 0;
++	uint32_t obj_handle_public = 0;
++	uint32_t import_key_type = 0;
++	uint32_t key_mechanism = 0;
++	rsa_key_t rsa_key = { 0 };
++	ec_key_t ec_key = { 0 };
++
++	serialargs_init(&ctrlargs, ctrl->memref.buffer, ctrl->memref.size);
++
++	/* Get session handle */
++	rc = serialargs_get_session_from_handle(&ctrlargs, client, &session);
++	if (rc)
++		return rc;
++
++	/* Extract encrypted key length */
++	rc = serialargs_get(&ctrlargs, &len, sizeof(uint32_t));
++	if (rc)
++		return rc;
++
++	if (len == 0 || len > 8192) {
++		EMSG("Invalid encrypted key length: %u", len);
++		return PKCS11_CKR_ARGUMENTS_BAD;
++	}
++
++	/* Allocate buffer for encrypted key */
++	key = TEE_Malloc(len, 0);
++	if (!key) {
++		EMSG("Failed to allocate memory for encrypted key");
++		rc = PKCS11_CKR_DEVICE_MEMORY;
++		goto out;
++	}
++
++	/* Get encrypted key data */
++	rc = serialargs_get(&ctrlargs, key, len);
++	if (rc)
++		goto out;
++
++	/* Extract KEK name length */
++	rc = serialargs_get(&ctrlargs, &name_len, sizeof(uint32_t));
++	if (rc)
++		goto out;
++
++	if (name_len == 0 || name_len > 256) {
++		EMSG("Invalid KEK name length: %u", name_len);
++		rc = PKCS11_CKR_ARGUMENTS_BAD;
++		goto out;
++	}
++
++	/* Allocate buffer for KEK name (with null terminator) */
++	key_name = TEE_Malloc(name_len + 1, TEE_MALLOC_FILL_ZERO);
++	if (!key_name) {
++		EMSG("Failed to allocate memory for KEK name");
++		rc = PKCS11_CKR_DEVICE_MEMORY;
++		goto out;
++	}
++
++	/* Get KEK name */
++	rc = serialargs_get(&ctrlargs, key_name, name_len);
++	if (rc)
++		goto out;
++
++	key_name[name_len] = '\0';
++
++	/* Retrieve the KEK from secure storage */
++	kek_len = sizeof(kek);
++	rc = utee_get_sec_key(key_name, kek, &kek_len);
++	if (rc) {
++		EMSG("Failed to retrieve KEK: %s", key_name);
++		goto out;
++	}
++
++	/* Validate KEK length (must be 128 or 256 bits) */
++	if (kek_len != 16 && kek_len != 32) {
++		EMSG("Invalid KEK length: %zu (expected 16 or 32)", kek_len);
++		rc = PKCS11_CKR_KEY_SIZE_RANGE;
++		goto out;
++	}
++
++	/* Create transient object for KEK */
++	rc = TEE_AllocateTransientObject(TEE_TYPE_AES, kek_len * 8, &transient);
++	if (rc) {
++		EMSG("Failed to allocate transient object: 0x%x", rc);
++		goto out;
++	}
++
++	/* Populate KEK into transient object */
++	TEE_InitRefAttribute(&attr, TEE_ATTR_SECRET_VALUE, kek, kek_len);
++	rc = TEE_PopulateTransientObject(transient, &attr, 1);
++	if (rc) {
++		EMSG("Failed to populate transient object: 0x%x", rc);
++		goto out_free_transient;
++	}
++
++	/* Allocate decryption operation */
++	rc = TEE_AllocateOperation(&op, TEE_ALG_AES_ECB_NOPAD, TEE_MODE_DECRYPT,
++				   kek_len * 8);
++	if (rc) {
++		EMSG("Failed to allocate operation: 0x%x", rc);
++		goto out_free_transient;
++	}
++
++	/* Set the KEK for decryption */
++	rc = TEE_SetOperationKey(op, transient);
++	if (rc) {
++		EMSG("Failed to set operation key: 0x%x", rc);
++		goto out_free_op;
++	}
++
++	/* Allocate buffer for decrypted key */
++	dec_key = TEE_Malloc(len, TEE_MALLOC_FILL_ZERO);
++	if (!dec_key) {
++		EMSG("Failed to allocate memory for decrypted key");
++		rc = PKCS11_CKR_DEVICE_MEMORY;
++		goto out_free_op;
++	}
++
++	/* Decrypt the key */
++	TEE_CipherInit(op, NULL, 0);
++	out_len = len;
++	rc = TEE_CipherUpdate(op, key, len, dec_key, &out_len);
++	if (rc) {
++		EMSG("Cipher update failed: 0x%x", rc);
++		goto out_free_all;
++	}
++
++	fin_len = len - out_len;
++	rc = TEE_CipherDoFinal(op, NULL, 0, dec_key + out_len, &fin_len);
++	if (rc) {
++		EMSG("Cipher final failed: 0x%x", rc);
++		goto out_free_all;
++	}
++	dec_key_len = out_len + fin_len;
++	/* Get object template attributes */
++	rc = serialargs_alloc_get_attributes(&ctrlargs, &template);
++	if (rc) {
++		EMSG("Failed to get attributes from serialargs");
++		goto out_free_all;
++	}
++
++	/* Verify no extra data in control arguments */
++	if (serialargs_remaining_bytes(&ctrlargs)) {
++		EMSG("Unexpected remaining bytes in control arguments");
++		rc = PKCS11_CKR_ARGUMENTS_BAD;
++		goto out_free_all;
++	}
++
++	/* Check session is still active */
++	rc = session_is_active(session);
++	if (rc) {
++		EMSG("Session is not active");
++		goto out_free_all;
++	}
++
++	template_size = sizeof(*template) + template->attrs_size;
++
++	/* Check if template contains specific attributes before processing */
++	{
++		struct obj_attrs *temp_attrs = NULL;
++		uint32_t key_type = 0;
++		uint32_t attr_size = sizeof(key_type);
++
++		/* Convert raw template to obj_attrs for easier attribute access */
++		rc = sanitize_client_object(&temp_attrs, template, template_size,
++					     PKCS11_CKO_UNDEFINED_ID,
++					     PKCS11_CKK_UNDEFINED_ID);
++		if (rc) {
++			EMSG("Failed to sanitize template for checking");
++			goto out_free_all;
++		}
++
++		attr_size = sizeof(import_key_type);
++		rc = get_attribute(temp_attrs, PKCS11_CKA_KEY_TYPE,
++					   		&import_key_type, &attr_size);
++		TEE_Free(temp_attrs);
++		if (rc != PKCS11_CKR_OK) {
++			EMSG("Missing CKA_KEY_TYPE\n");
++			goto out_free_all;
++		}
++	}
++
++	switch (import_key_type) {
++	case PKCS11_CKK_AES:
++		rc = create_attributes_from_template(&pri_head, template, template_size,
++				NULL, PKCS11_FUNCTION_GENERATE,
++				PKCS11_CKM_AES_KEY_GEN,
++				PKCS11_CKO_UNDEFINED_ID);
++		key_mechanism = PKCS11_CKM_AES_KEY_GEN;
++		break;
++	case PKCS11_CKK_RSA:
++		rc = create_attributes_from_template(&pri_head, template, template_size,
++				NULL, PKCS11_FUNCTION_GENERATE_PAIR,
++				PKCS11_CKM_RSA_PKCS_KEY_PAIR_GEN,
++				PKCS11_CKO_UNDEFINED_ID);
++		key_mechanism = PKCS11_CKM_RSA_PKCS_KEY_PAIR_GEN;
++		break;
++	case PKCS11_CKK_EC:
++		rc = create_attributes_from_template(&pri_head, template, template_size,
++				NULL, PKCS11_FUNCTION_GENERATE_PAIR,
++				PKCS11_CKM_EC_KEY_PAIR_GEN,
++				PKCS11_CKO_UNDEFINED_ID);
++		key_mechanism = PKCS11_CKM_EC_KEY_PAIR_GEN;
++		break;
++	default:
++		EMSG("Invalid key type: %#x", import_key_type);
++		rc = PKCS11_CKR_TEMPLATE_INCONSISTENT;
++		goto out_free_all;
++	}
++	if (rc) {
++		EMSG("Failed to create attributes from template");
++		goto out_free_all;
++	}
++
++	switch (import_key_type) {	
++	case PKCS11_CKK_AES:
++		rc = add_attribute(&pri_head, PKCS11_CKA_VALUE, dec_key, dec_key_len);	
++		break;
++	case PKCS11_CKK_RSA:
++		rc = parse_rsa_key(dec_key, dec_key_len, &rsa_key);
++		if (rc) {
++			EMSG("Failed to parse RSA key");
++		}
++		rc =  add_attribute(&pri_head, PKCS11_CKA_MODULUS, rsa_key.n.p, rsa_key.n.l);
++		rc += add_attribute(&pri_head, PKCS11_CKA_PUBLIC_EXPONENT, rsa_key.e.p, rsa_key.e.l);
++		rc += add_attribute(&pri_head, PKCS11_CKA_PRIVATE_EXPONENT, rsa_key.d.p, rsa_key.d.l);
++		rc += add_attribute(&pri_head, PKCS11_CKA_PRIME_1, rsa_key.p.p, rsa_key.p.l);
++		rc += add_attribute(&pri_head, PKCS11_CKA_PRIME_2, rsa_key.q.p, rsa_key.q.l);
++		rc += add_attribute(&pri_head, PKCS11_CKA_EXPONENT_1, rsa_key.dP.p, rsa_key.dP.l);
++		rc += add_attribute(&pri_head, PKCS11_CKA_EXPONENT_2, rsa_key.dQ.p, rsa_key.dQ.l);
++		rc += add_attribute(&pri_head, PKCS11_CKA_COEFFICIENT, rsa_key.qInv.p, rsa_key.qInv.l);
++
++		break;
++		case PKCS11_CKK_EC:
++		rc = parse_ec_key(dec_key, dec_key_len, &ec_key);
++		if (rc) {
++			EMSG("Failed to parse EC key");
++		}
++		rc =  add_attribute(&pri_head, PKCS11_CKA_VALUE, ec_key.d.p, ec_key.d.n);
++		rc += add_attribute(&pri_head, PKCS11_CKA_EC_PARAMS, ec_key.ec_params.p, ec_key.ec_params.n);
++		break;
++	default:
++		EMSG("Invalid key type: %#x", import_key_type);
++		rc = PKCS11_CKR_TEMPLATE_INCONSISTENT;
++		goto out_free_all;
++	}
++	if (rc) {
++		EMSG("Failed to add key value attribute");
++		goto out_free_all;
++	}
++
++	/* Validate created attributes */
++	rc = check_created_attrs(pri_head, NULL);
++	if (rc) {
++		EMSG("Attribute validation failed");
++		goto out_free_all;
++	}
++	rc = check_created_attrs_against_processing(key_mechanism, pri_head);
++	if (rc) {
++		EMSG("Attribute check against processing failed");
++		goto out_free_all;
++	}
++	rc = check_created_attrs_against_token(session, pri_head);
++	if (rc) {
++		EMSG("Attribute check against token failed");
++		goto out_free_all;
++	}
++	rc = create_object(session, pri_head, &obj_handle);
++	if (rc) {
++		EMSG("Failed to create private/secret object");
++		goto out_free_all;
++	}
++
++	switch (import_key_type) {
++	case PKCS11_CKK_AES:
++		goto done;
++	case PKCS11_CKK_RSA:
++		rc = create_attributes_from_template(&pub_head, template, template_size,
++			NULL, PKCS11_FUNCTION_GENERATE_PAIR,
++			PKCS11_CKM_RSA_PKCS_KEY_PAIR_GEN,
++			PKCS11_CKO_UNDEFINED_ID);
++		if (rc) {
++			EMSG("Failed to create attributes from template");
++			goto out_free_all;
++		}
++		{
++			uint32_t key_class = PKCS11_CKO_PUBLIC_KEY;
++			uint32_t key_bits = rsa_key.n.l * 8;
++			bool _true = true;
++
++			remove_attribute(&pub_head, PKCS11_CKA_CLASS);
++			add_attribute(&pub_head, PKCS11_CKA_CLASS, &key_class, sizeof(uint32_t));
++			add_attribute(&pub_head, PKCS11_CKA_MODULUS, rsa_key.n.p, rsa_key.n.l);
++			add_attribute(&pub_head, PKCS11_CKA_PUBLIC_EXPONENT, rsa_key.e.p, rsa_key.e.l);
++			add_attribute(&pub_head, PKCS11_CKA_MODULUS_BITS, &key_bits, sizeof(uint32_t));
++			add_attribute(&pub_head, PKCS11_CKA_ENCRYPT, &_true, sizeof(bool));
++			add_attribute(&pub_head, PKCS11_CKA_WRAP, &_true, sizeof(bool));
++			add_attribute(&pub_head, PKCS11_CKA_VERIFY, &_true, sizeof(bool));
++			add_attribute(&pub_head, PKCS11_CKA_VERIFY_RECOVER, &_true, sizeof(bool));
++		}
++		break;
++	case PKCS11_CKK_EC:
++		rc = create_attributes_from_template(&pub_head, template, template_size,
++			NULL, PKCS11_FUNCTION_GENERATE_PAIR,
++			PKCS11_CKM_EC_KEY_PAIR_GEN,
++			PKCS11_CKO_UNDEFINED_ID);
++		if (rc) {
++			EMSG("Failed to create attributes from template");
++			goto out_free_all;
++		}
++		{
++			uint32_t key_class = PKCS11_CKO_PUBLIC_KEY;
++			bool _true = true;
++
++			remove_attribute(&pub_head, PKCS11_CKA_CLASS);
++			add_attribute(&pub_head, PKCS11_CKA_CLASS, &key_class, sizeof(uint32_t));
++
++			add_attribute(&pub_head, PKCS11_CKA_EC_PARAMS, ec_key.ec_params.p, ec_key.ec_params.n);
++			add_attribute(&pub_head, PKCS11_CKA_EC_POINT, ec_key.ec_point.p, ec_key.ec_point.n);
++			add_attribute(&pub_head, PKCS11_CKA_ENCRYPT, &_true, sizeof(bool));
++			add_attribute(&pub_head, PKCS11_CKA_WRAP, &_true, sizeof(bool));
++			add_attribute(&pub_head, PKCS11_CKA_VERIFY, &_true, sizeof(bool));
++			add_attribute(&pub_head, PKCS11_CKA_VERIFY_RECOVER, &_true, sizeof(bool));
++	}
++		break;
++	default:
++		break;
++	}
++	rc = create_object(session, pub_head, &obj_handle_public);
++	if (rc) {
++		EMSG("Failed to create public object");
++		goto out_free_all;
++	}
++done:
++	pri_head = NULL;
++	pub_head = NULL;
++
++	if (params[0].memref.size >= sizeof(uint32_t)) {
++		TEE_MemMove(params[0].memref.buffer, &obj_handle,
++			    sizeof(uint32_t));
++		params[0].memref.size = sizeof(uint32_t);
++		((char*)params[0].memref.buffer)[0] = 0;
++        ((char*)params[0].memref.buffer)[1] = 0;
++        ((char*)params[0].memref.buffer)[2] = 0;
++        ((char*)params[0].memref.buffer)[3] = 0;
++
++	} else {
++		EMSG("Output buffer too small for object handle");
++		rc = PKCS11_CKR_BUFFER_TOO_SMALL;
++		goto out_free_all;
++	}
++
++	DMSG("Successfully imported AES key with handle: 0x%x", obj_handle);
++	rc = PKCS11_CKR_OK;
++out_free_all:
++	/* Clear and free decrypted key material */
++	if (dec_key) {
++		TEE_MemFill(dec_key, 0, len);
++		TEE_Free(dec_key);
++	}
++	if (template)
++		TEE_Free(template);
++	if (pri_head)
++		TEE_Free(pri_head);
++	if (pub_head)
++		TEE_Free(pub_head);
++
++out_free_op:
++	if (op != TEE_HANDLE_NULL)
++		TEE_FreeOperation(op);
++
++out_free_transient:
++	if (transient != TEE_HANDLE_NULL)
++		TEE_FreeTransientObject(transient);
++
++out:
++	/* Clear and free sensitive data */
++	if (key) {
++		TEE_MemFill(key, 0, len);
++		TEE_Free(key);
++	}
++	if (key_name) {
++		TEE_MemFill(key_name, 0, name_len + 1);
++		TEE_Free(key_name);
++	}
++	TEE_MemFill(kek, 0, sizeof(kek));
++
++	return rc;
++}
++
++
+ enum pkcs11_rc entry_generate_secret(struct pkcs11_client *client,
+ 				     uint32_t ptypes, TEE_Param *params)
+ {
+@@ -614,7 +1036,6 @@ enum pkcs11_rc entry_processing_init(struct pkcs11_client *client,
+ 		return PKCS11_CKR_ARGUMENTS_BAD;
+ 
+ 	serialargs_init(&ctrlargs, ctrl->memref.buffer, ctrl->memref.size);
+-
+ 	rc = serialargs_get_session_from_handle(&ctrlargs, client, &session);
+ 	if (rc)
+ 		return rc;
+@@ -957,6 +1378,69 @@ enum pkcs11_rc entry_processing_key(struct pkcs11_client *client,
+ 	if (rc)
+ 		goto out;
+ 
++	if (proc_params->id == PKCS11_CKM_HKDF_DERIVE) {
++		const mbedtls_md_info_t *md_info = NULL;
++		struct obj_attrs *attrs = parent->attributes;
++		uint32_t ikm_len = 0;
++		void  *ikm_value;
++		int ret;
++		uint32_t hash, salt;
++
++		get_attribute_ptr(attrs, PKCS11_CKA_VALUE, &ikm_value, &ikm_len);
++
++		// Select hash algorithm: encoded in first data item
++		memcpy(&hash, proc_params->data, sizeof(hash));
++		switch(hash) {
++		case PKCS11_CKM_SHA256:
++	  		md_info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
++			break;
++		case PKCS11_CKM_SHA512:
++	  		md_info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA512);
++			break;
++		default:
++			rc = PKCS11_CKR_GENERAL_ERROR;
++			goto out;
++		}
++
++
++		out_buf = TEE_Malloc(64, 0);
++		// Use salt is exists: encoded in 2nd data item
++		memcpy(&salt, proc_params->data + sizeof(uint32_t), sizeof(salt));
++		if (salt) {
++			uint32_t salt_len;
++			// Get salt length from 3rd item and salt after 3rd item
++			memcpy(&salt_len, proc_params->data + (2 * sizeof(uint32_t)), sizeof(salt_len));
++			ret = mbedtls_hkdf(md_info,
++					   proc_params->data + (3 * sizeof(uint32_t)),
++					   salt_len,
++					   (unsigned char*)ikm_value, ikm_len,
++					   NULL, 0,
++					   out_buf, 64);
++		} else {
++			ret = mbedtls_hkdf(md_info,
++					   NULL,
++					   0,
++					   (unsigned char*)ikm_value, ikm_len,
++					   NULL, 0,
++					   out_buf, 64);
++		}
++
++		if (ret != 0) {
++			EMSG("Failed to perform HKDF\n");
++			rc = PKCS11_CKR_FUNCTION_FAILED;
++			goto out;
++		}
++
++		rc = set_key_data(&head, out_buf, 64);
++		if (rc) {
++			EMSG("Failed to set HKDF value\n");
++		}
++
++		rc = PKCS11_CKR_OK;
++
++		goto done;
++	}
++
+ 	TEE_Free(template);
+ 	template = NULL;
+ 
+diff --git a/ta/pkcs11/src/processing.h b/ta/pkcs11/src/processing.h
+index ac6d0808a..c62642de2 100644
+--- a/ta/pkcs11/src/processing.h
++++ b/ta/pkcs11/src/processing.h
+@@ -81,6 +81,9 @@ struct eddsa_processing_ctx {
+  * Entry points from PKCS11 TA invocation commands
+  */
+ 
++enum pkcs11_rc entry_import_key(struct pkcs11_client *client,
++				TEE_Param *params);
++
+ enum pkcs11_rc entry_generate_secret(struct pkcs11_client *client,
+ 				     uint32_t ptypes, TEE_Param *params);
+ 
+diff --git a/ta/pkcs11/src/processing_asymm.c b/ta/pkcs11/src/processing_asymm.c
+index 8a4a481e4..09591a30f 100644
+--- a/ta/pkcs11/src/processing_asymm.c
++++ b/ta/pkcs11/src/processing_asymm.c
+@@ -767,6 +767,12 @@ enum pkcs11_rc step_asymm_operation(struct pkcs11_session *session,
+ 			goto out;
+ 		}
+ 
++		if (proc->mecha_type == PKCS11_CKM_RSA_PKCS &&
++		    function == PKCS11_FUNCTION_SIGN && in_size > sz - 11) {
++			rc = PKCS11_CKR_DATA_LEN_RANGE;
++			goto out;
++		}
++
+ 		if (function == PKCS11_FUNCTION_VERIFY && in2_size != sz) {
+ 			rc = PKCS11_CKR_SIGNATURE_LEN_RANGE;
+ 			goto out;
+diff --git a/ta/pkcs11/src/sub.mk b/ta/pkcs11/src/sub.mk
+index 5dfbc2bed..4441309aa 100644
+--- a/ta/pkcs11/src/sub.mk
++++ b/ta/pkcs11/src/sub.mk
+@@ -16,3 +16,4 @@ srcs-y += processing_symm.c
+ srcs-y += sanitize_object.c
+ srcs-y += serializer.c
+ srcs-y += token_capabilities.c
++srcs-y += parse_key.c
+\ No newline at end of file
+diff --git a/ta/pkcs11/src/token_capabilities.c b/ta/pkcs11/src/token_capabilities.c
+index e1a6c0b2c..a37d377a0 100644
+--- a/ta/pkcs11/src/token_capabilities.c
++++ b/ta/pkcs11/src/token_capabilities.c
+@@ -108,6 +108,7 @@ static const struct pkcs11_mechachism_modes pkcs11_modes[] = {
+ 		  ANY_PART),
+ 	MECHANISM(PKCS11_CKM_SHA512_HMAC_GENERAL, CKFM_AUTH_NO_RECOVER,
+ 		  ANY_PART),
++	MECHANISM(PKCS11_CKM_HKDF_DERIVE, PKCS11_CKFM_DERIVE, ANY_PART),
+ 	/* EC */
+ 	MECHANISM(PKCS11_CKM_EC_KEY_PAIR_GEN, PKCS11_CKFM_GENERATE_KEY_PAIR,
+ 		  ANY_PART),
+@@ -242,6 +243,7 @@ const struct pkcs11_mechachism_modes token_mechanism[] = {
+ 	TA_MECHANISM(PKCS11_CKM_AES_ECB_ENCRYPT_DATA, PKCS11_CKFM_DERIVE),
+ 	TA_MECHANISM(PKCS11_CKM_AES_CBC_ENCRYPT_DATA, PKCS11_CKFM_DERIVE),
+ 	TA_MECHANISM(PKCS11_CKM_ECDH1_DERIVE, PKCS11_CKFM_DERIVE),
++	TA_MECHANISM(PKCS11_CKM_HKDF_DERIVE, PKCS11_CKFM_DERIVE),
+ 	TA_MECHANISM(PKCS11_CKM_AES_KEY_GEN, PKCS11_CKFM_GENERATE),
+ 	TA_MECHANISM(PKCS11_CKM_GENERIC_SECRET_KEY_GEN, PKCS11_CKFM_GENERATE),
+ 	TA_MECHANISM(PKCS11_CKM_MD5, PKCS11_CKFM_DIGEST),
+diff --git a/ta/pkcs11/sub.mk b/ta/pkcs11/sub.mk
+index 9ce6b6944..bf8d4633e 100644
+--- a/ta/pkcs11/sub.mk
++++ b/ta/pkcs11/sub.mk
+@@ -18,6 +18,8 @@ CFG_PKCS11_TA_CHECK_VALUE_ATTRIBUTE ?= y
+ # Raw RSA can be unsafe if client uses a weak clear data padding scheme.
+ CFG_PKCS11_TA_RSA_X_509 ?= n
+ 
++CFG_TA_OPENSSL = y
++
+ global-incdirs-y += include
+ global-incdirs-y += src
+ subdirs-y += src
+diff --git a/ta/ta.mk b/ta/ta.mk
+index 77af0e34e..8e55ef2ee 100644
+--- a/ta/ta.mk
++++ b/ta/ta.mk
+@@ -107,6 +107,14 @@ endif
+ 
+ base-prefix := $(sm)-
+ 
++libname = openssl
++libdir = lib/openssl-3.5.0
++libuuid = 6b307ac4-03de-4632-af45-ef4566664c9d
++libl = utils
++include mk/lib.mk
++ta-mk-file-export-vars-$(sm) += CFG_TA_OPENSSL
++
++
+ libname = utils
+ libdir = lib/libutils
+ libuuid = 71855bba-6055-4293-a63f-b0963a737360

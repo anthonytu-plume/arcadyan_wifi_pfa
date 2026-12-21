@@ -1,0 +1,85 @@
+From 4e1037d26c4f45a11fce33eccd74352bc8cbbf49 Mon Sep 17 00:00:00 2001
+From: RDK Dev <rdk-dev@example.com>
+Date: Thu, 26 Mar 2026 15:53:31 +0800
+Subject: [PATCH] fix: eliminate TOCTOU mutex double-init race in
+ CcspCwmppoParamValueChangedCB
+
+Concurrent callbacks both see s_PVC_SigList_Initialized==FALSE and both
+call pthread_mutex_init(), corrupting __data.__owner and triggering the
+glibc "Assertion x->__data.__owner == 0 failed" abort.  Guard the
+check-and-init with a static PTHREAD_MUTEX_INITIALIZER mutex; also
+decouple task spawning from queue initialization to prevent lock
+destruction while in use during teardown.
+
+Made-with: Cursor
+Change-Id: Ia02df711dbade359f313420d23d18a4c30d25ebb
+---
+ source-embedded/CcspCwmpProcessor/ccsp_cwmp_proco_event.c | 24 ++++++++++++++----
+ 1 file changed, 19 insertions(+), 5 deletions(-)
+
+--- a/source-embedded/CcspCwmpProcessor/ccsp_cwmp_proco_event.c
++++ b/source-embedded/CcspCwmpProcessor/ccsp_cwmp_proco_event.c
+@@ -73,6 +73,7 @@
+ **********************************************************************/
+ 
+ #include "ccsp_cwmp_proco_global.h"
++#include <pthread.h>
+ #include <unistd.h>
+ #include "print_uptime.h"
+ #include <sys/stat.h>
+@@ -1514,8 +1515,11 @@
+ 
+ 
+ static  BOOL                        s_PVC_SigList_Initialized   = FALSE;
++static  BOOL                        s_PVC_Task_Running          = FALSE;
+ static  QUEUE_HEADER                s_PVC_SigList;
+ ANSC_LOCK                           s_PVC_SigList_Lock;
++/* guard for one-time init of queue and lock */
++static pthread_mutex_t              s_PVC_Init_Mutex = PTHREAD_MUTEX_INITIALIZER;
+ static  ULONG						s_lastUdpConnReqAddrNotifyTime = 0;
+ static  ULONG						s_nextUdpConnReqAddrNotifyTime = 0;
+ 
+@@ -2226,7 +2230,10 @@
+     }
+     
+ 	AnscReleaseLock(&s_PVC_SigList_Lock);
+-    AnscFreeLock(&s_PVC_SigList_Lock);
++
++    pthread_mutex_lock(&s_PVC_Init_Mutex);
++    s_PVC_Task_Running = FALSE;
++    pthread_mutex_unlock(&s_PVC_Init_Mutex);
+ 
+     pMyObject->AsyncTaskCount--;
+ 
+@@ -2244,7 +2251,7 @@
+ {
+     PCCSP_CWMP_PROCESSOR_OBJECT      pMyObject  = (PCCSP_CWMP_PROCESSOR_OBJECT )user_data;	  
+     PCCSP_CWMPPO_PVC_SIGNAL_LIST     pPvcSig;
+-    BOOL                             bFirstTime =  !s_PVC_SigList_Initialized;
++    BOOL                             bFirstTime;
+ 
+     CcspTr069PaTraceInfo(("PA received parameterValueChangeSignal over message bus, size=%d.\n", size));
+ 
+@@ -2256,13 +2263,19 @@
+     if ( !pPvcSig->pSignalStruct ) goto EXIT;
+     pPvcSig->size          = size;
+ 
+-    if ( bFirstTime )
++    pthread_mutex_lock(&s_PVC_Init_Mutex);
++    if ( !s_PVC_SigList_Initialized )
+     {
+-        s_PVC_SigList_Initialized   = TRUE;
+-
++        s_PVC_SigList_Initialized = TRUE;
+         AnscInitializeLock(&s_PVC_SigList_Lock);
+         AnscQueueInitializeHeader(&s_PVC_SigList);
+     }
++    bFirstTime = !s_PVC_Task_Running;
++    if ( bFirstTime )
++    {
++        s_PVC_Task_Running = TRUE;
++    }
++    pthread_mutex_unlock(&s_PVC_Init_Mutex);
+ 
+     AnscAcquireLock(&s_PVC_SigList_Lock);
+     AnscQueuePushEntry(&s_PVC_SigList, &pPvcSig->Linkage);

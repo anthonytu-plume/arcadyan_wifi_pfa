@@ -1,0 +1,371 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * Copyright 2022 Broadcom Ltd.
+ */
+
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+
+/ {
+	compatible = "brcm,bcm6846", "brcm,bcmbca";
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	interrupt-parent = <&gic>;
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		CA7_0: cpu@0 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a7";
+			reg = <0x0>;
+			next-level-cache = <&L2_0>;
+			enable-method = "psci";
+		};
+
+		CA7_1: cpu@1 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a7";
+			reg = <0x1>;
+			next-level-cache = <&L2_0>;
+			enable-method = "psci";
+		};
+
+		L2_0: l2-cache0 {
+			compatible = "cache";
+		};
+	};
+
+	timer {
+		compatible = "arm,armv7-timer";
+		interrupts = <GIC_PPI 13 (GIC_CPU_MASK_SIMPLE(2) | IRQ_TYPE_LEVEL_LOW)>,
+			<GIC_PPI 14 (GIC_CPU_MASK_SIMPLE(2) | IRQ_TYPE_LEVEL_LOW)>,
+			<GIC_PPI 11 (GIC_CPU_MASK_SIMPLE(2) | IRQ_TYPE_LEVEL_LOW)>,
+			<GIC_PPI 10 (GIC_CPU_MASK_SIMPLE(2) | IRQ_TYPE_LEVEL_LOW)>;
+		arm,cpu-registers-not-fw-configured;
+	};
+
+	pmu: pmu {
+		compatible = "arm,cortex-a7-pmu";
+		interrupts = <GIC_SPI 9 IRQ_TYPE_LEVEL_HIGH>,
+			<GIC_SPI 10 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-affinity = <&CA7_0>, <&CA7_1>;
+	};
+
+	clocks: clocks {
+		bootph-all;
+
+		periph_osc: periph-osc {
+			compatible = "fixed-clock";
+			#clock-cells = <0>;
+			clock-frequency = <200000000>;
+			bootph-all;
+		};
+
+		refclk50mhz: refclk50mhz {
+			compatible = "fixed-clock";
+			#clock-cells = <0>;
+			clock-frequency = <50000000>;
+			bootph-all;
+		};
+
+		hsspi_pll: hsspi-pll {
+			compatible = "fixed-factor-clock";
+			#clock-cells = <0>;
+			clocks = <&periph_osc>;
+			clock-mult = <2>;
+			clock-div = <1>;
+			bootph-all;
+		};
+	};
+
+	psci {
+		compatible = "arm,psci-0.2";
+		method = "smc";
+	};
+
+	/* UBUS */
+	ubus: ubus {
+		bootph-all;
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		ubus_sys: ubus_sys {
+			bootph-all;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			compatible = "brcm,bca-ubus4";
+			reg = <0x83000000 0x80 0x83000200 0x80 0x810a0400 0x400>;
+			reg-names = "ubus_systop", "ubus_registration", "ubus_coherency_port";
+			flags = <0x0>;
+
+			ubus_mst_sys: ubus_mst {
+				bootph-all;
+				reg-names = "BIU", "PER", "USB", "PCIE0",
+					"QM", "DQM", "DMA0", "NATC",
+					"RQ0";
+				reg = <0x83020000 0x1000>,
+					<0x83058000 0x1000>,
+					<0x83038000 0x1000>,
+					<0x8300C000 0x1000>,
+					<0x830AC000 0x1000>,
+					<0x830A4000 0x1000>,
+					<0x83064000 0x1000>,
+					<0x830A0000 0x1000>,
+					<0x83080000 0x1000>;
+			};
+		};
+
+		ubus_dcm_sys: ubus_dcm_sys {
+			bootph-all;
+			compatible = "brcm,bca-ubus4-dcm";
+			reg = <0x83000080 0x80>;
+			reg-names = "ubus_dcm_clk";
+			flags = <0x0>;
+		};
+	};
+
+	axi@81000000 {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges = <0 0x81000000 0x8000>;
+
+		gic: interrupt-controller@1000 {
+			compatible = "arm,cortex-a7-gic";
+			#interrupt-cells = <3>;
+			interrupt-controller;
+			interrupts = <GIC_PPI 9 (GIC_CPU_MASK_SIMPLE(2) | IRQ_TYPE_LEVEL_HIGH)>;
+			reg = <0x1000 0x1000>,
+				<0x2000 0x2000>,
+				<0x4000 0x2000>,
+				<0x6000 0x2000>;
+		};
+	};
+
+	bus@ff800000 {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges = <0 0xff800000 0x800000>;
+		bootph-all;
+
+		pmc {
+			bootph-all;
+			compatible = "brcm,bca-pmc-3-1";
+			reg-names = "pmc", "procmon", "maestro";
+			reg = <0x301018 0x5080>,
+				  <0x320000 0x240>,
+				  <0x320400 0x5d0>;
+		};
+
+		strap: strap@2600 {
+			bootph-all;
+			compatible = "brcm,strap";
+			reg = <0x2600 0x4>;
+			boot-select-0 = <5 1>;
+			boot-select-1 = <6 1>;
+			boot-select-2 = <7 1>;
+			boot-select-3 = <8 1>;
+			boot-select-4 = <9 1>;
+			boot-select-5 = <10 1>;
+			bootrom-boot = <11 0>;
+			enable_int_1p8v = <1 1>;
+		};
+
+		uart0: serial@640 {
+			compatible = "brcm,bcm6345-uart";
+			reg = <0x640 0x1b>;
+			interrupts = <GIC_SPI 92 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&periph_osc>;
+			clock-names = "refclk";
+			status = "disabled";
+			bootph-all;
+		};
+
+		wdt1: watchdog@480 {
+			compatible = "brcm,bcm6345-wdt";
+			reg = <0x480 0x14>;
+			clocks = <&refclk50mhz>;
+			bootph-all;
+		};
+
+		wdt2: watchdog@4c0 {
+			compatible = "brcm,bcm6345-wdt";
+			reg = <0x4c0 0x14>;
+			clocks = <&refclk50mhz>;
+		};
+
+		wdt-reboot {
+			compatible = "wdt-reboot";
+			wdt = <&wdt1>;
+			bootph-all;
+		};
+
+		hsspi: hsspi@1000 {
+			compatible = "brcm,bcm6328-hsspi";
+			#address-cells = <0x1>;
+			#size-cells = <0x0>;
+			bootph-all;
+			reg = <0x1000 0x1000>;
+			clocks = <&hsspi_pll>, <&hsspi_pll>;
+			clock-names = "hsspi", "pll";
+			spi-max-frequency = <67000000>;
+			num-cs = <8>;
+			status = "disabled";
+		};
+
+		nand_controller: nand-controller@1800 {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			compatible = "brcm,nand-bcm63138", "brcm,brcmnand-v7.1", "brcm,brcmnand";
+			reg = <0x1800 0x600>, <0x2000 0x10>;
+			reg-names = "nand", "nand-int-base";
+			status = "disabled";
+
+			nandcs: nand@0 {
+				compatible = "brcm,nandcs";
+				reg = <0>;
+			};
+		};
+
+		rng: rng@b80 {
+			compatible = "brcm,iproc-rng200";
+			reg = <0xb80 0x28>;
+			bootph-all;
+		};
+
+		pinctrl: pinctrl {
+			compatible = "brcm,bcmbca-pinctrl";
+			reg = <0x554 0x14>;
+			gpio-mux = <4>;
+		};
+
+		gpioc: gpioc {
+			compatible = "brcm,bca-gpio";
+			gpio-controller;
+			#gpio-cells = <2>;
+			reg = <0x500 0x20>, <0x520 0x20>;
+			reg-names = "gpio-dir", "gpio-data";
+			ngpios = <79>;
+			gpio-ranges = <&pinctrl 0 0 79>;
+		};
+
+		boot_state {
+			bootph-all;
+			compatible = "brcm,bcmbca-bootstate-v2";
+			reg-names = "reset_reason", "reset_status";
+			reg = <0x263c 0x04>,
+				  <0x5a03c 0x04>;
+		};
+	};
+
+	unimac {
+		compatible = "brcm,unimac";
+		reg = <0x82da0000 0x5000>,
+		      <0x82da8000 0x1400>,
+		      <0x82daa000 0x1400>;
+		conf_offset = <0x1000>;
+		mib_offset = <0x400>;
+		top_offset = <0x400>;
+	};
+
+	egphy {
+		compatible = "brcm,egphy";
+		reg = <0x82db2204 0x0c>;
+	};
+
+	mdio1 {
+		compatible = "brcm,mdio1";
+		reg = <0xff802060 0x10>;
+		clock-divider = <12>;
+		clock-divider-fast = <4>;
+	};
+
+	mdio: mdio {
+		compatible = "simple-bus";
+		bus-type = "MDIO_V1";
+
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		phy1: phy1 {
+			compatible = "brcm,bcaphy";
+			phy-type = "EGPHY";
+			reg = <1>;
+			status = "okay";
+		};
+
+		phy2: phy2 {
+			compatible = "brcm,bcaphy";
+			phy-type = "EGPHY";
+			reg = <2>;
+			status = "okay";
+		};
+
+		phy3: phy3 {
+			compatible = "brcm,bcaphy";
+			phy-type = "EGPHY";
+			reg = <3>;
+			status = "okay";
+		};
+
+		phy4: phy4 {
+			compatible = "brcm,bcaphy";
+			phy-type = "EGPHY";
+			reg = <4>;
+			status = "okay";
+		};
+	};
+
+	switch0: switch0 {
+		compatible = "brcm,enet";
+		label = "bcmsw";
+		sw-type = "RUNNER_SW";
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			port_gphy0 {
+				reg = <0>;
+				mac-type = "UNIMAC";
+				phy-handle = <&phy1>;
+				phy-mode = "gmii";
+				gmii-direct;
+				status = "okay";
+			};
+
+			port_gphy1 {
+				reg = <1>;
+				mac-type = "UNIMAC";
+				phy-handle = <&phy2>;
+				phy-mode = "gmii";
+				gmii-direct;
+				status = "okay";
+			};
+
+			port_gphy2 {
+				reg = <2>;
+				mac-type = "UNIMAC";
+				phy-handle = <&phy3>;
+				phy-mode = "gmii";
+				gmii-direct;
+				status = "okay";
+			};
+
+			port_gphy3 {
+				reg = <3>;
+				mac-type = "UNIMAC";
+				phy-handle = <&phy4>;
+				phy-mode = "gmii";
+				gmii-direct;
+				status = "okay";
+			};
+		};
+	};
+};

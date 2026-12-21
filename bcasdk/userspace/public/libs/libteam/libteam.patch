@@ -1,0 +1,42 @@
+diff -Naur libteam-1.31.orig/libteamdctl/Makefile.in libteam-1.31/libteamdctl/Makefile.in
+--- libteam-1.31.orig/libteamdctl/Makefile.in	2020-07-26 12:58:51.000000000 +0300
++++ libteam-1.31/libteamdctl/Makefile.in	2023-08-15 15:04:17.772887233 +0300
+@@ -355,7 +355,7 @@
+ AM_LDFLAGS = -Wl,--gc-sections -Wl,--as-needed
+ lib_LTLIBRARIES = libteamdctl.la
+ libteamdctl_la_SOURCES = libteamdctl.c cli_usock.c cli_dbus.c cli_zmq.c
+-libteamdctl_la_CFLAGS = $(AM_CFLAGS) $(DBUS_CFLAGS) -I${top_srcdir}/include -D_GNU_SOURCE
++libteamdctl_la_CFLAGS = $(AM_CFLAGS) $(DBUS_CFLAGS) $(LIBDAEMON_CFLAGS) -I${top_srcdir}/include -D_GNU_SOURCE
+ libteamdctl_la_LIBADD = $(DBUS_LIBS) $(ZMQ_LIBS)
+ libteamdctl_la_LDFLAGS = $(AM_LDFLAGS) -version-info @LIBTEAMDCTL_CURRENT@:@LIBTEAMDCTL_REVISION@:@LIBTEAMDCTL_AGE@
+ pkgconfigdir = $(libdir)/pkgconfig
+diff -rupN libteam-1.32/utils/Makefile.in.orig libteam-1.32/utils/Makefile.in
+--- libteam-1.32/utils/Makefile.in.orig	2023-09-05 22:30:15.000000000 +0800
++++ libteam-1.32/utils/Makefile.in	2024-07-18 14:54:00.401595311 +0800
+@@ -356,10 +356,10 @@ top_srcdir = @top_srcdir@
+ MAINTAINERCLEANFILES = Makefile.in
+ ACLOCAL_AMFLAGS = -I m4
+ AM_CFLAGS = -I${top_srcdir}/include
+-teamnl_CFLAGS = -I${top_srcdir}/include -D_GNU_SOURCE
+-teamnl_LDADD = $(top_builddir)/libteam/libteam.la
+-teamdctl_CFLAGS = $(JANSSON_CFLAGS) -I${top_srcdir}/include -D_GNU_SOURCE
+-teamdctl_LDADD = $(top_builddir)/libteamdctl/libteamdctl.la $(JANSSON_LIBS)
++teamnl_CFLAGS = -I${top_srcdir}/include $(LIBNL_CFLAGS) -D_GNU_SOURCE
++teamnl_LDADD = $(top_builddir)/libteam/libteam.la $(LIBNL_LIBS)
++teamdctl_CFLAGS = $(JANSSON_CFLAGS) -I${top_srcdir}/include $(LIBDAEMON_CFLAGS) -D_GNU_SOURCE
++teamdctl_LDADD = $(top_builddir)/libteamdctl/libteamdctl.la $(JANSSON_LIBS) $(LIBDAEMON_LIBS)
+ teamnl_SOURCES = teamnl.c
+ teamdctl_SOURCES = teamdctl.c
+ bin_SCRIPTS = bond2team
+diff -Naur libteam-1.32.orig/teamd/teamd_usock.c libteam-1.32/teamd/teamd_usock.c
+--- libteam-1.32.orig/teamd/teamd_usock.c	2022-06-27 08:44:38.000000000 -0700
++++ libteam-1.32/teamd/teamd_usock.c	2026-08-16 10:32:47.858298071 -0700
+@@ -277,7 +277,7 @@
+ 	int err;
+ 
+ 	alen = sizeof(addr);
+-	sock = accept(ctx->usock.sock, &addr, &alen);
++	sock = accept(ctx->usock.sock, (struct sockaddr *) &addr, &alen);
+ 	if (sock == -1) {
+ 		teamd_log_err("usock: Failed to accept connection.");
+ 		return -errno;

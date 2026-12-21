@@ -1,0 +1,233 @@
+diff -urN a/lib/mgmt_be_client.c b/lib/mgmt_be_client.c
+--- a/lib/mgmt_be_client.c	2026-08-26 11:16:42.000000000 +0800
++++ b/lib/mgmt_be_client.c	2026-09-21 11:28:43.118083425 +0800
+@@ -250,7 +250,7 @@
+ 	if (!__be_client) {
+ 		debug_be_client("%s: No mgmtd connection for DS delete notification: %s", __func__,
+ 				path);
+-		return 1;
++		return 0;
+ 	}
+ 	return __send_notification(__be_client, path, NULL, NOTIFY_OP_DS_DELETE, 0);
+ }
+@@ -263,7 +263,7 @@
+ 	if (!__be_client) {
+ 		debug_be_client("%s: No mgmtd connection for DS delete notification: %s", __func__,
+ 				path);
+-		return 1;
++		return 0;
+ 	}
+ 	return __send_notification(__be_client, path, patch, NOTIFY_OP_DS_PATCH, 0);
+ }
+@@ -279,7 +279,7 @@
+ 	if (!__be_client) {
+ 		debug_be_client("%s: No mgmtd connection for DS delete notification: %s", __func__,
+ 				path);
+-		return 1;
++		return 0;
+ 	}
+ 
+ 	return __send_notification(__be_client, path, tree, op, refer_id);
+@@ -1401,6 +1401,8 @@
+ 
+ void mgmt_be_client_destroy(struct mgmt_be_client *client)
+ {
++	if (!client)
++		return;
+ 	assert(client == __be_client);
+ 
+ 	debug_be_client("Destroying MGMTD Backend Client '%s'", client->name);
+diff -urN a/lib/vty.c b/lib/vty.c
+--- a/lib/vty.c	2026-08-26 11:16:42.000000000 +0800
++++ b/lib/vty.c	2026-09-21 11:28:43.118083425 +0800
+@@ -65,11 +65,9 @@
+ 	VTY_READ,
+ 	VTY_WRITE,
+ 	VTY_TIMEOUT_RESET,
+-#ifdef VTYSH
+ 	VTYSH_SERV,
+ 	VTYSH_READ,
+ 	VTYSH_WRITE
+-#endif /* VTYSH */
+ };
+ 
+ struct nb_config *vty_mgmt_candidate_config;
+@@ -3545,3 +3543,8 @@
+ 
+ 	vty_serv_stop();
+ }
++
++#ifndef VTYSH
++static int vtysh_flush(struct vty *vty) { return 0; }
++void vty_pass_fd(struct vty *vty, int fd) {}
++#endif
+diff -urN a/Makefile.in b/Makefile.in
+--- a/Makefile.in	2026-09-21 11:28:38.601675928 +0800
++++ b/Makefile.in	2026-09-21 11:28:43.130084508 +0800
+@@ -1856,7 +1856,7 @@
+ 	$(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) --mode=link $(CCLD) \
+ 	$(pimd_test_igmpv3_join_CFLAGS) $(CFLAGS) $(AM_LDFLAGS) \
+ 	$(LDFLAGS) -o $@
+-am_ripd_ripd_OBJECTS = ripd/rip_bfd.$(OBJEXT) ripd/rip_debug.$(OBJEXT) \
++am_ripd_ripd_OBJECTS = ripd/rip_cli.$(OBJEXT) ripd/rip_bfd.$(OBJEXT) ripd/rip_debug.$(OBJEXT) \
+ 	ripd/rip_errors.$(OBJEXT) ripd/rip_interface.$(OBJEXT) \
+ 	ripd/rip_offset.$(OBJEXT) ripd/rip_main.$(OBJEXT) \
+ 	ripd/rip_nb.$(OBJEXT) ripd/rip_nb_config.$(OBJEXT) \
+@@ -2558,7 +2558,7 @@
+ 	zebra/zebra_vxlan_if.c zebra/zebra_evpn_mh.c \
+ 	zebra/zebra_neigh.c zebra/zserv.c zebra/debug_nl.c
+ @NETLINK_DEBUG_TRUE@am__objects_21 = zebra/debug_nl.$(OBJEXT)
+-am_zebra_zebra_OBJECTS = zebra/connected.$(OBJEXT) \
++am_zebra_zebra_OBJECTS = zebra/zebra_cli.$(OBJEXT) zebra/connected.$(OBJEXT) \
+ 	zebra/debug.$(OBJEXT) zebra/if_ioctl.$(OBJEXT) \
+ 	zebra/if_netlink.$(OBJEXT) zebra/if_socket.$(OBJEXT) \
+ 	zebra/if_sysctl.$(OBJEXT) zebra/interface.$(OBJEXT) \
+@@ -5008,9 +5008,9 @@
+ 
+ # use .yang.c files like this:
+ #
+-# ripd_ripd_SOURCES = \
++# ripd_ripd_SOURCES = ripd/rip_cli.c \
+ #	...
+-# nodist_ripd_ripd_SOURCES = \
++# nodist_ripd_ripd_SOURCES = ripd/rip_cli.c \
+ #	yang/frr-ripd.yang.c \
+ #	# end
+ #
+@@ -5504,7 +5504,7 @@
+ @ZEBRA_TRUE@zebra_fpm_listener_LDADD = lib/libfrr.la
+ zebra_zebra_LDADD = lib/libfrr.la $(LIBCAP) $(LIBYANG_LIBS) \
+ 	$(UST_LIBS) $(am__append_40)
+-zebra_zebra_SOURCES = zebra/connected.c zebra/debug.c zebra/if_ioctl.c \
++zebra_zebra_SOURCES = zebra/zebra_cli.c zebra/connected.c zebra/debug.c zebra/if_ioctl.c \
+ 	zebra/if_netlink.c zebra/if_socket.c zebra/if_sysctl.c \
+ 	zebra/interface.c zebra/ioctl.c zebra/ipforward_proc.c \
+ 	zebra/ipforward_sysctl.c zebra/kernel_netlink.c \
+@@ -5732,7 +5732,7 @@
+ 	$(RFPLDADD) \
+ 	# end
+ 
+-ripd_ripd_SOURCES = \
++ripd_ripd_SOURCES = ripd/rip_cli.c \
+ 	ripd/rip_bfd.c \
+ 	ripd/rip_debug.c \
+ 	ripd/rip_errors.c \
+@@ -5751,7 +5751,7 @@
+ 	# end
+ 
+ ripd_ripd_LDADD = lib/libfrr.la $(LIBCAP)
+-nodist_ripd_ripd_SOURCES = \
++nodist_ripd_ripd_SOURCES = ripd/rip_cli.c \
+ 	yang/frr-ripd.yang.c \
+ 	yang/frr-bfdd.yang.c \
+ 	# end
+diff -urN a/ripd/rip_main.c b/ripd/rip_main.c
+--- a/ripd/rip_main.c	2026-08-26 11:16:42.000000000 +0800
++++ b/ripd/rip_main.c	2026-09-21 11:28:43.130084508 +0800
+@@ -152,7 +152,7 @@
+ 	.n_yang_modules = array_size(ripd_yang_modules),
+ 
+ 	/* mgmtd will load the per-daemon config file now */
+-	.flags = FRR_NO_SPLIT_CONFIG | FRR_MGMTD_BACKEND,
++	.flags = 0,
+ );
+ 
+ static const char *const ripd_config_xpaths[] = {
+@@ -227,11 +227,23 @@
+ 	keychain_init_new(true);
+ 	rip_vrf_init();
+ 
++	/* Explicitly register CLI commands in standalone mode when mgmtd is disabled */
++	extern void if_cmd_init_default(void);
++	extern void filter_cli_init(void);
++	extern void route_map_cli_init(void);
++	extern void keychain_cli_init(void);
++	extern void rip_cli_init(void);
++	if_cmd_init_default();
++	filter_cli_init();
++	route_map_cli_init();
++	keychain_cli_init();
++	rip_cli_init();
++
+ 	/* RIP related initialization. */
+ 	rip_init();
+ 	rip_if_init();
+ 
+-	mgmt_be_client = mgmt_be_client_create("ripd", &ripd_be_client_data, 0, master);
++	// mgmt_be_client = mgmt_be_client_create("ripd", &ripd_be_client_data, 0, master);
+ 
+ 	rip_zclient_init(master);
+ 	rip_bfd_init(master);
+diff -urN a/zebra/main.c b/zebra/main.c
+--- a/zebra/main.c	2026-08-26 11:16:42.000000000 +0800
++++ b/zebra/main.c	2026-09-21 11:28:43.130084508 +0800
+@@ -307,7 +307,7 @@
+ 	.proghelp =
+ 		"Daemon which manages kernel routing table management and\nredistribution between different routing protocols.",
+ 
+-	.flags = FRR_NO_ZCLIENT | FRR_MGMTD_BACKEND,
++	.flags = FRR_NO_ZCLIENT,
+ 
+ 	.signals = zebra_signals,
+ 	.n_signals = array_size(zebra_signals),
+@@ -518,7 +518,22 @@
+ 	zebra_ns_init();
+ 	router_id_cmd_init();
+ 	zebra_vty_init();
+-	mgmt_be_client = mgmt_be_client_create("zebra", &zebra_be_client_data, 0, zrouter.master);
++
++	/* Explicitly register CLI commands in standalone mode when mgmtd is disabled */
++	extern void if_cmd_init_default(void);
++	extern void filter_cli_init(void);
++	extern void route_map_cli_init(void);
++	extern void keychain_cli_init(void); 
++	extern void vrf_cmd_init(int (*writefunc)(struct vty *vty));
++	extern void zebra_cli_init(void);
++	if_cmd_init_default();
++	filter_cli_init();
++	route_map_cli_init();
++	keychain_cli_init();
++	vrf_cmd_init(NULL);
++	zebra_cli_init();
++
++	// mgmt_be_client = mgmt_be_client_create("zebra", &zebra_be_client_data, 0, zrouter.master);
+ 	access_list_init_new(true);
+ 	prefix_list_init();
+ 
+diff -urN a/zebra/zebra_cli.c b/zebra/zebra_cli.c
+--- a/zebra/zebra_cli.c	2026-08-26 11:16:42.000000000 +0800
++++ b/zebra/zebra_cli.c	2026-09-21 11:28:43.130084508 +0800
+@@ -2759,7 +2759,7 @@
+ 	return nb_cli_apply_changes(vty, NULL);
+ }
+ 
+-const char *features[] = {
++static const char *features[] = {
+ #if HAVE_BFDD == 0
+ 	"ptm-bfd",
+ #endif
+diff -urN a/zebra/zebra_mpls.c b/zebra/zebra_mpls.c
+--- a/zebra/zebra_mpls.c	2026-08-26 11:16:42.000000000 +0800
++++ b/zebra/zebra_mpls.c	2026-09-21 11:28:43.130084508 +0800
+@@ -4116,8 +4116,7 @@
+ 	mpls_pw_reach_strict = false;
+ 
+ 	if (mpls_kernel_init() < 0) {
+-		flog_warn(EC_ZEBRA_MPLS_SUPPORT_DISABLED,
+-			  "Disabling MPLS support (no kernel support)");
++		zlog_debug("Disabling MPLS support (no kernel support)");
+ 		return;
+ 	}
+ 
+diff -urN a/zebra/zebra_nb.c b/zebra/zebra_nb.c
+--- a/zebra/zebra_nb.c	2026-08-26 11:16:42.000000000 +0800
++++ b/zebra/zebra_nb.c	2026-09-21 11:28:43.130084508 +0800
+@@ -10,7 +10,7 @@
+ #include "libfrr.h"
+ #include "zebra_nb.h"
+ 
+-const char *features[] = {
++static const char *features[] = {
+ #if HAVE_BFDD == 0
+ 	"ptm-bfd",
+ #endif

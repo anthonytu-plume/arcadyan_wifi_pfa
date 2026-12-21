@@ -1,0 +1,71 @@
+#!/usr/bin/perl
+use strict;
+use warnings;
+use FindBin qw($Bin);
+use lib "$Bin/../../../hostTools/PerlLib";
+use BRCM::GenConfig;
+
+my $c = new BRCM::GenConfig(shift);
+my $ver = shift;
+
+######   Any config changes start here #####
+
+# Disable options not needed for SPL
+$c->set('CONFIG_BCMBCA_HTTPD','n');
+if ( $ver && $ver =~ m/v4/g) { 
+    $c->unset('CONFIG_BRCM_SEC_GEN3V_MLDSA');
+    $c->set('CONFIG_BRCM_SEC_GEN3V_ECDSA','y');
+} elsif ( $ver && $ver =~ m/v5/g) { 
+    $c->unset('CONFIG_BRCM_SEC_GEN3V_ECDSA');
+    $c->set('CONFIG_BRCM_SEC_GEN3V_MLDSA','y');
+} elsif ( $ver && $ver =~ m/v5d3/g) { 
+    $c->unset('CONFIG_BRCM_SEC_GEN3V_ECDSA');
+    $c->set('CONFIG_BRCM_SEC_GEN3V_MLDSA','y');
+} elsif ( $ver && $ver =~ m/v5d4/g) { 
+    $c->set('CONFIG_BRCM_SEC_GEN3V_ECDSA','y');
+    $c->set('CONFIG_BRCM_SEC_GEN3V_MLDSA','y');    
+} else {
+    $c->unset('CONFIG_BRCM_SEC_GEN3V_MLDSA');
+    $c->unset('CONFIG_BRCM_SEC_GEN3V_ECDSA');
+}
+
+# Disable options for other flash devices
+$c->unset('CONFIG_NAND');
+$c->unset('CONFIG_SPL_NAND_SUPPORT');
+$c->unset('CONFIG_TPL_NAND_SUPPORT');
+$c->unset('CONFIG_CMD_MTD');
+$c->unset('CONFIG_CMD_NAND');
+$c->unset('CONFIG_CMD_MTDPARTS');
+$c->unset('CONFIG_CMD_UBI');
+$c->unset('CONFIG_MTD');
+$c->unset('CONFIG_NAND_BRCMNAND');
+$c->unset('CONFIG_SPL_SPI');
+$c->unset('CONFIG_SPL_DM_SPI');
+$c->unset('CONFIG_CMD_SPI');
+$c->unset('CONFIG_SPL_DM_USB');
+$c->unset('CONFIG_DM_USB');
+$c->unset('CONFIG_USB');
+
+# Disable eMMC options not needed in SPL
+$c->unset('CONFIG_MMC_HW_PARTITIONING');
+$c->unset('CONFIG_MMC_VERBOSE');
+$c->unset('CONFIG_SYS_MMCSD_RAW_MODE_U_BOOT_USE_SECTOR');
+$c->unset('CONFIG_SYS_MMCSD_RAW_MODE_U_BOOT_USE_PARTITION');
+$c->unset('CONFIG_SPL_LIBDISK_SUPPORT');
+$c->unset('CONFIG_PARTITIONS');
+$c->unset('CONFIG_EFI_PARTITION');
+$c->unset('CONFIG_EFI_LOADER');
+$c->unset('CONFIG_CMD_GPT');
+$c->unset('CONFIG_CMD_MMC');
+$c->unset('CONFIG_CMD_PART');
+$c->unset('CONFIG_SPL_FS_EXT4');
+
+$c->set('CONFIG_SPL_WATCHDOG_SUPPORT','y');
+
+# Enable eMMC SPL write and debug logging to flash
+#$c->unset('CONFIG_MMC_WRITE');
+$c->set('CONFIG_SPL_MMC_WRITE','y');
+
+#####   End of config changes #####
+$c->write();
+

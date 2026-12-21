@@ -1,0 +1,33 @@
+diff -Naur obuspa_orig/src/core/iso8601.c obuspa_new/src/core/iso8601.c
+--- obuspa_orig/src/core/iso8601.c	2026-06-29 07:19:23.000000000 -0700
++++ obuspa_new/src/core/iso8601.c	2026-08-25 13:33:42.566233851 -0700
+@@ -213,9 +213,8 @@
+     }
+ 
+ 
+-    // In order to work with Linux kernels that only support a 32 bit time_t,
+-    // we limit any reference time to between 1970-2037 (32 bit Unix time ends on Jan 19th 2038)
+-    if ((tm.tm_year < 70) || (tm.tm_year > 137))
++    // Exit if the date is before the Unix epoch
++    if (tm.tm_year < 70)
+     {
+         return INVALID_TIME;
+     }
+@@ -223,6 +222,17 @@
+     // Convert tm structure into UTC unix time
+     converted_time = timegm(&tm);
+ 
++    // In order to work with Linux kernels that only support a 32 bit time_t,
++    // we limit any reference time to fit within a signed 32 bit time_t
++    // (32 bit Unix time ends on Jan 19th 2038 at 03:14:07 UTC). Checking the
++    // converted time directly (rather than pre-filtering on tm_year > 137)
++    // avoids incorrectly rejecting valid dates earlier in Jan 2038, e.g.
++    // certificate NotAfter dates.
++    if ((converted_time == (time_t)-1) || (converted_time > INT32_MAX))
++    {
++        return INVALID_TIME;
++    }
++
+     return converted_time;
+ }
+ 

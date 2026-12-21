@@ -1,0 +1,137 @@
+#include "inc/968850DV.dtsi"
+
+/ {
+    model = "968850DV";
+
+    tod {
+        compatible = "brcm,tod";
+        pinctrl-names = "default" , "wan50";
+        pinctrl-0 = <&b_wan10_nco_1pps_sig_pin_10 &a_wan10_nco_8k_clk_pin_7 &c_wan10_nco_10m_clk_pin_53 &synce1_clk_pm10_pin_78 &synce1_clk_vld_pm10_pin_79>;
+        pinctrl-1 = <&b_wan50_nco_1pps_sig_pin_10 &a_wan50_nco_8k_clk_pin_7 &b_wan50_nco_10m_clk_pin_8 &synce1_clk_pm10_pin_78 &synce1_clk_vld_pm10_pin_79>;
+        synce_channel-0 = <1>;   /* SyncE channel wired when pinctrl-0 ("default") is active */
+        synce_channel-1 = <1>;   /* SyncE channel wired when pinctrl-1 ("wan50") is active */
+    };
+};
+
+&xfp_sfp {
+    status = "okay";
+};
+
+&slan0_sfp {
+    status = "okay";
+};
+
+&slan2_sfp {
+    status = "okay";
+};
+
+&mdio {
+    status = "okay";
+};
+
+&sfp_bus {
+    phy_sfp_slan0 {
+        status = "okay";
+	};
+
+    phy_sfp_slan2 {
+        status = "okay";
+	};
+};
+
+&mdio_bus {
+    phy_xphy0 {
+        phy-reset-gpio = <&gpioc 5 GPIO_ACTIVE_LOW>;
+        status = "okay";
+    };
+    phy_xphy1 {
+        status = "okay";
+
+    };
+    phy_xphy2 {
+        status = "okay";
+
+    };
+    phy_xphy3 {
+        status = "okay";
+    };
+};
+
+&pm10_sbus {
+    phy_pm10_00 {
+        phy-handle = <&phy_xphy0>;
+        status = "okay";
+    };
+
+    phy_pm10_01 {
+        phy-handle = <&phy_xphy1>;
+        status = "okay";
+    };
+
+    phy_pm10_02 {
+        phy-handle = <&phy_xphy2>;
+        status = "okay";
+    };
+
+    phy_pm10_03 {
+        phy-handle = <&phy_xphy3>;
+        status = "okay";
+    };
+};
+
+&pm50_sbus {
+    phy_pm50_00 {
+        phy-handle = <&phy_sfp_slan0>;
+        status = "okay";
+    };
+
+    phy_pm50_02 {
+        phy-handle = <&phy_sfp_slan2>;
+        status = "okay";
+    };
+};
+
+&switch0 {
+    pinctrl-names = "default";
+    pinctrl-0 = <&a_per_mdc_pin_59 &a_per_mdio_pin_60>;
+
+    ports {
+        port_pm10_00 {
+            network-leds = <&led12 &led13>;
+            status = "okay";
+        };
+
+        port_pm10_01 {
+            network-leds = <&led10 &led11>;
+            status = "okay";
+        };
+
+        port_pm10_02 {
+            network-leds = <&led8 &led9>;
+            status = "okay";
+        };
+
+        port_pm10_03 {
+            network-leds = <&led6 &led7>;
+            status = "okay";
+        };
+
+        port_pm50_00 {
+            phy-mode = "xfi";
+            network-leds = <&led2 &led3>;
+            status = "okay";
+        };
+
+        port_pm50_02 {
+            phy-mode = "xfi";
+            network-leds = <&led0 &led1>;
+            status = "okay";
+        };
+
+        port_wan@fiber {
+            network-leds = <&led4 &led5>;
+            status = "okay";
+        };
+    };
+};
+

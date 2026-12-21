@@ -1,0 +1,283 @@
+--- busybox-1.38.0/init/bootchartd.c	2025-08-06 20:09:44.000000000 +0800
++++ busybox-1.38.0/init/bootchartd.c	2026-05-19 14:30:32.633569169 +0800
+@@ -118,6 +118,26 @@ struct globals {
+ #define G (*(struct globals*)bb_common_bufsiz1)
+ #define INIT_G() do { setup_common_bufsiz(); } while (0)
+ 
++enum {
++	BOOTCHART_STOP_LOGIN = 0,
++	BOOTCHART_STOP_ICMP,
++	BOOTCHART_STOP_MARKER,
++};
++/* set in bootchartd_main */
++static int bootchart_stop_mode;
++
++/* returns BOOTCHART_STOP_* or -1 if unknown */
++static int parse_stop_mode(const char *s)
++{
++	if (strcmp(s, "icmp") == 0)
++		return BOOTCHART_STOP_ICMP;
++	if (strcmp(s, "marker") == 0)
++		return BOOTCHART_STOP_MARKER;
++	if (strcmp(s, "login") == 0)
++		return BOOTCHART_STOP_LOGIN;
++	return -1;
++}
++
+ static void dump_file(FILE *fp, const char *filename)
+ {
+ 	int fd = open(filename, O_RDONLY);
+@@ -130,11 +150,68 @@ static void dump_file(FILE *fp, const ch
+ 	}
+ }
+ 
++/* Check for custom stop marker file */
++static int check_stop_marker(void)
++{
++	/* Stop when marker file exists - can be created by any script/app */
++	if (access("/tmp/bootchart_stop", F_OK) == 0)
++		return 1;
++	if (access("/var/run/bootchart_stop", F_OK) == 0)
++		return 1;
++	return 0;
++}
++
++/* Check if ICMP Echo Request (ping) has been received
++ * Reads from /proc/net/snmp - looks for InEchos counter > 0
++ * Format: Icmp: InMsgs InErrors InCsumErrors InDestUnreachs InTimeExcds InParmProbs InSrcQuenchs InRedirects InEchos ...
++ */
++static int check_icmp_ping_received(void)
++{
++	FILE *fp;
++	char line[1024];
++	int found_icmp_header = 0;
++
++	fp = fopen("/proc/net/snmp", "r");
++	if (!fp)
++		return 0;
++
++	while (fgets(line, sizeof(line), fp)) {
++		/* First find the Icmp header line to know column positions */
++		if (strncmp(line, "Icmp:", 5) == 0) {
++			if (!found_icmp_header) {
++				/* This is the header line with column names */
++				found_icmp_header = 1;
++			} else {
++				/* This is the data line - parse InEchos (9th value after "Icmp:") */
++				unsigned long inmsgs, inerrors, incsum, indest, intime, inparm, insrc, inredir, inechos;
++				if (sscanf(line, "Icmp: %lu %lu %lu %lu %lu %lu %lu %lu %lu",
++					&inmsgs, &inerrors, &incsum, &indest, &intime,
++					&inparm, &insrc, &inredir, &inechos) >= 9) {
++					fclose(fp);
++					/* InEchos > 0 means we received at least one ping request */
++					return (inechos > 0) ? 1 : 0;
++				}
++			}
++		}
++	}
++	fclose(fp);
++	return 0;
++}
++
+ static int dump_procs(FILE *fp, int look_for_login_process)
+ {
+ 	struct dirent *entry;
+ 	DIR *dir = xopendir("/proc");
+-	int found_login_process = 0;
++	int found_stop_flag = 0;
++
++	if (bootchart_stop_mode == BOOTCHART_STOP_ICMP) {
++		if (check_icmp_ping_received())
++			found_stop_flag = 1;
++	} else if (bootchart_stop_mode == BOOTCHART_STOP_MARKER) {
++		if (check_stop_marker())
++			found_stop_flag = 1;
++	}
++	/* BOOTCHART_STOP_LOGIN: found_stop_flag set while scanning /proc below */
+ 
+ 	fputs(G.jiffy_line, fp);
+ 	while ((entry = readdir(dir)) != NULL) {
+@@ -162,26 +239,32 @@ static int dump_procs(FILE *fp, int look
+ 			*p++ = '\n';
+ 			*p = '\0';
+ 			fputs(stat_line, fp);
+-			if (!look_for_login_process)
+-				continue;
+-			p = strchr(stat_line, '(');
+-			if (!p)
+-				continue;
+-			p++;
+-			strchrnul(p, ')')[0] = '\0';
+-			/* Is it gdm, kdm or a getty? */
+-			if (((p[0] == 'g' || p[0] == 'k' || p[0] == 'x')
+-			     && p[1] == 'd' && p[2] == 'm' && p[3] == '\0'
+-			    )
+-			 || strstr(p, "getty")
++			if (look_for_login_process
++			 && bootchart_stop_mode == BOOTCHART_STOP_LOGIN
++			 && !found_stop_flag
+ 			) {
+-				found_login_process = 1;
++				p = strchr(stat_line, '(');
++				if (!p)
++					continue;
++				p++;
++				strchrnul(p, ')')[0] = '\0';
++				/* Is it gdm, kdm, a getty, or consoled (embedded systems)? */
++				if (((p[0] == 'g' || p[0] == 'k' || p[0] == 'x')
++				     && p[1] == 'd' && p[2] == 'm' && p[3] == '\0'
++				    )
++				 || strstr(p, "getty")
++				 || strstr(p, "consoled")
++				 || strstr(p, "dropbear")
++				 || strstr(p, "sshd")
++				) {
++					found_stop_flag = 1;
++				}
+ 			}
+ 		}
+ 	}
+ 	closedir(dir);
+ 	fputc('\n', fp);
+-	return found_login_process;
++	return found_stop_flag;
+ }
+ 
+ static char *make_tempdir(void)
+@@ -222,7 +305,7 @@ static void do_logging(unsigned sample_p
+ 	FILE *proc_diskstats = xfopen_for_write("proc_diskstats.log");
+ 	//FILE *proc_netdev = xfopen_for_write("proc_netdev.log");
+ 	FILE *proc_ps = xfopen_for_write("proc_ps.log");
+-	int look_for_login_process = (getppid() == 1);
++	int look_for_login_process = (getppid() == 1), stop_logging = 0;
+ 	unsigned count = 60*1000*1000 / sample_period_us; /* ~1 minute */
+ 
+ 	if (process_accounting) {
+@@ -230,9 +313,17 @@ static void do_logging(unsigned sample_p
+ 		acct("kernel_pacct");
+ 	}
+ 
+-	while (--count && !bb_got_signal) {
++	while (!bb_got_signal) {
+ 		char *p;
+-		int len = open_read_close("/proc/uptime", G.jiffy_line, sizeof(G.jiffy_line)-2);
++		int len;
++
++		if (bootchart_stop_mode == BOOTCHART_STOP_LOGIN || stop_logging) {
++			--count;
++			if (count == 0)
++				break;
++		}
++
++		len = open_read_close("/proc/uptime", G.jiffy_line, sizeof(G.jiffy_line)-2);
+ 		if (len < 0)
+ 			goto wait_more;
+ 		/* /proc/uptime has format "NNNNNN.MM NNNNNNN.MM" */
+@@ -253,6 +344,7 @@ static void do_logging(unsigned sample_p
+ 			/* dump_procs saw a getty or {g,k,x}dm
+ 			 * stop logging in 2 seconds:
+ 			 */
++			stop_logging = 1;
+ 			if (count > 2*1000*1000 / sample_period_us)
+ 				count = 2*1000*1000 / sample_period_us;
+ 		}
+@@ -334,13 +426,14 @@ static void finalize(char *tempdir, cons
+ }
+ 
+ //usage:#define bootchartd_trivial_usage
+-//usage:       "start [PROG ARGS]|stop|init"
++//usage:       "start [login|icmp|marker] [PROG ARGS]|stop|init [login|icmp|marker]"
+ //usage:#define bootchartd_full_usage "\n\n"
+ //usage:       "Create /var/log/bootchart.tgz with boot chart data\n"
+-//usage:     "\nstart: start background logging; with PROG, run PROG, then kill logging with USR1"
++//usage:     "\nstart: start background logging; optional stop mode (default login) then PROG; kill logging with USR1"
++//usage:     "\nA bare login|icmp|marker as the first arg is the same as start with that mode"
+ //usage:     "\nstop: send USR1 to all bootchartd processes"
+-//usage:     "\ninit: start background logging; stop when getty/xdm is seen (for init scripts)"
+-//usage:     "\nUnder PID 1: as init, then exec $bootchart_init, /init, /sbin/init"
++//usage:     "\ninit: start background logging; stop per login|icmp|marker (default login)"
++//usage:     "\nUnder PID 1: as init, then exec $bootchart_init, /init, /sbin/init (stop mode: login)"
+ 
+ int bootchartd_main(int argc, char **argv) MAIN_EXTERNALLY_VISIBLE;
+ int bootchartd_main(int argc UNUSED_PARAM, char **argv)
+@@ -349,6 +442,7 @@ int bootchartd_main(int argc UNUSED_PARA
+ 	pid_t parent_pid, logger_pid;
+ 	smallint cmd;
+ 	int process_accounting;
++	char **start_prog_argv;
+ 	enum {
+ 		CMD_STOP = 0,
+ 		CMD_START,
+@@ -358,11 +452,22 @@ int bootchartd_main(int argc UNUSED_PARA
+ 
+ 	INIT_G();
+ 
++	bootchart_stop_mode = BOOTCHART_STOP_LOGIN;
+ 	parent_pid = getpid();
+ 	if (argv[1]) {
+ 		cmd = index_in_strings("stop\0""start\0""init\0", argv[1]);
+-		if (cmd < 0)
+-			bb_show_usage();
++		if (cmd < 0) {
++			int m = -1;
++			if (parent_pid == 1) {
++				m = parse_stop_mode(argv[1]);
++				cmd = CMD_PID1;
++			}
++
++			if (m < 0)
++				bb_show_usage();
++			else
++				bootchart_stop_mode = m;
++		}
+ 		if (cmd == CMD_STOP) {
+ 			pid_t *pidList = find_pid_by_name("bootchartd");
+ 			while (*pidList != 0) {
+@@ -372,12 +477,22 @@ int bootchartd_main(int argc UNUSED_PARA
+ 			}
+ 			return EXIT_SUCCESS;
+ 		}
++		if (cmd == CMD_START && argv[2]) {
++			int m = parse_stop_mode(argv[2]);
++			if (m >= 0) {
++				bootchart_stop_mode = m;
++				start_prog_argv = argv + 3;
++			}else {
++				start_prog_argv = argv + 2;
++			}
++		}
+ 	} else {
+ 		if (parent_pid != 1)
+ 			bb_show_usage();
+ 		cmd = CMD_PID1;
+ 	}
+ 
++	printf("bootchart stop mode - %d, [0-login/timeout, 1-icmp, 2-marker]\n", bootchart_stop_mode);
+ 	/* Here we are in START, INIT or CMD_PID1 state */
+ 
+ 	/* Read config file: */
+@@ -429,7 +544,9 @@ int bootchartd_main(int argc UNUSED_PARA
+ 
+ 		tempdir = make_tempdir();
+ 		do_logging(sample_period_us, process_accounting);
+-		finalize(tempdir, cmd == CMD_START ? argv[2] : NULL, process_accounting);
++		finalize(tempdir,
++			(cmd == CMD_START && start_prog_argv[0]) ? start_prog_argv[0] : NULL,
++			process_accounting);
+ 		return EXIT_SUCCESS;
+ 	}
+ 
+@@ -453,11 +570,10 @@ int bootchartd_main(int argc UNUSED_PARA
+ 		bb_perror_msg_and_die("can't execute '%s'", "/sbin/init");
+ 	}
+ 
+-	if (cmd == CMD_START && argv[2]) { /* "start PROG ARGS" */
++	if (cmd == CMD_START && start_prog_argv[0]) { /* "start [MODE] PROG ARGS" */
+ 		pid_t pid = xvfork();
+ 		if (pid == 0) { /* child */
+-			argv += 2;
+-			BB_EXECVP_or_die(argv);
++			BB_EXECVP_or_die(start_prog_argv);
+ 		}
+ 		/* parent */
+ 		waitpid(pid, NULL, 0);

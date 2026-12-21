@@ -1,0 +1,287 @@
+#include "6776.dtsi"
+
+&memory_controller {
+	memcfg = <(BP_DDR_TYPE_DDR4		| \
+		BP_DDR_SPEED_1333_19_19_19	| \
+		BP_DDR_TOTAL_SIZE_2048MB	| \
+		BP_DDR_DEVICE_WIDTH_16		| \
+		BP_DDR_TOTAL_WIDTH_16BIT	| \
+		BP_DDR_6776_DEFAULT         	| \
+		BP_DDR_CONFIG_DEBUG)>;
+};
+
+/ {
+	buttons {
+		compatible = "brcm,buttons";
+		reset_button {
+			ext_irq-gpio = <&gpioc 4 GPIO_ACTIVE_LOW>;
+			interrupt-parent = <&gpioc>;
+			interrupts = <4 IRQ_TYPE_EDGE_FALLING>;
+			press {
+				print = "Button Press -- Hold for 5s to do restore to default";
+			};
+			hold {
+				rst_to_dflt = <5>;
+			};
+			release {
+				reset = <0>;
+			};
+		};
+		ses_button {
+			ext_irq-gpio = <&gpioc 5 GPIO_ACTIVE_LOW>;
+			interrupt-parent = <&gpioc>;
+			interrupts = <5 IRQ_TYPE_EDGE_FALLING>;
+			release {
+				ses_short_period = <0>;
+				ses_long_period = <3>;
+			};
+		};
+	};
+
+	switch_sf2_ext:0 {
+	};
+
+};
+
+&uart0{
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart0_sdin_pin_64 &uart0_sdout_pin_65>;
+	status = "okay";
+};
+
+&led_ctrl {
+	pinctrl-names = "default";
+	led0: parallel-port_0-led_3 { // XPHY_LINK/ACT_LED
+		active_low;
+		pinctrl-0 = <&a_per_led_23_pin_23>;
+		activity = <(LED_SPEED_100 | LED_SPEED_1G | LED_SPEED_2500 | LED_SPEED_5G | LED_SPEED_10G)>;
+		status="okay";
+	};
+
+	led1: parallel-port_0-led_2 { // XPHY_SPD_LED_10G
+		active_low;
+		pinctrl-0 = <&a_per_led_20_pin_20>;
+		link = <(LED_SPEED_2500 | LED_SPEED_5G | LED_SPEED_10G)>;
+		status="okay";
+	};
+
+	led2: parallel-port_0-led_1 { // XPHY_SPD_LED_5G
+		active_low;
+		pinctrl-0 = <&a_per_led_22_pin_22>;
+		link = <(LED_SPEED_1G | LED_SPEED_5G | LED_SPEED_10G)>;
+		status="okay";
+	};
+
+	led3: parallel-port_0-led_0 { // XPHY_SPD_LED_1G
+		active_low;
+		pinctrl-0 = <&a_per_led_19_pin_19>;
+		link = <(LED_SPEED_100 | LED_SPEED_1G | LED_SPEED_2500 | LED_SPEED_10G)>;
+		status="okay";
+	};
+
+	led4: sw_parallel_led_21 { // WPS
+		active_low;
+		brightness = <255>;
+		flash_rate = <0>;
+		pinctrl-0 = <&a_per_led_21_pin_21>;
+		label = "WPS";
+		status = "okay";
+	};
+
+	led5: sw_parallel_led_25 { // WIFI0
+		active_low;
+		brightness = <255>;
+		flash_rate = <0>;
+		pinctrl-0 = <&a_per_led_25_pin_25>;
+		label = "WIFI0";
+		status = "okay";
+	};
+
+	led6: sw_parallel_led_24 { // WIFI1
+		active_low;
+		brightness = <255>;
+		flash_rate = <0>;
+		pinctrl-0 = <&a_per_led_24_pin_24>;
+		label = "WIFI1";
+		status = "okay";
+	};
+};
+
+&legacy_leds {
+	wl-sess-led = <&led4>;
+	wl0-led = <&led5>;
+	wl1-led = <&led6>;
+};
+
+/*
+ * For BT Coex
+ */
+&misc_io
+{
+	pinctrl-names = "default";
+	pinctrl-0 = <&a_wifi1_gci_gpio_0_pin_0 &a_wifi1_gci_gpio_2_pin_1 &a_wifi1_gci_gpio_1_pin_2>; //3-Wire 
+
+/* For SECI interface, use the two pins below
+       pinctrl-0 = <&a_wifi1_seci_in_pin_0 &a_wifi1_seci_out_pin_2>;
+*/
+};
+
+
+
+&mdio_bus {
+	pinctrl-0 = <&a_eth_mdc_pin_62 &a_eth_mdio_pin_63>;
+	/* Port PHY mapping:
+	    xport.0 (PP0, VP1) port_xphy   <-------> phy_xphy
+	    xport.1 (PP1, VP0) port_sgmii0 <-----> phy_serdes0 <--> port_ext_imp -8#0- (vep0) port_ext_gphy0 <--> phy_ext_gphy0
+                                                                                  # 1- (vep1) port_ext_gphy1 <--> phy_ext_gphy1
+                                                                                  # 2- (vep2) port_ext_gphy2 <--> phy_ext_gphy2
+                                                                                  ##3- (vep3) port_ext_gphy3 <--> phy_ext_gphy3
+	 */
+
+	phy_xphy:phy_xphy {
+		reg = <4>;
+		status = "okay";
+	};
+
+	phy_serdes0:phy_serdes0 {
+		phy-extswitch;
+		config-xfi="2500Base-X";
+		status = "okay";
+	};
+
+	/* PHYs on external SF2 switch */
+	phy_ext_gphy0:phy_ext_gphy0 {
+		compatible = "brcm,bcaphy";
+		phy-type = "EGPHY";
+		reg = <0>;
+		status = "okay";
+	};
+
+	phy_ext_gphy1:phy_ext_gphy1 {
+		compatible = "brcm,bcaphy";
+		phy-type = "EGPHY";
+		reg = <1>;
+		status = "okay";
+	};
+
+	phy_ext_gphy2:phy_ext_gphy2 {
+		compatible = "brcm,bcaphy";
+		phy-type = "EGPHY";
+		reg = <2>;
+		status = "okay";
+	};
+
+	phy_ext_gphy3:phy_ext_gphy3 {
+		compatible = "brcm,bcaphy";
+		phy-type = "EGPHY";
+		reg = <3>;
+		status = "okay";
+	};
+};
+
+&crossbow {
+	ethsw_ext = <&switch_sf2_ext>;
+};
+
+&switch_sf2_ext {                       /* linux/uboot: external sf2 */
+	unit = <1>;
+	sw-type = "SF2_SW";
+
+	compatible = "brcm,bcmbca-extsw";
+	extswsgmii_addr = <0x6>;
+	switch-reset-gpio = <&gpioc 44 GPIO_ACTIVE_LOW>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&a_eth_mdc_pin_62 &a_eth_mdio_pin_63>;
+
+	ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		port_ext_gphy0 {
+			phy-handle = <&phy_ext_gphy0>;
+			reg = <0>;          /* VEP0 */
+			mac-type = "SF2MAC";
+			phy-mode = "gmii";
+			gmii-direct;
+			status = "okay";
+		};
+		port_ext_gphy1 {
+			phy-handle = <&phy_ext_gphy1>;
+			reg = <1>;          /* VEP1 */
+			mac-type = "SF2MAC";
+			phy-mode = "gmii";
+			gmii-direct;
+			status = "okay";
+		};
+		port_ext_gphy2 {
+			phy-handle = <&phy_ext_gphy2>;
+			reg = <2>;          /* VEP2 */
+			mac-type = "SF2MAC";
+			phy-mode = "gmii";
+			gmii-direct;
+			status = "okay";
+		};
+		port_ext_gphy3 {
+			phy-handle = <&phy_ext_gphy3>;
+			reg = <3>;          /* VEP3 supports 8 priority queues */
+			mac-type = "SF2MAC";
+			phy-mode = "gmii";
+			gmii-direct;
+			status = "okay";
+		};
+		port_ext_imp {
+			management;                     /* sf2_ext.p8 <--> root.p1  when P8_SGMII_SEL=1 */
+			reg = <8>;
+			mac-type = "SF2MAC";
+			shrink-ipg;
+			phy-mode = "gmii";
+			gmii-direct;
+			status = "okay";
+		};
+	};
+};
+
+&switch0 {
+	ports {
+		port_xphy {
+			vreg = <1>;         /* VP1: xport.0 (PP0) → VP1 on this board */
+			network-leds = <&led0 &led1 &led2 &led3>;
+			status = "okay";
+		};
+
+		port_sgmii0 {
+			vreg = <0>;         /* VP0: xport.1 (PP1) → VP0 (ext-switch port) */
+			link = <&switch_sf2_ext>;
+			shrink-ipg;
+			status = "okay";
+		};
+	};
+};
+
+&usb_ctrl {
+	pinctrl-names="default";
+	pinctrl-0 = <&usb1_pwr_pins>;
+	status = "okay";
+	pwron-bias-pull-up;
+	port0-disabled;
+};
+
+&usb0_xhci {
+	status = "okay";
+};
+
+#if defined(CONFIG_BCM_PCIE_HCD) || defined(CONFIG_BCM_PCIE_HCD_MODULE)
+/**********************************************************************/
+/* GPIO: Add one define per GPIO (individual or shared) regulator     */
+/*       - Skip if no GPIO regulators in use                          */
+/**********************************************************************/
+#define WIFI0_REG_GPIO_EN0     13   /* WIFI0_PWR_CTRL for vreg_wifi0_en0 */
+#define WIFI0_REG_POLARITY_EN0 GPIO_ACTIVE_HIGH
+
+#include "../bcm_wlan_regulator.dtsi"
+
+&pcie {
+	/* enable fastpath (0x03) with pcie#0 as master (0x08), noscan (0x10) */
+	brcm,fastpath = <0x01B>;
+};
+#endif //#if defined(CONFIG_BCM_PCIE_HCD) || defined(CONFIG_BCM_PCIE_HCD_MODULE)

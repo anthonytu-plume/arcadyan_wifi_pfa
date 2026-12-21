@@ -1,0 +1,113 @@
+diff -Nurp dnsmasq-2.93/Makefile dnsmasq-2.93-brcm/Makefile
+--- dnsmasq-2.93/Makefile	2026-06-04 19:47:22.000000000 +0800
++++ dnsmasq-2.93-brcm/Makefile	2026-06-23 02:13:47.359121878 +0800
+@@ -24,7 +24,7 @@ MANDIR        = $(PREFIX)/share/man
+ LOCALEDIR     = $(PREFIX)/share/locale
+ BUILDDIR      = $(SRC)
+ DESTDIR       = 
+-CFLAGS        = -Wall -W -O2
++CFLAGS        = -Wall -W -O2 -std=c99
+ LDFLAGS       = 
+ COPTS         = 
+ RPM_OPT_FLAGS = 
+@@ -71,9 +71,10 @@ nft_cflags =    `echo $(COPTS) | $(top)/
+ nft_libs =      `echo $(COPTS) | $(top)/bld/pkg-wrapper HAVE_NFTSET $(PKG_CONFIG) --libs libnftables`
+ version =       -DVERSION='\"`$(top)/bld/get-version $(top)`\"'
+ 
+-sum?=$(shell echo $(CC) -DDNSMASQ_COMPILE_FLAGS="$(CFLAGS)" -DDNSMASQ_COMPILE_OPTS $(COPTS) -E $(top)/$(SRC)/dnsmasq.h | ( md5sum 2>/dev/null || md5 ) | cut -f 1 -d ' ')
+-sum!=echo $(CC) -DDNSMASQ_COMPILE_FLAGS="$(CFLAGS)" -DDNSMASQ_COMPILE_OPTS $(COPTS) -E $(top)/$(SRC)/dnsmasq.h | ( md5sum 2>/dev/null || md5 ) | cut -f 1 -d ' '
+-copts_conf = .copts_$(sum)
++# brcm: disable the following lines since cross-compiling
++#sum?=$(shell echo $(CC) -DDNSMASQ_COMPILE_FLAGS="$(CFLAGS)" -DDNSMASQ_COMPILE_OPTS $(COPTS) -E $(top)/$(SRC)/dnsmasq.h | ( md5sum 2>/dev/null || md5 ) | cut -f 1 -d ' ')
++#sum!=echo $(CC) -DDNSMASQ_COMPILE_FLAGS="$(CFLAGS)" -DDNSMASQ_COMPILE_OPTS $(COPTS) -E $(top)/$(SRC)/dnsmasq.h | ( md5sum 2>/dev/null || md5 ) | cut -f 1 -d ' '
++#copts_conf = .copts_$(sum)
+ 
+ objs = cache.o rfc1035.o util.o option.o forward.o network.o \
+        dnsmasq.o dhcp.o lease.o rfc2131.o netlink.o dbus.o bpf.o \
+@@ -83,6 +84,12 @@ objs = cache.o rfc1035.o util.o option.o
+        poll.o rrfilter.o edns0.o arp.o crypto.o dump.o ubus.o \
+        metrics.o domain-match.o nftset.o
+ 
++# brcm: extensions
++objs += forward-extension.o
++CFLAGS += $(LOCAL_CFLAGS)
++LDFLAGS += $(LOCAL_LDFLAGS)
++
++
+ hdrs = dnsmasq.h config.h dhcp-protocol.h dhcp6-protocol.h \
+        dns-protocol.h radv-protocol.h ip6addr.h metrics.h
+ 
+diff -Nurp dnsmasq-2.93/src/dnsmasq.h dnsmasq-2.93-brcm/src/dnsmasq.h
+--- dnsmasq-2.93/src/dnsmasq.h	2026-06-04 19:47:22.000000000 +0800
++++ dnsmasq-2.93-brcm/src/dnsmasq.h	2026-06-23 02:14:53.025031302 +0800
+@@ -1962,6 +1962,7 @@ void dump_packet_icmp(int mask, void *pa
+ 
+ /* domain-match.c */
+ void build_server_array(void);
++int lookup_process(union mysockaddr *srcAddr, char *domain, int flags, int *lowout, int *highout);
+ int lookup_domain(char *qdomain, int flags, int *lowout, int *highout);
+ int filter_servers(int seed, int flags, int *lowout, int *highout);
+ int is_local_answer(time_t now, int first, char *name);
+diff -Nurp dnsmasq-2.93/src/forward.c dnsmasq-2.93-brcm/src/forward.c
+--- dnsmasq-2.93/src/forward.c	2026-06-04 19:47:22.000000000 +0800
++++ dnsmasq-2.93-brcm/src/forward.c	2026-06-23 02:17:31.568412651 +0800
+@@ -170,6 +170,7 @@ static void forward_query(int udpfd, uni
+ {
+   unsigned int flags = 0;
+   int is_dnssec = forward && (forward->flags & (FREC_DNSKEY_QUERY | FREC_DS_QUERY));
++  int is_server_found = 0;
+   struct server *master;
+   unsigned int gotname;
+   int old_src = 0, old_reply = 0;
+@@ -325,7 +326,9 @@ static void forward_query(int udpfd, uni
+       /* use our id when resending */
+       header->id = ntohs(forward->new_id);
+     }
+-  
++
++  is_server_found = lookup_process(udpaddr, daemon->namebuff, gotname, &first, &last);
++
+   /* new query */
+   if (!forward)
+     {
+@@ -343,7 +346,7 @@ static void forward_query(int udpfd, uni
+ 	  goto reply;
+ 	}
+       
+-      if (lookup_domain(daemon->namebuff, gotname, &first, &last))
++      if (is_server_found || (!is_server_found && lookup_domain(daemon->namebuff, gotname, &first, &last)))
+ 	flags = is_local_answer(now, first, daemon->namebuff);
+       else
+ 	{
+@@ -459,7 +462,7 @@ static void forward_query(int udpfd, uni
+ 	  gotname = extract_request(header, plen, daemon->namebuff, NULL, NULL);
+ 	  
+ 	  /* Find suitable servers: should never fail. */
+-	  if (!filter_servers(forward->sentto->arrayposn, F_DNSSECOK, &first, &last))
++	  if (!is_server_found && !filter_servers(forward->sentto->arrayposn, F_DNSSECOK, &first, &last))
+ 	    return;
+ 	  
+ 	  is_dnssec = 1;
+@@ -474,9 +477,9 @@ static void forward_query(int udpfd, uni
+ 	  else
+ 	    forward->sentto->retrys++;
+ 	  
+-	  if (!filter_servers(forward->sentto->arrayposn, F_SERVER, &first, &last))
++	  if (!is_server_found && !filter_servers(forward->sentto->arrayposn, F_SERVER, &first, &last))
+ 	    goto reply;
+-	  
++
+ 	  master = daemon->serverarray[first];
+ 	  
+ 	  /* Forward to all available servers on retry of query from same host. */
+@@ -788,9 +791,7 @@ static size_t process_reply(struct dns_h
+       return resize_packet(header, n, pheader, plen);
+     }
+   
+-  if (header->hb3 & HB3_TC)
+-    log_query(F_UPSTREAM, NULL, NULL, "truncated", 0);
+-  else if (!bogusanswer || (header->hb4 & HB4_CD))
++  if (!bogusanswer || (header->hb4 & HB4_CD))
+     {
+       if (rcode == NXDOMAIN && extract_name(header, n, NULL, daemon->namebuff, EXTR_NAME_EXTRACT, 0) &&
+ 	  (check_for_local_domain(daemon->namebuff, now) || lookup_domain(daemon->namebuff, F_CONFIG, NULL, NULL)))

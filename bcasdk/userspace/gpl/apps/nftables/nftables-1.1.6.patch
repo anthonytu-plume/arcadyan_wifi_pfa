@@ -1,0 +1,2360 @@
+diff -Naur nftables-1.1.5.orig/include/linux/netfilter/nf_tables.h nftables-1.1.5.working/include/linux/netfilter/nf_tables.h
+--- nftables-1.1.5.orig/include/linux/netfilter/nf_tables.h	2025-12-05 20:17:57.635743839 +0800
++++ nftables-1.1.5.working/include/linux/netfilter/nf_tables.h	2026-08-06 09:38:03.960268384 +0800
+@@ -1468,6 +1468,39 @@
+ #define NFTA_NAT_MAX		(__NFTA_NAT_MAX - 1)
+ 
+ /**
++ * enum nft_npt_types - nf_tables npt expression NPT types
++ *
++ * @NFT_NPT_SNPT: source NPT
++ * @NFT_NPT_DNPT: destination NPT
++ */
++enum nft_npt_types {
++		NFT_NPT_SNPT,
++		NFT_NPT_DNPT,
++	};
++
++/**
++ * enum nft_bcmnpt_attributes - nf_tables npt expression netlink attributes
++ *
++ * @NFTA_BCMNPT_TYPE: NPT type (NLA_U32: nft_nat_types)
++ * @NFTA_BCMNPT_REG_SRC_PFX_ADDR_MIN: source register of address range start (NLA_U32: nft_registers)
++ * @NFTA_BCMNPT_REG_SRC_PFX_ADDR_MAX: source register of address range end (NLA_U32: nft_registers)
++ * @NFTA_BCMNPT_REG_DST_PFX_ADDR_MIN: source register of address range start (NLA_U32: nft_registers)
++ * @NFTA_BCMNPT_REG_DST_PFX_ADDR_MAX: source register of address range end (NLA_U32: nft_registers)
++ */
++enum nft_bcmnpt_attributes {
++	NFTA_BCMNPT_UNSPEC,
++	NFTA_BCMNPT_TYPE,
++	NFTA_BCMNPT_REG_SRC_PFX_ADDR_MIN,
++	NFTA_BCMNPT_REG_SRC_PFX_ADDR_MAX,
++	NFTA_BCMNPT_REG_DST_PFX_ADDR_MIN,
++	NFTA_BCMNPT_REG_DST_PFX_ADDR_MAX,
++	__NFTA_BCMNPT_MAX,
++};
++
++#define NFTA_BCMNPT_MAX (__NFTA_BCMNPT_MAX - 1)
++
++
++/**
+  * enum nft_tproxy_attributes - nf_tables tproxy expression netlink attributes
+  *
+  * NFTA_TPROXY_FAMILY: Target address family (NLA_U32: nft_registers)
+@@ -1855,6 +1888,11 @@
+ 	NFTA_TRACE_NFPROTO,
+ 	NFTA_TRACE_POLICY,
+ 	NFTA_TRACE_PAD,
++	NFTA_TRACE_CT_ID,
++	NFTA_TRACE_CT_DIRECTION,
++	NFTA_TRACE_CT_STATUS,
++	NFTA_TRACE_CT_STATE,
++	NFTA_TRACE_BCMMARK,
+ 	__NFTA_TRACE_MAX
+ };
+ #define NFTA_TRACE_MAX (__NFTA_TRACE_MAX - 1)
+diff -Naur nftables-1.1.5.orig/include/parser.h nftables-1.1.5.working/include/parser.h
+--- nftables-1.1.5.orig/include/parser.h	2025-12-23 16:25:14.720365385 +0800
++++ nftables-1.1.5.working/include/parser.h	2025-12-26 13:57:30.257159731 +0800
+@@ -87,6 +87,16 @@
+ 	PARSER_SC_STMT_REJECT,
+ 	PARSER_SC_STMT_SYNPROXY,
+ 	PARSER_SC_STMT_TPROXY,
++	PARSER_SC_STMT_WMM_MARK,
++	PARSER_SC_STMT_MSCS,
++	PARSER_SC_STMT_SCS,
++	PARSER_SC_STMT_BCMVLAN,
++	PARSER_SC_STMT_BCMMARK,
++	PARSER_SC_STMT_FSMARK,
++	PARSER_SC_STMT_SCORE,
++	PARSER_SC_STMT_VTAG,
++	PARSER_SC_STMT_QOSMAP,
++	PARSER_SC_STMT_BCMNPT,
+ 
+ 	__SC_MAX
+ };
+diff -Naur nftables-1.1.5.orig/include/statement.h nftables-1.1.5.working/include/statement.h
+--- nftables-1.1.5.orig/include/statement.h	2025-12-23 16:25:14.720365385 +0800
++++ nftables-1.1.5.working/include/statement.h	2025-12-30 15:10:07.202998968 +0800
+@@ -125,6 +125,16 @@
+ 
+ extern struct stmt *reject_stmt_alloc(const struct location *loc);
+ 
++struct skiplog_stmt {
++};
++
++extern struct stmt *skiplog_stmt_alloc(const struct location *loc);
++
++struct tcp_pureack_stmt {
++};
++
++extern struct stmt *tcp_pureack_stmt_alloc(const struct location *loc);
++
+ enum nft_nat_etypes {
+ 	__NFT_NAT_SNAT = NFT_NAT_SNAT,
+ 	__NFT_NAT_DNAT = NFT_NAT_DNAT,
+@@ -132,6 +142,121 @@
+ 	NFT_NAT_REDIR,
+ };
+ 
++struct wmm_mark_stmt {
++	uint32_t markpos;
++	uint32_t markset;
++};
++
++extern struct stmt *wmm_mark_stmt_alloc(const struct location *loc);
++
++struct mscs_stmt {
++	uint8_t up_bitmap;
++	uint8_t up_limit;
++	uint8_t is_global;
++};
++
++extern struct stmt *mscs_stmt_alloc(const struct location *loc);
++
++struct scs_stmt {
++	uint8_t up_is_set;
++	uint8_t up_set;
++};
++
++extern struct stmt *scs_stmt_alloc(const struct location *loc);
++
++enum nft_bcmvlan_flags {
++       NFT_BCMVLAN_ID              = (1 << 0),
++       NFT_BCMVLAN_PRIO            = (1 << 1),
++       NFT_BCMVLAN_ENCAP           = (1 << 2),
++       NFT_BCMVLAN_SVLAN0          = (1 << 3),
++       NFT_BCMVLAN_SVLAN1          = (1 << 4),
++       NFT_BCMVLAN_CVLAN0          = (1 << 5),
++       NFT_BCMVLAN_CVLAN1          = (1 << 6),
++       NFT_BCMVLAN_MASK            = ( NFT_BCMVLAN_ID    | NFT_BCMVLAN_PRIO   | \
++                                       NFT_BCMVLAN_ENCAP | NFT_BCMVLAN_SVLAN0 | \
++                                       NFT_BCMVLAN_SVLAN1| NFT_BCMVLAN_CVLAN0 | NFT_BCMVLAN_CVLAN1),
++};
++
++
++struct bcmvlan_stmt {
++	uint16_t id;
++	uint8_t  prio;
++	uint16_t encap;
++	uint16_t bitmask;
++	uint16_t invflags;
++	uint32_t svlan0[2];
++	uint32_t svlan0_mask;
++	uint32_t svlan1[2];
++	uint32_t svlan1_mask;
++	uint32_t cvlan0[2];
++	uint32_t cvlan0_mask;
++	uint32_t cvlan1[2];
++	uint32_t cvlan1_mask;
++};
++
++#define NFT_BCMVLAN_ALL_MASK 0xFFFFFFFF
++
++extern struct stmt *bcmvlan_stmt_alloc(const struct location *loc);
++
++struct bcmmark_stmt {
++	uint8_t invert;
++	uint8_t match_op;  /* first match op: 0=none, 1=eq, 2=or, 3=and, 4=xor */
++	uint64_t mark;
++	uint64_t mask;
++	uint8_t set_op;    /* first set op: 0=none, 1=set, 2=or, 3=and, 4=xor */
++	uint64_t set_mark;
++	uint64_t set_mask;
++	uint64_t mark_from;
++	uint64_t mark_to;
++	uint8_t set_op2;   /* second set op: 0=none, 2=or, 3=and, 4=xor */
++	uint64_t set_mask2;
++	uint8_t match_op2; /* second match op: 0=none, 2=or, 3=and, 4=xor */
++	uint64_t match_mask2;
++	uint8_t is_range;  /* 0=exact match, 1=range match */
++};
++
++extern struct stmt *bcmmark_stmt_alloc(const struct location *loc);
++
++struct score_stmt {
++	uint8_t clear;		// flag: 0 to set, 1 to clear
++	uint8_t dcp;		// dcp id required for set or clear
++	uint8_t orig_binidx;	// orginal direction bin index
++	uint8_t reply_binidx;	// reply direction bin index
++	uint8_t app_group_id;
++};
++
++extern struct stmt *score_stmt_alloc(const struct location *loc);
++
++struct fsmark_stmt {
++	uint16_t id;
++};
++
++#define MAX_NF_FSMARK_QUERIES         128  // Note: multiple files have this defintion, see bcmdrivers/broadcom/include/bcm963xx/flwstats.h for locations
++
++extern struct stmt *fsmark_stmt_alloc(const struct location *loc);
++
++struct vtag_stmt {
++	uint8_t prio;
++};
++
++extern struct stmt *vtag_stmt_alloc(const struct location *loc);
++
++struct qosmap_stmt {
++	uint8_t dscp2pbit;
++	uint8_t dscp2q;
++};
++
++extern struct stmt *qosmap_stmt_alloc(const struct location *loc);
++
++struct bcmnpt_stmt {
++	enum nft_npt_types	type;
++	struct expr *src_pfx;
++	struct expr *dst_pfx;
++};
++
++extern struct stmt *bcmnpt_stmt_alloc(const struct location *loc);
++
++
+ extern const char *nat_etype2str(enum nft_nat_etypes type);
+ 
+ enum {
+@@ -293,6 +418,18 @@
+  * @STMT_LIMIT:		limit statement
+  * @STMT_LOG:		log statement
+  * @STMT_REJECT:	REJECT statement
++ * @STMT_SKIPLOG:	skiplog statement
++ * @STMT_TCP_PUREACK:	tcp_pureack statement
++ * @STMT_WMM_MARK:	wmm_mark statement
++ * @STMT_MSCS:		mscs statement
++ * @STMT_SCS:		scs statement
++ * @STMT_BCMVLAN:	bcmvlan statement
++ * @STMT_BCMMARK:	bcmmark statement
++ * @STMT_FSMARK:	fsmark statement
++ * @STMT_SCORE:	score statement
++ * @STMT_VTAG:		vtag statement
++ * @STMT_QOSMAP:	qosmap statement
++ * @STMT_BCMNPT:	bcmnpt statement
+  * @STMT_NAT:		NAT statement
+  * @STMT_QUEUE:		QUEUE statement
+  * @STMT_CT:		conntrack statement
+@@ -323,6 +460,18 @@
+ 	STMT_LIMIT,
+ 	STMT_LOG,
+ 	STMT_REJECT,
++	STMT_SKIPLOG,
++	STMT_TCP_PUREACK,
++	STMT_WMM_MARK,
++	STMT_MSCS,
++	STMT_SCS,
++	STMT_BCMVLAN,
++	STMT_BCMMARK,
++	STMT_FSMARK,
++	STMT_SCORE,
++	STMT_VTAG,
++	STMT_QOSMAP,
++	STMT_BCMNPT,
+ 	STMT_NAT,
+ 	STMT_TPROXY,
+ 	STMT_QUEUE,
+@@ -395,6 +544,18 @@
+ 		struct log_stmt		log;
+ 		struct limit_stmt	limit;
+ 		struct reject_stmt	reject;
++		struct skiplog_stmt	skiplog;
++		struct tcp_pureack_stmt	tcp_pureack;
++		struct wmm_mark_stmt	wmm_mark;
++		struct mscs_stmt	mscs;
++		struct scs_stmt		scs;
++		struct bcmvlan_stmt	bcmvlan;
++		struct bcmmark_stmt	bcmmark;
++		struct fsmark_stmt	fsmark;
++		struct score_stmt	score;
++		struct vtag_stmt	vtag;
++		struct qosmap_stmt	qosmap;
++		struct bcmnpt_stmt	bcmnpt;
+ 		struct nat_stmt		nat;
+ 		struct tproxy_stmt	tproxy;
+ 		struct optstrip_stmt	optstrip;
+diff -Naur nftables-1.1.5.orig/src/evaluate.c nftables-1.1.5.working/src/evaluate.c
+--- nftables-1.1.5.orig/src/evaluate.c	2025-12-23 16:25:14.724365757 +0800
++++ nftables-1.1.5.working/src/evaluate.c	2025-12-26 13:17:27.287919229 +0800
+@@ -4156,6 +4156,51 @@
+ 	return stmt_evaluate_reject_family(ctx, stmt);
+ }
+ 
++static int stmt_evaluate_scs(struct eval_ctx *ctx, struct stmt *stmt)
++{
++	if (stmt->scs.up_is_set != 255 && (stmt->scs.up_is_set < 0 || stmt->scs.up_is_set > 1 )) {
++		stmt_error(ctx, stmt, "scs up-is-set - valid value is 0 or 1");
++		return -1;
++	}
++
++	if (stmt->scs.up_set != 255 && (stmt->scs.up_set < 0 || stmt->scs.up_set > 7 )) {
++		stmt_error(ctx, stmt, "scs up-set - valid value is 0~7");
++		return -1;
++	}
++	
++	return 0;	
++}
++
++static int stmt_evaluate_bcmvlan(struct eval_ctx *ctx, struct stmt *stmt)
++{
++	if (stmt->bcmvlan.prio > 7) {
++		stmt_error(ctx, stmt, "bcmvlan prio is out of range (0-7)");
++		return -1;
++	}
++	
++	return 0;	
++}
++
++static int stmt_evaluate_fsmark(struct eval_ctx *ctx, struct stmt *stmt)
++{
++	if (stmt->fsmark.id > MAX_NF_FSMARK_QUERIES-1) {
++		stmt_error(ctx, stmt, "Bad query ID value, valid range is (0 .. %d)", MAX_NF_FSMARK_QUERIES-1);
++		return -1;
++	}
++	
++	return 0;	
++}
++
++static int stmt_evaluate_vtag(struct eval_ctx *ctx, struct stmt *stmt)
++{
++	if (stmt->vtag.prio > 7) {
++		stmt_error(ctx, stmt, "vtag prio is out of range (0-7)");
++		return -1;
++	}
++	
++	return 0;	
++}
++
+ static int nat_evaluate_family(struct eval_ctx *ctx, struct stmt *stmt)
+ {
+ 	struct proto_ctx *pctx = eval_proto_ctx(ctx);
+@@ -4528,6 +4573,24 @@
+ 	return 0;
+ }
+ 
++static int stmt_evaluate_bcmnpt(struct eval_ctx *ctx, struct stmt *stmt)
++{
++	int err;
++	uint8_t family = NFPROTO_IPV6;
++
++	err = stmt_evaluate_addr(ctx, stmt, &family,
++					 &stmt->bcmnpt.src_pfx);
++		if (err < 0)
++			return err;
++
++	err = stmt_evaluate_addr(ctx, stmt, &family,
++					 &stmt->bcmnpt.dst_pfx);
++		if (err < 0)
++			return err;
++
++	return 0;
++}
++
+ static int stmt_evaluate_tproxy(struct eval_ctx *ctx, struct stmt *stmt)
+ {
+ 	struct proto_ctx *pctx = eval_proto_ctx(ctx);
+@@ -5052,6 +5115,30 @@
+ 		return stmt_evaluate_log(ctx, stmt);
+ 	case STMT_REJECT:
+ 		return stmt_evaluate_reject(ctx, stmt);
++	case STMT_SKIPLOG:
++		return 0;
++	case STMT_TCP_PUREACK:
++		return 0;
++	case STMT_WMM_MARK:
++		return 0;
++	case STMT_MSCS:
++		return 0;
++	case STMT_SCS:
++		return stmt_evaluate_scs(ctx, stmt);
++	case STMT_BCMVLAN:
++		return stmt_evaluate_bcmvlan(ctx, stmt);
++	case STMT_BCMMARK:
++		return 0;
++	case STMT_FSMARK:
++		return stmt_evaluate_fsmark(ctx, stmt);
++	case STMT_SCORE:
++		return 0;
++	case STMT_VTAG:
++		return stmt_evaluate_vtag(ctx, stmt);
++	case STMT_QOSMAP:
++		return 0;
++	case STMT_BCMNPT:
++		return stmt_evaluate_bcmnpt(ctx, stmt);
+ 	case STMT_NAT:
+ 		return stmt_evaluate_nat(ctx, stmt);
+ 	case STMT_TPROXY:
+diff -Naur nftables-1.1.5.orig/src/netlink_delinearize.c nftables-1.1.5.working/src/netlink_delinearize.c
+--- nftables-1.1.5.orig/src/netlink_delinearize.c	2025-12-23 16:25:14.724365757 +0800
++++ nftables-1.1.5.working/src/netlink_delinearize.c	2025-12-30 15:10:07.523026350 +0800
+@@ -1207,6 +1207,256 @@
+ 	ctx->stmt = stmt;
+ }
+ 
++static void netlink_parse_skiplog(struct netlink_parse_ctx *ctx,
++				 const struct location *loc,
++				 const struct nftnl_expr *expr)
++{
++	struct stmt *stmt;
++	stmt = skiplog_stmt_alloc(loc);
++	ctx->stmt = stmt;
++}
++
++static void netlink_parse_tcp_pureack(struct netlink_parse_ctx *ctx,
++				 const struct location *loc,
++				 const struct nftnl_expr *expr)
++{
++	struct stmt *stmt;
++	stmt = tcp_pureack_stmt_alloc(loc);
++	ctx->stmt = stmt;
++}
++
++static void netlink_parse_wmm_mark(struct netlink_parse_ctx *ctx,
++				 const struct location *loc,
++				 const struct nftnl_expr *expr)
++{
++	struct stmt *stmt;
++	
++	stmt = wmm_mark_stmt_alloc(loc);
++	stmt->wmm_mark.markpos = nftnl_expr_get_u32(expr, NFTNL_EXPR_WMM_MARK_MARKPOS);
++	stmt->wmm_mark.markset = nftnl_expr_get_u32(expr, NFTNL_EXPR_WMM_MARK_MARKSET);
++	ctx->stmt = stmt;
++}
++
++static void netlink_parse_mscs(struct netlink_parse_ctx *ctx,
++				 const struct location *loc,
++				 const struct nftnl_expr *expr)
++{
++	struct stmt *stmt;
++	
++	stmt = mscs_stmt_alloc(loc);
++	stmt->mscs.up_bitmap = nftnl_expr_get_u8(expr, NFTNL_EXPR_MSCS_UP_BITMAP);
++	stmt->mscs.up_limit = nftnl_expr_get_u8(expr, NFTNL_EXPR_MSCS_UP_LIMIT);
++	stmt->mscs.is_global = nftnl_expr_get_u8(expr, NFTNL_EXPR_MSCS_IS_GLOBAL);
++	ctx->stmt = stmt;
++}
++
++static void netlink_parse_scs(struct netlink_parse_ctx *ctx,
++				 const struct location *loc,
++				 const struct nftnl_expr *expr)
++{
++	struct stmt *stmt;
++	
++	stmt = scs_stmt_alloc(loc);
++	stmt->scs.up_is_set = nftnl_expr_get_u8(expr, NFTNL_EXPR_SCS_UP_IS_SET);
++	stmt->scs.up_set = nftnl_expr_get_u8(expr, NFTNL_EXPR_SCS_UP_SET);
++	ctx->stmt = stmt;
++}
++
++#define NFT_BCM_VLAN_PARSE(VLAN,FLAG) \
++{ \
++	vlanPtr = nftnl_expr_get(expr, FLAG, &data_len); \
++	if (vlanPtr) \
++	{ \
++		stmt->bcmvlan.VLAN[0] = *((uint32_t *)vlanPtr); \
++		stmt->bcmvlan.VLAN[1] = *((uint32_t *)(vlanPtr + sizeof(uint32_t))); \
++		vlanPtr = NULL; \
++	} \
++	stmt->bcmvlan.VLAN##_mask = nftnl_expr_get_u32(expr, FLAG##_MASK); \
++}
++
++static void netlink_parse_bcmvlan(struct netlink_parse_ctx *ctx,
++				  const struct location *loc,
++				  const struct nftnl_expr *expr)
++{
++	struct stmt *stmt;
++	const void *vlanPtr;
++	uint32_t data_len = 0;
++
++	stmt = bcmvlan_stmt_alloc(loc);
++	stmt->bcmvlan.id = nftnl_expr_get_u16(expr, NFTNL_EXPR_BCMVLAN_ID);    
++	stmt->bcmvlan.prio = nftnl_expr_get_u8(expr, NFTNL_EXPR_BCMVLAN_PRIO);
++	stmt->bcmvlan.encap = nftnl_expr_get_u16(expr, NFTNL_EXPR_BCMVLAN_ENCAP);
++	stmt->bcmvlan.bitmask = nftnl_expr_get_u16(expr, NFTNL_EXPR_BCMVLAN_BITMASK);
++	stmt->bcmvlan.invflags = nftnl_expr_get_u16(expr, NFTNL_EXPR_BCMVLAN_INVFLAGS);
++
++	NFT_BCM_VLAN_PARSE(svlan0,NFTNL_EXPR_BCMVLAN_SVLAN0);
++	NFT_BCM_VLAN_PARSE(svlan1,NFTNL_EXPR_BCMVLAN_SVLAN1);
++	NFT_BCM_VLAN_PARSE(cvlan0,NFTNL_EXPR_BCMVLAN_CVLAN0);
++	NFT_BCM_VLAN_PARSE(cvlan1,NFTNL_EXPR_BCMVLAN_CVLAN1);
++
++	ctx->stmt = stmt;
++}
++
++static void netlink_parse_bcmmark(struct netlink_parse_ctx *ctx,
++				  const struct location *loc,
++				  const struct nftnl_expr *expr)
++{
++	struct stmt *stmt;
++	
++	stmt = bcmmark_stmt_alloc(loc);
++	stmt->bcmmark.invert = nftnl_expr_get_u8(expr, NFTNL_EXPR_BCMMARK_INVERT);
++	stmt->bcmmark.match_op = nftnl_expr_get_u8(expr, NFTNL_EXPR_BCMMARK_MATCH_OP);
++	stmt->bcmmark.mark = nftnl_expr_get_u64(expr, NFTNL_EXPR_BCMMARK_MARK);
++	stmt->bcmmark.mask = nftnl_expr_get_u64(expr, NFTNL_EXPR_BCMMARK_MASK);
++	stmt->bcmmark.set_op = nftnl_expr_get_u8(expr, NFTNL_EXPR_BCMMARK_SET_OP);
++	stmt->bcmmark.set_mark = nftnl_expr_get_u64(expr, NFTNL_EXPR_BCMMARK_SET_MARK);
++	stmt->bcmmark.set_mask = nftnl_expr_get_u64(expr, NFTNL_EXPR_BCMMARK_SET_MASK);
++	stmt->bcmmark.mark_from = nftnl_expr_get_u64(expr, NFTNL_EXPR_BCMMARK_MARK_FROM);
++	stmt->bcmmark.mark_to = nftnl_expr_get_u64(expr, NFTNL_EXPR_BCMMARK_MARK_TO);
++	stmt->bcmmark.set_op2 = nftnl_expr_get_u8(expr, NFTNL_EXPR_BCMMARK_SET_OP2);
++	stmt->bcmmark.set_mask2 = nftnl_expr_get_u64(expr, NFTNL_EXPR_BCMMARK_SET_MASK2);
++	stmt->bcmmark.match_op2 = nftnl_expr_get_u8(expr, NFTNL_EXPR_BCMMARK_MATCH_OP2);
++	stmt->bcmmark.match_mask2 = nftnl_expr_get_u64(expr, NFTNL_EXPR_BCMMARK_MATCH_MASK2);
++	stmt->bcmmark.is_range = nftnl_expr_get_u8(expr, NFTNL_EXPR_BCMMARK_IS_RANGE);
++	ctx->stmt = stmt;
++}
++
++static void netlink_parse_score(struct netlink_parse_ctx *ctx,
++				  const struct location *loc,
++				  const struct nftnl_expr *expr)
++{
++	struct stmt *stmt;
++	
++	stmt = score_stmt_alloc(loc);
++	stmt->score.clear        = nftnl_expr_get_u8(expr, NFTNL_EXPR_SCORE_CLEAR);
++	stmt->score.dcp          = nftnl_expr_get_u8(expr, NFTNL_EXPR_SCORE_DCP);
++	stmt->score.orig_binidx     = nftnl_expr_get_u8(expr, NFTNL_EXPR_SCORE_ORIG_BINIDX);
++	stmt->score.reply_binidx     = nftnl_expr_get_u8(expr, NFTNL_EXPR_SCORE_REPLY_BINIDX);
++	stmt->score.app_group_id = nftnl_expr_get_u8(expr, NFTNL_EXPR_SCORE_APP_GROUP_ID);
++	ctx->stmt = stmt;
++}
++
++static void netlink_parse_fsmark(struct netlink_parse_ctx *ctx,
++				 const struct location *loc,
++				 const struct nftnl_expr *expr)
++{
++	struct stmt *stmt;
++	
++	stmt = fsmark_stmt_alloc(loc);
++	stmt->fsmark.id = nftnl_expr_get_u16(expr, NFTNL_EXPR_FSMARK_ID);
++	ctx->stmt = stmt;
++}
++
++static void netlink_parse_vtag(struct netlink_parse_ctx *ctx,
++				  const struct location *loc,
++				  const struct nftnl_expr *expr)
++{
++	struct stmt *stmt;
++	
++	stmt = vtag_stmt_alloc(loc);
++	stmt->vtag.prio = nftnl_expr_get_u8(expr, NFTNL_EXPR_VTAG_PRIO);
++	ctx->stmt = stmt;
++}
++
++static void netlink_parse_qosmap(struct netlink_parse_ctx *ctx,
++				 const struct location *loc,
++				 const struct nftnl_expr *expr)
++{
++	struct stmt *stmt;
++	
++	stmt = qosmap_stmt_alloc(loc);
++	stmt->qosmap.dscp2pbit = nftnl_expr_get_u8(expr, NFTNL_EXPR_QOSMAP_DSCP2PBIT);
++	stmt->qosmap.dscp2q = nftnl_expr_get_u8(expr, NFTNL_EXPR_QOSMAP_DSCP2Q);
++	ctx->stmt = stmt;
++}
++
++static void netlink_parse_bcmnpt(struct netlink_parse_ctx *ctx,
++				 const struct location *loc,
++				 const struct nftnl_expr *nle)
++{
++	struct stmt *stmt;
++	struct expr *src_pfx_addr, *dst_pfx_addr;
++	enum nft_registers reg1, reg2;
++
++	stmt = bcmnpt_stmt_alloc(loc);
++
++	stmt->bcmnpt.type = nftnl_expr_get_u32(nle, NFTNL_EXPR_BCMNPT_TYPE);
++
++	src_pfx_addr = NULL;
++	reg1 = netlink_parse_register(nle, NFTNL_EXPR_BCMNPT_REG_SRC_PFX_ADDR_MIN);
++	if (reg1) {
++		src_pfx_addr = netlink_get_register(ctx, loc, reg1);
++		if (src_pfx_addr == NULL) {
++			netlink_error(ctx, loc,
++					  "NAT statement has no address expression");
++			goto out_err;
++		}
++
++		expr_set_type(src_pfx_addr, &ip6addr_type,
++					  BYTEORDER_BIG_ENDIAN);
++		stmt->bcmnpt.src_pfx = src_pfx_addr;
++	}
++
++
++	reg2 = netlink_parse_register(nle, NFTNL_EXPR_BCMNPT_REG_SRC_PFX_ADDR_MAX);
++	if (reg2 && reg2 != reg1) {
++		src_pfx_addr = netlink_get_register(ctx, loc, reg2);
++		if (src_pfx_addr == NULL) {
++			netlink_error(ctx, loc,
++					  "NAT statement has no address expression");
++			goto out_err;
++		}
++
++		expr_set_type(src_pfx_addr, &ip6addr_type,
++				  BYTEORDER_BIG_ENDIAN);
++		if (stmt->bcmnpt.src_pfx != NULL) {
++			src_pfx_addr = range_expr_alloc(loc, stmt->bcmnpt.src_pfx, src_pfx_addr);
++			src_pfx_addr = range_expr_to_prefix(src_pfx_addr);
++		}
++		stmt->bcmnpt.src_pfx = src_pfx_addr;
++	}
++
++	dst_pfx_addr = NULL;
++	reg1 = netlink_parse_register(nle, NFTNL_EXPR_BCMNPT_REG_DST_PFX_ADDR_MIN);
++	if (reg1) {
++		dst_pfx_addr = netlink_get_register(ctx, loc, reg1);
++		if (dst_pfx_addr == NULL) {
++			netlink_error(ctx, loc,
++					  "NAT statement has no address expression");
++			goto out_err;
++		}
++
++		expr_set_type(dst_pfx_addr, &ip6addr_type,
++					  BYTEORDER_BIG_ENDIAN);
++		stmt->bcmnpt.dst_pfx = dst_pfx_addr;
++	}
++
++
++	reg2 = netlink_parse_register(nle, NFTNL_EXPR_BCMNPT_REG_DST_PFX_ADDR_MAX);
++	if (reg2 && reg2 != reg1) {
++		dst_pfx_addr = netlink_get_register(ctx, loc, reg2);
++		if (dst_pfx_addr == NULL) {
++			netlink_error(ctx, loc,
++					  "NAT statement has no address expression");
++			goto out_err;
++		}
++
++		expr_set_type(dst_pfx_addr, &ip6addr_type,
++				  BYTEORDER_BIG_ENDIAN);
++		if (stmt->bcmnpt.dst_pfx != NULL) {
++			dst_pfx_addr = range_expr_alloc(loc, stmt->bcmnpt.dst_pfx, dst_pfx_addr);
++			dst_pfx_addr = range_expr_to_prefix(dst_pfx_addr);
++		}
++		stmt->bcmnpt.dst_pfx = dst_pfx_addr;
++	}
++
++	ctx->stmt = stmt;
++	return;
++out_err:
++	stmt_free(stmt);
++}
++
++
+ static bool is_nat_addr_map(const struct expr *addr, uint8_t family,
+ 			    struct stmt *stmt)
+ {
+@@ -1932,6 +2182,18 @@
+ 	{ .name = "limit",	.parse = netlink_parse_limit },
+ 	{ .name = "range",	.parse = netlink_parse_range },
+ 	{ .name = "reject",	.parse = netlink_parse_reject },
++	{ .name = "skiplog",	.parse = netlink_parse_skiplog },
++	{ .name = "tcp_pureack",	.parse = netlink_parse_tcp_pureack },
++	{ .name = "wmm_mark",	.parse = netlink_parse_wmm_mark },
++	{ .name = "mscs",	.parse = netlink_parse_mscs },
++	{ .name = "scs",	.parse = netlink_parse_scs },
++	{ .name = "bcmvlan",	.parse = netlink_parse_bcmvlan },
++	{ .name = "bcmmark",	.parse = netlink_parse_bcmmark },
++	{ .name = "fsmark",	.parse = netlink_parse_fsmark },
++	{ .name = "score",	.parse = netlink_parse_score },
++	{ .name = "vtag",	.parse = netlink_parse_vtag },
++	{ .name = "qosmap",	.parse = netlink_parse_qosmap },
++	{ .name = "bcmnpt",	.parse = netlink_parse_bcmnpt },
+ 	{ .name = "nat",	.parse = netlink_parse_nat },
+ 	{ .name = "tproxy",	.parse = netlink_parse_tproxy },
+ 	{ .name = "notrack",	.parse = netlink_parse_notrack },
+diff -Naur nftables-1.1.5.orig/src/netlink_linearize.c nftables-1.1.5.working/src/netlink_linearize.c
+--- nftables-1.1.5.orig/src/netlink_linearize.c	2025-12-23 16:25:14.724365757 +0800
++++ nftables-1.1.5.working/src/netlink_linearize.c	2025-12-30 15:10:07.407016423 +0800
+@@ -1210,6 +1210,226 @@
+ 	nft_rule_add_expr(ctx, nle, &stmt->location);
+ }
+ 
++static void netlink_gen_skiplog_stmt(struct netlink_linearize_ctx *ctx,
++				    const struct stmt *stmt)
++{
++	struct nftnl_expr *nle;
++
++	nle = alloc_nft_expr("skiplog");
++
++	nft_rule_add_expr(ctx, nle, &stmt->location);
++}
++
++static void netlink_gen_tcp_pureack_stmt(struct netlink_linearize_ctx *ctx,
++				    const struct stmt *stmt)
++{
++	struct nftnl_expr *nle;
++
++	nle = alloc_nft_expr("tcp_pureack");
++
++	nft_rule_add_expr(ctx, nle, &stmt->location);
++}
++
++static void netlink_gen_wmm_mark_stmt(struct netlink_linearize_ctx *ctx,
++				    const struct stmt *stmt)
++{
++	struct nftnl_expr *nle;
++
++	nle = alloc_nft_expr("wmm_mark");
++
++	nftnl_expr_set_u32(nle, NFTNL_EXPR_WMM_MARK_MARKPOS, stmt->wmm_mark.markpos);
++	nftnl_expr_set_u32(nle, NFTNL_EXPR_WMM_MARK_MARKSET, stmt->wmm_mark.markset);
++
++	nft_rule_add_expr(ctx, nle, &stmt->location);
++}
++
++static void netlink_gen_mscs_stmt(struct netlink_linearize_ctx *ctx,
++				    const struct stmt *stmt)
++{
++	struct nftnl_expr *nle;
++
++	nle = alloc_nft_expr("mscs");
++
++	nftnl_expr_set_u8(nle, NFTNL_EXPR_MSCS_UP_BITMAP, stmt->mscs.up_bitmap);
++	nftnl_expr_set_u8(nle, NFTNL_EXPR_MSCS_UP_LIMIT, stmt->mscs.up_limit);
++	nftnl_expr_set_u8(nle, NFTNL_EXPR_MSCS_IS_GLOBAL, stmt->mscs.is_global);
++
++	nft_rule_add_expr(ctx, nle, &stmt->location);
++}
++
++static void netlink_gen_scs_stmt(struct netlink_linearize_ctx *ctx,
++				    const struct stmt *stmt)
++{
++	struct nftnl_expr *nle;
++
++	nle = alloc_nft_expr("scs");
++
++	nftnl_expr_set_u8(nle, NFTNL_EXPR_SCS_UP_IS_SET, stmt->scs.up_is_set);
++	nftnl_expr_set_u8(nle, NFTNL_EXPR_SCS_UP_SET, stmt->scs.up_set);
++
++	nft_rule_add_expr(ctx, nle, &stmt->location);
++}
++
++static void netlink_gen_bcmvlan_stmt(struct netlink_linearize_ctx *ctx,
++				     const struct stmt *stmt)
++{
++	struct nftnl_expr *nle;
++
++	nle = alloc_nft_expr("bcmvlan");
++	nftnl_expr_set_u16(nle, NFTNL_EXPR_BCMVLAN_ID, stmt->bcmvlan.id);
++	nftnl_expr_set_u8(nle, NFTNL_EXPR_BCMVLAN_PRIO, stmt->bcmvlan.prio);
++	nftnl_expr_set_u16(nle, NFTNL_EXPR_BCMVLAN_ENCAP, stmt->bcmvlan.encap);
++	nftnl_expr_set_u16(nle, NFTNL_EXPR_BCMVLAN_BITMASK, stmt->bcmvlan.bitmask);
++	nftnl_expr_set_u16(nle, NFTNL_EXPR_BCMVLAN_INVFLAGS, stmt->bcmvlan.invflags);
++
++	nftnl_expr_set(nle, NFTNL_EXPR_BCMVLAN_SVLAN0, &stmt->bcmvlan.svlan0[0], sizeof(stmt->bcmvlan.svlan0));
++	nftnl_expr_set_u32(nle, NFTNL_EXPR_BCMVLAN_SVLAN0_MASK, stmt->bcmvlan.svlan0_mask);
++
++	nftnl_expr_set(nle, NFTNL_EXPR_BCMVLAN_SVLAN1, &stmt->bcmvlan.svlan1[0], sizeof(stmt->bcmvlan.svlan1));
++	nftnl_expr_set_u32(nle, NFTNL_EXPR_BCMVLAN_SVLAN1_MASK, stmt->bcmvlan.svlan1_mask);
++
++	nftnl_expr_set(nle, NFTNL_EXPR_BCMVLAN_CVLAN0, &stmt->bcmvlan.cvlan0[0], sizeof(stmt->bcmvlan.cvlan0));
++	nftnl_expr_set_u32(nle, NFTNL_EXPR_BCMVLAN_CVLAN0_MASK, stmt->bcmvlan.cvlan0_mask);
++
++	nftnl_expr_set(nle, NFTNL_EXPR_BCMVLAN_CVLAN1, &stmt->bcmvlan.cvlan1[0], sizeof(stmt->bcmvlan.cvlan1));
++	nftnl_expr_set_u32(nle, NFTNL_EXPR_BCMVLAN_CVLAN1_MASK, stmt->bcmvlan.cvlan1_mask);
++
++	nft_rule_add_expr(ctx, nle, &stmt->location);
++}
++
++static void netlink_gen_bcmmark_stmt(struct netlink_linearize_ctx *ctx,
++				     const struct stmt *stmt)
++{
++	struct nftnl_expr *nle;
++
++	nle = alloc_nft_expr("bcmmark");
++
++	nftnl_expr_set_u8(nle, NFTNL_EXPR_BCMMARK_INVERT, stmt->bcmmark.invert);
++	nftnl_expr_set_u8(nle, NFTNL_EXPR_BCMMARK_MATCH_OP, stmt->bcmmark.match_op);
++	nftnl_expr_set_u64(nle, NFTNL_EXPR_BCMMARK_MARK, stmt->bcmmark.mark);
++	nftnl_expr_set_u64(nle, NFTNL_EXPR_BCMMARK_MASK, stmt->bcmmark.mask);
++	nftnl_expr_set_u8(nle, NFTNL_EXPR_BCMMARK_SET_OP, stmt->bcmmark.set_op);
++	nftnl_expr_set_u64(nle, NFTNL_EXPR_BCMMARK_SET_MARK, stmt->bcmmark.set_mark);
++	nftnl_expr_set_u64(nle, NFTNL_EXPR_BCMMARK_SET_MASK, stmt->bcmmark.set_mask);
++	nftnl_expr_set_u64(nle, NFTNL_EXPR_BCMMARK_MARK_FROM, stmt->bcmmark.mark_from);
++	nftnl_expr_set_u64(nle, NFTNL_EXPR_BCMMARK_MARK_TO, stmt->bcmmark.mark_to);
++	nftnl_expr_set_u8(nle, NFTNL_EXPR_BCMMARK_SET_OP2, stmt->bcmmark.set_op2);
++	nftnl_expr_set_u64(nle, NFTNL_EXPR_BCMMARK_SET_MASK2, stmt->bcmmark.set_mask2);
++	nftnl_expr_set_u8(nle, NFTNL_EXPR_BCMMARK_MATCH_OP2, stmt->bcmmark.match_op2);
++	nftnl_expr_set_u64(nle, NFTNL_EXPR_BCMMARK_MATCH_MASK2, stmt->bcmmark.match_mask2);
++	nftnl_expr_set_u8(nle, NFTNL_EXPR_BCMMARK_IS_RANGE, stmt->bcmmark.is_range);
++
++	nft_rule_add_expr(ctx, nle, &stmt->location);
++}
++
++static void netlink_gen_score_stmt(struct netlink_linearize_ctx *ctx,
++				     const struct stmt *stmt)
++{
++	struct nftnl_expr *nle;
++
++	nle = alloc_nft_expr("score");
++
++	nftnl_expr_set_u8(nle, NFTNL_EXPR_SCORE_CLEAR, stmt->score.clear);
++	nftnl_expr_set_u8(nle, NFTNL_EXPR_SCORE_DCP, stmt->score.dcp);
++	nftnl_expr_set_u8(nle, NFTNL_EXPR_SCORE_ORIG_BINIDX, stmt->score.orig_binidx);
++	nftnl_expr_set_u8(nle, NFTNL_EXPR_SCORE_REPLY_BINIDX, stmt->score.reply_binidx);
++	nftnl_expr_set_u8(nle, NFTNL_EXPR_SCORE_APP_GROUP_ID, stmt->score.app_group_id);
++
++	nft_rule_add_expr(ctx, nle, &stmt->location);
++}
++
++static void netlink_gen_fsmark_stmt(struct netlink_linearize_ctx *ctx,
++				    const struct stmt *stmt)
++{
++	struct nftnl_expr *nle;
++
++	nle = alloc_nft_expr("fsmark");
++
++	nftnl_expr_set_u16(nle, NFTNL_EXPR_FSMARK_ID, stmt->fsmark.id);
++
++	nft_rule_add_expr(ctx, nle, &stmt->location);
++}
++
++static void netlink_gen_vtag_stmt(struct netlink_linearize_ctx *ctx,
++				  const struct stmt *stmt)
++{
++	struct nftnl_expr *nle;
++
++	nle = alloc_nft_expr("vtag");
++
++	nftnl_expr_set_u8(nle, NFTNL_EXPR_VTAG_PRIO, stmt->vtag.prio);
++
++	nft_rule_add_expr(ctx, nle, &stmt->location);
++}
++
++static void netlink_gen_qosmap_stmt(struct netlink_linearize_ctx *ctx,
++				    const struct stmt *stmt)
++{
++	struct nftnl_expr *nle;
++
++	nle = alloc_nft_expr("qosmap");
++
++	nftnl_expr_set_u8(nle, NFTNL_EXPR_QOSMAP_DSCP2PBIT, stmt->qosmap.dscp2pbit);
++	nftnl_expr_set_u8(nle, NFTNL_EXPR_QOSMAP_DSCP2Q, stmt->qosmap.dscp2q);
++
++	nft_rule_add_expr(ctx, nle, &stmt->location);
++}
++
++static void netlink_gen_bcmnpt_stmt(struct netlink_linearize_ctx *ctx,
++				    const struct stmt *stmt)
++{
++	struct nftnl_expr *nle;
++	enum nft_registers src_pfx_min_reg, src_pfx_max_reg;
++	enum nft_registers dst_pfx_min_reg, dst_pfx_max_reg;
++	int registers = 0;
++
++	nle = alloc_nft_expr("bcmnpt");
++
++	nftnl_expr_set_u32(nle, NFTNL_EXPR_BCMNPT_TYPE, stmt->bcmnpt.type);
++
++	if (stmt->bcmnpt.src_pfx){
++		src_pfx_min_reg = get_register(ctx, NULL);
++		registers++;
++
++		if (stmt->bcmnpt.src_pfx->etype == EXPR_RANGE) {
++			src_pfx_max_reg = get_register(ctx, NULL);
++			registers++;
++
++			netlink_gen_expr(ctx, stmt->bcmnpt.src_pfx->left, src_pfx_min_reg);
++			netlink_gen_expr(ctx, stmt->bcmnpt.src_pfx->right, src_pfx_max_reg);
++			netlink_put_register(nle, NFTNL_EXPR_BCMNPT_REG_SRC_PFX_ADDR_MIN,
++					     src_pfx_min_reg);
++			netlink_put_register(nle, NFTNL_EXPR_BCMNPT_REG_SRC_PFX_ADDR_MAX,
++					     src_pfx_max_reg);
++		}
++	}
++
++	if (stmt->bcmnpt.dst_pfx){
++		dst_pfx_min_reg = get_register(ctx, NULL);
++		registers++;
++
++		if (stmt->bcmnpt.dst_pfx->etype == EXPR_RANGE) {
++			dst_pfx_max_reg = get_register(ctx, NULL);
++			registers++;
++
++			netlink_gen_expr(ctx, stmt->bcmnpt.dst_pfx->left, dst_pfx_min_reg);
++			netlink_gen_expr(ctx, stmt->bcmnpt.dst_pfx->right, dst_pfx_max_reg);
++			netlink_put_register(nle, NFTNL_EXPR_BCMNPT_REG_DST_PFX_ADDR_MIN,
++					     dst_pfx_min_reg);
++			netlink_put_register(nle, NFTNL_EXPR_BCMNPT_REG_DST_PFX_ADDR_MAX,
++					     dst_pfx_max_reg);
++		}
++	}
++
++	while (registers > 0) {
++		release_register(ctx, NULL);
++		registers--;
++	}
++
++	nft_rule_add_expr(ctx, nle, &stmt->location);
++
++}
++
+ static unsigned int nat_addrlen(uint8_t family)
+ {
+ 	switch (family) {
+@@ -1711,6 +1931,30 @@
+ 		return netlink_gen_log_stmt(ctx, stmt);
+ 	case STMT_REJECT:
+ 		return netlink_gen_reject_stmt(ctx, stmt);
++	case STMT_SKIPLOG:
++		return netlink_gen_skiplog_stmt(ctx, stmt);
++	case STMT_TCP_PUREACK:
++		return netlink_gen_tcp_pureack_stmt(ctx, stmt);
++	case STMT_WMM_MARK:
++		return netlink_gen_wmm_mark_stmt(ctx, stmt);
++	case STMT_MSCS:
++		return netlink_gen_mscs_stmt(ctx, stmt);
++	case STMT_SCS:
++		return netlink_gen_scs_stmt(ctx, stmt);
++	case STMT_BCMVLAN:
++		return netlink_gen_bcmvlan_stmt(ctx, stmt);
++	case STMT_BCMMARK:
++		return netlink_gen_bcmmark_stmt(ctx, stmt);
++	case STMT_FSMARK:
++		return netlink_gen_fsmark_stmt(ctx, stmt);
++	case STMT_SCORE:
++		return netlink_gen_score_stmt(ctx, stmt);
++	case STMT_VTAG:
++		return netlink_gen_vtag_stmt(ctx, stmt);
++	case STMT_QOSMAP:
++		return netlink_gen_qosmap_stmt(ctx, stmt);
++	case STMT_BCMNPT:
++		return netlink_gen_bcmnpt_stmt(ctx, stmt);
+ 	case STMT_NAT:
+ 		return netlink_gen_nat_stmt(ctx, stmt);
+ 	case STMT_TPROXY:
+diff -Naur nftables-1.1.5.orig/src/parser_bison.y nftables-1.1.5.working/src/parser_bison.y
+--- nftables-1.1.5.orig/src/parser_bison.y	2025-12-23 16:25:14.724365757 +0800
++++ nftables-1.1.5.working/src/parser_bison.y	2025-12-30 15:41:05.420537937 +0800
+@@ -200,6 +200,53 @@
+ 	}
+ 
+ 	free(list);
++}
++
++#define BCM_VLAN_OPT_CHECK(VLANSTR) \
++    (strcmp(VLANSTR, "svlan0") && \
++     strcmp(VLANSTR, "svlan1") && \
++     strcmp(VLANSTR, "cvlan0") && \
++     strcmp(VLANSTR, "cvlan1"))
++
++#define BCM_VLAN_PARS(LOC,VLANSTR,MASK,MIN,MAX,FLAG,INV) \
++{ \
++LOC->bcmvlan.VLANSTR[0] = MIN; \
++LOC->bcmvlan.VLANSTR[1] = MAX; \
++LOC->bcmvlan.VLANSTR##_mask = MASK; \
++LOC->bcmvlan.bitmask |= FLAG; \
++if (!strcmp(#INV, "1")) \
++{ \
++LOC->bcmvlan.invflags |= FLAG; \
++} \
++}
++
++#define BCM_VLAN_OPT_PARS(LOC,VLANSTR,MASK,MIN,MAX,INV) \
++{ \
++if (!strcmp(VLANSTR, "svlan0")) \
++{ \
++    BCM_VLAN_PARS(LOC,svlan0,MASK,MIN,MAX,NFT_BCMVLAN_SVLAN0,INV); \
++} \
++else if (!strcmp(VLANSTR, "svlan1")) \
++{ \
++    BCM_VLAN_PARS(LOC,svlan1,MASK,MIN,MAX,NFT_BCMVLAN_SVLAN1,INV); \
++} \
++else if (!strcmp(VLANSTR, "cvlan0")) \
++{ \
++    BCM_VLAN_PARS(LOC,cvlan0,MASK,MIN,MAX,NFT_BCMVLAN_CVLAN0,INV); \
++} \
++else if (!strcmp(VLANSTR, "cvlan1")) \
++{ \
++    BCM_VLAN_PARS(LOC,cvlan1,MASK,MIN,MAX,NFT_BCMVLAN_CVLAN1,INV); \
++} \
++}
++
++#define BCM_VLAN_OPT_EXT_PARS(LOC, AT, VLANSTR, MASK, MIN, MAX, INV) \
++{ \
++	if (BCM_VLAN_OPT_CHECK(VLANSTR)) { \
++		erec_queue(error((AT), "unknown '%s', expecting svlan0/svlan1/cvlan0/cvlan1 " \
++					"or prio or vlanid or encap", VLANSTR), state->msgs); \
++	} \
++	BCM_VLAN_OPT_PARS(LOC, VLANSTR, MASK, MIN, MAX, INV); \
+ }
+ 
+ #define YYLLOC_DEFAULT(Current, Rhs, N)	location_update(&Current, Rhs, N)
+@@ -673,6 +720,51 @@
+ %token FULLY_RANDOM		"fully-random"
+ %token PERSISTENT		"persistent"
+ 
++%token SKIPLOG			"skiplog"
++
++%token TCP_PUREACK		"tcp_pureack"
++
++%token WMM_MARK		"wmm-mark"
++%token WMM_MARK_POS		"pos"
++
++%token MSCS			"mscs"
++%token MSCS_UP_BITMAP		"up-bitmap"
++%token MSCS_UP_LIMIT		"up-limit"
++%token MSCS_IS_GLOBAL		"global"
++
++%token SCS			"scs"
++%token SCS_UP_IS_SET		"up-is-set"
++%token SCS_UP_SET		"up-set"
++
++%token BCMVLAN			"bcmvlan"
++%token BCMVLAN_PRIO		"prio"
++%token BCMVLAN_ID		"vlanid"
++%token BCMVLAN_ENCAP		"encap"
++
++%token BCMMARK			"bcmmark"
++%token BCMMARK_MASK		"mask"
++
++%token FSMARK			"fsmark"
++
++%token SCORE			"score"
++%token SCORE_CLEAR		"clear-dcp"
++%token SCORE_DCP		"set-dcp"
++%token SCORE_ORIG_BINIDX		"orig-binidx"
++%token SCORE_REPLY_BINIDX		"reply-binidx"
++%token SCORE_APP_GROUP_ID	"app-group-id"
++
++%token VTAG_SET		"vtag-set"
++
++%token QOSMAP			"qosmap"
++%token QOSMAP_DSCP2PBIT	"dscp2pbit"
++%token QOSMAP_DSCP2Q		"dscp2q"
++
++%token BCMNPT			"bcmnpt"
++%token BCMNPT_SNPT		"snpt"
++%token BCMNPT_DNPT		"dnpt"
++%token BCMNPT_SRC_PFX		"src-pfx"
++%token BCMNPT_DST_PFX		"dst-pfx"
++
+ %token QUEUE			"queue"
+ %token QUEUENUM			"num"
+ %token BYPASS			"bypass"
+@@ -841,6 +933,45 @@
+ %destructor { stmt_free($$); }	map_stmt
+ %type <stmt>			meter_stmt
+ %destructor { stmt_free($$); }	meter_stmt
++
++%type <stmt>			skiplog_stmt skiplog_stmt_alloc
++%destructor { stmt_free($$); }	skiplog_stmt skiplog_stmt_alloc
++
++%type <stmt>			tcp_pureack_stmt tcp_pureack_stmt_alloc
++%destructor { stmt_free($$); }	tcp_pureack_stmt tcp_pureack_stmt_alloc
++
++%type <stmt>			wmm_mark_stmt wmm_mark_stmt_alloc
++%destructor { stmt_free($$); }	wmm_mark_stmt wmm_mark_stmt_alloc
++
++%type <stmt>			mscs_stmt mscs_stmt_alloc
++%destructor { stmt_free($$); }	mscs_stmt mscs_stmt_alloc
++
++%type <stmt>			scs_stmt scs_stmt_alloc
++%destructor { stmt_free($$); }	scs_stmt scs_stmt_alloc
++
++%type <stmt>			bcmvlan_stmt bcmvlan_stmt_alloc
++%destructor { stmt_free($$); }	bcmvlan_stmt bcmvlan_stmt_alloc
++
++%type <stmt>			bcmmark_stmt bcmmark_stmt_alloc
++%destructor { stmt_free($$); }	bcmmark_stmt bcmmark_stmt_alloc
++
++%type <stmt>			fsmark_stmt fsmark_stmt_alloc
++%destructor { stmt_free($$); }	fsmark_stmt fsmark_stmt_alloc
++
++%type <stmt>			score_stmt score_stmt_alloc
++%destructor { stmt_free($$); }	score_stmt score_stmt_alloc
++%type <val>			score_orig_binidx_arg
++%type <val>			score_reply_binidx_arg
++%type <val>			score_app_group_id_arg
++
++%type <stmt>			vtag_stmt vtag_stmt_alloc
++%destructor { stmt_free($$); }	vtag_stmt vtag_stmt_alloc
++
++%type <stmt>			qosmap_stmt qosmap_stmt_alloc
++%destructor { stmt_free($$); }	qosmap_stmt qosmap_stmt_alloc
++
++%type <stmt>			bcmnpt_stmt bcmnpt_stmt_alloc
++%destructor { stmt_free($$); }	bcmnpt_stmt bcmnpt_stmt_alloc
+ 
+ %type <expr>			symbol_expr verdict_expr integer_expr variable_expr chain_expr policy_expr
+ %destructor { expr_free($$); }	symbol_expr verdict_expr integer_expr variable_expr chain_expr policy_expr
+@@ -1109,6 +1240,16 @@
+ 
+ close_scope_log		: { scanner_pop_start_cond(nft->scanner, PARSER_SC_STMT_LOG); }
+ close_scope_synproxy	: { scanner_pop_start_cond(nft->scanner, PARSER_SC_STMT_SYNPROXY); }
++close_scope_wmm_mark	: { scanner_pop_start_cond(nft->scanner, PARSER_SC_STMT_WMM_MARK); };
++close_scope_mscs	: { scanner_pop_start_cond(nft->scanner, PARSER_SC_STMT_MSCS); };
++close_scope_scs	: { scanner_pop_start_cond(nft->scanner, PARSER_SC_STMT_SCS); };
++close_scope_bcmvlan	: { scanner_pop_start_cond(nft->scanner, PARSER_SC_STMT_BCMVLAN); };
++close_scope_bcmmark	: { scanner_pop_start_cond(nft->scanner, PARSER_SC_STMT_BCMMARK); };
++close_scope_fsmark	: { scanner_pop_start_cond(nft->scanner, PARSER_SC_STMT_FSMARK); };
++close_scope_score	: { scanner_pop_start_cond(nft->scanner, PARSER_SC_STMT_SCORE); };
++close_scope_vtag	: { scanner_pop_start_cond(nft->scanner, PARSER_SC_STMT_VTAG); };
++close_scope_qosmap	: { scanner_pop_start_cond(nft->scanner, PARSER_SC_STMT_QOSMAP); };
++close_scope_bcmnpt	: { scanner_pop_start_cond(nft->scanner, PARSER_SC_STMT_BCMNPT); };
+ close_scope_tunnel	: { scanner_pop_start_cond(nft->scanner, PARSER_SC_TUNNEL); }
+ close_scope_xt		: { scanner_pop_start_cond(nft->scanner, PARSER_SC_XT); }
+ 
+@@ -3269,6 +3410,18 @@
+ 			|	meta_stmt
+ 			|	log_stmt	close_scope_log
+ 			|	reject_stmt	close_scope_reject
++			|	skiplog_stmt
++			|	tcp_pureack_stmt
++			|	wmm_mark_stmt	close_scope_wmm_mark
++			|	mscs_stmt	close_scope_mscs
++			|	scs_stmt	close_scope_scs
++			|	bcmvlan_stmt	close_scope_bcmvlan
++			|	bcmmark_stmt	close_scope_bcmmark
++			|	fsmark_stmt	close_scope_fsmark
++			|	score_stmt	close_scope_score
++			|	vtag_stmt	close_scope_vtag
++			|	qosmap_stmt	close_scope_qosmap
++			|	bcmnpt_stmt	close_scope_bcmnpt
+ 			|	nat_stmt	close_scope_nat
+ 			|	tproxy_stmt	close_scope_tproxy
+ 			|	queue_stmt
+@@ -3783,6 +3936,724 @@
+ 			|	WITH	TCP	close_scope_tcp RESET close_scope_reset
+ 			{
+ 				$<stmt>0->reject.type = NFT_REJECT_TCP_RST;
++			}
++			;
++
++skiplog_stmt		:	skiplog_stmt_alloc	skiplog_opts
++			;
++
++skiplog_stmt_alloc	:	SKIPLOG
++			{
++				$$ = skiplog_stmt_alloc(&@$);
++			}
++			;
++
++skiplog_opts		:	/* empty */
++			{
++			}
++			;
++
++tcp_pureack_stmt	:	tcp_pureack_stmt_alloc	tcp_pureack_opts
++			;
++
++tcp_pureack_stmt_alloc	:	TCP_PUREACK
++			{
++				$$ = tcp_pureack_stmt_alloc(&@$);
++			}
++			;
++
++tcp_pureack_opts		:	/* empty */
++			{
++			}
++			;
++
++wmm_mark_stmt	:	wmm_mark_stmt_alloc	wmm_mark_set_opt	wmm_mark_pos_opt
++
++wmm_mark_stmt_alloc	:	WMM_MARK
++			{
++				$$ = wmm_mark_stmt_alloc(&@$);
++			}
++			;
++
++wmm_mark_set_opt	:	SET	NUM
++			{
++				$<stmt>0->wmm_mark.markset = $2;
++			}
++			;
++
++wmm_mark_pos_opt	:	/* empty */
++			{
++				$<stmt>-1->wmm_mark.markpos = 0;
++			}
++			|	WMM_MARK_POS	NUM
++			{
++				$<stmt>-1->wmm_mark.markpos = $2;
++			}
++			;
++
++mscs_stmt	:	mscs_stmt_alloc	mscs_opt
++
++mscs_stmt_alloc	:	MSCS
++			{
++				$$ = mscs_stmt_alloc(&@$);
++			}
++			;
++
++mscs_opt	:	MSCS_IS_GLOBAL
++			{
++				$<stmt>0->mscs.is_global = 1;
++			}
++			|	MSCS_UP_BITMAP	NUM	MSCS_UP_LIMIT	NUM
++			{
++				$<stmt>0->mscs.up_bitmap = $2;
++				$<stmt>0->mscs.up_limit = $4;
++				$<stmt>0->mscs.is_global = 0;
++			}
++			;
++			
++scs_stmt	:	scs_stmt_alloc	scs_opt
++
++scs_stmt_alloc	:	SCS
++			{
++				$$ = scs_stmt_alloc(&@$);
++			}
++			;
++
++scs_opt	:	SCS_UP_IS_SET NUM
++			{
++				$<stmt>0->scs.up_is_set = $2;
++				$<stmt>0->scs.up_set = 255;
++			}
++			|	SCS_UP_SET	NUM
++			{
++				$<stmt>0->scs.up_set = $2;
++				$<stmt>0->scs.up_is_set = 255;
++			}
++			;
++
++bcmvlan_stmt	:	bcmvlan_stmt_alloc	bcmvlan_opt
++
++bcmvlan_stmt_alloc	:	BCMVLAN
++			{
++				$$ = bcmvlan_stmt_alloc(&@$);
++			}
++			;
++
++bcmvlan_opt	:	BCMVLAN_PRIO	NUM
++			{
++				$<stmt>0->bcmvlan.prio = $2;
++				$<stmt>0->bcmvlan.bitmask |= NFT_BCMVLAN_PRIO;
++			}
++			;
++			|	BCMVLAN_PRIO	NEQ	NUM
++			{
++				$<stmt>0->bcmvlan.prio = $3;
++				$<stmt>0->bcmvlan.bitmask |= NFT_BCMVLAN_PRIO;
++				$<stmt>0->bcmvlan.invflags |= NFT_BCMVLAN_PRIO;
++			}
++			;
++			|	BCMVLAN_ID	NUM
++			{
++				$<stmt>0->bcmvlan.id = $2;
++				$<stmt>0->bcmvlan.bitmask |= NFT_BCMVLAN_ID;
++			}
++			;
++			|	BCMVLAN_ID	NEQ	NUM
++			{
++				$<stmt>0->bcmvlan.id = $3;
++				$<stmt>0->bcmvlan.bitmask |= NFT_BCMVLAN_ID;
++				$<stmt>0->bcmvlan.invflags |= NFT_BCMVLAN_ID;
++			}            
++			;
++			|	BCMVLAN_ENCAP	NUM 
++			{
++				$<stmt>0->bcmvlan.encap = $2;
++				$<stmt>0->bcmvlan.bitmask |= NFT_BCMVLAN_ENCAP;
++			}
++			;
++			|	BCMVLAN_ENCAP	NEQ	NUM
++			{
++				$<stmt>0->bcmvlan.encap = $3;
++				$<stmt>0->bcmvlan.bitmask |= NFT_BCMVLAN_ENCAP;
++				$<stmt>0->bcmvlan.invflags |= NFT_BCMVLAN_ENCAP;
++			} 
++			; 
++			|	STRING	NUM	 //svlan0 0x%08X
++			{
++				BCM_VLAN_OPT_EXT_PARS($<stmt>0, &@1, $1, NFT_BCMVLAN_ALL_MASK, $2, $2, 0);
++			}
++			;
++			|	STRING	NEQ	NUM	 //svlan0 != %08X
++			{
++				BCM_VLAN_OPT_EXT_PARS($<stmt>0, &@1, $1, NFT_BCMVLAN_ALL_MASK, $3, $3, 1);
++			}
++			;
++			|	STRING	AMPERSAND	NUM	NUM //svlan0 and 0x%08X 0x%08X
++			{
++				BCM_VLAN_OPT_EXT_PARS($<stmt>0, &@1, $1, $3, $4, $4, 0);
++			}
++			|	STRING	AMPERSAND	NUM	NEQ	NUM //svlan0 and 0x%08X != 0x%08X
++			{
++				BCM_VLAN_OPT_EXT_PARS($<stmt>0, &@1, $1, $3, $5, $5, 1);
++			}
++			;
++			|	STRING	NUM	DASH	NUM	//svlan0 0x%08X-0x%08X
++			{
++				BCM_VLAN_OPT_EXT_PARS($<stmt>0, &@1, $1, NFT_BCMVLAN_ALL_MASK, $2, $4, 0);
++			}
++			;
++			|	STRING	NEQ	NUM	DASH	NUM	//svlan0 != 0x%08X-0x%08X
++			{
++				BCM_VLAN_OPT_EXT_PARS($<stmt>0, &@1, $1, NFT_BCMVLAN_ALL_MASK, $3, $5, 1);
++			}
++			;
++			|	STRING	AMPERSAND	NUM	NUM	DASH	NUM	 //svlan0 and 0x%08X 0x%08X-0x%08X
++			{
++				BCM_VLAN_OPT_EXT_PARS($<stmt>0, &@1, $1, $3, $4, $6, 0);
++			}
++			|	STRING	AMPERSAND	NUM	NEQ	NUM	DASH	NUM	 //svlan0 and 0x%08X != 0x%08X-0x%08X
++			{
++				BCM_VLAN_OPT_EXT_PARS($<stmt>0, &@1, $1, $3, $5, $7, 1);
++			}
++			;
++            
++bcmmark_stmt	:	bcmmark_stmt_alloc	bcmmark_opt
++
++bcmmark_stmt_alloc	:	BCMMARK
++			{
++				$$ = bcmmark_stmt_alloc(&@$);
++			}
++			;
++
++/* bcmmark match/set options - using match_op as first op, match_op2 as second op, is_range for range match */
++bcmmark_opt	:	NUM
++			{
++				/* bcmmark <value> : exact match */
++				$<stmt>0->bcmmark.match_op = 1;
++				$<stmt>0->bcmmark.mark = $1;
++			}
++			;
++			|	NEQ	NUM
++			{
++				/* bcmmark != <value> : exact match with invert */
++				$<stmt>0->bcmmark.invert = 1;
++				$<stmt>0->bcmmark.match_op = 1;
++				$<stmt>0->bcmmark.mark = $2;
++			}
++			;
++			/* Single-op match: bcmmark or/and/xor <mask> [==|!=] <value> */
++			|	'|'	NUM	EQ	NUM
++			{
++				$<stmt>0->bcmmark.match_op = 2;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.mark = $4;
++			}
++			;
++			|	'|'	NUM	NUM
++			{
++				$<stmt>0->bcmmark.match_op = 2;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.mark = $3;
++			}
++			;
++			|	'|'	NUM	NEQ	NUM
++			{
++				$<stmt>0->bcmmark.invert = 1;
++				$<stmt>0->bcmmark.match_op = 2;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.mark = $4;
++			}
++			;
++			|	AMPERSAND	NUM	EQ	NUM
++			{
++				$<stmt>0->bcmmark.match_op = 3;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.mark = $4;
++			}
++			;
++			|	AMPERSAND	NUM	NUM
++			{
++				$<stmt>0->bcmmark.match_op = 3;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.mark = $3;
++			}
++			;
++			|	AMPERSAND	NUM	NEQ	NUM
++			{
++				$<stmt>0->bcmmark.invert = 1;
++				$<stmt>0->bcmmark.match_op = 3;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.mark = $4;
++			}
++			;
++			|	CARET	NUM	EQ	NUM
++			{
++				$<stmt>0->bcmmark.match_op = 4;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.mark = $4;
++			}
++			;
++			|	CARET	NUM	NUM
++			{
++				$<stmt>0->bcmmark.match_op = 4;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.mark = $3;
++			}
++			;
++			|	CARET	NUM	NEQ	NUM
++			{
++				$<stmt>0->bcmmark.invert = 1;
++				$<stmt>0->bcmmark.match_op = 4;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.mark = $4;
++			}
++			;
++			/* Single-op range match: bcmmark and <mask> [==] <from>-<to> */
++			|	AMPERSAND	NUM	NUM	DASH	NUM
++			{
++				$<stmt>0->bcmmark.match_op = 3;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.mark_from = $3;
++				$<stmt>0->bcmmark.mark_to = $5;
++				$<stmt>0->bcmmark.is_range = 1;
++			}
++			;
++			|	AMPERSAND	NUM	EQ	NUM	DASH	NUM
++			{
++				$<stmt>0->bcmmark.match_op = 3;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.mark_from = $4;
++				$<stmt>0->bcmmark.mark_to = $6;
++				$<stmt>0->bcmmark.is_range = 1;
++			}
++			;
++			/* Single-op range match: bcmmark or <mask> [==] <from>-<to> */
++			|	'|'	NUM	NUM	DASH	NUM
++			{
++				$<stmt>0->bcmmark.match_op = 2;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.mark_from = $3;
++				$<stmt>0->bcmmark.mark_to = $5;
++				$<stmt>0->bcmmark.is_range = 1;
++			}
++			;
++			|	'|'	NUM	EQ	NUM	DASH	NUM
++			{
++				$<stmt>0->bcmmark.match_op = 2;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.mark_from = $4;
++				$<stmt>0->bcmmark.mark_to = $6;
++				$<stmt>0->bcmmark.is_range = 1;
++			}
++			;
++			/* Single-op range match: bcmmark xor <mask> [==] <from>-<to> */
++			|	CARET	NUM	NUM	DASH	NUM
++			{
++				$<stmt>0->bcmmark.match_op = 4;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.mark_from = $3;
++				$<stmt>0->bcmmark.mark_to = $5;
++				$<stmt>0->bcmmark.is_range = 1;
++			}
++			;
++			|	CARET	NUM	EQ	NUM	DASH	NUM
++			{
++				$<stmt>0->bcmmark.match_op = 4;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.mark_from = $4;
++				$<stmt>0->bcmmark.mark_to = $6;
++				$<stmt>0->bcmmark.is_range = 1;
++			}
++			;
++			/* Multi-op match: bcmmark <op1> <v1> <op2> <v2> <value> */
++			|	CARET	NUM	'|'	NUM	NUM
++			{
++				$<stmt>0->bcmmark.match_op = 4;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.match_op2 = 2;
++				$<stmt>0->bcmmark.match_mask2 = $4;
++				$<stmt>0->bcmmark.mark = $5;
++			}
++			;
++			|	CARET	NUM	AMPERSAND	NUM	NUM
++			{
++				$<stmt>0->bcmmark.match_op = 4;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.match_op2 = 3;
++				$<stmt>0->bcmmark.match_mask2 = $4;
++				$<stmt>0->bcmmark.mark = $5;
++			}
++			;
++			|	'|'	NUM	CARET	NUM	NUM
++			{
++				$<stmt>0->bcmmark.match_op = 2;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.match_op2 = 4;
++				$<stmt>0->bcmmark.match_mask2 = $4;
++				$<stmt>0->bcmmark.mark = $5;
++			}
++			;
++			|	'|'	NUM	AMPERSAND	NUM	NUM
++			{
++				$<stmt>0->bcmmark.match_op = 2;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.match_op2 = 3;
++				$<stmt>0->bcmmark.match_mask2 = $4;
++				$<stmt>0->bcmmark.mark = $5;
++			}
++			;
++			|	AMPERSAND	NUM	'|'	NUM	NUM
++			{
++				$<stmt>0->bcmmark.match_op = 3;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.match_op2 = 2;
++				$<stmt>0->bcmmark.match_mask2 = $4;
++				$<stmt>0->bcmmark.mark = $5;
++			}
++			;
++			|	AMPERSAND	NUM	CARET	NUM	NUM
++			{
++				$<stmt>0->bcmmark.match_op = 3;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.match_op2 = 4;
++				$<stmt>0->bcmmark.match_mask2 = $4;
++				$<stmt>0->bcmmark.mark = $5;
++			}
++			;
++			/* Multi-op range match: bcmmark <op1> <v1> <op2> <v2> [==] <from>-<to> */
++			|	CARET	NUM	'|'	NUM	NUM	DASH	NUM
++			{
++				$<stmt>0->bcmmark.match_op = 4;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.match_op2 = 2;
++				$<stmt>0->bcmmark.match_mask2 = $4;
++				$<stmt>0->bcmmark.mark_from = $5;
++				$<stmt>0->bcmmark.mark_to = $7;
++				$<stmt>0->bcmmark.is_range = 1;
++			}
++			;
++			|	CARET	NUM	'|'	NUM	EQ	NUM	DASH	NUM
++			{
++				$<stmt>0->bcmmark.match_op = 4;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.match_op2 = 2;
++				$<stmt>0->bcmmark.match_mask2 = $4;
++				$<stmt>0->bcmmark.mark_from = $6;
++				$<stmt>0->bcmmark.mark_to = $8;
++				$<stmt>0->bcmmark.is_range = 1;
++			}
++			;
++			|	CARET	NUM	AMPERSAND	NUM	NUM	DASH	NUM
++			{
++				$<stmt>0->bcmmark.match_op = 4;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.match_op2 = 3;
++				$<stmt>0->bcmmark.match_mask2 = $4;
++				$<stmt>0->bcmmark.mark_from = $5;
++				$<stmt>0->bcmmark.mark_to = $7;
++				$<stmt>0->bcmmark.is_range = 1;
++			}
++			;
++			|	CARET	NUM	AMPERSAND	NUM	EQ	NUM	DASH	NUM
++			{
++				$<stmt>0->bcmmark.match_op = 4;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.match_op2 = 3;
++				$<stmt>0->bcmmark.match_mask2 = $4;
++				$<stmt>0->bcmmark.mark_from = $6;
++				$<stmt>0->bcmmark.mark_to = $8;
++				$<stmt>0->bcmmark.is_range = 1;
++			}
++			;
++			|	'|'	NUM	CARET	NUM	NUM	DASH	NUM
++			{
++				$<stmt>0->bcmmark.match_op = 2;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.match_op2 = 4;
++				$<stmt>0->bcmmark.match_mask2 = $4;
++				$<stmt>0->bcmmark.mark_from = $5;
++				$<stmt>0->bcmmark.mark_to = $7;
++				$<stmt>0->bcmmark.is_range = 1;
++			}
++			;
++			|	'|'	NUM	CARET	NUM	EQ	NUM	DASH	NUM
++			{
++				$<stmt>0->bcmmark.match_op = 2;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.match_op2 = 4;
++				$<stmt>0->bcmmark.match_mask2 = $4;
++				$<stmt>0->bcmmark.mark_from = $6;
++				$<stmt>0->bcmmark.mark_to = $8;
++				$<stmt>0->bcmmark.is_range = 1;
++			}
++			;
++			|	'|'	NUM	AMPERSAND	NUM	NUM	DASH	NUM
++			{
++				$<stmt>0->bcmmark.match_op = 2;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.match_op2 = 3;
++				$<stmt>0->bcmmark.match_mask2 = $4;
++				$<stmt>0->bcmmark.mark_from = $5;
++				$<stmt>0->bcmmark.mark_to = $7;
++				$<stmt>0->bcmmark.is_range = 1;
++			}
++			;
++			|	'|'	NUM	AMPERSAND	NUM	EQ	NUM	DASH	NUM
++			{
++				$<stmt>0->bcmmark.match_op = 2;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.match_op2 = 3;
++				$<stmt>0->bcmmark.match_mask2 = $4;
++				$<stmt>0->bcmmark.mark_from = $6;
++				$<stmt>0->bcmmark.mark_to = $8;
++				$<stmt>0->bcmmark.is_range = 1;
++			}
++			;
++			|	AMPERSAND	NUM	'|'	NUM	NUM	DASH	NUM
++			{
++				$<stmt>0->bcmmark.match_op = 3;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.match_op2 = 2;
++				$<stmt>0->bcmmark.match_mask2 = $4;
++				$<stmt>0->bcmmark.mark_from = $5;
++				$<stmt>0->bcmmark.mark_to = $7;
++				$<stmt>0->bcmmark.is_range = 1;
++			}
++			;
++			|	AMPERSAND	NUM	'|'	NUM	EQ	NUM	DASH	NUM
++			{
++				$<stmt>0->bcmmark.match_op = 3;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.match_op2 = 2;
++				$<stmt>0->bcmmark.match_mask2 = $4;
++				$<stmt>0->bcmmark.mark_from = $6;
++				$<stmt>0->bcmmark.mark_to = $8;
++				$<stmt>0->bcmmark.is_range = 1;
++			}
++			;
++			|	AMPERSAND	NUM	CARET	NUM	NUM	DASH	NUM
++			{
++				$<stmt>0->bcmmark.match_op = 3;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.match_op2 = 4;
++				$<stmt>0->bcmmark.match_mask2 = $4;
++				$<stmt>0->bcmmark.mark_from = $5;
++				$<stmt>0->bcmmark.mark_to = $7;
++				$<stmt>0->bcmmark.is_range = 1;
++			}
++			;
++			|	AMPERSAND	NUM	CARET	NUM	EQ	NUM	DASH	NUM
++			{
++				$<stmt>0->bcmmark.match_op = 3;
++				$<stmt>0->bcmmark.mask = $2;
++				$<stmt>0->bcmmark.match_op2 = 4;
++				$<stmt>0->bcmmark.match_mask2 = $4;
++				$<stmt>0->bcmmark.mark_from = $6;
++				$<stmt>0->bcmmark.mark_to = $8;
++				$<stmt>0->bcmmark.is_range = 1;
++			}
++			;
++			/* Set operations */
++			|	SET	NUM
++			{
++				$<stmt>0->bcmmark.set_op = 1;
++				$<stmt>0->bcmmark.set_mark = $2;
++			}
++			;
++			|	SET	BCMMARK	'|'	NUM
++			{
++				$<stmt>0->bcmmark.set_op = 2;
++				$<stmt>0->bcmmark.set_mask = $4;
++			}
++			;
++			|	SET	BCMMARK	AMPERSAND	NUM
++			{
++				$<stmt>0->bcmmark.set_op = 3;
++				$<stmt>0->bcmmark.set_mask = $4;
++			}
++			;
++			|	SET	BCMMARK	CARET	NUM
++			{
++				$<stmt>0->bcmmark.set_op = 4;
++				$<stmt>0->bcmmark.set_mask = $4;
++			}
++			;
++			/* Multi-op set: bcmmark set bcmmark <op1> <v1> <op2> <v2> */
++			|	SET	BCMMARK	CARET	NUM	'|'	NUM
++			{
++				$<stmt>0->bcmmark.set_op = 4;
++				$<stmt>0->bcmmark.set_mask = $4;
++				$<stmt>0->bcmmark.set_op2 = 2;
++				$<stmt>0->bcmmark.set_mask2 = $6;
++			}
++			;
++			|	SET	BCMMARK	CARET	NUM	AMPERSAND	NUM
++			{
++				$<stmt>0->bcmmark.set_op = 4;
++				$<stmt>0->bcmmark.set_mask = $4;
++				$<stmt>0->bcmmark.set_op2 = 3;
++				$<stmt>0->bcmmark.set_mask2 = $6;
++			}
++			;
++			|	SET	BCMMARK	'|'	NUM	CARET	NUM
++			{
++				$<stmt>0->bcmmark.set_op = 2;
++				$<stmt>0->bcmmark.set_mask = $4;
++				$<stmt>0->bcmmark.set_op2 = 4;
++				$<stmt>0->bcmmark.set_mask2 = $6;
++			}
++			;
++			|	SET	BCMMARK	'|'	NUM	AMPERSAND	NUM
++			{
++				$<stmt>0->bcmmark.set_op = 2;
++				$<stmt>0->bcmmark.set_mask = $4;
++				$<stmt>0->bcmmark.set_op2 = 3;
++				$<stmt>0->bcmmark.set_mask2 = $6;
++			}
++			;
++			|	SET	BCMMARK	AMPERSAND	NUM	'|'	NUM
++			{
++				$<stmt>0->bcmmark.set_op = 3;
++				$<stmt>0->bcmmark.set_mask = $4;
++				$<stmt>0->bcmmark.set_op2 = 2;
++				$<stmt>0->bcmmark.set_mask2 = $6;
++			}
++			;
++			|	SET	BCMMARK	AMPERSAND	NUM	CARET	NUM
++			{
++				$<stmt>0->bcmmark.set_op = 3;
++				$<stmt>0->bcmmark.set_mask = $4;
++				$<stmt>0->bcmmark.set_op2 = 4;
++				$<stmt>0->bcmmark.set_mask2 = $6;
++			}
++			;
++
++fsmark_stmt	:	fsmark_stmt_alloc	fsmark_opt
++
++fsmark_stmt_alloc	:	FSMARK
++			{
++				$$ = fsmark_stmt_alloc(&@$);
++			}
++			;
++
++fsmark_opt	:	NUM
++			{
++				$<stmt>0->fsmark.id = $1;
++			}
++			;
++
++score_stmt	:	score_stmt_alloc
++
++score_stmt_alloc	:	SCORE	SCORE_DCP	NUM	score_orig_binidx_arg	score_reply_binidx_arg	score_app_group_id_arg
++			{
++				$$ = score_stmt_alloc(&@$);
++				$$->score.clear	= 0;
++				$$->score.dcp =	$3;
++				$$->score.orig_binidx =	$4;
++				$$->score.reply_binidx =	$5;
++				$$->score.app_group_id =	$6;
++			}
++			|	SCORE	SCORE_CLEAR	NUM
++			{
++				$$ = score_stmt_alloc(&@$);
++				$$->score.clear	= 1;
++				$$->score.dcp =	$3;
++			}
++			;
++
++score_orig_binidx_arg	:	SCORE_ORIG_BINIDX	NUM
++			{
++				$$ = $2;
++			}
++			|	/*empty	*/
++			{
++				$$ = 0;
++			}
++			;
++
++score_reply_binidx_arg	:	SCORE_REPLY_BINIDX	NUM
++			{
++				$$ = $2;
++			}
++			|	/*empty	*/
++			{
++				$$ = 0;
++			}
++			;
++
++score_app_group_id_arg	:	SCORE_APP_GROUP_ID	NUM
++			{
++				$$ = $2;
++			}
++			|	/*empty	*/
++			{
++				$$ = 0;
++			}
++			;
++
++vtag_stmt	:	vtag_stmt_alloc	vtag_opt
++
++vtag_stmt_alloc	:	VTAG_SET
++			{
++				$$ = vtag_stmt_alloc(&@$);
++			}
++			;
++
++vtag_opt	:	BCMVLAN_PRIO	NUM
++			{
++				$<stmt>0->vtag.prio = $2;
++			}
++			;
++
++qosmap_stmt	:	qosmap_stmt_alloc	qosmap_opt
++
++qosmap_stmt_alloc	:	QOSMAP
++			{
++				$$ = qosmap_stmt_alloc(&@$);
++			}
++			;
++
++qosmap_opt	:	QOSMAP_DSCP2PBIT NUM
++			{
++				$<stmt>0->qosmap.dscp2pbit = $2;
++				$<stmt>0->qosmap.dscp2q = 0;
++			}
++			|	QOSMAP_DSCP2Q NUM
++			{
++				$<stmt>0->qosmap.dscp2pbit = 0;
++				$<stmt>0->qosmap.dscp2q = $2;
++			}
++			|	QOSMAP_DSCP2PBIT NUM QOSMAP_DSCP2Q NUM
++			{
++				$<stmt>0->qosmap.dscp2pbit = $2;
++				$<stmt>0->qosmap.dscp2q = $4;
++			}
++			|	QOSMAP_DSCP2Q NUM QOSMAP_DSCP2PBIT NUM
++			{
++				$<stmt>0->qosmap.dscp2pbit = $4;
++				$<stmt>0->qosmap.dscp2q = $2;
++			}
++			;
++
++bcmnpt_stmt	:	bcmnpt_stmt_alloc	bcmnpt_opt
++
++bcmnpt_stmt_alloc	:	BCMNPT
++			{
++				$$ = bcmnpt_stmt_alloc(&@$);
++			}
++			;
++
++bcmnpt_opt	:	BCMNPT_SNPT BCMNPT_SRC_PFX stmt_expr BCMNPT_DST_PFX stmt_expr
++			{
++				$<stmt>0->bcmnpt.type = NFT_NPT_SNPT;
++				$<stmt>0->bcmnpt.src_pfx = $3;
++				$<stmt>0->bcmnpt.dst_pfx = $5;
++			}
++			|	BCMNPT_DNPT BCMNPT_SRC_PFX stmt_expr BCMNPT_DST_PFX stmt_expr
++			{
++				$<stmt>0->bcmnpt.type = NFT_NPT_DNPT;
++				$<stmt>0->bcmnpt.src_pfx = $3;
++				$<stmt>0->bcmnpt.dst_pfx = $5;
+ 			}
+ 			;
+ 
+diff -Naur nftables-1.1.5.orig/src/scanner.l nftables-1.1.5.working/src/scanner.l
+--- nftables-1.1.5.orig/src/scanner.l	2025-12-23 16:25:14.724365757 +0800
++++ nftables-1.1.5.working/src/scanner.l	2025-12-26 13:57:30.257159731 +0800
+@@ -259,6 +259,16 @@
+ %s SCANSTATE_STMT_REJECT
+ %s SCANSTATE_STMT_SYNPROXY
+ %s SCANSTATE_STMT_TPROXY
++%s SCANSTATE_STMT_WMM_MARK
++%s SCANSTATE_STMT_MSCS
++%s SCANSTATE_STMT_SCS
++%s SCANSTATE_STMT_BCMVLAN
++%s SCANSTATE_STMT_BCMMARK
++%s SCANSTATE_STMT_FSMARK
++%s SCANSTATE_STMT_SCORE
++%s SCANSTATE_STMT_VTAG
++%s SCANSTATE_STMT_QOSMAP
++%s SCANSTATE_STMT_BCMNPT
+ 
+ %%
+ 
+@@ -476,6 +486,72 @@
+ 	"port"			{ return PORT; }
+ }
+ 
++"skiplog"              { return SKIPLOG; }
++"tcp_pureack"              { return TCP_PUREACK; }
++
++"wmm_mark"			{ scanner_push_start_cond(yyscanner, SCANSTATE_STMT_WMM_MARK); return WMM_MARK; }
++<SCANSTATE_STMT_WMM_MARK>{
++	"pos"		{ return WMM_MARK_POS; }
++}
++
++"mscs"			{ scanner_push_start_cond(yyscanner, SCANSTATE_STMT_MSCS); return MSCS; }
++<SCANSTATE_STMT_MSCS>{
++	"up-bitmap"		{ return MSCS_UP_BITMAP; }
++	"up-limit"		{ return MSCS_UP_LIMIT; }
++	"global"		{ return MSCS_IS_GLOBAL; }
++}
++
++"scs"			{ scanner_push_start_cond(yyscanner, SCANSTATE_STMT_SCS); return SCS; }
++<SCANSTATE_STMT_SCS>{
++	"up-is-set"		{ return SCS_UP_IS_SET; }
++	"up-set"		{ return SCS_UP_SET; }
++}
++
++"bcmvlan"			{ scanner_push_start_cond(yyscanner, SCANSTATE_STMT_BCMVLAN); return BCMVLAN; }
++<SCANSTATE_STMT_BCMVLAN>{
++	"vlanid"		{ return BCMVLAN_ID; }    
++	"prio"			{ return BCMVLAN_PRIO; }
++	"encap"			{ return BCMVLAN_ENCAP; }    
++}
++
++"bcmmark"			{ scanner_push_start_cond(yyscanner, SCANSTATE_STMT_BCMMARK); return BCMMARK; }
++<SCANSTATE_STMT_BCMMARK>{
++	"mask"			{ return BCMMARK_MASK; }
++}
++
++"fsmark"			{ scanner_push_start_cond(yyscanner, SCANSTATE_STMT_FSMARK); return FSMARK; }
++<SCANSTATE_STMT_FSMARK>{
++	"id"			{ return FSMARK; }
++}
++
++"score"			{ scanner_push_start_cond(yyscanner, SCANSTATE_STMT_SCORE); return SCORE; }
++<SCANSTATE_STMT_SCORE>{
++	"clear-dcp"		{ return SCORE_CLEAR; }
++	"set-dcp"		{ return SCORE_DCP; }
++	"orig-binidx"	{ return SCORE_ORIG_BINIDX; }
++	"reply-binidx"	{ return SCORE_REPLY_BINIDX; }
++	"app-group-id"		{ return SCORE_APP_GROUP_ID; }
++}
++
++"vtag-set"			{ scanner_push_start_cond(yyscanner, SCANSTATE_STMT_VTAG); return VTAG_SET; }
++<SCANSTATE_STMT_VTAG>{
++	"prio"			{ return BCMVLAN_PRIO; }
++}
++
++"qosmap"			{ scanner_push_start_cond(yyscanner, SCANSTATE_STMT_QOSMAP); return QOSMAP; }
++<SCANSTATE_STMT_QOSMAP>{
++	"dscp2pbit"		{ return QOSMAP_DSCP2PBIT; }
++	"dscp2q"		{ return QOSMAP_DSCP2Q; }
++}
++
++"bcmnpt"			{ scanner_push_start_cond(yyscanner, SCANSTATE_STMT_BCMNPT); return BCMNPT; }
++<SCANSTATE_STMT_BCMNPT>{
++	"snpt"		{ return BCMNPT_SNPT; }
++	"dnpt"		{ return BCMNPT_DNPT; }
++	"src-pfx"		{ return BCMNPT_SRC_PFX; }
++	"dst-pfx"		{ return BCMNPT_DST_PFX; }
++}
++
+ <SCANSTATE_AT>{
+ 	"ll"			{ return LL_HDR; }
+ 	"nh"			{ return NETWORK_HDR; }
+diff -Naur nftables-1.1.5.orig/src/statement.c nftables-1.1.5.working/src/statement.c
+--- nftables-1.1.5.orig/src/statement.c	2025-12-23 16:25:14.724365757 +0800
++++ nftables-1.1.5.working/src/statement.c	2025-12-30 15:10:07.523026350 +0800
+@@ -1092,6 +1092,364 @@
+ 	.name	= "unsupported",
+ };
+ 
++static void skiplog_stmt_print(const struct stmt *stmt, struct output_ctx *octx)
++{
++	printf("skiplog");
++}
++
++static const struct stmt_ops skiplog_stmt_ops = {
++	.type		= STMT_SKIPLOG,
++	.name		= "skiplog",
++	.print		= skiplog_stmt_print,
++};
++
++struct stmt *skiplog_stmt_alloc(const struct location *loc)
++{
++	return stmt_alloc(loc, &skiplog_stmt_ops);
++}
++
++static void tcp_pureack_stmt_print(const struct stmt *stmt, struct output_ctx *octx)
++{
++	printf("tcp_pureack");
++}
++
++static const struct stmt_ops tcp_pureack_stmt_ops = {
++	.type		= STMT_TCP_PUREACK,
++	.name		= "tcp_pureack",
++	.print		= tcp_pureack_stmt_print,
++};
++
++struct stmt *tcp_pureack_stmt_alloc(const struct location *loc)
++{
++	return stmt_alloc(loc, &tcp_pureack_stmt_ops);
++}
++
++static void wmm_mark_stmt_print(const struct stmt *stmt, struct output_ctx *octx)
++{
++	nft_print(octx, "wmm_mark set %u ", stmt->wmm_mark.markset);		
++	if(stmt->wmm_mark.markpos)
++	{
++		nft_print(octx, "pos %u", stmt->wmm_mark.markpos);		
++	}
++}
++
++static const struct stmt_ops wmm_mark_stmt_ops = {
++	.type  = STMT_WMM_MARK,
++	.name  = "wmm_mark",
++	.print = wmm_mark_stmt_print,
++};
++
++struct stmt *wmm_mark_stmt_alloc(const struct location *loc)
++{
++	return stmt_alloc(loc, &wmm_mark_stmt_ops);
++}
++
++static void mscs_stmt_print(const struct stmt *stmt, struct output_ctx *octx)
++{
++	nft_print(octx, "mscs ");
++	if(stmt->mscs.is_global)
++	{
++		nft_print(octx, "global");
++	}
++	else
++	{
++		nft_print(octx, "up-bitmap 0x%02x up-limit %d", stmt->mscs.up_bitmap, stmt->mscs.up_limit);		
++	}
++}
++
++static const struct stmt_ops mscs_stmt_ops = {
++	.type  = STMT_MSCS,
++	.name  = "mscs",
++	.print = mscs_stmt_print,
++};
++
++struct stmt *mscs_stmt_alloc(const struct location *loc)
++{
++	return stmt_alloc(loc, &mscs_stmt_ops);
++}
++
++static void scs_stmt_print(const struct stmt *stmt, struct output_ctx *octx)
++{
++	nft_print(octx, "scs ");
++	
++	if(stmt->scs.up_set != 255){
++		nft_print(octx, "up-set %d", stmt->scs.up_set);		
++	}
++	
++	if(stmt->scs.up_is_set != 255)
++	{
++		nft_print(octx, "up-is-set %d", stmt->scs.up_is_set);
++	}
++}
++
++static const struct stmt_ops scs_stmt_ops = {
++	.type  = STMT_SCS,
++	.name  = "scs",
++	.print = scs_stmt_print,
++};
++
++struct stmt *scs_stmt_alloc(const struct location *loc)
++{
++	return stmt_alloc(loc, &scs_stmt_ops);
++}
++
++
++#define NFT_BCM_VLAN_PRINT(VLAN,FLAG) \
++if(stmt->bcmvlan.bitmask & FLAG) \
++{ \
++	inv = stmt->bcmvlan.invflags & FLAG; \
++	if (stmt->bcmvlan.VLAN[1] && (stmt->bcmvlan.VLAN[1] > stmt->bcmvlan.VLAN[0])) \
++	{ \
++		if (stmt->bcmvlan.VLAN##_mask != 0xFFFFFFFF) \
++		{ \
++			nft_print(octx, "%s & 0x%x %s0x%x-0x%x", #VLAN, stmt->bcmvlan.VLAN##_mask, inv ? "!= " : "", \
++						stmt->bcmvlan.VLAN[0], stmt->bcmvlan.VLAN[1]); \
++		} \
++		else \
++		{ \
++			nft_print(octx, "%s %s0x%x-0x%x", #VLAN, inv ? "!= " : "", stmt->bcmvlan.VLAN[0], stmt->bcmvlan.VLAN[1]); \
++		} \
++	} \
++	else \
++	{ \
++		if (stmt->bcmvlan.VLAN##_mask != 0xFFFFFFFF) \
++		{ \
++			nft_print(octx, "%s & 0x%x %s0x%x", #VLAN, stmt->bcmvlan.VLAN##_mask, inv ? "!= " : "", \
++						stmt->bcmvlan.VLAN[0]); \
++		} \
++		else \
++		{ \
++			nft_print(octx, "%s %s0x%x", #VLAN, inv ? "!= " : "", stmt->bcmvlan.VLAN[0]); \
++		} \
++	} \
++}
++
++static void bcmvlan_stmt_print(const struct stmt *stmt, struct output_ctx *octx)
++{
++	bool inv = false;
++	nft_print(octx, "bcmvlan ");
++	if(stmt->bcmvlan.bitmask & NFT_BCMVLAN_PRIO)
++	{
++		inv = stmt->bcmvlan.invflags & NFT_BCMVLAN_PRIO;	
++		nft_print(octx, "prio %s%u", inv ? "!= " : "", stmt->bcmvlan.prio);
++	}
++
++	if(stmt->bcmvlan.bitmask & NFT_BCMVLAN_ID)
++	{
++		inv = stmt->bcmvlan.invflags & NFT_BCMVLAN_ID;	
++		nft_print(octx, "vlanid %s%u", inv ? "!= " : "", stmt->bcmvlan.id);
++	}
++
++	if(stmt->bcmvlan.bitmask & NFT_BCMVLAN_ENCAP)
++	{
++		inv = stmt->bcmvlan.invflags & NFT_BCMVLAN_ENCAP;	
++		nft_print(octx, "encap %s%u", inv ? "!= " : "", stmt->bcmvlan.encap);
++	}
++
++	NFT_BCM_VLAN_PRINT(svlan0,NFT_BCMVLAN_SVLAN0);
++	NFT_BCM_VLAN_PRINT(svlan1,NFT_BCMVLAN_SVLAN1);
++	NFT_BCM_VLAN_PRINT(cvlan0,NFT_BCMVLAN_CVLAN0);
++	NFT_BCM_VLAN_PRINT(cvlan1,NFT_BCMVLAN_CVLAN1); 
++}
++
++static const struct stmt_ops bcmvlan_stmt_ops = {
++	.type  = STMT_BCMVLAN,
++	.name  = "bcmvlan",
++	.print = bcmvlan_stmt_print,
++};
++
++struct stmt *bcmvlan_stmt_alloc(const struct location *loc)
++{
++	return stmt_alloc(loc, &bcmvlan_stmt_ops);
++}
++
++
++/* Helper function to safely get operation string */
++static const char *bcmmark_get_op_string(uint8_t op)
++{
++	static const char *ops[] = {"", "or ", "and ", "xor "};
++	if (op >= 1 && op <= 4)
++		return ops[op - 1];
++	return "";
++}
++
++static void bcmmark_stmt_print(const struct stmt *stmt, struct output_ctx *octx)
++{
++	nft_print(octx, "bcmmark ");
++
++	/* Match operations */
++	if (stmt->bcmmark.match_op >= 1 && stmt->bcmmark.match_op <= 4)
++	{
++		/* Print first operation */
++		if (stmt->bcmmark.match_op == 1)
++		{
++			/* Exact match: bcmmark [!=] <value> */
++			nft_print(octx, "%s0x%llx", stmt->bcmmark.invert ? "!= " : "", stmt->bcmmark.mark);
++		}
++		else
++		{
++			/* Single or multi-op match */
++			nft_print(octx, "%s0x%llx ", bcmmark_get_op_string(stmt->bcmmark.match_op), stmt->bcmmark.mask);
++
++			/* Print second operation if present */
++			if (stmt->bcmmark.match_op2 >= 2 && stmt->bcmmark.match_op2 <= 4)
++			{
++				nft_print(octx, "%s0x%llx ", bcmmark_get_op_string(stmt->bcmmark.match_op2), stmt->bcmmark.match_mask2);
++			}
++
++			/* Print value or range */
++			if (stmt->bcmmark.is_range)
++			{
++				nft_print(octx, "%s0x%llx-0x%llx",
++					stmt->bcmmark.invert ? "!= " : "== ",
++					stmt->bcmmark.mark_from, stmt->bcmmark.mark_to);
++			}
++			else
++			{
++				nft_print(octx, "%s0x%llx",
++					stmt->bcmmark.invert ? "!= " : "== ",
++					stmt->bcmmark.mark);
++			}
++		}
++	}
++	/* Set operations */
++	else if (stmt->bcmmark.set_op >= 1 && stmt->bcmmark.set_op <= 4)
++	{
++		if (stmt->bcmmark.set_op == 1)
++		{
++			/* Direct set: bcmmark set <value> */
++			nft_print(octx, "set 0x%llx", stmt->bcmmark.set_mark);
++		}
++		else
++		{
++			/* Single or multi-op set */
++			nft_print(octx, "set bcmmark %s0x%llx", bcmmark_get_op_string(stmt->bcmmark.set_op), stmt->bcmmark.set_mask);
++
++			/* Print second operation if present */
++			if (stmt->bcmmark.set_op2 >= 2 && stmt->bcmmark.set_op2 <= 4)
++			{
++				nft_print(octx, " %s0x%llx", bcmmark_get_op_string(stmt->bcmmark.set_op2), stmt->bcmmark.set_mask2);
++			}
++		}
++	}
++}
++
++static const struct stmt_ops bcmmark_stmt_ops = {
++	.type  = STMT_BCMMARK,
++	.name  = "bcmmark",
++	.print = bcmmark_stmt_print,
++};
++
++struct stmt *bcmmark_stmt_alloc(const struct location *loc)
++{
++	return stmt_alloc(loc, &bcmmark_stmt_ops);
++}
++
++static void fsmark_stmt_print(const struct stmt *stmt, struct output_ctx *octx)
++{
++	nft_print(octx, "fsmark ");
++	nft_print(octx, "%d", stmt->fsmark.id);
++}
++
++static const struct stmt_ops fsmark_stmt_ops = {
++	.type  = STMT_FSMARK,
++	.name  = "fsmark",
++	.print = fsmark_stmt_print,
++};
++
++
++static void score_stmt_print(const struct stmt *stmt, struct output_ctx *octx)
++{
++	nft_print(octx, "score ");
++	if(stmt->score.clear)
++	{
++		nft_print(octx, "clear-dcp 0x%x", stmt->score.dcp);
++	}
++	else
++	{
++		nft_print(octx, "set-dcp 0x%x orig-binidx 0x%x reply-binidx 0x%x app-group-id 0x%x", stmt->score.dcp, stmt->score.orig_binidx, stmt->score.reply_binidx, stmt->score.app_group_id);
++	}
++}
++
++static const struct stmt_ops score_stmt_ops = {
++	.type  = STMT_SCORE,
++	.name  = "score",
++	.print = score_stmt_print,
++};
++
++struct stmt *score_stmt_alloc(const struct location *loc)
++{
++	return stmt_alloc(loc, &score_stmt_ops);
++}
++
++static void vtag_stmt_print(const struct stmt *stmt, struct output_ctx *octx)
++{
++	nft_print(octx, "vtag-set ");
++	if(stmt->vtag.prio <= 7)
++	{
++		nft_print(octx, "prio %u", stmt->vtag.prio);
++	}
++}
++
++static const struct stmt_ops vtag_stmt_ops = {
++	.type  = STMT_VTAG,
++	.name  = "vtag",
++	.print = vtag_stmt_print,
++};
++
++struct stmt *vtag_stmt_alloc(const struct location *loc)
++{
++	return stmt_alloc(loc, &vtag_stmt_ops);
++}
++
++struct stmt *fsmark_stmt_alloc(const struct location *loc)
++{
++	return stmt_alloc(loc, &fsmark_stmt_ops);
++}
++
++static void qosmap_stmt_print(const struct stmt *stmt, struct output_ctx *octx)
++{
++	nft_print(octx, "qosmap ");
++	if(stmt->qosmap.dscp2pbit && stmt->qosmap.dscp2q)
++		nft_print(octx, "dscp2pbit %d dscp2q %d", stmt->qosmap.dscp2pbit, stmt->qosmap.dscp2q);
++	else if(stmt->qosmap.dscp2pbit)
++		nft_print(octx, "dscp2pbit %d", stmt->qosmap.dscp2pbit);
++	else if(stmt->qosmap.dscp2q)
++		nft_print(octx, "dscp2q %d", stmt->qosmap.dscp2q);
++}
++
++static const struct stmt_ops qosmap_stmt_ops = {
++	.type  = STMT_QOSMAP,
++	.name  = "qosmap",
++	.print = qosmap_stmt_print,
++};
++
++struct stmt *qosmap_stmt_alloc(const struct location *loc)
++{
++	return stmt_alloc(loc, &qosmap_stmt_ops);
++}
++
++static void bcmnpt_stmt_print(const struct stmt *stmt, struct output_ctx *octx)
++{
++	nft_print(octx, "bcmnpt");
++	nft_print(octx, " %s", stmt->bcmnpt.type == NFT_NPT_SNPT ? "snpt":"dnpt");
++	nft_print(octx, " src-pfx ");
++	expr_print(stmt->bcmnpt.src_pfx, octx);
++	nft_print(octx, " dst-pfx ");
++	expr_print(stmt->bcmnpt.dst_pfx, octx);
++}
++
++static const struct stmt_ops bcmnpt_stmt_ops = {
++	.type  = STMT_BCMNPT,
++	.name  = "bcmnpt",
++	.print = bcmnpt_stmt_print,
++};
++
++struct stmt *bcmnpt_stmt_alloc(const struct location *loc)
++{
++	return stmt_alloc(loc, &bcmnpt_stmt_ops);
++}
++
+ static const struct stmt_ops *__stmt_ops_by_type(enum stmt_types type)
+ {
+ 	switch (type) {
+@@ -1105,6 +1463,18 @@
+ 	case STMT_LIMIT: return &limit_stmt_ops;
+ 	case STMT_LOG: return &log_stmt_ops;
+ 	case STMT_REJECT: return &reject_stmt_ops;
++	case STMT_SKIPLOG: return &skiplog_stmt_ops;
++	case STMT_TCP_PUREACK: return &tcp_pureack_stmt_ops;
++	case STMT_WMM_MARK: return &wmm_mark_stmt_ops;
++	case STMT_MSCS: return &mscs_stmt_ops;
++	case STMT_SCS: return &scs_stmt_ops;
++	case STMT_BCMVLAN: return &bcmvlan_stmt_ops;
++	case STMT_BCMMARK: return &bcmmark_stmt_ops;
++	case STMT_FSMARK: return &fsmark_stmt_ops;
++	case STMT_SCORE: return &score_stmt_ops;
++	case STMT_VTAG: return &vtag_stmt_ops;
++	case STMT_QOSMAP: return &qosmap_stmt_ops;
++	case STMT_BCMNPT: return &bcmnpt_stmt_ops;
+ 	case STMT_NAT: return &nat_stmt_ops;
+ 	case STMT_TPROXY: return &tproxy_stmt_ops;
+ 	case STMT_QUEUE: return &queue_stmt_ops;
+--- nftables-1.1.5.orig/src/trace.c	2025-12-05 20:17:57.643743889 +0800
++++ nftables-1.1.5.working/src/trace.c	2026-08-03 17:56:18.487880326 +0800
+@@ -369,6 +369,14 @@
+ 		trace_print_expr(nlt, NFTNL_TRACE_OIF,
+ 				 meta_expr_alloc(&netlink_location,
+ 						 NFT_META_OIF), octx);
++	if (nftnl_trace_is_set(nlt, NFTNL_TRACE_MARK))
++		trace_print_expr(nlt, NFTNL_TRACE_MARK,
++				 meta_expr_alloc(&netlink_location,
++						 NFT_META_MARK), octx);
++	if (nftnl_trace_is_set(nlt, NFTNL_TRACE_BCMMARK)) {
++		uint64_t bcmmark = nftnl_trace_get_u64(nlt, NFTNL_TRACE_BCMMARK);
++		nft_print(octx, "bcmmark 0x%" PRIx64 " ", bcmmark);
++	}
+ 
+ 	proto_ctx_init(&ctx, nftnl_trace_get_u32(nlt, NFTNL_TRACE_FAMILY), 0, false);
+ 	ll_desc = ctx.protocol[PROTO_BASE_LL_HDR].desc;
+@@ -439,6 +447,10 @@
+ 					 meta_expr_alloc(&netlink_location,
+ 							 NFT_META_MARK),
+ 					 &monh->ctx->nft->output);
++		if (nftnl_trace_is_set(nlt, NFTNL_TRACE_BCMMARK)) {
++			uint64_t bcmmark = nftnl_trace_get_u64(nlt, NFTNL_TRACE_BCMMARK);
++			nft_print(&monh->ctx->nft->output, "bcmmark 0x%" PRIx64 " ", bcmmark);
++		}
+ 		nft_mon_print(monh, "\n");
+ 		break;
+ 	case NFT_TRACETYPE_RETURN:
+@@ -454,6 +466,10 @@
+ 					 meta_expr_alloc(&netlink_location,
+ 							 NFT_META_MARK),
+ 					 &monh->ctx->nft->output);
++		if (nftnl_trace_is_set(nlt, NFTNL_TRACE_BCMMARK)) {
++			uint64_t bcmmark = nftnl_trace_get_u64(nlt, NFTNL_TRACE_BCMMARK);
++			nft_print(&monh->ctx->nft->output, "bcmmark 0x%" PRIx64 " ", bcmmark);
++		}
+ 		nft_mon_print(monh, "\n");
+ 		break;
+ 	}

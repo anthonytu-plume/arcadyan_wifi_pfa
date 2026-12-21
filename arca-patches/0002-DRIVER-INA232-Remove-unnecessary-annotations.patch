@@ -1,0 +1,77 @@
+From d89a0698d4d1dc3af83607fa6bcc121752c8c0f7 Mon Sep 17 00:00:00 2001
+From: john_chung <john_chung@arcadyan.com>
+Date: Thu, 23 Jul 2026 15:02:28 +0800
+Subject: [PATCH 2/5] [DRIVER][INA232] Remove unnecessary annotations
+
+Description:
+Remove unnecessary annotations
+---
+ kernel/linux-6.18/drivers/hwmon/ina2xx.c | 17 ++++++++---------
+ 1 file changed, 8 insertions(+), 9 deletions(-)
+
+diff --git a/kernel/linux-6.18/drivers/hwmon/ina2xx.c b/kernel/linux-6.18/drivers/hwmon/ina2xx.c
+index e5fa2231a..cb292ff1a 100644
+--- a/kernel/linux-6.18/drivers/hwmon/ina2xx.c
++++ b/kernel/linux-6.18/drivers/hwmon/ina2xx.c
+@@ -59,7 +59,7 @@
+ /* settings - depend on use case */
+ #define INA219_CONFIG_DEFAULT		0x399F	/* PGA=8 */
+ #define INA226_CONFIG_DEFAULT		0x4527	/* averages=16 */
+-#define INA232_CONFIG_DEFAULT		0x4527	/* averages=16 john*/
++#define INA232_CONFIG_DEFAULT		0x4527	/* averages=16 */
+ #define INA260_CONFIG_DEFAULT		0x6527	/* averages=16 */
+ #define SY24655_CONFIG_DEFAULT		0x4527	/* averages=16 */
+ 
+@@ -137,9 +137,9 @@ static const struct regmap_config ina2xx_regmap_config = {
+ };
+ 
+ #ifdef CONFIG_BCM_KF_INA236
+-enum ina2xx_ids { ina219, ina226, ina232, ina236, ina260, sy24655 }; //john
++enum ina2xx_ids { ina219, ina226, ina232, ina236, ina260, sy24655 };
+ #else
+-enum ina2xx_ids { ina219, ina226, ina232, ina260, sy24655 }; //john
++enum ina2xx_ids { ina219, ina226, ina232, ina260, sy24655 };
+ #endif
+ 
+ struct ina2xx_config {
+@@ -189,14 +189,14 @@ static const struct ina2xx_config ina2xx_config[] = {
+ 		.has_ishunt = false,
+ 		.has_power_average = false,
+ 	},
+-	[ina232] = {//john
++	[ina232] = {
+ 		.config_default = INA232_CONFIG_DEFAULT,
+ 		.calibration_value = 2048,
+ 		.shunt_div = 400,
+ 		.bus_voltage_shift = 0,
+-		.bus_voltage_lsb = 1600,  //john, gemini
++		.bus_voltage_lsb = 1600,
+ 		.power_lsb_factor = 32,   
+-		.has_alerts = true,//john, gemini
++		.has_alerts = true,
+ 		.has_ishunt = false,
+ 		.has_power_average = false,
+ 	},
+@@ -616,7 +616,6 @@ static int ina2xx_curr_read(struct device *dev, u32 attr, long *val)
+ 		 * the current directly from the shunt voltage without relying
+ 		 * on chip calibration.
+ 		 */
+-		//john, gemini 
+ 		//ret = regmap_read(regmap, INA2XX_SHUNT_VOLTAGE, &regval);
+ 		//if (ret)
+ 		//	return ret;
+@@ -807,9 +806,9 @@ static umode_t ina2xx_is_visible(const void *_data, enum hwmon_sensor_types type
+ 		switch (attr) {
+ 		case hwmon_chip_update_interval:
+ #ifdef CONFIG_BCM_KF_INA236
+-			if (chip == ina226 || chip == ina232 || chip == ina236 || chip == ina260) //john, gemini
++			if (chip == ina226 || chip == ina232 || chip == ina236 || chip == ina260)
+ #else
+-			if (chip == ina226 || chip == ina232 || chip == ina260) //john, gemini
++			if (chip == ina226 || chip == ina232 || chip == ina260)
+ #endif
+ 				return 0644;
+ 			break;
+-- 
+2.53.0
+

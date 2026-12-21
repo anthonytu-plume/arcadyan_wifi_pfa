@@ -1,0 +1,20 @@
+# /etc/profile: system-wide .profile file for the Bourne shells
+
+export PATH=/home/bin:/home/scripts:/bin:/sbin:/usr/bin:/usr/local/jamvm/bin:/opt/scripts:/usr/sbin
+export LD_LIBRARY_PATH=/lib:/lib/gpl:/lib64/gpl:/lib64:/usr/lib:/usr/lib64
+export OPENSSL_CONF=/etc/ssl/openssl.cnf
+
+if [ -f "/.bpftime/libbpftime-agent.so" ]; then
+    export PATH=/tmp/my-hooks:$PATH
+fi
+
+# PipeWire environment setup
+if [ -x /bin/pipewire ]; then
+    [ "$(uname -m)" = "aarch64" ] && LIBDIR_PW="/lib64"
+    if [ -n "$LIBDIR_PW" ]; then
+        export SPA_PLUGIN_DIR="${LIBDIR_PW}/spa-0.2"
+        export PIPEWIRE_MODULE_DIR="${LIBDIR_PW}/pipewire-0.3"
+    fi
+    export PIPEWIRE_RUNTIME_DIR="/tmp"
+fi
+

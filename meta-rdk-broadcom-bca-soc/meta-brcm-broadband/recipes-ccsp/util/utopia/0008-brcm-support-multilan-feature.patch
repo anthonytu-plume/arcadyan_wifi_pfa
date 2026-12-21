@@ -1,0 +1,58 @@
+--- git.orig/source/service_multinet/Puma6_plat/puma6_plat_map.c
++++ git/source/service_multinet/Puma6_plat/puma6_plat_map.c
+@@ -172,6 +172,28 @@ static PlatformPort grePortList[] = {
+     {(void*)"gretap3", ENTITY_NP, halList + HAL_GRE, 1}
+ };
+ 
++#if defined(_PLATFORM_BCM_BROADBAND_)
++static PlatformPort linuxPortList[] = {
++    {(void*)"eth0", ENTITY_AP, halList + HAL_LINUX, 0},
++    {(void*)"eth1", ENTITY_AP, halList + HAL_LINUX, 0},
++    {(void*)"eth2", ENTITY_AP, halList + HAL_LINUX, 0},
++    {(void*)"eth3", ENTITY_AP, halList + HAL_LINUX, 0},
++    {(void*)"eth4", ENTITY_AP, halList + HAL_LINUX, 0},
++    {(void*)"eth5", ENTITY_AP, halList + HAL_LINUX, 0},
++    {(void*)"eth6", ENTITY_AP, halList + HAL_LINUX, 0},
++    {(void*)"eth7", ENTITY_AP, halList + HAL_LINUX, 0},
++    {(void*)"eth8", ENTITY_AP, halList + HAL_LINUX, 0},
++    {(void*)"eth9", ENTITY_AP, halList + HAL_LINUX, 0},
++    {(void*)"eth10", ENTITY_AP, halList + HAL_LINUX, 0},
++    {(void*)"eth11", ENTITY_AP, halList + HAL_LINUX, 0},
++    {(void*)"eth12", ENTITY_AP, halList + HAL_LINUX, 0},
++    {(void*)"eth13", ENTITY_AP, halList + HAL_LINUX, 0},
++    {(void*)"eth14", ENTITY_AP, halList + HAL_LINUX, 0},
++    {(void*)"eth15", ENTITY_AP, halList + HAL_LINUX, 0},
++};
++#endif
++
++
+ // typedef struct typeMap {
+ //     char typeName[80];
+ // }TypeMap;
+@@ -224,6 +246,12 @@ int mapToPlat(PNetInterface iface) {
+     } else if (!strcmp("virt", iface->type->name)) {
+         iface->map = &npPlaceholderPort;
+     } else if (!strcmp("Eth", iface->type->name)) {
++#if defined(_PLATFORM_BCM_BROADBAND_)
++        if (strstr(iface->name, "eth")) {
++            sscanf(iface->name, "eth%d", &portIndex);
++            iface->map = linuxPortList + portIndex;;
++        }else
++#endif
+         iface->map = &brWanPort;
+     }
+     
+@@ -252,7 +280,12 @@ PPlatformPort plat_mapFromString(char* p
+     } else if (strstr(portIdString, "lbr0")) {
+         return &brWanPort;
+     }
+-    
++#if defined(_PLATFORM_BCM_BROADBAND_)
++    else if (strstr(portIdString, "eth")) {
++        sscanf(portIdString, "eth%d", &portIndex);
++        return linuxPortList + portIndex;
++    }
++#endif
+     
+     return NULL;
+ }

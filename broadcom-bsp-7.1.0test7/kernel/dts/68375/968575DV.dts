@@ -1,0 +1,158 @@
+#include "inc/968575DV.dtsi"
+
+/ {
+    model = "968575DV";
+};
+
+&lan_sfp {
+        status = "okay";
+};
+
+&wan_sfp {
+        status = "okay";
+};
+
+&sfp_bus {
+    phy_sfp_slan0 {
+        status = "okay";
+	};
+
+    phy_sfp_slan1 {
+        status = "okay";
+	};
+};
+
+&wan_serdes {
+    status = "okay";
+
+    serdes0 {
+        pon-led = <&led16>;
+        alarm-led = <&led15>;
+        trx = <&wan_sfp>;
+    };
+
+    serdes1 {
+        trx = <&lan_sfp>;
+    };
+};
+
+&i2s {
+	status = "okay";
+};
+
+&i2c0 {
+    status = "okay";
+#ifdef CONFIG_SND_SOC_MAPLETREE
+	#address-cells = <1>;
+	#size-cells    = <0>;
+	codec_playback: codec_palyback@18{
+		compatible = "ti,tlv320dac3203";
+		reg        = <0x18>;
+	};
+	codec_capture: codec_capture@4e{
+		compatible = "ti,tlv320adc5140";
+		reg        = <0x4e>;
+	};
+#endif
+};
+
+&i2c1 {
+    pinctrl-0 = <&b_bsc_m1_sda_pin_58 &b_bsc_m1_scl_pin_48>;
+    pinctrl-names = "default";
+    status = "okay";
+};
+
+&gpiocext1 {
+    pin14 {
+        gpio-hog;
+        gpios = <14 GPIO_ACTIVE_HIGH>;
+        output-low;
+        line-name = "WAN Lane Enable";
+    };
+    pin15 {
+        gpio-hog;
+        gpios = <15 GPIO_ACTIVE_HIGH>;
+        output-low;
+        line-name = "LAN Lane Select";
+    };
+};
+
+&ethphytop {
+    xphy0-enabled;
+    xphy1-enabled;
+    xphy2-enabled;
+    xphy3-enabled;
+    xphy4-enabled;
+};
+
+&mdio_bus {
+    xphy0 {
+        status = "okay";
+    };
+    xphy1 {
+        status = "okay";
+    };
+    xphy2 {
+        status = "okay";
+    };
+    xphy3 {
+        status = "okay";
+    };
+    xphy4 {
+        status = "okay";
+    };
+    serdes0 {
+        phy-handle = <&phy_sfp_slan0>;
+        10000-Base-R;
+        5000-Base-R;
+        2500-Base-X;
+        1000-Base-X;
+        status = "okay";
+    };
+    serdes1 {
+        phy-handle = <&phy_sfp_slan1>;
+        10000-Base-R;
+        5000-Base-R;
+        2500-Base-X;
+        1000-Base-X;
+        status = "okay";
+    };
+};
+
+&switch0 {
+    ports {
+        port_xgphy0 {
+            network-leds = <&led0 &led1>;
+            status = "okay";
+        };
+        port_xgphy1 {
+            network-leds = <&led2 &led3>;
+            status = "okay";
+        };
+        port_xgphy2 {
+            network-leds = <&led4 &led5>;
+            status = "okay";
+        };
+        port_xgphy3 {
+            network-leds = <&led6 &led7>;
+            status = "okay";
+        };
+        port_xgphy4 {
+            network-leds = <&led10 &led11>;
+            status = "okay";
+        };
+        port_slan1@slan_sd {
+            network-leds = <&led8 &led9>;
+            status = "okay";
+        };
+        port_slan0@xpon_ae {
+            status = "okay";
+        };
+        port_wan@xpon_ae {
+            status = "okay";
+        };
+        port_wan@slan_sd {
+            status = "okay";
+        };
+    };
+};

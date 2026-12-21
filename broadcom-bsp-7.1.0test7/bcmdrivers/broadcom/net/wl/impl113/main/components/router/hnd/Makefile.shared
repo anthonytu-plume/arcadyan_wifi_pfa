@@ -1,0 +1,58 @@
+#
+# Broadcom Linux Router Makefile
+#
+# Copyright (C) 2026, Broadcom. All Rights Reserved.
+#
+# Permission to use, copy, modify, and/or distribute this software for any
+# purpose with or without fee is hereby granted, provided that the above
+# copyright notice and this permission notice appear in all copies.
+#
+# THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+# WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+# MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY
+# SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+# WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION
+# OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
+# CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+#
+#
+# <<Broadcom-WL-IPTag/Dual:>>
+#
+# $Id: Makefile.shared 874652 2026-06-19 16:28:24Z $
+#
+
+# Linux 5.3 and beyond set -Wimplicit-fallthrough=5, which
+# ceases to match fall-through comments to suppress the
+# warning/error. The only way to is to add the fallthrough
+# attribute which is defined as the "fallthrough" macro in
+# the kernel. However, the WLAN code compiles against many
+# kernels (some very old), with many compilers (some very
+# old). Until all these old things are deprecated, for all
+# WLAN modules, we set -Wimplicit-fallthrough=3 rather than
+# 5, allowing fall-through comments.
+ifneq ($(CMWIFI),)
+  KBUILD_CFLAGS := $(subst \
+    -Wimplicit-fallthrough=5,-Wimplicit-fallthrough=0,$(KBUILD_CFLAGS))
+else
+  KBUILD_CFLAGS := $(subst \
+    -Wimplicit-fallthrough=5,-Wimplicit-fallthrough=3,$(KBUILD_CFLAGS))
+endif
+
+ifeq ($(BCMDBG_MEM),1)
+  ccflags-y += -DBCMDBG_MEM
+endif
+
+# Code predates Linux 6.x checks; warnings are expected
+ccflags-y += -Wno-error=missing-prototypes
+ccflags-y += -Wno-error=attribute-warning
+ccflags-y += -D__NO_FORTIFY
+
+# This comment block must stay at the bottom of the file.
+# No reason for tabs in this file since no recipes.
+# Local Variables:
+# mode: makefile-gmake
+# fill-column: 80
+# indent-tabs-mode: nil
+# End:
+#
+# vim: filetype=make sw=2 tw=80 cc=+1 et

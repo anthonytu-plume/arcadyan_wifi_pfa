@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<!--
+* <:copyright-BRCM:2026:proprietary:standard
+*
+*    Copyright (c) 2026 Broadcom
+*    All Rights Reserved
+*
+*  This program is the proprietary software of Broadcom and/or its
+*  licensors, and may only be used, duplicated, modified or distributed pursuant
+*  to the terms and conditions of a separate, written license agreement executed
+*  between you and Broadcom (an "Authorized License").  Except as set forth in
+*  an Authorized License, Broadcom grants no license (express or implied), right
+*  to use, or waiver of any kind with respect to the Software, and Broadcom
+*  expressly reserves all rights in and to the Software and all intellectual
+*  property rights therein.  IF YOU HAVE NO AUTHORIZED LICENSE, THEN YOU HAVE
+*  NO RIGHT TO USE THIS SOFTWARE IN ANY WAY, AND SHOULD IMMEDIATELY NOTIFY
+*  BROADCOM AND DISCONTINUE ALL USE OF THE SOFTWARE.
+*
+*  Except as expressly set forth in the Authorized License,
+*
+*  1. This program, including its structure, sequence and organization,
+*     constitutes the valuable trade secrets of Broadcom, and you shall use
+*     all reasonable efforts to protect the confidentiality thereof, and to
+*     use this information only in connection with your use of Broadcom
+*     integrated circuit products.
+*
+*  2. TO THE MAXIMUM EXTENT PERMITTED BY LAW, THE SOFTWARE IS PROVIDED "AS IS"
+*     AND WITH ALL FAULTS AND BROADCOM MAKES NO PROMISES, REPRESENTATIONS OR
+*     WARRANTIES, EITHER EXPRESS, IMPLIED, STATUTORY, OR OTHERWISE, WITH
+*     RESPECT TO THE SOFTWARE.  BROADCOM SPECIFICALLY DISCLAIMS ANY AND
+*     ALL IMPLIED WARRANTIES OF TITLE, MERCHANTABILITY, NONINFRINGEMENT,
+*     FITNESS FOR A PARTICULAR PURPOSE, LACK OF VIRUSES, ACCURACY OR
+*     COMPLETENESS, QUIET ENJOYMENT, QUIET POSSESSION OR CORRESPONDENCE
+*     TO DESCRIPTION. YOU ASSUME THE ENTIRE RISK ARISING OUT OF USE OR
+*     PERFORMANCE OF THE SOFTWARE.
+*
+*  3. TO THE MAXIMUM EXTENT PERMITTED BY LAW, IN NO EVENT SHALL BROADCOM OR
+*     ITS LICENSORS BE LIABLE FOR (i) CONSEQUENTIAL, INCIDENTAL, SPECIAL,
+*     INDIRECT, OR EXEMPLARY DAMAGES WHATSOEVER ARISING OUT OF OR IN ANY
+*     WAY RELATING TO YOUR USE OF OR INABILITY TO USE THE SOFTWARE EVEN
+*     IF BROADCOM HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGES;
+*     OR (ii) ANY AMOUNT IN EXCESS OF THE AMOUNT ACTUALLY PAID FOR THE
+*     SOFTWARE ITSELF OR U.S. $1, WHICHEVER IS GREATER. THESE LIMITATIONS
+*     SHALL APPLY NOTWITHSTANDING ANY FAILURE OF ESSENTIAL PURPOSE OF ANY
+*     LIMITED REMEDY.
+:>
+-->
+<!-- Adapted from bas.bphy eyescope-result-dashboard.html, Copyright (C) 2022 Broadcom. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Pragma" content="no-cache">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EyeScope</title>
+<link rel="stylesheet" href="stylemain.css" type="text/css">
+<link rel="stylesheet" href="colors.css" type="text/css">
+<style>
+  body { margin: 0; font-size: 14px; line-height: 1.5; background: #f5f6f8; color: #333; }
+  .eye-page { max-width: 1280px; margin: 0 auto; padding: 28px; }
+  .eye-header { margin-bottom: 24px; }
+  .eye-header h1 { margin: 0 0 8px; font-size: 24px; font-weight: 600; }
+  .eye-header p { margin: 0; color: #666; }
+  .eye-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 20px;
+    margin-bottom: 24px; padding: 18px 20px; border: 1px solid #dde1e6;
+    border-radius: 8px; background: #fff; }
+  .eye-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+  .eye-page button { padding: 10px 18px; border: 1px solid #c9ced5; border-radius: 5px;
+    font: inherit; font-weight: 600; color: #444; background: #fff; cursor: pointer; }
+  .eye-page button:hover:enabled { background: #f1f3f5; }
+  .eye-page #genButton { border-color: #b70024; color: #fff; background: #b70024; }
+  .eye-page #genButton:hover:enabled { background: #97001e; }
+  .eye-page button:disabled { opacity: 0.5; cursor: default; }
+  .eye-page button:focus-visible, .eye-page select:focus-visible,
+  .eye-page input:focus-visible { outline: 2px solid #b70024; outline-offset: 3px; }
+  #eyeStatus { flex: 1 1 240px; margin: 0; color: #666; }
+  .eye-workspace { display: flex; align-items: flex-start; gap: 24px; }
+  .eye-settings { flex: 0 0 240px; min-width: 0; }
+  .eye-panel { box-sizing: border-box; margin: 0 0 20px; padding: 20px;
+    border: 1px solid #dde1e6; border-radius: 8px; background: #fff; }
+  .eye-panel h2 { margin: 0 0 20px; font-size: 16px; font-weight: 600; }
+  .eye-setting-group { min-width: 0; margin: 0; padding: 0; border: 0; }
+  .eye-setting-group legend { width: 100%; margin-bottom: 20px; padding: 0; }
+  .eye-toggle { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; }
+  .eye-toggle input { width: 16px; height: 16px; margin: 0; accent-color: #b70024; }
+  .eye-field { display: block; margin-top: 18px; }
+  .eye-field:first-of-type { margin-top: 0; }
+  .eye-field span { display: block; margin-bottom: 7px; color: #555; }
+  .eye-field select { box-sizing: border-box; width: 100%; min-height: 38px;
+    padding: 7px 10px; border: 1px solid #c9ced5; border-radius: 4px;
+    font: inherit; color: #333; background: #fff; }
+  .eye-field select:disabled { color: #888; background: #f4f5f6; }
+  .eye-chart { flex: 1 1 0; min-width: 0; padding: 20px 12px 8px; }
+  .eye-chart h2 { margin-left: 8px; margin-bottom: 0; }
+  #bEyeDiagram { position: relative; width: 100%; height: 620px; }
+  #eyeCanvas { touch-action: none; }
+  #eyeCursor { display: block; min-height: 1.5em; margin: 0 8px 8px; font: 12px/1.5 monospace; }
+  #eyeMetaDataCard { margin-top: 4px; }
+  #eyeMetaData { box-sizing: border-box; display: block; width: 100%; min-height: 220px;
+    padding: 14px; resize: vertical; border: 1px solid #dde1e6; border-radius: 4px;
+    font: 12px/1.6 monospace; white-space: pre; overflow: auto; color: #444; background: #f8f9fb; }
+  @media (max-width: 1000px) {
+    .eye-workspace { flex-direction: column; gap: 0; }
+    .eye-settings { display: flex; flex: none; gap: 20px; width: 100%; }
+    .eye-settings .eye-panel { flex: 1 1 0; min-width: 0; }
+    .eye-chart { flex: none; width: 100%; }
+    #bEyeDiagram { height: 560px; }
+  }
+  @media (max-width: 600px) {
+    .eye-page { padding: 16px; }
+    .eye-header { margin-bottom: 20px; }
+    .eye-toolbar { padding: 16px; margin-bottom: 20px; }
+    .eye-settings { flex-direction: column; gap: 0; }
+    .eye-panel { padding: 16px; }
+    .eye-chart { padding: 16px 0 4px; }
+    .eye-chart h2 { margin-left: 16px; }
+    #bEyeDiagram { height: 460px; }
+    .eye-actions { width: 100%; }
+    .eye-actions button { flex: 1 1 auto; }
+  }
+</style>
+<script src="powerservice-chart.min.js"></script>
+<script src="eyescope.js" defer></script>
+</head>
+<body>
+<main class="eye-page">
+<header class="eye-header">
+  <h1>EyeScope</h1>
+  <p>Generate an eye diagram from the ONU PON receiver. A scan may take several seconds.</p>
+</header>
+<div id="eyeControls" data-session-key="<%ejGetOther(sessionKey)%>">
+  <div class="eye-toolbar">
+    <div class="eye-actions">
+      <button id="genButton" type="button">Generate Eye</button>
+      <button id="displayMetaData" type="button" disabled aria-expanded="false"
+        aria-controls="eyeMetaDataCard">Expand metadata</button>
+    </div>
+    <p id="eyeStatus" role="status" aria-live="polite">Please click Generate Eye.</p>
+  </div>
+  <div class="eye-workspace">
+    <aside class="eye-settings" aria-label="Display settings">
+      <section class="eye-panel">
+        <fieldset class="eye-setting-group">
+          <legend><label class="eye-toggle"><input id="contourPic" type="checkbox" checked> Contour</label></legend>
+          <label class="eye-field"><span>Contour Depth</span>
+            <select id="contourDepth">
+              <option value="-10">1.0e-10</option><option value="-9">1.0e-09</option>
+              <option value="-8">1.0e-08</option><option value="-7">1.0e-07</option>
+              <option value="-6" selected>1.0e-06</option><option value="-5">1.0e-05</option>
+              <option value="-4">1.0e-04</option><option value="-3">1.0e-03</option>
+              <option value="-2">1.0e-02</option>
+            </select>
+          </label>
+          <label class="eye-field"><span>Contour Type</span>
+            <select id="contourType">
+              <option value="lines">LineContours</option><option value="fill">FilledContours</option>
+            </select>
+          </label>
+        </fieldset>
+      </section>
+      <section class="eye-panel">
+        <fieldset class="eye-setting-group">
+          <legend><label class="eye-toggle"><input id="heatmapPic" type="checkbox" checked> EyeView</label></legend>
+          <label class="eye-field"><span>Smooth</span>
+            <select id="heatmapStyle">
+              <option value="best">best</option><option value="fast">fast</option>
+              <option value="false" selected>false</option>
+            </select>
+          </label>
+        </fieldset>
+      </section>
+    </aside>
+    <section class="eye-panel eye-chart" aria-labelledby="eyeDiagramTitle">
+      <h2 id="eyeDiagramTitle">Eye diagram</h2>
+      <div id="bEyeDiagram"><canvas id="eyeCanvas" role="img" aria-label="Eye diagram. Raw values are available in Metadata."></canvas></div>
+      <output id="eyeCursor" aria-label="Sample values"></output>
+    </section>
+  </div>
+</div>
+<section class="eye-panel" id="eyeMetaDataCard" hidden aria-labelledby="eyeMetadataTitle">
+  <h2 id="eyeMetadataTitle">Metadata</h2>
+  <textarea id="eyeMetaData" wrap="off" readonly aria-label="Eye scan JSON"></textarea>
+</section>
+</main>
+</body>
+</html>

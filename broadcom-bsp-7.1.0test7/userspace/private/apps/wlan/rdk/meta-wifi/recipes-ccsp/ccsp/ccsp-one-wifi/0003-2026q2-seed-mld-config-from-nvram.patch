@@ -1,0 +1,108 @@
+--- a/source/core/wifi_ctrl.c
++++ b/source/core/wifi_ctrl.c
+@@ -3343,6 +3343,89 @@
+     return NULL;
+ }
+ 
++#if defined(_PLATFORM_BROADCOM_)
++/* Exported by the Broadcom HAL platform layer (platform/broadcom/platform.c). Reports the MLD
++ * link id the platform provisioned for a radio in nvram "wl_mlo_config", or -1. */
++extern int wifi_hal_get_platform_mld_link_id(unsigned int radio_index, int *mld_link_id);
++
++/* MLD unit assignments, matching the reference mapping the HAL uses for Broadcom. */
++#define MLD_UNIT_PRIVATE       0
++#define MLD_UNIT_MESH_BACKHAUL 6
++
++/**
++ * seed_mld_config_from_platform - Fill in out-of-range MLD config from the platform.
++ *
++ * On the Broadcom port MLO is provisioned out of band, in nvram "wl_mlo_config" (one MLD link id
++ * per radio). Neither the VAP defaults nor any DB upgrade seeds mld_link_id, so without this every
++ * VAP fails the bounds check below, no group is ever resolved, and MLDUnit stays -1 in the data
++ * model even while the driver runs MLO.
++ *
++ * Called from update_mld_groups() on the first group pass, and only on the boot/DB pass - never
++ * on a webconfig re-apply. That distinction is what makes the parameter writable in the "remove
++ * this radio from the MLD" direction:
++ *
++ *   - mld_link_id is an OVSDB column (PJS_OVS_INT in schema_gen.h) and init_wifi_mld_groups()
++ *     persists whatever this seeds, via wifidb_update_wifi_vap_config(). So the bootstrap only
++ *     has to happen once; from the next pass on, the DB holds real link ids rather than the 255
++ *     default, and webconfig subdocs are encoded from that.
++ *   - therefore a 255 arriving on a webconfig subdoc is a deliberate "not an MLD link", not an
++ *     unseeded default. Re-seeding it would silently undo the operator's set - and permanently,
++ *     because the value never reaches the HAL, so nvram never changes, so the platform keeps
++ *     reporting the old link id and the next pass reverts it again.
++ *
++ * 255 (UNDEFINED_MLD_ID) is the only usable marker for "not an MLD link": the DB column is
++ * signed but the in-memory field is unsigned, so -1 cannot survive the round trip. The HAL maps
++ * it to -1 in nvram wl_mlo_config on the way down - once in update_hostap_mlo() via the
++ * MAX_NUM_MLD_LINKS test, and again in nvram_update_wl_mlo_config() via (u8)NL80211_DRV_LINK_ID_NA.
++ *
++ * Only out-of-range fields are touched, so anything an operator writes through TR-181 or
++ * webconfig is in range and wins. Identity comes from the mgr cache entry; the values are written
++ * into whichever copy the caller is resolving.
++ *
++ * @param mgr_vap   mgr cache VAP, used for radio_index/vap_index identity
++ * @param mld_conf  MLD config to seed (the mgr cache; the caller only invokes this on that path)
++ * @return true if anything was changed
++ */
++static bool seed_mld_config_from_platform(wifi_vap_info_t *mgr_vap,
++    wifi_mld_common_info_t *mld_conf)
++{
++    unsigned int mld_id = UNDEFINED_MLD_ID;
++    bool changed = false;
++    int link_id = -1;
++
++    if (wifi_hal_get_platform_mld_link_id(mgr_vap->radio_index, &link_id) != RETURN_OK ||
++        link_id < 0 || link_id >= MAX_NUM_MLD_LINKS) {
++        return false;
++    }
++
++    /* Only the VAP types the HAL will bring up as MLD links get an MLD unit. mld_link_id is a
++     * per-radio property and goes on every fronthaul VAP of the radio - the same rule the
++     * X_RDK_MLDLinkID setter and the ONEWIFI_DB_VERSION_UPDATE_MULTI_MLD_UNIT_FLAG upgrade use. */
++    if (isVapPrivate(mgr_vap->vap_index)) {
++        mld_id = MLD_UNIT_PRIVATE;
++    } else if (isVapMeshBackhaul(mgr_vap->vap_index)) {
++        mld_id = MLD_UNIT_MESH_BACKHAUL;
++    }
++
++    if (mld_conf->mld_link_id >= MAX_NUM_MLD_LINKS) {
++        wifi_util_info_print(WIFI_CTRL,
++            "%s:%d: seeding vap_index=%d mld_link_id %u -> %d from platform\n", __func__, __LINE__,
++            mgr_vap->vap_index, mld_conf->mld_link_id, link_id);
++        mld_conf->mld_link_id = (unsigned int)link_id;
++        changed = true;
++    }
++
++    if (mld_id != UNDEFINED_MLD_ID && mld_conf->mld_id >= MLD_UNIT_COUNT) {
++        wifi_util_info_print(WIFI_CTRL, "%s:%d: seeding vap_index=%d mld_id %u -> %u\n", __func__,
++            __LINE__, mgr_vap->vap_index, mld_conf->mld_id, mld_id);
++        mld_conf->mld_id = mld_id;
++        changed = true;
++    }
++
++    return changed;
++}
++#endif /* _PLATFORM_BROADCOM_ */
++
+ typedef struct {
+     wifi_mld_common_info_t *mld_conf;
+     wifi_vap_info_t        *vap_info;
+@@ -3434,6 +3517,15 @@
+                         radio_bitmap |= (1u << mgr_vap->radio_index);
+                     }
+                     mld_conf->mld_enable = false;
++#if defined(_PLATFORM_BROADCOM_)
++                    /* Boot/DB pass only (data == NULL). init_wifi_mld_groups() persists what
++                     * this seeds, so a 255 on a later webconfig subdoc is a deliberate "take
++                     * this radio out of the MLD", not an unseeded default - see the function
++                     * comment above. */
++                    if (data == NULL && seed_mld_config_from_platform(mgr_vap, mld_conf)) {
++                        radio_bitmap |= (1u << mgr_vap->radio_index);
++                    }
++#endif /* _PLATFORM_BROADCOM_ */
+                 }
+ 
+                 /* Skip disabled VAPs */

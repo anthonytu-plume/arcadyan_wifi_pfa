@@ -1,0 +1,103 @@
+diff -Naur tinyproxy-1.11.2-130-140/src/conf.c tinyproxy-1.11.2-130-140-150/src/conf.c
+--- tinyproxy-1.11.2-130-140/src/conf.c	2024-07-10 15:56:28.603755723 +0800
++++ tinyproxy-1.11.2-130-140-150/src/conf.c	2024-07-10 15:57:13.239756268 +0800
+@@ -160,6 +160,7 @@
+ static HANDLE_FUNC (handle_user);
+ static HANDLE_FUNC (handle_viaproxyname);
+ static HANDLE_FUNC (handle_disableviaheader);
++static HANDLE_FUNC (handle_disablehttperrors);
+ static HANDLE_FUNC (handle_xtinyproxy);
+ static HANDLE_FUNC (handle_xtinyproxymac);
+ 
+@@ -207,6 +208,7 @@
+         STDCONF (syslog, BOOL, handle_syslog),
+         STDCONF (bindsame, BOOL, handle_bindsame),
+         STDCONF (disableviaheader, BOOL, handle_disableviaheader),
++        STDCONF (disablehttperrors, BOOL, handle_disablehttperrors),
+         /* integer arguments */
+         STDCONF (port, INT, handle_port),
+         STDCONF (maxclients, INT, handle_maxclients),
+@@ -687,6 +689,19 @@
+         return 0;
+ }
+ 
++static HANDLE_FUNC (handle_disablehttperrors)
++{
++        int r = set_bool_arg (&conf->disable_httperrors, line, &match[2]);
++
++        if (r) {
++                return r;
++        }
++
++        log_message (LOG_INFO,
++                     "Disabling sending http errors.");
++        return 0;
++}
++
+ static HANDLE_FUNC (handle_defaulterrorfile)
+ {
+         return set_string_arg (&conf->errorpage_undef, line, &match[2]);
+diff -Naur tinyproxy-1.11.2-130-140/src/conf.h tinyproxy-1.11.2-130-140-150/src/conf.h
+--- tinyproxy-1.11.2-130-140/src/conf.h	2024-07-10 15:56:28.603755723 +0800
++++ tinyproxy-1.11.2-130-140-150/src/conf.h	2024-07-10 15:57:13.239756268 +0800
+@@ -79,6 +79,7 @@
+         char *via_proxy_name;
+ 
+         unsigned int disable_viaheader; /* boolean */
++        unsigned int disable_httperrors; /* boolean */
+ 
+         /*
+          * Error page support.  Map error numbers to file paths.
+diff -Naur tinyproxy-1.11.2-130-140/src/conf-tokens.c tinyproxy-1.11.2-130-140-150/src/conf-tokens.c
+--- tinyproxy-1.11.2-130-140/src/conf-tokens.c	2024-07-10 15:56:28.603755723 +0800
++++ tinyproxy-1.11.2-130-140-150/src/conf-tokens.c	2024-07-10 15:57:13.239756268 +0800
+@@ -42,6 +42,7 @@
+       {"minspareservers", CD_minspareservers},
+       {"user", CD_user},
+       {"disableviaheader", CD_disableviaheader},
++      {"disablehttperrors", CD_disablehttperrors},
+       {"deny", CD_deny},
+       {"xtinyproxy", CD_xtinyproxy},
+       {"xtinyproxymac", CD_xtinyproxymac},
+diff -Naur tinyproxy-1.11.2-130-140/src/conf-tokens.h tinyproxy-1.11.2-130-140-150/src/conf-tokens.h
+--- tinyproxy-1.11.2-130-140/src/conf-tokens.h	2024-07-10 15:56:28.603755723 +0800
++++ tinyproxy-1.11.2-130-140-150/src/conf-tokens.h	2024-07-10 15:57:13.239756268 +0800
+@@ -15,6 +15,7 @@
+ CD_syslog,
+ CD_bindsame,
+ CD_disableviaheader,
++CD_disablehttperrors,
+ CD_port,
+ CD_maxclients,
+ CD_maxspareservers,
+diff -Naur tinyproxy-1.11.2-130-140/src/reqs.c tinyproxy-1.11.2-130-140-150/src/reqs.c
+--- tinyproxy-1.11.2-130-140/src/reqs.c	2024-07-10 15:56:28.603755723 +0800
++++ tinyproxy-1.11.2-130-140-150/src/reqs.c	2024-07-10 15:57:13.239756268 +0800
+@@ -1553,7 +1553,7 @@
+         return ret;
+ }
+ 
+-static void handle_connection_failure(struct conn_s *connptr, int got_headers)
++static void handle_connection_failure(struct conn_s *connptr, int got_headers, unsigned int disable_httperrors)
+ {
+         /*
+          * First, get the body if there is one.
+@@ -1571,7 +1571,8 @@
+                 update_stats (STAT_BADCONN);
+         }
+ 
+-        if (connptr->error_variables) {
++        if (connptr->error_variables &&
++            disable_httperrors == 0) {
+                 send_http_error_message (connptr);
+         } else if (connptr->show_stats) {
+                 showstats (connptr);
+@@ -1595,7 +1596,7 @@
+ {
+ 
+ #define HC_FAIL() \
+-        do {handle_connection_failure(connptr, got_headers); goto done;} \
++        do {handle_connection_failure(connptr, got_headers, config->disable_httperrors); goto done;} \
+         while(0)
+ 
+         int got_headers = 0, fd = connptr->client_fd;

@@ -1,0 +1,259 @@
+diff -ruN ori_strongswan-6.1.0/conf/strongswan.conf strongswan-6.1.0/conf/strongswan.conf
+--- ori_strongswan-6.1.0/conf/strongswan.conf	2026-09-29 15:45:53.463741329 +0800
++++ strongswan-6.1.0/conf/strongswan.conf	2026-09-29 15:45:59.182141294 +0800
+@@ -12,3 +12,4 @@
+ }
+ 
+ include strongswan.d/*.conf
++include /var/ipsec/strongswan.conf
+diff -ruN ori_strongswan-6.1.0/configure strongswan-6.1.0/configure
+--- ori_strongswan-6.1.0/configure	2026-09-29 15:45:53.461493890 +0800
++++ strongswan-6.1.0/configure	2026-09-29 15:45:59.183473208 +0800
+@@ -9625,55 +9625,7 @@
+   fi
+ fi
+ ac_prog_cc_stdc=no
+-if test x$ac_prog_cc_stdc = xno
+-then :
+-  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for $CC option to enable C11 features" >&5
+-printf %s "checking for $CC option to enable C11 features... " >&6; }
+-if test ${ac_cv_prog_cc_c11+y}
+-then :
+-  printf %s "(cached) " >&6
+-else case e in #(
+-  e) ac_cv_prog_cc_c11=no
+-ac_save_CC=$CC
+-cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+-/* end confdefs.h.  */
+-$ac_c_conftest_c11_program
+-_ACEOF
+-for ac_arg in '' -std=gnu11
+-do
+-  CC="$ac_save_CC $ac_arg"
+-  if ac_fn_c_try_compile "$LINENO"
+-then :
+-  ac_cv_prog_cc_c11=$ac_arg
+-fi
+-rm -f core conftest.err conftest.$ac_objext conftest.beam
+-  test "x$ac_cv_prog_cc_c11" != "xno" && break
+-done
+-rm -f conftest.$ac_ext
+-CC=$ac_save_CC ;;
+-esac
+-fi
+ 
+-if test "x$ac_cv_prog_cc_c11" = xno
+-then :
+-  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: unsupported" >&5
+-printf "%s\n" "unsupported" >&6; }
+-else case e in #(
+-  e) if test "x$ac_cv_prog_cc_c11" = x
+-then :
+-  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: none needed" >&5
+-printf "%s\n" "none needed" >&6; }
+-else case e in #(
+-  e) { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_prog_cc_c11" >&5
+-printf "%s\n" "$ac_cv_prog_cc_c11" >&6; }
+-     CC="$CC $ac_cv_prog_cc_c11" ;;
+-esac
+-fi
+-  ac_cv_prog_cc_stdc=$ac_cv_prog_cc_c11
+-  ac_prog_cc_stdc=c11 ;;
+-esac
+-fi
+-fi
+ if test x$ac_prog_cc_stdc = xno
+ then :
+   { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for $CC option to enable C99 features" >&5
+diff -ruN ori_strongswan-6.1.0/src/include/linux/pfkeyv2.h strongswan-6.1.0/src/include/linux/pfkeyv2.h
+--- ori_strongswan-6.1.0/src/include/linux/pfkeyv2.h	2026-09-29 15:45:53.485741329 +0800
++++ strongswan-6.1.0/src/include/linux/pfkeyv2.h	2026-09-29 15:45:59.184483933 +0800
+@@ -235,6 +235,15 @@
+ } __attribute__((packed));
+ /* sizeof(struct sadb_x_kmaddress) == 8 */
+ 
++/* Additional large replay window support */
++struct sadb_x_sa_replay {
++	uint16_t sadb_x_sa_replay_len;
++	uint16_t sadb_x_sa_replay_exttype;
++	uint32_t sadb_x_sa_replay_replay;	/* in packets */
++}__attribute__((packed));
++/* sizeof(struct sadb_x_sa_replay) == 8 */
++
++
+ /* Message types */
+ #define SADB_RESERVED		0
+ #define SADB_GETSPI		1
+@@ -269,6 +278,8 @@
+ #define SADB_SAFLAGS_DECAP_DSCP	0x40000000
+ #define SADB_SAFLAGS_NOECN	0x80000000
+ 
++#define SADB_X_SAFLAGS_ESN      0x400
++
+ /* Security Association states */
+ #define SADB_SASTATE_LARVAL	0
+ #define SADB_SASTATE_MATURE	1
+@@ -358,7 +369,9 @@
+ #define SADB_X_EXT_SEC_CTX		24
+ /* Used with MIGRATE to pass @ to IKE for negotiation */
+ #define SADB_X_EXT_KMADDRESS		25
+-#define SADB_EXT_MAX			25
++#define SADB_X_EXT_FILTER		26
++#define SADB_X_EXT_SA_REPLAY            27
++#define SADB_EXT_MAX			27
+ 
+ /* Identity Extension values */
+ #define SADB_IDENTTYPE_RESERVED	0
+diff -ruN ori_strongswan-6.1.0/src/ipsec/_ipsec.in strongswan-6.1.0/src/ipsec/_ipsec.in
+--- ori_strongswan-6.1.0/src/ipsec/_ipsec.in	2026-09-29 15:45:53.467521268 +0800
++++ strongswan-6.1.0/src/ipsec/_ipsec.in	2026-09-29 15:45:59.184875898 +0800
+@@ -316,8 +316,8 @@
+ 	# fall through
+ 	;;
+ version|--version)
+-	printf "$OS_NAME $IPSEC_NAME $IPSEC_VERSION\n"
+-	printf "$IPSEC_DISTRO\n"
++	echo "$OS_NAME $IPSEC_NAME $IPSEC_VERSION"
++	echo "$IPSEC_DISTRO"
+ 	exit 0
+ 	;;
+ --*)
+diff -ruN ori_strongswan-6.1.0/src/libcharon/plugins/kernel_netlink/kernel_netlink_ipsec.c strongswan-6.1.0/src/libcharon/plugins/kernel_netlink/kernel_netlink_ipsec.c
+--- ori_strongswan-6.1.0/src/libcharon/plugins/kernel_netlink/kernel_netlink_ipsec.c	2026-09-29 15:45:53.498544020 +0800
++++ strongswan-6.1.0/src/libcharon/plugins/kernel_netlink/kernel_netlink_ipsec.c	2026-09-29 15:45:59.185313201 +0800
+@@ -51,6 +51,10 @@
+ #include <linux/rtnetlink.h>
+ #include <linux/xfrm.h>
+ #include <linux/udp.h>
++#include <linux/kernel.h>
++#ifndef __KERNEL_DIV_ROUND_UP
++#define __KERNEL_DIV_ROUND_UP(n, d) (((n) + (d) - 1) / (d))
++#endif
+ #include <linux/ethtool.h>
+ #include <linux/sockios.h>
+ #include <net/if.h>
+diff -ruN ori_strongswan-6.1.0/src/libcharon/plugins/kernel_netlink/kernel_netlink_net.c strongswan-6.1.0/src/libcharon/plugins/kernel_netlink/kernel_netlink_net.c
+--- ori_strongswan-6.1.0/src/libcharon/plugins/kernel_netlink/kernel_netlink_net.c	2026-09-29 15:45:53.498404362 +0800
++++ strongswan-6.1.0/src/libcharon/plugins/kernel_netlink/kernel_netlink_net.c	2026-09-29 15:45:59.185985438 +0800
+@@ -2075,9 +2075,9 @@
+ 				*iface = get_interface_name_by_index(this, best->oif);
+ 			}
+ 		}
+-		if (!addr && !match_net && iface && *iface)
+-		{
+-			addr = host_create_any(dest->get_family(dest));
++		if (!addr && !match_net)
++		{	/* fallback to destination address */
++			addr = dest->clone(dest);
+ 		}
+ 	}
+ 	else
+diff -ruN ori_strongswan-6.1.0/src/libcharon/plugins/kernel_pfkey/kernel_pfkey_ipsec.c strongswan-6.1.0/src/libcharon/plugins/kernel_pfkey/kernel_pfkey_ipsec.c
+--- ori_strongswan-6.1.0/src/libcharon/plugins/kernel_pfkey/kernel_pfkey_ipsec.c	2026-09-29 15:45:53.499415965 +0800
++++ strongswan-6.1.0/src/libcharon/plugins/kernel_pfkey/kernel_pfkey_ipsec.c	2026-09-29 15:45:59.186464406 +0800
+@@ -758,6 +758,8 @@
+ 	"SADB_X_EXT_NAT_T_OA",
+ 	"SADB_X_EXT_SEC_CTX",
+ 	"SADB_X_EXT_KMADDRESS",
++	"SADB_X_EXT_FILTER",
++	"SADB_X_EXT_SA_REPLAY",	
+ #else
+ 	"SADB_X_EXT_NAT_T_OAI",
+ 	"SADB_X_EXT_NAT_T_OAR",
+@@ -1868,8 +1870,14 @@
+ 			sa->sadb_sa_replay = min((data->replay_window + 7) / 8, UINT8_MAX);
+ #endif
+ 		}
++		else
++		{
++			data->replay_window = 0;
++		}		
+ 		if (data->esn)
+ 		{
++			if (!data->inbound)
++				data->replay_window = 1;			
+ #ifdef SADB_X_SAFLAGS_ESN
+ 			DBG2(DBG_KNL, "  using extended sequence numbers (ESN)");
+ 			sa->sadb_sa_flags |= SADB_X_SAFLAGS_ESN;
+@@ -1886,7 +1894,7 @@
+ 	PFKEY_EXT_ADD(msg, sa);
+ 
+ #ifdef SADB_X_EXT_SA_REPLAY
+-	if (data->inbound)
++	if (data->replay_window)
+ 	{
+ 		struct sadb_x_sa_replay *repl;
+ 
+@@ -1948,6 +1956,8 @@
+ 
+ 	if (data->int_alg != AUTH_UNDEFINED)
+ 	{
++		uint16_t trunc_len = 0;
++		
+ 		if (!sa->sadb_sa_auth)
+ 		{
+ 			DBG1(DBG_KNL, "algorithm %N not supported by kernel!",
+@@ -1956,11 +1966,34 @@
+ 		}
+ 		DBG2(DBG_KNL, "  using integrity algorithm %N with key size %d",
+ 			 integrity_algorithm_names, data->int_alg, data->int_key.len * 8);
+-
++		
++		switch (data->int_alg)
++		{
++			case AUTH_HMAC_MD5_128:
++			case AUTH_HMAC_SHA2_256_128:
++				trunc_len = 128;
++				break;
++			case AUTH_HMAC_SHA1_160:
++				trunc_len = 160;
++				break;
++			case AUTH_HMAC_SHA2_256_256:
++				trunc_len = 256;
++				break;
++			case AUTH_HMAC_SHA2_384_384:
++				trunc_len = 384;
++				break;
++			case AUTH_HMAC_SHA2_512_512:
++				trunc_len = 512;
++				break;
++			default:
++				break;
++		}
++	
+ 		key = (struct sadb_key*)PFKEY_EXT_ADD_NEXT(msg);
+ 		key->sadb_key_exttype = SADB_EXT_KEY_AUTH;
+ 		key->sadb_key_bits = data->int_key.len * 8;
+ 		key->sadb_key_len = PFKEY_LEN(sizeof(struct sadb_key) + data->int_key.len);
++		key->sadb_key_reserved = trunc_len;		
+ 		memcpy(key + 1, data->int_key.ptr, data->int_key.len);
+ 
+ 		PFKEY_EXT_ADD(msg, key);
+diff -ruN ori_strongswan-6.1.0/src/libstrongswan/utils/utils/memory.h strongswan-6.1.0/src/libstrongswan/utils/utils/memory.h
+--- ori_strongswan-6.1.0/src/libstrongswan/utils/utils/memory.h	2026-09-29 15:45:53.481194834 +0800
++++ strongswan-6.1.0/src/libstrongswan/utils/utils/memory.h	2026-09-29 15:45:59.186902331 +0800
+@@ -27,6 +27,7 @@
+ #include <string.h>
+ #endif
+ 
++#include <stdint.h>
+ /**
+  * Helper function that compares two binary blobs for equality
+  */
+diff -ruN ori_strongswan-6.1.0/src/starter/ipsec.conf strongswan-6.1.0/src/starter/ipsec.conf
+--- ori_strongswan-6.1.0/src/starter/ipsec.conf	2026-09-29 15:45:53.466446858 +0800
++++ strongswan-6.1.0/src/starter/ipsec.conf	2026-09-29 15:45:59.187130736 +0800
+@@ -18,6 +18,7 @@
+ #      rightsubnet=10.2.0.0/16
+ #      rightcert=peerCert.der
+ #      auto=start
++include /var/ipsec/ipsec.conf
+ 
+ #conn sample-with-ca-cert
+ #      leftsubnet=10.1.0.0/16
+diff -ruN ori_strongswan-6.1.0/src/starter/ipsec.secrets strongswan-6.1.0/src/starter/ipsec.secrets
+--- ori_strongswan-6.1.0/src/starter/ipsec.secrets	2026-09-29 15:45:53.466112592 +0800
++++ strongswan-6.1.0/src/starter/ipsec.secrets	2026-09-29 15:45:59.187305859 +0800
+@@ -1 +1,2 @@
+ # ipsec.secrets - strongSwan IPsec secrets file
++include /var/ipsec/ipsec.secrets

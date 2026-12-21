@@ -1,0 +1,876 @@
+/****************************************************************************
+**
+   <:copyright-BRCM:2021:DUAL/GPL:standard
+
+      Copyright (c) 2021 Broadcom
+      All Rights Reserved
+
+   Unless you and Broadcom execute a separate written software license
+   agreement governing use of this software, this software is licensed
+   to you under the terms of the GNU General Public License version 2
+   (the "GPL"), available at http://www.broadcom.com/licenses/GPLv2.php,
+   with the following added to such license:
+
+      As a special exception, the copyright holders of this software give
+      you permission to link this software with independent modules, and
+      to copy and distribute the resulting executable under terms of your
+      choice, provided that you also meet, for each linked independent
+      module, the terms and conditions of the license of that module.
+      An independent module is a module which is not derived from this
+      software.  The special exception does not apply to any modifications
+      of the software.
+
+   Not withstanding the above, under no circumstances may you combine
+   this software in any way with any other Broadcom software provided
+   under a license other than the GPL, without Broadcom's express prior
+   written consent.
+
+   :>
+**
+****************************************************************************/
+%define {
+    /**
+     * This object models an 802.11 connection from the perspective of a wireless access point.
+     * Each AccessPoint entry is associated with a particular SSID interface instance via the
+     * SSIDReference parameter. For enabled table entries, if {{param|SSIDReference}} is not a 
+     * valid reference then the table entry is inoperable and the CPE MUST set {{param|Status}} 
+     * to {{enum|Error_Misconfigured|Status}}. The {{object}} table includes a unique key parameter 
+     * that is a strong reference. If a strongly referenced object is deleted, the CPE will set 
+     * the referencing parameter to {{empty}}. However, doing so under these circumstances might 
+     * cause the updated {{object}} row to then violate the table's unique key constraint; if 
+     * this occurs, the CPE MUST set {{param|Status}} to {{enum|Error_Misconfigured|Status}} and 
+     * disable the offending {{object}} row
+     */
+    select WiFi.AccessPoint {
+        /**
+         * Enables or disables this access point.
+         */
+        %persistent bool Enable {
+            default false;
+        }
+
+        /**
+         * Indicates the status of this access point.
+         */
+        %read-only string Status {
+            on action validate call check_enum ["Disabled", "Enabled", "Error_Misconfigured", "Error"];
+            default "Disabled";
+        }
+
+        /**
+         * A non-volatile handle used to reference this instance. Alias provides a mechanism
+         * for an ACS to label this instance for future reference.
+         */
+        %persistent %unique %key string Alias;
+
+        /**
+         * The value MUST be the path name of a row in the SSID table. If the referenced
+         * object is deleted, the parameter value MUST be set to an empty string.
+         */
+        %persistent string SSIDReference {
+            default "";
+        }
+
+        /**
+         * Indicates whether or not beacons include the SSID name.
+         */
+        %persistent bool SSIDAdvertisementEnabled {
+            default true;
+        }
+
+        /**
+         * Indicates whether this access point supports WiFi Multimedia (WMM) Access Categories (AC).
+         */
+        %persistent bool WMMCapability {
+            default true;
+        }
+
+        /**
+         * Indicates whether this access point supports WMM Unscheduled Automatic Power Save Delivery (U-APSD).
+         */
+        %persistent bool UAPSDCapability;
+
+        /**
+         * Enables or disables the SSID entry. This parameter is based on ifAdminStatus from RFC2863.
+         */
+        %persistent bool WMMEnable {
+            default true;
+        }
+
+        /**
+         * Broadcom specific parameter for WlSesAvail.
+         */
+        %persistent bool X_BROADCOM_COM_WlSesAvail {
+            default true;
+        }
+
+        /**
+         * Broadcom specific parameter for WlWapiAvail.
+         */
+        %persistent bool X_BROADCOM_COM_WlWapiAvail {
+            default false;
+        }
+
+        /**
+         * Whether U-APSD support is currently enabled. When enabled, this is indicated in beacon frames.
+         */
+        %persistent bool UAPSDEnable {
+            default true;
+        }
+
+        /**
+         * Enables or disables device isolation. A value of true means that the devices connected
+         * to the Access Point are isolated from all other devices within the home network.
+         */
+        %persistent bool IsolationEnable;
+
+        /**
+         * Maximum number of associated devices allowed for this SSID.
+         */
+        %persistent uint32 MaxAllowedAssociations;
+
+        /**
+         * Indicates whether or not MAC Address Control is enabled on this AccessPoint.
+         */
+        %persistent bool MACAddressControlEnabled;
+
+        /**
+         * Hardware addresses of client devices that are allowed to associate with this AccessPoint
+         * if MACAddressControlEnabled is true.
+         */
+        %persistent string AllowedMACAddress;
+
+        /**
+         * The adapter index.
+         */
+        %persistent %read-only uint32 X_BROADCOM_COM_Adapter {
+            default 0;
+        }
+
+        /**
+         * Used to track the index of this AP within this radio/adapter.
+         */
+        %persistent %read-only uint32 X_BROADCOM_COM_Index {
+            default 0;
+        }
+
+        /**
+         * Broadcom specific WME NoAck parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlWmeNoAck {
+            default 0;
+        }
+
+        /**
+         * Broadcom specific parameter to enable HotSpot.
+         */
+        %persistent int32 X_BROADCOM_COM_WlEnableHspot {
+            default 0;
+        }
+
+        /**
+         * Broadcom specific parameter for WlNReqd.
+         */
+        %persistent int32 X_BROADCOM_COM_WlNReqd {
+            default 0;
+        }
+
+        /**
+         * Broadcom specific MAC filter mode.
+         */
+        %persistent string X_BROADCOM_COM_WlFltMacMode {
+            default "disabled";
+        }
+
+        /**
+         * Broadcom specific MAC filter list.
+         */
+        %persistent string X_BROADCOM_COM_WlFltMacList;
+
+        /**
+         * Broadcom specific QoS management enable.
+         */
+        %persistent string X_BROADCOM_COM_QosMgmtEnable;
+
+        /**
+         * Broadcom specific station retry time.
+         */
+        %persistent int32 X_BROADCOM_COM_WlStaRetryTime {
+            default 5;
+        }
+
+        /**
+         * Broadcom specific WET tunnel parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlWetTunnel {
+            default 0;
+        }
+
+        /**
+         * Broadcom specific WMF multicast data send up parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlWmfMdataSendup {
+            default 1;
+        }
+
+        /**
+         * Broadcom specific ACS DFSR immediate parameter.
+         */
+        %persistent string X_BROADCOM_COM_AcsDfsrImmediate {
+            default "300 3";
+        }
+
+        /**
+         * Broadcom specific ACS DFSR deferred parameter.
+         */
+        %persistent string X_BROADCOM_COM_AcsDfsrDeferred {
+            default "604800 5";
+        }
+
+        /**
+         * Broadcom specific ACS DFSR activity parameter.
+         */
+        %persistent string X_BROADCOM_COM_AcsDfsrActivity {
+            default "30 10240";
+        }
+
+        /**
+         * This object contains security related parameters that apply to a CPE acting as an Access Point.
+         */
+        %persistent object Security {
+            /**
+             * When set to true, this Security instance's WiFi security settings are reset to their factory default values.
+             */
+            bool Reset;
+
+            /**
+             * Comma-separated list of strings. Indicates which security modes this AccessPoint instance is capable of supporting.
+             */
+            %persistent %read-only string ModesSupported {
+                default "None,WEP-64,WEP-128,WPA-Personal,WPA2-Personal,WPA3-Personal,WPA3-Personal-Transition,WPA2-Enterprise,WPA-WPA2-Personal,WPA-WPA2-Enterprise";
+            }
+
+            /**
+             * Indicates which security mode is enabled.
+             * Default value must be kept in sync with the corresponding DEFAULT_MODE_ENABLED macro in bdk/tr181-wifi/src/wifi_ap.c.
+             */
+            %persistent string ModeEnabled {
+                userflags %wlssk_restart;
+                on action validate call check_enum ["None", "WEP-64", "WEP-128", "WPA-Personal", "WPA2-Personal", "WPA3-Personal", "WPA-WPA2-Personal", "WPA3-Personal-Transition", "WPA2-Enterprise", "WPA-WPA2-Enterprise"];
+                default "None";
+            }
+
+            /**
+             * WEP configuration parameter.
+             */
+            %persistent string WlWep {
+                default "disabled";
+            }
+
+            /**
+             * A WEP key expressed as a hexadecimal string. WEPKey is used only if ModeEnabled is set to WEP-64 or WEP-128.
+             * Default value must be kept in sync with the corresponding DEFAULT_WEP_KEY macro in bdk/tr181-wifi/src/wifi_ap.c.
+             */
+            %persistent string WEPKey {
+                userflags %wlssk_restart;
+            }
+
+            /**
+             * A literal PreSharedKey (PSK) expressed as a hexadecimal string. PreSharedKey is only used if ModeEnabled
+             * is set to WPA-Personal or WPA2-Personal or WPA-WPA2-Personal.
+             * Default value must be kept in sync with the corresponding DEFAULT_PRE_SHARED_KEY macro in bdk/tr181-wifi/src/wifi_ap.c.
+             */
+            %persistent string PreSharedKey {
+                userflags %wlssk_restart;
+            }
+
+            /**
+             * A passphrase from which the PreSharedKey is to be generated, for WPA-Personal or WPA2-Personal
+             * or WPA-WPA2-Personal security modes.
+             * Default value must be kept in sync with the corresponding DEFAULT_KEY_PASSPHRASE macro in bdk/tr181-wifi/src/wifi_ap.c.
+             */
+            %persistent string KeyPassphrase {
+                userflags %wlssk_restart;
+                default "1234567890";
+            }
+
+            /**
+             * The interval (expressed in seconds) in which the keys are re-generated.
+             */
+            %persistent uint32 RekeyingInterval {
+                userflags %wlssk_restart;
+                default 0;
+            }
+
+            /**
+             * A passphrase for WPA3-Personal or WPA3-Personal-Transition security modes.
+             * Default value must be kept in sync with the corresponding DEFAULT_SAE_PASSPHRASE macro in bdk/tr181-wifi/src/wifi_ap.c.
+             */
+            %persistent string SAEPassphrase {
+                userflags %wlssk_restart;
+                default "1234567890";
+            }
+
+            /**
+             * The IP Address of the RADIUS server used for WLAN security.
+             */
+            %persistent string RadiusServerIPAddr {
+                userflags %wlssk_restart;
+                default "0.0.0.0";
+            }
+
+            /**
+             * The IP Address of a secondary RADIUS server used for WLAN security.
+             */
+            %persistent string SecondaryRadiusServerIPAddr {
+                userflags %wlssk_restart;
+            }
+
+            /**
+             * The port number of the RADIUS server used for WLAN security.
+             */
+            %persistent uint32 RadiusServerPort {
+                userflags %wlssk_restart;
+                default 1812;
+            }
+
+            /**
+             * The port number of the secondary RADIUS server used for WLAN security.
+             */
+            %persistent uint32 SecondaryRadiusServerPort {
+                userflags %wlssk_restart;
+                default 1812;
+            }
+
+            /**
+             * The secret used for handshaking with the RADIUS server.
+             */
+            %persistent string RadiusSecret {
+                userflags %wlssk_restart;
+                default "1234";
+            }
+
+            /**
+             * The secret used for handshaking with the secondary RADIUS server.
+             */
+            %persistent string SecondaryRadiusSecret {
+                userflags %wlssk_restart;
+            }
+
+            /**
+             * Broadcom specific WEP key 1.
+             * Default value must be kept in sync with the corresponding DEFAULT_WL_KEY1 macro in bdk/tr181-wifi/src/wifi_ap.c.
+             */
+            %persistent string X_BROADCOM_COM_WlKey1 {
+                default "1234567890";
+            }
+
+            /**
+             * Broadcom specific WEP key 2.
+             * Default value must be kept in sync with the corresponding DEFAULT_WL_KEY2 macro in bdk/tr181-wifi/src/wifi_ap.c.
+             */
+            %persistent string X_BROADCOM_COM_WlKey2 {
+                default "1234567890";
+            }
+
+            /**
+             * Broadcom specific WEP key 3.
+             * Default value must be kept in sync with the corresponding DEFAULT_WL_KEY3 macro in bdk/tr181-wifi/src/wifi_ap.c.
+             */
+            %persistent string X_BROADCOM_COM_WlKey3 {
+                default "1234567890";
+            }
+
+            /**
+             * Broadcom specific WEP key 4.
+             * Default value must be kept in sync with the corresponding DEFAULT_WL_KEY4 macro in bdk/tr181-wifi/src/wifi_ap.c.
+             */
+            %persistent string X_BROADCOM_COM_WlKey4 {
+                default "1234567890";
+            }
+
+            /**
+             * Broadcom specific WEP key index.
+             * Default value must be kept in sync with the corresponding DEFAULT_WL_KEY_INDEX macro in bdk/tr181-wifi/src/wifi_ap.c.
+             */
+            %persistent int32 X_BROADCOM_COM_WlKeyIndex {
+                on action validate call check_range { min = 1, max = 4 };
+                default 1;
+            }
+
+            /**
+             * Broadcom specific WPA encryption method.
+             */
+            %persistent string X_BROADCOM_COM_WlWpaEncryption {
+                default "aes";
+            }
+
+            /**
+             * Authentication mode.
+             * Default value must be kept in sync with the corresponding DEFAULT_WL_AUTH_MODE macro in bdk/tr181-wifi/src/wifi_ap.c.
+             */
+            %persistent string WlAuthMode {
+                default "open";
+            }
+
+            /**
+             * Authentication AKM (Authentication and Key Management).
+             * Default value must be kept in sync with the corresponding DEFAULT_WL_AUTH_AKM macro in bdk/tr181-wifi/src/wifi_ap.c.
+             */
+            %persistent string WlAuthAkm {
+                default "open";
+            }
+
+            /**
+             * Broadcom specific authentication parameter.
+             */
+            %persistent int32 X_BROADCOM_COM_WlAuth {
+                default 0;
+            }
+
+            /**
+             * Broadcom specific pre-authentication parameter.
+             */
+            %persistent int32 X_BROADCOM_COM_WlPreauth {
+                default 0;
+            }
+
+            /**
+             * Broadcom specific network re-authentication parameter.
+             */
+            %persistent int32 X_BROADCOM_COM_WlNetReauth {
+                default 36000;
+            }
+
+            /**
+             * Broadcom specific Management Frame Protection parameter.
+             */
+            %persistent int32 X_BROADCOM_COM_WlMFP {
+                default -1;
+            }
+
+            /**
+             * SAE mechanism for PWE derivation.
+             */
+            %persistent int32 X_BROADCOM_COM_SaePwe {
+                default 0;
+            }
+
+            /**
+             * SAE anti-clogging threshold to mitigate DoS attack to hash-and-curve PWE algorithm.
+             */
+            %persistent int32 X_BROADCOM_COM_SaeAntiClogThreshold {
+                default 5;
+            }
+
+            /**
+             * Maximum number of SAE synchronization errors.
+             */
+            %persistent int32 X_BROADCOM_COM_SaeSync {
+                default 5;
+            }
+
+            /**
+             * The ECDH groups supported for SAE to generate PWE.
+             */
+            %persistent string X_BROADCOM_COM_SaeGroups {
+                default "19 20 21";
+            }
+
+            /**
+             * Specify if SAE-PK is enabled.
+             */
+            %persistent bool X_BROADCOM_COM_SaePkEnable {
+                default false;
+            }
+
+            /**
+             * Enable or disable workaround for interoperability with stations that use SHA256 with groups 20 and 21 in OWE mode.
+             */
+            %persistent bool X_BROADCOM_COM_OwePtkWorkaround {
+                default false;
+            }
+
+            /**
+             * The ECDH groups supported for OWE to generate PMK.
+             */
+            %persistent string X_BROADCOM_COM_OweGroups {
+                default "19 20 21";
+            }
+
+            /**
+             * Indicates if the PMK should be generated locally when doing Fast Bss Transition.
+             */
+            %persistent int32 X_BROADCOM_COM_FbtGenerateLocal {
+                default 1;
+            }
+
+            /**
+             * Indicates whether the VIF has received security configuration via the DPP protocol.
+             */
+            %persistent int32 X_BROADCOM_COM_DppConfReceived {
+                default 0;
+            }
+
+            /**
+             * This is an extension for ModeEnabled to indicate if the security mode has SHA256 enabled.
+             */
+            %persistent bool X_BROADCOM_COM_SHA256Enabled {
+                default false;
+            }
+        }
+
+        /**
+         * This object contains parameters related to Wi-Fi Protected Setup for this access point.
+         */
+        %persistent object WPS {
+            /**
+             * Enables or disables WPS functionality for this access point.
+             */
+            %persistent bool Enable {
+                default true;
+            }
+
+            /**
+             * WPS configuration methods supported by the device.
+             */
+            %persistent %read-only string ConfigMethodsSupported {
+                default "PushButton,PIN";
+            }
+
+            /**
+             * Comma-separated list of strings. Indicates WPS configuration methods enabled on the device.
+             */
+            %persistent string ConfigMethodsEnabled {
+                on action validate call check_enum ["USBFlashDrive", "Ethernet", "ExternalNFCToken", "IntegratedNFCToken", "NFCInterface", "PushButton", "PIN"];
+                default "PushButton";
+            }
+
+            /**
+             * Indicates the current status of WPS.
+             */
+            %read-only string Status;
+
+            /**
+             * The Wi-Fi Simple Configuration version supported by the device.
+             */
+            %persistent %read-only string Version;
+
+            /**
+             * Represents the Device PIN used for PIN based pairing between WPS peers.
+             */
+            %persistent string PIN;
+
+            /**
+             * Broadcom specific WPS configuration state.
+             */
+            %persistent string X_BROADCOM_COM_Wsc_config_state {
+                default "1";
+            }
+
+            /**
+             * Broadcom specific WPS registration parameter.
+             */
+            %persistent string X_BROADCOM_COM_Wsc_reg {
+                default "enabled";
+            }
+
+            /**
+             * Broadcom specific WFI enable parameter.
+             */
+            %persistent int32 X_BROADCOM_COM_Wfi_enable {
+                default 0;
+            }
+
+            /**
+             * Broadcom specific WFI PIN mode parameter.
+             */
+            %persistent int32 X_BROADCOM_COM_Wfi_pinmode {
+                default 0;
+            }
+        }
+
+        /**
+         * A table of the devices currently associated with the access point.
+         * Now the AssociatedDevice instance is added by wlssk, so remove the attribute read-only
+         */
+        %read-only object AssociatedDevice[] {
+            counted with AssociatedDeviceNumberOfEntries;
+
+            on action add-inst call associated_device_instance_add;
+            on action read call associated_device_get_params;
+
+            /**
+             * The MAC address of an associated device.
+             */
+            %read-only string MACAddress;
+
+            /**
+             * Associated device type (Laptop, iPhone, Android, etc.).
+             */
+            %read-only string Type;
+
+            /**
+             * Configures the Air Time Fairness (ATF) setting of this individual associated device.
+             */
+            uint32 SetStaATF {
+                on action validate call check_range { min = 0, max = 100 };
+                default 0;
+            }
+
+            /**
+             * The operating standard that this associated device is connected with.
+             */
+            %read-only string OperatingStandard;
+
+            /**
+             * Whether an associated device has authenticated (true) or not (false).
+             */
+            %read-only bool AuthenticationState;
+
+            /**
+             * The data transmit rate in kbps that was most recently used for transmission from the access point to the associated device.
+             */
+            %read-only uint32 LastDataDownlinkRate;
+
+            /**
+             * The data transmit rate in kbps that was most recently used for transmission from the associated device to the access point.
+             */
+            %read-only uint32 LastDataUplinkRate;
+
+            /**
+             * Date and time in UTC when the device was associated.
+             */
+            %read-only datetime AssociationTime;
+
+            /**
+             * An indicator of radio signal strength of the uplink from the associated device to the access point, measured in dBm.
+             */
+            %read-only int32 SignalStrength {
+                on action validate call check_range { min = -200, max = 0 };
+                default -200;
+            }
+
+            /**
+             * An indicator of radio noise on the uplink from the associated device to the access point, measured in dBm.
+             */
+            %read-only int32 Noise {
+                on action validate call check_range { min = -200, max = 0 };
+                default -200;
+            }
+
+            /**
+             * The number of packets that had to be re-transmitted, from the last 100 packets sent to the associated device.
+             */
+            %read-only uint32 Retransmissions {
+                on action validate call check_range { min = 0, max = 100 };
+                default 0;
+            }
+
+            /**
+             * Whether or not this node is currently present in the WiFi AccessPoint network.
+             */
+            %read-only bool Active {
+                default false;
+            }
+
+            /**
+             * Broadcom specific BSS interface name.
+             */
+            %read-only string X_BROADCOM_COM_BssIfname;
+
+            /**
+             * Statistics for this associated device.
+             */
+            %read-only object Stats {
+                on action read call associated_device_get_stats;
+                /**
+                 * The total number of bytes transmitted to the Associated Device, including framing characters.
+                 */
+                %volatile %read-only uint64 BytesSent;
+
+                /**
+                 * The total number of bytes received from the Associated Device, including framing characters.
+                 */
+                %volatile %read-only uint64 BytesReceived;
+
+                /**
+                 * The total number of packets transmitted to the Associated Device.
+                 */
+                %volatile %read-only uint64 PacketsSent;
+
+                /**
+                 * The total number of packets received from the Associated Device.
+                 */
+                %volatile %read-only uint64 PacketsReceived;
+
+                /**
+                 * The total number of outbound packets that could not be transmitted because of errors.
+                 */
+                %volatile %read-only uint32 ErrorsSent;
+
+                /**
+                 * The total number of transmitted packets which were retransmissions.
+                 */
+                %volatile %read-only uint32 RetransCount;
+
+                /**
+                 * The number of packets that were not transmitted successfully due to the number of retransmission attempts exceeding an 802.11 retry limit.
+                 */
+                %volatile %read-only uint32 FailedRetransCount;
+
+                /**
+                 * The number of packets that were successfully transmitted after one or more retransmissions.
+                 */
+                %volatile %read-only uint32 RetryCount;
+
+                /**
+                 * The number of packets that were successfully transmitted after more than one retransmission.
+                 */
+                %volatile %read-only uint32 MultipleRetryCount;
+            }
+        }
+
+        /**
+         * This object contains parameters related to WiFi QoS for different 802.11e access categories (priorities).
+         */
+        %persistent object AC[] {
+            /**
+             * This identifies the access category.
+             */
+            %persistent %read-only string AccessCategory;
+
+            /**
+             * A non-volatile handle used to reference this instance.
+             */
+            %persistent string Alias;
+
+            /**
+             * Ack Policy, where False="Do Not Acknowledge" and True="Acknowledge"
+             */
+            %persistent bool AckPolicy;
+
+            /**
+             * Definition of the histogram intervals for counting the transmit queue length in packets.
+             */
+            %persistent string OutQLenHistogramIntervals;
+
+            /**
+             * The time between recording samples of the current transmit queue.
+             */
+            %persistent uint32 OutQLenHistogramSampleInterval;
+
+            /**
+             * This object contains statistics for different 802.11e access categories (priorities).
+             */
+            %read-only object Stats {
+                /**
+                 * The total number of bytes transmitted in this access category, including framing characters.
+                 */
+                %volatile %read-only uint64 BytesSent;
+
+                /**
+                 * The total number of bytes received in this access category, including framing characters.
+                 */
+                %volatile %read-only uint64 BytesReceived;
+
+                /**
+                 * The total number of packets transmitted in this access category.
+                 */
+                %volatile %read-only uint64 PacketsSent;
+
+                /**
+                 * The total number of packets received in this access category.
+                 */
+                %volatile %read-only uint64 PacketsReceived;
+
+                /**
+                 * The total number of outbound packets in this access category that could not be transmitted because of errors.
+                 */
+                %volatile %read-only uint32 ErrorsSent;
+
+                /**
+                 * The total number of inbound packets in this access category that contained errors preventing them from being delivered to a higher-layer protocol.
+                 */
+                %volatile %read-only uint32 ErrorsReceived;
+
+                /**
+                 * The total number of outbound packets in this access category which were chosen to be discarded even though no errors had been detected to prevent their being transmitted.
+                 */
+                %volatile %read-only uint32 DiscardPacketsSent;
+
+                /**
+                 * The total number of inbound packets in this access category which were chosen to be discarded even though no errors had been detected to prevent their being delivered.
+                 */
+                %volatile %read-only uint32 DiscardPacketsReceived;
+
+                /**
+                 * The total number of transmitted packets in this access category which were retransmissions.
+                 */
+                %volatile %read-only uint32 RetransCount;
+
+                /**
+                 * Histogram of the total length of the transmit queue of this access category in packets.
+                 */
+                %volatile %read-only string OutQLenHistogram;
+            }
+        }
+
+        /**
+         * This object contains the parameters related to RADIUS accounting functionality for the access point.
+         */
+        %persistent object Accounting {
+            /**
+             * Enables or disables accounting functionality for the access point.
+             */
+            %persistent bool Enable;
+
+            /**
+             * The IP Address of the RADIUS accounting server.
+             */
+            %persistent string ServerIPAddr;
+
+            /**
+             * The IP Address of a secondary RADIUS accounting server.
+             */
+            %persistent string SecondaryServerIPAddr;
+
+            /**
+             * The port number of the RADIUS server used for accounting.
+             */
+            %persistent uint32 ServerPort {
+                default 1813;
+            }
+
+            /**
+             * The port number of the secondary RADIUS server used for accounting.
+             */
+            %persistent uint32 SecondaryServerPort {
+                default 1813;
+            }
+
+            /**
+             * The secret used for handshaking with the RADIUS accounting server.
+             */
+            %persistent string Secret;
+
+            /**
+             * The secret used for handshaking with the secondary RADIUS accounting server.
+             */
+            %persistent string SecondarySecret;
+
+            /**
+             * Specifies the default interim accounting interval in seconds.
+             */
+            %persistent uint32 InterimInterval {
+                on action validate call check_range { min = 0, max = 0 };
+                default 0;
+            }
+        }
+    }
+}
+
+%populate {
+    on event "dm:object-changed" call ap_security_changed
+        filter 'path matches "WiFi\.AccessPoint\.[0-9]+\.Security\.$"';
+}

@@ -1,0 +1,25 @@
+--- git.orig/source-arm/TR-181/board_sbapi/cosa_x_cisco_com_devicecontrol_apis.c
++++ git/source-arm/TR-181/board_sbapi/cosa_x_cisco_com_devicecontrol_apis.c
+@@ -1935,6 +1935,10 @@ CosaDmlDcSetRebootDevice
+         v_secure_system("/etc/sky/power_off_led.sh");
+     }
+ #endif
++
++#if defined(_PLATFORM_BCM_BROADBAND_)
++    v_secure_system("reboot");
++#endif
+    
+     return ANSC_STATUS_SUCCESS;
+ }
+@@ -2718,6 +2722,11 @@ CosaDmlDcSetFactoryReset
+     sync();
+ #endif
+ 
++#if defined(_PLATFORM_BCM_BROADBAND_)
++    CcspTraceWarning(("FactoryReset: %d do Broadcom restoredefault actions\n", __LINE__));
++    v_secure_system("/bin/sh /etc/broadcom_restoredefault.sh");
++#endif
++
+     return ANSC_STATUS_SUCCESS;
+ }
+ 

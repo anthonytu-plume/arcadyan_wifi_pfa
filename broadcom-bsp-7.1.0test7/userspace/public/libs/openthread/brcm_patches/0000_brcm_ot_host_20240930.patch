@@ -1,0 +1,4322 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+old mode 100644
+new mode 100755
+diff --git a/etc/cmake/options.cmake b/etc/cmake/options.cmake
+old mode 100644
+new mode 100755
+index d85360b..c33cefc
+--- a/etc/cmake/options.cmake
++++ b/etc/cmake/options.cmake
+@@ -1,3 +1,15 @@
++###############################################################################
++# Copyright (c) 2024, Broadcom Inc. The term "Broadcom Inc." refers
++# solely to the Broadcom Inc. corporate affiliate that distributes the
++# Licensed Product.
++#
++# All Rights Reserved.
++#
++# This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.
++# the contents of this file may not be disclosed to third parties, copied
++# or duplicated in any form, in whole or in part, without the prior
++# written permission of Broadcom Inc.
++###############################################################################
+ #
+ #  Copyright (c) 2019, The OpenThread Authors.
+ #  All rights reserved.
+@@ -164,7 +176,7 @@ endmacro()
+ 
+ message(STATUS "- - - - - - - - - - - - - - - - ")
+ message(STATUS "OpenThread ON/OFF/Unspecified Configs")
+-
++ot_option(BRCM_OPENTHREAD_ENABLE BRCM_OPENTHREAD_ENABLE "Broadcom specific feature")
+ ot_option(OT_15_4 OPENTHREAD_CONFIG_RADIO_LINK_IEEE_802_15_4_ENABLE "802.15.4 radio link")
+ ot_option(OT_ANDROID_NDK OPENTHREAD_CONFIG_ANDROID_NDK_ENABLE "enable android NDK")
+ ot_option(OT_ANYCAST_LOCATOR OPENTHREAD_CONFIG_TMF_ANYCAST_LOCATOR_ENABLE "anycast locator")
+diff --git a/examples/platforms/brcm/include/brcm_radio.h b/examples/platforms/brcm/include/brcm_radio.h
+new file mode 100755
+index 0000000..ca6215c
+--- /dev/null
++++ b/examples/platforms/brcm/include/brcm_radio.h
+@@ -0,0 +1,195 @@
++/*****************************************************************************
++ * Copyright (c) 2023 - 2024, Broadcom Inc.                                  *
++ *                                                                           *
++ * All Rights Reserved.                                                      *
++ *                                                                           *
++ * This is UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.;             *
++ * the contents of this file may not be disclosed to third parties, copied   *
++ * or duplicated in any form, in whole or in part, without the prior         *
++ * written permission of Broadcom Inc.                                       *
++ *****************************************************************************/
++/**
++ * @file brcm_radio.h
++ * @brief Broadcom-specific definitions for interfacing with OpenThread
++ */
++#ifndef BRCM_RADIO_H
++#define BRCM_RADIO_H
++
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++
++/* Alarm Index */
++enum
++{
++    M154_ALARM_TX           = 0,
++    M154_ALARM_RX           = 1,
++    M154_ALARM_SCAN         = 2,
++    M154_ALARM_POLLDATA     = 3,
++    M154_ALARM_TXDATA       = 4,
++    M154_ALARM_CSL          = 5,
++    M154_ALARM_ASSOC        = 6,
++    M154_ALARM_RFU          = 7,
++    M154_ALARM_NUMS,
++};
++
++/* PIB int statistics */
++OT_TOOL_PACKED_BEGIN
++struct BRCM_SPINEL_M154_STATS
++{
++    uint32_t  version;
++    uint32_t  rx_cnt;
++    uint32_t  rx_ack_cnt;
++
++    uint32_t  tx_cnt;
++    uint32_t  tx_auto_ack_cnt;
++
++    uint32_t  csma_ca_ok_cnt;
++    uint32_t  csma_ca_fail_cnt;
++    uint32_t  csma_ca_timeout_cnt;
++} OT_TOOL_PACKED_END;
++typedef struct BRCM_SPINEL_M154_STATS BRCM_SPINEL_M154_STATS_t;
++
++typedef enum
++{
++    M154_PHYDBG_FUNC_CLEAR,
++    M154_PHYDBG_FUNC_TX,
++    M154_PHYDBG_FUNC_RX,
++    M154_PHYDBG_FUNC_DATA,
++    M154_PHYDBG_FUNC_INVALID,
++} M154_PHYDBG_t;
++
++typedef enum
++{
++    M154_PHYDBG_OUT_NONE,
++    M154_PHYDBG_OUT_TXD,
++    M154_PHYDBG_OUT_RXD,
++    M154_PHYDBG_OUT_RTS,
++    M154_PHYDBG_OUT_CTS,
++    M154_PHYDBG_OUT_INVALID,
++} M154_PHYDBG_OUTPUT_t;
++
++/**
++ * Get the FW version
++ *
++ * @param[in]  aInstance     The OpenThread instance structure.
++ *
++ * @return     The FW version string
++ */
++uint8_t *otPlatRadioBrcmBrcmVersion(otInstance *aInstance);
++
++/**
++ * Set BCS Timeline log
++ *
++ * @param[in]  aInstance     The OpenThread instance structure.
++ * @param[in]  aEnable       enable/disable
++ *
++ * @return     nothing
++ */
++void otPlatRadioBrcmSetBcsTimeline(otInstance *aInstance, uint8_t aEnable);
++
++/**
++ * Get the firmware 802.15.4 context (e.g. OpenThread vs. ZigBee)
++ *
++ * @param[in]  aInstance     The OpenThread instance structure.
++ * @param[in]  aContextID       Context ID
++ *
++ * @return     nothing
++ */
++void otPlatRadioBrcmSetContext(otInstance *aInstance, uint8_t aContextID);
++
++/**
++ * Set the firmware 802.15.4 context priority
++ *
++ * @param[in]  aInstance     The OpenThread instance structure.
++ * @param[in]  aPriority     Context priority
++ *
++ * @return     nothing
++ */
++void otPlatRadioBrcmSetContextPriority(otInstance *aInstance, uint8_t aPriority);
++
++/**
++ * Get the current firmware 802.15.4 context (e.g. OpenThread vs. ZigBee)
++ *
++ * @param[in]  aInstance     The OpenThread instance structure.
++ *
++ * @return     Current 802.15.4 context in firmware
++ */
++uint8_t otPlatRadioBrcmGetContext(otInstance *aInstance);
++
++/**
++ * Get the current 802.15.4 context priority
++ *
++ * @param[in]  aInstance     The OpenThread instance structure.
++ *
++ * @return     context priority
++ */
++uint8_t otPlatRadioBrcmGetContextPriority(otInstance *aInstance);
++
++
++/**
++ * Get tx/rx statistics for Thread or ZigBee
++ *
++ * @param[in]  aInstance     The OpenThread instance structure.
++ * @param[in]  aContextID    0 for OpenThread stats, 1 for ZigBee stats
++ *
++ * @return     pointer to BRCM_SPINEL_M154_STATS_t
++ */
++BRCM_SPINEL_M154_STATS_t *otPlatRadioBrcmGetStats(otInstance *aInstance, uint8_t aContextID);
++
++/**
++ * Reset tx/rx statistics for Thread or ZigBee
++ *
++ * @param[in]  aInstance     The OpenThread instance structure.
++ * @param[in]  aContextID    0 for OpenThread stats, 1 for ZigBee stats
++ *
++ * @return     nothing
++ */
++void otPlatRadioBrcmResetStats(otInstance *aInstance, uint8_t aContextID);
++
++/**
++ * Spinel loop-back test
++ *
++ * @param[in]  aInstance    The OpenThread instance structure.
++ * @param[in]  *aData       Data to loop back
++ * @param[in]  aDataLen     Length of data to loop back
++ *
++ * @return     nothing
++ */
++void otPlatRadioSpinelLoopback(otInstance *aInstance, const uint8_t *aData, uint16_t aDataLen);
++
++/**
++ * Set the 802.15.4 duty cycle configuration
++ *
++ * @param[in]  aInstance        The OpenThread instance structure.
++ * @param[in]  high_duty_cycle  High duty cycle duration (in us); 0 to disable
++ * @param[in]  period           Period (in us)
++ *
++ * @return     nothing
++ */
++void otPlatRadioBrcmSetThreadDutyCycle(otInstance *aInstance, const uint32_t high_duty_cycle, const uint32_t period);
++
++/**
++ * Read current 802.15.4 duty cycle configuration
++ *
++ * @param[in]  aInstance        The OpenThread instance structure.
++ * @param[out] high_duty_cycle  High duty cycle duration (in us); 0 = disabled
++ * @param[out] period           Period (in us)
++ *
++ * @return     nothing
++ */
++void otPlatRadioBrcmGetThreadDutyCycle(otInstance *aInstance, uint32_t *high_duty_cycle, uint32_t *period);
++
++/**
++ * Read RSSI of the last received frame
++ *
++ * @return     RSSI of the last received frame
++ */
++int8_t otPlatRadioBrcmReadLastRxRssi();
++
++#ifdef __cplusplus
++}
++#endif
++#endif /* BRCM_RADIO_H */
+diff --git a/examples/platforms/brcm/include/brcm_radio_csl.h b/examples/platforms/brcm/include/brcm_radio_csl.h
+new file mode 100755
+index 0000000..8e780ac
+--- /dev/null
++++ b/examples/platforms/brcm/include/brcm_radio_csl.h
+@@ -0,0 +1,72 @@
++/*****************************************************************************
++ * Copyright (c) 2023 - 2024, Broadcom Inc.                                  *
++ *                                                                           *
++ * All Rights Reserved.                                                      *
++ *                                                                           *
++ * This is UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.;             *
++ * the contents of this file may not be disclosed to third parties, copied   *
++ * or duplicated in any form, in whole or in part, without the prior         *
++ * written permission of Broadcom Inc.                                       *
++ *****************************************************************************/
++/**
++ * @file brcm_radio_csl.h
++ * @brief Broadcom-specific CSL definitions for interfacing with OpenThread
++ */
++#ifndef BRCM_RADIO_CSL_H
++#define BRCM_RADIO_CSL_H
++
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++#if (defined(BRCM_OPENTHREAD_CSL_RECEIVER_ENABLE) && BRCM_OPENTHREAD_CSL_RECEIVER_ENABLE)
++/**
++ * Set CSL parent clock accuracy (in ppm), as notified by parent using the CSL Clock Accuracy TLV
++ *
++ * @param[in]  aInstance            The OpenThread instance structure.
++ * @param[in]  aCslParentAccuracy   The CSL parent clock accuracy, in ppm.
++ *
++ * @return     nothing
++ */
++void otPlatRadioBrcmSetCslParentClockAccuracy(otInstance *aInstance, uint8_t aCslParentAccuracy);
++
++/**
++ * Set CSL parent clock uncertainty (in us units), as notified by parent using the CSL Clock Accuracy TLV
++ *
++ * @param[in]  aInstance        The OpenThread instance structure.
++ * @param[in]  aCslParentUncert CSL parent uncertainty, in us units.
++ *
++ * @return     nothing
++ */
++void otPlatRadioBrcmSetCslParentUncertainty(otInstance *aInstance, uint8_t aCslParentUncert);
++#endif	/* BRCM_OPENTHREAD_CSL_RECEIVER_ENABLE */
++
++#ifdef BRCM_OPENTHREAD_CSL_TRANSMITTER_ENABLE
++/**
++ * Disable CSL transmission for specified child
++ *
++ * @param[in]  aShortAddr       Short address of child
++ * @param[in]  aExtAddr         Extended address of child
++ *
++ * @return     nothing
++ */
++void otPlatRadioBrcmCslTransmitDisable(uint16_t aShortAddr, otExtAddress *aExtAddr);
++#endif /* BRCM_OPENTHREAD_CSL_TRANSMITTER_ENABLE */
++
++#if (defined(BRCM_OPENTHREAD_CSL_TRANSMITTER) && BRCM_OPENTHREAD_CSL_TRANSMITTER)
++/**
++ * Notify radio to transmit pending CSL TX frame in response to receiving a data-request
++ *
++ * @param[in]  aInstance        The OpenThread instance structure.
++ * @param[in]  aShortAddr       Short address of SSED that sent the data-request
++ *
++ * @return     nothing
++ */
++void otPlatRadioBrcmCslTransmitPendingFrame(otInstance *aInstance, otShortAddress aShortAddr);
++#endif
++
++#ifdef __cplusplus
++}
++#endif
++#endif /* BRCM_RADIO_CSL_H */
+diff --git a/include/openthread/platform/diag.h b/include/openthread/platform/diag.h
+index da8a0d4..9189111 100644
+--- a/include/openthread/platform/diag.h
++++ b/include/openthread/platform/diag.h
+@@ -1,3 +1,15 @@
++/*****************************************************************************
++* Copyright (c) 2024, Broadcom Inc. The term "Broadcom Inc." refers          *
++* solely to the Broadcom Inc. corporate affiliate that distributes the       *
++* Licensed Product.                                                          *
++*
++* All Rights Reserved.                                                       *
++*                                                                            *
++* This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.    *
++* the contents of this file may not be disclosed to third parties, copied    *
++* or duplicated in any form, in whole or in part, without the prior          *
++* written permission of Broadcom Inc.                                        *
++******************************************************************************/
+ /*
+  *  Copyright (c) 2016, The OpenThread Authors.
+  *  All rights reserved.
+@@ -115,6 +127,14 @@ bool otPlatDiagModeGet(void);
+  */
+ void otPlatDiagChannelSet(uint8_t aChannel);
+ 
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++/**
++ * This function gets the transmit power through the aOutput string.
++ *
++ */
++void otPlatDiagTxPowerGet(void);
++#endif
++
+ /**
+  * Sets the transmit power to use for factory diagnostics.
+  *
+diff --git a/include/openthread/platform/radio.h b/include/openthread/platform/radio.h
+index 7c57f90..9ff2304 100644
+--- a/include/openthread/platform/radio.h
++++ b/include/openthread/platform/radio.h
+@@ -1,3 +1,15 @@
++/*****************************************************************************
++* Copyright (c) 2023 - 2024, Broadcom Inc. The term "Broadcom Inc." refers   *
++* solely to the Broadcom Inc. corporate affiliate that distributes the       *
++* Licensed Product.                                                          *
++*
++* All Rights Reserved.                                                       *
++*                                                                            *
++* This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.    *
++* the contents of this file may not be disclosed to third parties, copied    *
++* or duplicated in any form, in whole or in part, without the prior          *
++* written permission of Broadcom Inc.                                        *
++******************************************************************************/
+ /*
+  *  Copyright (c) 2016, The OpenThread Authors.
+  *  All rights reserved.
+@@ -41,6 +53,12 @@
+ #include <openthread/instance.h>
+ #include <openthread/platform/crypto.h>
+ 
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++#ifdef OPENTHREAD_PLATFORM_CORE_CONFIG_FILE
++#include OPENTHREAD_PLATFORM_CORE_CONFIG_FILE
++#endif
++#endif
++
+ #ifdef __cplusplus
+ extern "C" {
+ #endif
+@@ -349,6 +367,12 @@ typedef struct otRadioFrame
+              * The platform should update this field before otPlatRadioTxStarted() is fired for each transmit attempt.
+              */
+             uint64_t mTimestamp;
++
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE) // Vendor TxDone fields
++            uint8_t mBrcmRetryCount;
++            int8_t  mBrcmTxPower;
++#endif // BRCM_OPENTHREAD_ENABLE
++
+         } mTxInfo;
+ 
+         /**
+@@ -370,6 +394,12 @@ typedef struct otRadioFrame
+             // Flags
+             bool mAckedWithFramePending : 1; ///< This indicates if this frame was acknowledged with frame pending set.
+             bool mAckedWithSecEnhAck : 1; ///< This indicates if this frame was acknowledged with secured enhance ACK.
++
++#if (defined(BRCM_OPENTHREAD_CSL_TRANSMITTER) && BRCM_OPENTHREAD_CSL_TRANSMITTER)
++            bool    mEnhAckSecProcessed : 1;    ///< Indicates enhAck security was already processes, to update neighbor's frame counter
++            otError mEnhAckSecErrorCode;        ///< Error code of processed enhAck security (if mEnhAckSecProcessed=true)
++#endif // BRCM_OPENTHREAD_CSL_TRANSMITTER
++
+         } mRxInfo;
+     } mInfo;
+ } otRadioFrame;
+@@ -1097,6 +1127,20 @@ bool otPlatRadioIsCoexEnabled(otInstance *aInstance);
+  */
+ otError otPlatRadioGetCoexMetrics(otInstance *aInstance, otRadioCoexMetrics *aCoexMetrics);
+ 
++#if (defined(BRCM_OPENTHREAD_CSL_TRANSMITTER) && BRCM_OPENTHREAD_CSL_TRANSMITTER)/**
++ * The radio driver calls this function to process security for incoming enhAck
++ *
++ * When radio provides `OT_RADIO_CAPS_TRANSMIT_SEC` capability, radio platform layer updates @p aFrame
++ * with the security frame counter and key index values maintained by the radio.
++ *
++ * @param[in]  aInstance  The OpenThread instance structure.
++ * @param[in]  aFrame     A pointer to the frame that was transmitted.
++ * @param[in]  aAckFrame  A pointer to the ACK frame, NULL if no ACK was received.
++ *
++ */
++extern void otPlatRadioProcessEnhAckSecurity(otInstance *aInstance, otRadioFrame *aFrame, otRadioFrame *aAckFrame);
++#endif // BRCM_OPENTHREAD_CSL_TRANSMITTER
++
+ /**
+  * Enable or disable CSL receiver.
+  *
+diff --git a/make_brcm_ot-cli.sh b/make_brcm_ot-cli.sh
+new file mode 100755
+index 0000000..c1d21a5
+--- /dev/null
++++ b/make_brcm_ot-cli.sh
+@@ -0,0 +1,12 @@
++#!/bin/sh
++#make -f src/posix/Makefile-posix FULL_LOGS=1 CSL_RECEIVER=1 DUA=1 LINK_METRICS_INITIATOR=1 LINK_METRICS_SUBJECT=1 -j8
++
++./script/cmake-build posix -DBRCM_OPENTHREAD_ENABLE=ON -DOT_THREAD_VERSION=1.3 -DOT_CHANNEL_MANAGER=OFF -DOT_CHANNEL_MONITOR=OFF \
++ -DOT_APP_CLI=ON -DOT_FTD=ON -DOT_COMMISSIONER=ON -DOT_JOINER=ON -DOT_LOG_LEVEL_DYNAMIC=ON -DOT_LINK_METRICS_INITIATOR=ON \
++ -DOT_LINK_METRICS_SUBJECT=ON -DOT_FULL_LOGS=ON -DOT_DUA=ON -DOT_TCP=ON \
++ -DOT_CSL_RECEIVER=ON \
++ -DOT_BACKBONE_ROUTER=ON \
++ -DOT_BACKBONE_ROUTER_MULTICAST_ROUTING=ON -DOT_BORDER_AGENT=ON -DOT_BORDER_ROUTER=ON -DOT_BORDER_ROUTING=ON \
++ -DOT_DNSSD_SERVER=ON -DOT_ECDSA=ON -DOT_SLAAC=ON -DOT_MAC_FILTER=ON -DOT_MLR=ON -DOT_PING_SENDER=ON \
++ -DOT_SRP_SERVER=ON -DOT_SERVICE=ON \
++ -DOT_COVERAGE=OFF -DBUILD_TESTING=OFF
+\ No newline at end of file
+diff --git a/make_brcm_ot-daemon.sh b/make_brcm_ot-daemon.sh
+new file mode 100755
+index 0000000..ca19936
+--- /dev/null
++++ b/make_brcm_ot-daemon.sh
+@@ -0,0 +1,13 @@
++#!/bin/sh
++
++#make -f src/posix/Makefile-posix DAEMON=1 FULL_LOGS=1 CSL_RECEIVER=1 DUA=1 LINK_METRICS_INITIATOR=1 LINK_METRICS_SUBJECT=1 -j8
++
++./script/cmake-build posix -DBRCM_OPENTHREAD_ENABLE=ON -DOT_THREAD_VERSION=1.3 -DOT_DAEMON=ON -DOT_CHANNEL_MANAGER=OFF -DOT_CHANNEL_MONITOR=OFF \
++ -DOT_APP_CLI=ON -DOT_FTD=ON -DOT_COMMISSIONER=ON -DOT_JOINER=ON -DOT_LOG_LEVEL_DYNAMIC=ON -DOT_LINK_METRICS_INITIATOR=ON \
++ -DOT_LINK_METRICS_SUBJECT=ON -DOT_FULL_LOGS=ON -DOT_DUA=ON -DOT_TCP=ON \
++ -DOT_CSL_RECEIVER=ON \
++ -DOT_BACKBONE_ROUTER=ON \
++ -DOT_BACKBONE_ROUTER_MULTICAST_ROUTING=ON -DOT_BORDER_AGENT=ON -DOT_BORDER_ROUTER=ON -DOT_BORDER_ROUTING=ON \
++ -DOT_DNSSD_SERVER=ON -DOT_ECDSA=ON -DOT_SLAAC=ON -DOT_MAC_FILTER=ON -DOT_MLR=ON -DOT_PING_SENDER=ON \
++ -DOT_SRP_SERVER=ON -DOT_SERVICE=ON \
++ -DOT_COVERAGE=OFF -DBUILD_TESTING=OFF
+\ No newline at end of file
+diff --git a/script/cmake-build b/script/cmake-build
+index 2756d3d..66e1ac0 100755
+--- a/script/cmake-build
++++ b/script/cmake-build
+@@ -129,13 +129,10 @@ build()
+     mkdir -p "${builddir}"
+     cd "${builddir}"
+ 
+-    cmake -GNinja -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DOT_COMPILE_WARNING_AS_ERROR=ON "$@" "${OT_SRCDIR}"
+-    if [[ -z ${OT_CMAKE_NINJA_TARGET// /} ]]; then
+-        ninja
+-    else
+-        IFS=' ' read -r -a OT_CMAKE_NINJA_TARGET <<<"${OT_CMAKE_NINJA_TARGET}"
+-        ninja "${OT_CMAKE_NINJA_TARGET[@]}"
+-    fi
++    which cmake3 >& /dev/null && cmake=cmake3 || cmake=cmake
++    $cmake --version
++    $cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DOT_COMPILE_WARNING_AS_ERROR=ON "$@" "${OT_SRCDIR}"
++    make all
+ 
+     cd "${OT_SRCDIR}"
+ }
+diff --git a/src/cli/cli.cpp b/src/cli/cli.cpp
+index 9f1710b..8c1e36e 100644
+--- a/src/cli/cli.cpp
++++ b/src/cli/cli.cpp
+@@ -1,3 +1,13 @@
++/*****************************************************************************
++ * Copyright (c) 2024, Broadcom Inc.                                         *
++ *                                                                           *
++ * All Rights Reserved.                                                      *
++ *                                                                           *
++ * This is UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.;             *
++ * the contents of this file may not be disclosed to third parties, copied   *
++ * or duplicated in any form, in whole or in part, without the prior         *
++ * written permission of Broadcom Inc.                                       *
++ *****************************************************************************/
+ /*
+  *  Copyright (c) 2016, The OpenThread Authors.
+  *  All rights reserved.
+@@ -66,6 +76,10 @@
+ #include "common/string.hpp"
+ #include "mac/channel_mask.hpp"
+ 
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++#include "../../examples/platforms/brcm/include/brcm_radio.h"
++#endif
++
+ namespace ot {
+ namespace Cli {
+ 
+@@ -2491,7 +2505,21 @@ template <> otError Interpreter::Process<Cmd("csl")>(Arg aArgs[])
+      */
+     else if (aArgs[0] == "period")
+     {
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++        uint32_t period;
++        SuccessOrExit(error = aArgs[1].ParseAsUint32(period));
+         error = ProcessSet(aArgs + 1, otLinkSetCslPeriod);
++        if (error == kErrorRejected)
++        {
++            OutputLine("period %d is not a multiple of 160", period);
++        }
++        if (error == kErrorInvalidArgs)
++        {
++            OutputLine("period %d is smaller than 16000 microseconds", period);
++        }
++#else
++        error = ProcessSet(aArgs + 1, otLinkSetCslPeriod);
++#endif
+     }
+     /**
+      * @cli csl timeout
+@@ -2512,6 +2540,9 @@ template <> otError Interpreter::Process<Cmd("csl")>(Arg aArgs[])
+         error = OT_ERROR_INVALID_ARGS;
+     }
+ 
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++exit:
++#endif
+     return error;
+ }
+ #endif // OPENTHREAD_CONFIG_MAC_CSL_RECEIVER_ENABLE
+@@ -8612,5 +8643,81 @@ exit:
+     return;
+ }
+ 
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++/* Send PROP_SET(SPINEL_PROP_MULTIPAN_PRIORITY) command */
++extern "C" otError ProcessMultipanPriority(void *aInstance, uint8_t aArgsLength, char *aArgs[])
++{
++    uint8_t         u8;
++
++    if (!aArgsLength)
++    {
++        u8 = otPlatRadioBrcmGetContextPriority((otInstance *)aInstance);
++        otCliOutputFormat("priority: %d \r\n", u8);
++    }
++    else
++    {
++        u8 = strtoul(aArgs[0], NULL, 0);
++        if( u8 > 5)
++        {
++            otCliOutputFormat("out of range, input priority: %d \r\n", u8);
++            return OT_ERROR_INVALID_ARGS;
++        }
++        otPlatRadioBrcmSetContextPriority((otInstance *)aInstance, u8);
++    }
++    return OT_ERROR_NONE;
++}
++
++/* Send PROP_SET(SPINEL_PROP_BRCM_BCS_TIMELINE) command */
++extern "C" otError ProcessBcsTimeline(void *aInstance, uint8_t aArgsLength, char *aArgs[])
++{
++    uint8_t u8;
++    if (!aArgsLength)
++    {
++        return OT_ERROR_FAILED;
++    }
++    else
++    {
++        u8 = strtoul(aArgs[0], NULL, 0);
++        if( u8 > 1)
++        {
++            otCliOutputFormat("0 for disable, 1 for enable. input was %d \r\n", u8);
++            return OT_ERROR_INVALID_ARGS;
++        }
++        otPlatRadioBrcmSetBcsTimeline((otInstance *)aInstance, u8);
++    }
++    return OT_ERROR_NONE;
++}
++
++/* Send PROP_GET(SPINEL_PROP_VENDOR_VERSION) command */
++extern "C" otError ProcessBrcmVersion(void *aInstance, uint8_t aArgsLength, char *aArgs[])
++{
++    uint8_t         *version_str;
++
++    OT_UNUSED_VARIABLE(aArgsLength);
++    OT_UNUSED_VARIABLE(aArgs);
++
++    if ((version_str = otPlatRadioBrcmBrcmVersion((otInstance *)aInstance)) != NULL)
++    {
++        otCliOutputFormat("%s \r\n", version_str);
++        return OT_ERROR_NONE;
++    }
++    else
++    {
++        return OT_ERROR_FAILED;
++    }
++}
++
++/* Get Last Rx RSSI */
++extern "C" otError ProcessBrcmLastRxRssi(otInstance *aInstance, uint8_t aArgsLength, char *aArgs[])
++{
++    OT_UNUSED_VARIABLE(aArgs);
++    OT_UNUSED_VARIABLE(aArgsLength);
++
++    OT_UNUSED_VARIABLE(aInstance);
++    otCliOutputFormat("last rssi:%d\n", otPlatRadioBrcmReadLastRxRssi());
++    return OT_ERROR_NONE;
++}
++#endif
++
+ } // namespace Cli
+ } // namespace ot
+diff --git a/src/cli/mtd.cmake b/src/cli/mtd.cmake
+old mode 100644
+new mode 100755
+diff --git a/src/cli/radio.cmake b/src/cli/radio.cmake
+old mode 100644
+new mode 100755
+diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
+old mode 100644
+new mode 100755
+diff --git a/src/core/api/instance_api.cpp b/src/core/api/instance_api.cpp
+index 39190ca..c3d5d13 100644
+--- a/src/core/api/instance_api.cpp
++++ b/src/core/api/instance_api.cpp
+@@ -1,3 +1,15 @@
++/*****************************************************************************
++* Copyright (c) 2023 - 2024, Broadcom Inc. The term "Broadcom Inc." refers   *
++* solely to the Broadcom Inc. corporate affiliate that distributes the       *
++* Licensed Product.                                                          *
++*
++* All Rights Reserved.                                                       *
++*                                                                            *
++* This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.    *
++* the contents of this file may not be disclosed to third parties, copied    *
++* or duplicated in any form, in whole or in part, without the prior          *
++* written permission of Broadcom Inc.                                        *
++******************************************************************************/
+ /*
+  *  Copyright (c) 2016, The OpenThread Authors.
+  *  All rights reserved.
+@@ -53,6 +65,10 @@
+ #endif // __ANDROID__
+ #endif // !defined(OPENTHREAD_BUILD_DATETIME)
+ 
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++#define BRCM_DAEMON_VERSION "v_0.10"
++#endif
++
+ using namespace ot;
+ 
+ #if OPENTHREAD_CONFIG_MULTIPLE_INSTANCE_ENABLE
+@@ -170,7 +186,11 @@ const char *otGetVersionString(void)
+ #else
+     static
+ #endif
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++    const char sVersion[] = "BRCM_DAEMON_VERSION:" BRCM_DAEMON_VERSION "; PACKAGE_NAME:" PACKAGE_NAME "/PACKAGE_VERSION:" PACKAGE_VERSION "; " OPENTHREAD_CONFIG_PLATFORM_INFO
++#else
+     const char sVersion[] = PACKAGE_NAME "/" PACKAGE_VERSION "; " OPENTHREAD_CONFIG_PLATFORM_INFO
++#endif
+ #ifdef OPENTHREAD_BUILD_DATETIME
+                                          "; " OPENTHREAD_BUILD_DATETIME
+ #endif
+diff --git a/src/core/api/link_api.cpp b/src/core/api/link_api.cpp
+index 3935b7e..6eccd9b 100644
+--- a/src/core/api/link_api.cpp
++++ b/src/core/api/link_api.cpp
+@@ -1,3 +1,13 @@
++/*****************************************************************************
++ * Copyright (c) 2024, Broadcom Inc.                                         *
++ *                                                                           *
++ * All Rights Reserved.                                                      *
++ *                                                                           *
++ * This is UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.;             *
++ * the contents of this file may not be disclosed to third parties, copied   *
++ * or duplicated in any form, in whole or in part, without the prior         *
++ * written permission of Broadcom Inc.                                       *
++ *****************************************************************************/
+ /*
+  *  Copyright (c) 2016, The OpenThread Authors.
+  *  All rights reserved.
+@@ -448,7 +458,11 @@ otError otLinkSetCslPeriod(otInstance *aInstance, uint32_t aPeriod)
+     }
+     else
+     {
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++        VerifyOrExit((aPeriod % kUsPerTenSymbols) == 0, error = kErrorRejected);
++#else
+         VerifyOrExit((aPeriod % kUsPerTenSymbols) == 0, error = kErrorInvalidArgs);
++#endif
+         periodInTenSymbolsUnit = ClampToUint16(aPeriod / kUsPerTenSymbols);
+         VerifyOrExit(periodInTenSymbolsUnit >= kMinCslPeriod, error = kErrorInvalidArgs);
+     }
+diff --git a/src/core/common/log.cpp b/src/core/common/log.cpp
+index afddcfd..23b7b6f 100644
+--- a/src/core/common/log.cpp
++++ b/src/core/common/log.cpp
+@@ -1,3 +1,15 @@
++/*****************************************************************************
++* Copyright (c) 2024, Broadcom Inc. The term "Broadcom Inc." refers          *
++* solely to the Broadcom Inc. corporate affiliate that distributes the       *
++* Licensed Product.                                                          *
++*
++* All Rights Reserved.                                                       *
++*                                                                            *
++* This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.    *
++* the contents of this file may not be disclosed to third parties, copied    *
++* or duplicated in any form, in whole or in part, without the prior          *
++* written permission of Broadcom Inc.                                        *
++******************************************************************************/
+ /*
+  *  Copyright (c) 2017-2022, The OpenThread Authors.
+  *  All rights reserved.
+@@ -43,6 +55,13 @@
+ #include "common/string.hpp"
+ #include "instance/instance.hpp"
+ 
++#if OPENTHREAD_CONFIG_LOG_PREPEND_UPTIME
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++#include <sys/time.h>
++#include <time.h>
++#endif
++#endif
++
+ /*
+  * Verify debug UART dependency.
+  *
+@@ -99,9 +118,17 @@ void Logger::LogVarArgs(const char *aModuleName, LogLevel aLogLevel, const char
+     static_assert(sizeof(kModuleNamePadding) == kMaxLogModuleNameLength + 1, "Padding string is not correct");
+ 
+ #if OPENTHREAD_CONFIG_LOG_PREPEND_UPTIME
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++    struct timeval now;
++    struct tm* tm_info;
++    gettimeofday(&now, NULL);
++    tm_info = localtime(&now.tv_sec);
++    logString.Append("%02u:%02u:%02u.%03ld ", tm_info->tm_hour, tm_info->tm_min, tm_info->tm_sec, (now.tv_usec / 1000));
++#else
+     ot::Uptime::UptimeToString(ot::Instance::Get().Get<ot::Uptime>().GetUptime(), logString, /* aInlcudeMsec */ true);
+     logString.Append(" ");
+ #endif
++#endif
+ 
+ #if OPENTHREAD_CONFIG_LOG_LEVEL_DYNAMIC_ENABLE
+     VerifyOrExit(Instance::GetLogLevel() >= aLogLevel);
+diff --git a/src/core/diags/factory_diags.cpp b/src/core/diags/factory_diags.cpp
+index e17cae2..cd7f5dc 100644
+--- a/src/core/diags/factory_diags.cpp
++++ b/src/core/diags/factory_diags.cpp
+@@ -1,3 +1,13 @@
++/*****************************************************************************
++ * Copyright (c) 2024, Broadcom Inc.                                         *
++ *                                                                           *
++ * All Rights Reserved.                                                      *
++ *                                                                           *
++ * This is UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.;             *
++ * the contents of this file may not be disclosed to third parties, copied   *
++ * or duplicated in any form, in whole or in part, without the prior         *
++ * written permission of Broadcom Inc.                                       *
++*****************************************************************************/
+ /*
+  *  Copyright (c) 2016, The OpenThread Authors.
+  *  All rights reserved.
+@@ -202,6 +212,9 @@ Diags::Diags(Instance &aInstance)
+     , mChannel(20)
+     , mTxPower(0)
+     , mTxLen(0)
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++    , mUpdateSeqNum(0)
++#endif
+     , mIsTxPacketSet(false)
+     , mRepeatActive(false)
+     , mDiagSendOn(false)
+@@ -306,7 +319,11 @@ Error Diags::ProcessPower(uint8_t aArgsLength, char *aArgs[])
+ 
+     if (aArgsLength == 0)
+     {
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++        otPlatDiagTxPowerGet(); // read the FW power via spinel
++#else
+         Output("tx power: %d dBm\r\n", mTxPower);
++#endif
+     }
+     else
+     {
+@@ -315,10 +332,14 @@ Error Diags::ProcessPower(uint8_t aArgsLength, char *aArgs[])
+         SuccessOrExit(error = ParseLong(aArgs[0], value));
+ 
+         mTxPower = static_cast<int8_t>(value);
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++        otPlatDiagTxPowerSet(mTxPower); // set the power and read back the FW power via spinel
++#else
+         SuccessOrExit(error = Get<Radio>().SetTransmitPower(mTxPower));
+         otPlatDiagTxPowerSet(mTxPower);
+ 
+         Output("set tx power to %d dBm\r\nstatus 0x%02x\r\n", mTxPower, error);
++#endif
+     }
+ 
+ exit:
+@@ -510,6 +531,11 @@ void Diags::TransmitPacket(void)
+         {
+             mTxPacket->mPsdu[i] = i;
+         }
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++        mTxPacket->mPsdu[1] = 0;
++        mTxPacket->mPsdu[2] = mUpdateSeqNum;
++        mUpdateSeqNum++;
++#endif
+     }
+ 
+     mDiagSendOn = true;
+diff --git a/src/core/diags/factory_diags.hpp b/src/core/diags/factory_diags.hpp
+index a3f8704..bf6422c 100644
+--- a/src/core/diags/factory_diags.hpp
++++ b/src/core/diags/factory_diags.hpp
+@@ -1,3 +1,13 @@
++/*****************************************************************************
++ * Copyright (c) 2024, Broadcom Inc.                                         *
++ *                                                                           *
++ * All Rights Reserved.                                                      *
++ *                                                                           *
++ * This is UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.;             *
++ * the contents of this file may not be disclosed to third parties, copied   *
++ * or duplicated in any form, in whole or in part, without the prior         *
++ * written permission of Broadcom Inc.                                       *
++*****************************************************************************/
+ /*
+  *  Copyright (c) 2016, The OpenThread Authors.
+  *  All rights reserved.
+@@ -218,6 +228,9 @@ private:
+     uint8_t       mChannel;
+     int8_t        mTxPower;
+     uint8_t       mTxLen;
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++    uint8_t       mUpdateSeqNum;
++#endif
+     bool          mIsTxPacketSet;
+     bool          mRepeatActive;
+     bool          mDiagSendOn;
+diff --git a/src/core/mac/data_poll_handler.cpp b/src/core/mac/data_poll_handler.cpp
+index c561b31..27af8bd 100644
+--- a/src/core/mac/data_poll_handler.cpp
++++ b/src/core/mac/data_poll_handler.cpp
+@@ -1,3 +1,15 @@
++/*****************************************************************************
++* Copyright (c) 2024, Broadcom Inc. The term "Broadcom Inc." refers          *
++* solely to the Broadcom Inc. corporate affiliate that distributes the       *
++* Licensed Product.                                                          *
++*
++* All Rights Reserved.                                                       *
++*                                                                            *
++* This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.    *
++* the contents of this file may not be disclosed to third parties, copied    *
++* or duplicated in any form, in whole or in part, without the prior          *
++* written permission of Broadcom Inc.                                        *
++******************************************************************************/
+ /*
+  *  Copyright (c) 2019, The OpenThread Authors.
+  *  All rights reserved.
+@@ -157,6 +169,18 @@ void DataPollHandler::HandleDataPoll(Mac::RxFrame &aFrame)
+         ExitNow();
+     }
+ 
++#if (defined(BRCM_OPENTHREAD_CSL_TRANSMITTER) && BRCM_OPENTHREAD_CSL_TRANSMITTER)
++        // If a data-poll is received and a CSL_TX frame is pending in the RCP for the data-poll sender,
++        // notify RCP to send the pending frame
++        if (Get<Mac::Mac>().IsTransmitDataCslPending(child->GetRloc16()))
++        {
++            ot::Mac::Address dstaddr;
++            Get<Radio>().CslTransmitPendingFrame(child->GetRloc16());
++            ExitNow();
++        }
++#endif // BRCM_OPENTHREAD_CSL_TRANSMITTER
++
++
+     if (mIndirectTxChild == nullptr)
+     {
+         mIndirectTxChild = child;
+diff --git a/src/core/mac/mac.cpp b/src/core/mac/mac.cpp
+index 2a119cd..28e4804 100644
+--- a/src/core/mac/mac.cpp
++++ b/src/core/mac/mac.cpp
+@@ -1,3 +1,15 @@
++/*****************************************************************************
++* Copyright (c) 2023 - 2024, Broadcom Inc. The term "Broadcom Inc." refers   *
++* solely to the Broadcom Inc. corporate affiliate that distributes the       *
++* Licensed Product.                                                          *
++*
++* All Rights Reserved.                                                       *
++*                                                                            *
++* This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.    *
++* the contents of this file may not be disclosed to third parties, copied    *
++* or duplicated in any form, in whole or in part, without the prior          *
++* written permission of Broadcom Inc.                                        *
++******************************************************************************/
+ /*
+  *  Copyright (c) 2016, The OpenThread Authors.
+  *  All rights reserved.
+@@ -562,11 +574,22 @@ void Mac::UpdateIdleMode(void)
+     if (shouldSleep)
+     {
+ #if OPENTHREAD_CONFIG_MAC_CSL_RECEIVER_ENABLE
++#if (!defined(BRCM_OPENTHREAD_CSL_RECEIVER_ENABLE) || !BRCM_OPENTHREAD_CSL_RECEIVER_ENABLE)
++        // [brcm] csl handled by fw (can remain in "Sleep" mode)
+         if (IsCslEnabled())
+         {
+             mLinks.CslSample();
+             ExitNow();
+         }
++#endif // !BRCM_OPENTHREAD_CSL_RECEIVER_ENABLE
++#endif
++
++/* [brcm] There are cases that such as channel monitor or discovery set other channel and do not restore the original channel.
++This change is to ensure correct channel in sleep mode. */
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++
++        LogDebg("Idle mode: Radio sleeping, ensure correct channel:%d", mRadioChannel);
++        mLinks.Receive(mRadioChannel);
+ #endif
+         mLinks.Sleep();
+         LogDebg("Idle mode: Radio sleeping");
+@@ -588,8 +611,11 @@ void Mac::StartOperation(Operation aOperation)
+     if (aOperation != kOperationIdle)
+     {
+         SetPending(aOperation);
+-
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++        LogDebg("Request to start operation \"%s\", mPendingOperations:0x%x", OperationToString(aOperation), mPendingOperations);
++#else
+         LogDebg("Request to start operation \"%s\"", OperationToString(aOperation));
++#endif
+ 
+ #if OPENTHREAD_CONFIG_MAC_STAY_AWAKE_BETWEEN_FRAGMENTS
+         if (mDelayingSleep)
+@@ -623,6 +649,11 @@ void Mac::PerformNextOperation(void)
+         ExitNow();
+     }
+ 
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++    // LogDebg("PerformNextOperation mPendingOperations:0x%x, \"%s\", GetNow():%d, mCslTxFireTime:%d ",
++    //    mPendingOperations, OperationToString(mOperation), TimerMilli::GetNow().GetValue(), mCslTxFireTime.GetValue());
++#endif
++
+     // `WaitingForData` should be checked before any other pending
+     // operations since radio should remain in receive mode after
+     // a data poll ack indicating a pending frame from parent.
+@@ -673,7 +704,11 @@ void Mac::PerformNextOperation(void)
+     if (mOperation != kOperationIdle)
+     {
+         ClearPending(mOperation);
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++        LogDebg("Starting operation \"%s\" mPendingOperations:0x%x in PerformNextOperation", OperationToString(mOperation), mPendingOperations);
++#else
+         LogDebg("Starting operation \"%s\"", OperationToString(mOperation));
++#endif
+         mTimer.Stop(); // Stop the timer before any non-idle operation, have the operation itself be responsible to
+                        // start the timer (if it wants to).
+     }
+@@ -993,6 +1028,11 @@ void Mac::BeginTransmit(void)
+ 
+ #if OPENTHREAD_CONFIG_MAC_CSL_TRANSMITTER_ENABLE
+     case kOperationTransmitDataCsl:
++/* [brcm] There are cases that such as channel monitor or discovery set other channel and do not restore the original channel.
++This change is to ensure correct channel in CSL TX */
++#if BRCM_OPENTHREAD_ENABLE
++        mLinks.Receive(mRadioChannel);
++#endif
+         txFrames.SetMaxCsmaBackoffs(kMaxCsmaBackoffsCsl);
+         txFrames.SetMaxFrameRetries(kMaxFrameRetriesCsl);
+         frame = Get<CslTxScheduler>().HandleFrameRequest(txFrames);
+@@ -1359,6 +1399,12 @@ void Mac::HandleTransmitDone(TxFrame &aFrame, RxFrame *aAckFrame, Error aError)
+     }
+ #endif // OPENTHREAD_CONFIG_MULTI_RADIO
+ 
++
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE) // Vendor TxDone fields
++     LogInfo("HandleTransmitDone: mOperation=%d aError=%d TX Retries=%d, TX Power=%d",
++             mOperation, aError, aFrame.mInfo.mTxInfo.mBrcmRetryCount, aFrame.mInfo.mTxInfo.mBrcmTxPower);
++#endif // BRCM_OPENTHREAD_ENABLE
++
+     // Determine next action based on current operation.
+ 
+     switch (mOperation)
+@@ -1651,6 +1697,15 @@ Error Mac::ProcessEnhAckSecurity(TxFrame &aTxFrame, RxFrame &aAckFrame)
+     KeyManager        &keyManager = Get<KeyManager>();
+     const KeyMaterial *macKey;
+ 
++#if (defined(BRCM_OPENTHREAD_CSL_TRANSMITTER) && BRCM_OPENTHREAD_CSL_TRANSMITTER)
++    /* Check if EnhAckSecurity was already processed at the radio/spinel layer (when frame counter was adjusted
++     * before processing other rx frames in the spinel message queue) */
++    if (aAckFrame.mInfo.mRxInfo.mEnhAckSecProcessed)
++    {
++        return (aAckFrame.mInfo.mRxInfo.mEnhAckSecErrorCode);
++    }
++#endif // BRCM_OPENTHREAD_CSL_TRANSMITTER
++
+     VerifyOrExit(aAckFrame.GetSecurityEnabled(), error = kErrorNone);
+     VerifyOrExit(aAckFrame.IsVersion2015());
+ 
+@@ -2074,6 +2129,11 @@ bool Mac::HandleMacCommand(RxFrame &aFrame)
+ 
+     case Frame::kMacCmdDataRequest:
+         mCounters.mRxDataPoll++;
++
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++        LogInfo("Received Data Request, mPendingOperations:0x%x, \"%s\"", mPendingOperations, OperationToString(mOperation));
++#endif
++
+ #if OPENTHREAD_FTD
+         Get<DataPollHandler>().HandleDataPoll(aFrame);
+         didHandle = true;
+@@ -2088,6 +2148,34 @@ bool Mac::HandleMacCommand(RxFrame &aFrame)
+     return didHandle;
+ }
+ 
++#if (defined(BRCM_OPENTHREAD_CSL_TRANSMITTER) && BRCM_OPENTHREAD_CSL_TRANSMITTER)
++#if OPENTHREAD_FTD
++/* Check if a csl_tx is pending in the RCP for the specified peer */
++bool Mac::IsTransmitDataCslPending(ShortAddress aPeerShortAddr)
++{
++    bool cslTxPending = false;
++    TxFrame *txFrame;
++    Neighbor *neighbor;
++    Address dstAddr;
++
++    if (mOperation == kOperationTransmitDataCsl)
++    {
++        /* Get dest address of the pending CSL_TX frame */
++        if ((txFrame = &mLinks.GetSubMac().GetTransmitFrame()) != nullptr)
++        {
++            txFrame->GetDstAddr(dstAddr);
++            if (((neighbor = Get<NeighborTable>().FindNeighbor(dstAddr)) != nullptr) &&
++                (neighbor->GetRloc16() == aPeerShortAddr))
++            {
++                cslTxPending = true;
++            }
++        }
++    }
++
++    return (cslTxPending);
++}
++#endif
++#endif  // BRCM_OPENTHREAD_CSL_TRANSMITTER
+ void Mac::SetPromiscuous(bool aPromiscuous)
+ {
+     mPromiscuous = aPromiscuous;
+@@ -2359,9 +2447,15 @@ void Mac::ProcessCsl(const RxFrame &aFrame, const Address &aSrcAddr)
+     child->SetCslSynchronized(true);
+     child->SetCslLastHeard(TimerMilli::GetNow());
+     child->SetLastRxTimestamp(aFrame.GetTimestamp());
++
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++    LogDebg("ProcessCsl Timestamp=%lu Sequence=%u CslPeriod=%u CslPhase=%u TransmitPhase=%u",
++            (long int)aFrame.GetTimestamp(), aFrame.GetSequence(), csl->GetPeriod(), csl->GetPhase(), child->GetCslPhase());
++#else
+     LogDebg("Timestamp=%lu Sequence=%u CslPeriod=%u CslPhase=%u TransmitPhase=%u",
+             ToUlong(static_cast<uint32_t>(aFrame.GetTimestamp())), aFrame.GetSequence(), csl->GetPeriod(),
+             csl->GetPhase(), child->GetCslPhase());
++#endif
+ 
+     Get<CslTxScheduler>().Update();
+ 
+diff --git a/src/core/mac/mac.hpp b/src/core/mac/mac.hpp
+index 931e270..5b2d11f 100644
+--- a/src/core/mac/mac.hpp
++++ b/src/core/mac/mac.hpp
+@@ -1,3 +1,15 @@
++/*****************************************************************************
++* Copyright (c) 2024, Broadcom Inc. The term "Broadcom Inc." refers          *
++* solely to the Broadcom Inc. corporate affiliate that distributes the       *
++* Licensed Product.                                                          *
++*
++* All Rights Reserved.                                                       *
++*                                                                            *
++* This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.    *
++* the contents of this file may not be disclosed to third parties, copied    *
++* or duplicated in any form, in whole or in part, without the prior          *
++* written permission of Broadcom Inc.                                        *
++******************************************************************************/
+ /*
+  *  Copyright (c) 2016, The OpenThread Authors.
+  *  All rights reserved.
+@@ -699,6 +711,34 @@ public:
+     Error SetWakeupChannel(uint8_t aChannel);
+ #endif
+ 
++#if (defined(BRCM_OPENTHREAD_CSL_TRANSMITTER) && BRCM_OPENTHREAD_CSL_TRANSMITTER)
++#if OPENTHREAD_FTD
++    /**
++     * Process incoming EnhAck security at spinel/radio layer (to increment peer's framecounter), so correct framecounter
++     * is used when validating pending rx frames (e.g. data-requests) in the queue
++     *
++     * @param[in]  aTxFrame     TX frame associated with the enhAck
++     * @param[in]  aAckFrame    Received enhAck frame
++     *
++     * @retval  kErrorNone if successful
++     * @retval  kErrorSecurity otherwise
++     */
++    Error ProcessRadioRxEnhAckSecurity(TxFrame &aTxFrame, RxFrame &aAckFrame) {return ProcessEnhAckSecurity(aTxFrame, aAckFrame);}
++
++    /**
++     * Check if a CSL TX is pending (frame has been sent to the controller) for specified peer
++     *
++     * Used to handle incoming data-poll (if CSL TX is pending, then the host needs to notify
++     * the controller to transmit the pending CSL TX frame)
++     *
++     * @param[in]  aTxFrame     TX frame associated with the enhAck
++     *
++     * @retval  true if CSL TX is pending
++     */
++    bool IsTransmitDataCslPending(ShortAddress aPeerShortAddr);
++#endif
++#endif // BRCM_OPENTHREAD_CSL_TRANSMITTER
++
+ private:
+     static constexpr uint16_t kMaxCcaSampleCount = OPENTHREAD_CONFIG_CCA_FAILURE_RATE_AVERAGING_WINDOW;
+ 
+diff --git a/src/core/mac/mac_frame.cpp b/src/core/mac/mac_frame.cpp
+index 1fc2154..fc55143 100644
+--- a/src/core/mac/mac_frame.cpp
++++ b/src/core/mac/mac_frame.cpp
+@@ -1,3 +1,13 @@
++/*****************************************************************************
++ * Copyright (c) 2024, Broadcom Inc.                                         *
++ *                                                                           *
++ * All Rights Reserved.                                                      *
++ *                                                                           *
++ * This is UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.;             *
++ * the contents of this file may not be disclosed to third parties, copied   *
++ * or duplicated in any form, in whole or in part, without the prior         *
++ * written permission of Broadcom Inc.                                       *
++*****************************************************************************/
+ /*
+  *  Copyright (c) 2016, The OpenThread Authors.
+  *  All rights reserved.
+@@ -461,6 +471,10 @@ void Frame::SetDstPanId(PanId aPanId)
+     LittleEndian::WriteUint16(aPanId, &mPsdu[index]);
+ }
+ 
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++extern "C" bool platformIsDiagEnabled();
++#endif
++
+ uint8_t Frame::GetSequence(void) const
+ {
+     OT_ASSERT(IsSequencePresent());
+diff --git a/src/core/mac/sub_mac.hpp b/src/core/mac/sub_mac.hpp
+index 3e7ff39..2da112e 100644
+--- a/src/core/mac/sub_mac.hpp
++++ b/src/core/mac/sub_mac.hpp
+@@ -1,3 +1,15 @@
++/*****************************************************************************
++* Copyright (c) 2023 - 2024, Broadcom Inc. The term "Broadcom Inc." refers   *
++* solely to the Broadcom Inc. corporate affiliate that distributes the       *
++* Licensed Product.                                                          *
++*
++* All Rights Reserved.                                                       *
++*                                                                            *
++* This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.    *
++* the contents of this file may not be disclosed to third parties, copied    *
++* or duplicated in any form, in whole or in part, without the prior          *
++* written permission of Broadcom Inc.                                        *
++******************************************************************************/
+ /*
+  *  Copyright (c) 2016-2018, The OpenThread Authors.
+  *  All rights reserved.
+@@ -47,6 +59,10 @@
+ #include "mac/mac_frame.hpp"
+ #include "radio/radio.hpp"
+ 
++#if (defined(BRCM_OPENTHREAD_CSL_RECEIVER_ENABLE) && BRCM_OPENTHREAD_CSL_RECEIVER_ENABLE)
++#include "../../../examples/platforms/brcm/include/brcm_radio_csl.h"
++#endif /* BRCM_OPENTHREAD_CSL_RECEIVER_ENABLE */
++
+ namespace ot {
+ 
+ /**
+@@ -393,7 +409,13 @@ public:
+      *
+      * @param[in] aCslAccuracy  The parent CSL accuracy.
+      */
++#if (defined(BRCM_OPENTHREAD_CSL_RECEIVER_ENABLE) && BRCM_OPENTHREAD_CSL_RECEIVER_ENABLE)
++    void SetCslParentAccuracy(const CslAccuracy &aCslAccuracy) { mCslParentAccuracy = aCslAccuracy;
++                                                                 otPlatRadioBrcmSetCslParentClockAccuracy(reinterpret_cast<otInstance *>(&GetInstance()), aCslAccuracy.GetClockAccuracy());
++                                                                 otPlatRadioBrcmSetCslParentUncertainty(reinterpret_cast<otInstance *>(&GetInstance()), aCslAccuracy.GetUncertainty());}
++#else
+     void SetCslParentAccuracy(const CslAccuracy &aCslAccuracy) { mCslParentAccuracy = aCslAccuracy; }
++#endif /* !BRCM_OPENTHREAD_CSL_RECEIVER_ENABLE */
+ 
+ #endif // OPENTHREAD_CONFIG_MAC_CSL_RECEIVER_ENABLE
+ 
+diff --git a/src/core/mac/sub_mac_csl_receiver.cpp b/src/core/mac/sub_mac_csl_receiver.cpp
+index 34ee121..99ceef5 100644
+--- a/src/core/mac/sub_mac_csl_receiver.cpp
++++ b/src/core/mac/sub_mac_csl_receiver.cpp
+@@ -1,3 +1,15 @@
++/*****************************************************************************
++* Copyright (c) 2024, Broadcom Inc. The term "Broadcom Inc." refers          *
++* solely to the Broadcom Inc. corporate affiliate that distributes the       *
++* Licensed Product.                                                          *
++*
++* All Rights Reserved.                                                       *
++*                                                                            *
++* This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.    *
++* the contents of this file may not be disclosed to third parties, copied    *
++* or duplicated in any form, in whole or in part, without the prior          *
++* written permission of Broadcom Inc.                                        *
++******************************************************************************/
+ /*
+  *  Copyright (c) 2024, The OpenThread Authors.
+  *  All rights reserved.
+@@ -123,12 +135,15 @@ bool SubMac::UpdateCsl(uint16_t aPeriod, uint8_t aChannel, otShortAddress aShort
+     IgnoreError(Get<Radio>().EnableCsl(aPeriod, aShortAddr, aExtAddr));
+ 
+     mCslTimer.Stop();
++#if (!defined(BRCM_OPENTHREAD_CSL_RECEIVER_ENABLE) || !BRCM_OPENTHREAD_CSL_RECEIVER_ENABLE)
++    // [brcm] Do not start csl timer for CSL wake/sleep (this his handled by brcm radio)
+     if (mCslPeriod > 0)
+     {
+         mCslSampleTime = TimeMicro(static_cast<uint32_t>(otPlatRadioGetNow(&GetInstance())));
+         mIsCslSampling = false;
+         HandleCslTimer();
+     }
++#endif
+ 
+ exit:
+     return retval;
+diff --git a/src/core/net/ip6.cpp b/src/core/net/ip6.cpp
+index 4400d48..1a0026a 100644
+--- a/src/core/net/ip6.cpp
++++ b/src/core/net/ip6.cpp
+@@ -1,3 +1,15 @@
++/*****************************************************************************
++* Copyright (c) 2024, Broadcom Inc. The term "Broadcom Inc." refers          *
++* solely to the Broadcom Inc. corporate affiliate that distributes the       *
++* Licensed Product.                                                          *
++*
++* All Rights Reserved.                                                       *
++*                                                                            *
++* This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.    *
++* the contents of this file may not be disclosed to third parties, copied    *
++* or duplicated in any form, in whole or in part, without the prior          *
++* written permission of Broadcom Inc.                                        *
++******************************************************************************/
+ /*
+  *  Copyright (c) 2016, The OpenThread Authors.
+  *  All rights reserved.
+@@ -662,7 +674,12 @@ Error Ip6::HandleFragment(Message &aMessage)
+ 
+     if (offset + payloadFragment + aMessage.GetOffset() > kMaxAssembledDatagramLength)
+     {
+-        LogWarn("Packet too large for fragment buffer");
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++        LogCrit("Packet too large for fragment buffer, offset:%d, payloadFragment:%d aMessage.GetOffset:%d, kMaxAssembledDatagramLength:%d"
++            , offset , payloadFragment , aMessage.GetOffset() , kMaxAssembledDatagramLength);
++#else
++		LogWarn("Packet too large for fragment buffer");
++#endif
+         ExitNow(error = kErrorNoBufs);
+     }
+ 
+diff --git a/src/core/radio/radio.hpp b/src/core/radio/radio.hpp
+index 4f7353f..b0759e8 100644
+--- a/src/core/radio/radio.hpp
++++ b/src/core/radio/radio.hpp
+@@ -1,3 +1,15 @@
++/*****************************************************************************
++* Copyright (c) 2023 - 2024, Broadcom Inc. The term "Broadcom Inc." refers   *
++* solely to the Broadcom Inc. corporate affiliate that distributes the       *
++* Licensed Product.                                                          *
++*
++* All Rights Reserved.                                                       *
++*                                                                            *
++* This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.    *
++* the contents of this file may not be disclosed to third parties, copied    *
++* or duplicated in any form, in whole or in part, without the prior          *
++* written permission of Broadcom Inc.                                        *
++******************************************************************************/
+ /*
+  *  Copyright (c) 2019, The OpenThread Authors.
+  *  All rights reserved.
+@@ -46,6 +58,10 @@
+ #include "common/time.hpp"
+ #include "mac/mac_frame.hpp"
+ 
++#if (defined(BRCM_OPENTHREAD_CSL_TRANSMITTER) && BRCM_OPENTHREAD_CSL_TRANSMITTER)
++#include "../../../examples/platforms/brcm/include/brcm_radio_csl.h"
++#endif /* BRCM_OPENTHREAD_CSL_TRANSMITTER */
++
+ namespace ot {
+ 
+ static constexpr uint32_t kUsPerTenSymbols = OT_US_PER_TEN_SYMBOLS; ///< Time for 10 symbols in units of microseconds
+@@ -518,6 +534,10 @@ public:
+     Error ResetCsl(void);
+ #endif // OPENTHREAD_CONFIG_MAC_CSL_RECEIVER_ENABLE
+ 
++#if (defined(BRCM_OPENTHREAD_CSL_TRANSMITTER) && BRCM_OPENTHREAD_CSL_TRANSMITTER)
++    /* Broadcom library calls this API, so the EnableCsl body is needed even it is not implemented */
++    void CslTransmitPendingFrame(otShortAddress aShortAddr);
++#endif  /* BRCM_OPENTHREAD_CSL_TRANSMITTER */
+ #if OPENTHREAD_CONFIG_MAC_CSL_RECEIVER_ENABLE || OPENTHREAD_CONFIG_MAC_CSL_TRANSMITTER_ENABLE
+     /**
+      * Get the current accuracy, in units of ± ppm, of the clock used for scheduling CSL operations.
+@@ -912,6 +932,14 @@ inline Error Radio::ReceiveAt(uint8_t aChannel, uint32_t aStart, uint32_t aDurat
+     return error;
+ }
+ 
++#if (defined(BRCM_OPENTHREAD_CSL_TRANSMITTER) && BRCM_OPENTHREAD_CSL_TRANSMITTER)
++/* Broadcom library calls this API, so the EnableCsl body is needed even it is not implemented */
++inline void Radio::CslTransmitPendingFrame(otShortAddress aShortAddr)
++{
++    otPlatRadioBrcmCslTransmitPendingFrame(GetInstancePtr(), aShortAddr);
++}
++#endif // BRCM_OPENTHREAD_CSL_TRANSMITTER
++
+ inline Error Radio::EnableCsl(uint32_t aCslPeriod, otShortAddress aShortAddr, const otExtAddress *aExtAddr)
+ {
+     return otPlatRadioEnableCsl(GetInstancePtr(), aCslPeriod, aShortAddr, aExtAddr);
+@@ -1020,6 +1048,12 @@ inline void Radio::UpdateCslSampleTime(uint32_t) {}
+ 
+ inline Error Radio::ReceiveAt(uint8_t, uint32_t, uint32_t) { return kErrorNone; }
+ 
++#if (defined(BRCM_OPENTHREAD_CSL_TRANSMITTER) && BRCM_OPENTHREAD_CSL_TRANSMITTER)
++inline void Radio::CslTransmitPendingFrame(otShortAddress aShortAddr)
++{
++    return otkErrorNotImplemented;
++}
++#endif // BRCM_OPENTHREAD_CSL_TRANSMITTER
+ inline Error Radio::EnableCsl(uint32_t, otShortAddress aShortAddr, const otExtAddress *)
+ {
+     return kErrorNotImplemented;
+diff --git a/src/core/radio/radio_platform.cpp b/src/core/radio/radio_platform.cpp
+index ea7d207..71876fe 100644
+--- a/src/core/radio/radio_platform.cpp
++++ b/src/core/radio/radio_platform.cpp
+@@ -1,3 +1,15 @@
++/*****************************************************************************
++* Copyright (c) 2024, Broadcom Inc. The term "Broadcom Inc." refers          *
++* solely to the Broadcom Inc. corporate affiliate that distributes the       *
++* Licensed Product.                                                          *
++*
++* All Rights Reserved.                                                       *
++*                                                                            *
++* This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.    *
++* the contents of this file may not be disclosed to third parties, copied    *
++* or duplicated in any form, in whole or in part, without the prior          *
++* written permission of Broadcom Inc.                                        *
++******************************************************************************/
+ /*
+  *    Copyright (c) 2019, The OpenThread Authors.
+  *    All rights reserved.
+@@ -120,6 +132,30 @@ exit:
+     return;
+ }
+ 
++#if (defined(BRCM_OPENTHREAD_CSL_TRANSMITTER) && BRCM_OPENTHREAD_CSL_TRANSMITTER)
++/* Process EnhAck security at the spinel/radio layer so that the peer frame counter is adjusted before */
++/* processing other rx frames in the spinel queue (e.g. data-poll) */
++#if OPENTHREAD_FTD
++extern "C" void otPlatRadioProcessEnhAckSecurity(otInstance *aInstance, otRadioFrame *aFrame, otRadioFrame *aAckFrame)
++{
++    Instance     &instance = AsCoreType(aInstance);
++    Error        enhAckSecurityStatus;
++    Mac::TxFrame &txFrame  = *static_cast<Mac::TxFrame *>(aFrame);
++    Mac::RxFrame &ackFrame = *static_cast<Mac::RxFrame *>(aAckFrame);
++
++    VerifyOrExit(instance.IsInitialized());
++    enhAckSecurityStatus = instance.Get<Mac::Mac>().ProcessRadioRxEnhAckSecurity(txFrame, ackFrame);
++    otLogInfoPlat("otPlatRadioProcessEnhAckSecurity status=%d", enhAckSecurityStatus);
++
++    aAckFrame->mInfo.mRxInfo.mEnhAckSecProcessed = true;
++    aAckFrame->mInfo.mRxInfo.mEnhAckSecErrorCode = enhAckSecurityStatus;
++
++exit:
++    return;
++}
++#endif // #if OPENTHREAD_FTD
++#endif // BRCM_OPENTHREAD_CSL_TRANSMITTER
++
+ extern "C" void otPlatRadioBusLatencyChanged(otInstance *aInstance)
+ {
+     Instance &instance = AsCoreType(aInstance);
+diff --git a/src/core/thread/mle.hpp b/src/core/thread/mle.hpp
+index 7de278f..f98a677 100644
+--- a/src/core/thread/mle.hpp
++++ b/src/core/thread/mle.hpp
+@@ -1,3 +1,13 @@
++/*****************************************************************************
++ * Copyright (c) 2024, Broadcom Inc.                                         *
++ *                                                                           *
++ * All Rights Reserved.                                                      *
++ *                                                                           *
++ * This is UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.;             *
++ * the contents of this file may not be disclosed to third parties, copied   *
++ * or duplicated in any form, in whole or in part, without the prior         *
++ * written permission of Broadcom Inc.                                       *
++ *****************************************************************************/
+ /*
+  *  Copyright (c) 2016, The OpenThread Authors.
+  *  All rights reserved.
+@@ -737,7 +747,11 @@ private:
+     static constexpr uint32_t kLinkRequestTimeout             = 2000; // Max delay to rx a Link Accept
+     static constexpr uint32_t kDetachGracefullyTimeout        = 1000; // Timeout for graceful detach
+     static constexpr uint32_t kUnicastRetxDelay               = 1000; // Base delay for MLE unicast retx
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++    static constexpr uint32_t kMulticastRetxDelay             = 2500; // Base delay for MLE multicast retx
++#else
+     static constexpr uint32_t kMulticastRetxDelay             = 5000; // Base delay for MLE multicast retx
++#endif
+     static constexpr uint32_t kMulticastRetxDelayMin          = kMulticastRetxDelay * 9 / 10;  // 0.9 * base delay
+     static constexpr uint32_t kMulticastRetxDelayMax          = kMulticastRetxDelay * 11 / 10; // 1.1 * base delay
+     static constexpr uint32_t kAnnounceBackoffForPendingDataset = 60000; // Max delay left to block Announce processing.
+diff --git a/src/lib/hdlc/CMakeLists.txt b/src/lib/hdlc/CMakeLists.txt
+index 1838e23..ab91d79 100644
+--- a/src/lib/hdlc/CMakeLists.txt
++++ b/src/lib/hdlc/CMakeLists.txt
+@@ -1,3 +1,15 @@
++###############################################################################
++# Copyright (c) 2023 - 2024, Broadcom Inc. The term "Broadcom Inc." refers
++# solely to the Broadcom Inc. corporate affiliate that distributes the
++# Licensed Product.
++#
++# All Rights Reserved.
++#
++# This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.
++# the contents of this file may not be disclosed to third parties, copied
++# or duplicated in any form, in whole or in part, without the prior
++# written permission of Broadcom Inc.
++###############################################################################
+ #
+ #  Copyright (c) 2020, The OpenThread Authors.
+ #  All rights reserved.
+@@ -27,6 +39,7 @@
+ #
+ 
+ add_library(openthread-hdlc
++    brcm_hdlc.cpp
+     hdlc.cpp
+ )
+ 
+diff --git a/src/lib/hdlc/brcm_hdlc.cpp b/src/lib/hdlc/brcm_hdlc.cpp
+new file mode 100755
+index 0000000..a66ed70
+--- /dev/null
++++ b/src/lib/hdlc/brcm_hdlc.cpp
+@@ -0,0 +1,348 @@
++/*****************************************************************************
++ * Copyright (c) 2023 - 2024, Broadcom Inc.                                  *
++ *                                                                           *
++ * All Rights Reserved.                                                      *
++ *                                                                           *
++ * This is UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.;             *
++ * the contents of this file may not be disclosed to third parties, copied   *
++ * or duplicated in any form, in whole or in part, without the prior         *
++ * written permission of Broadcom Inc.                                       *
++ *****************************************************************************/
++/**
++ * @file
++ *   This file implements an HDLC-lite encoder and decoder.
++ */
++
++#include "hdlc.hpp"
++
++#include <stdlib.h>
++#include <sys/stat.h>
++#include <sys/time.h>
++#include <cerrno>
++#include <cstdio>
++
++#include "common/code_utils.hpp"
++#include "common/logging.hpp"
++
++#ifdef BRCM_OPENTHREAD_REDIRECT_DBFW_LOG
++extern "C"
++{
++    #include <time.h>
++    extern char  BRCM_LOGDUMPFILE_FOLDER[];
++    extern FILE *      BrcmDbfwLogDumpFile;
++    extern FILE *      BrcmBcsTimelineFile;
++    extern char        RadioUrl[10];
++}
++#endif
++
++
++#ifdef BRCM_OPENTHREAD_REDIRECT_DBFW_VSE
++extern "C"
++{
++    uint8_t g_BrcmCoreDumpInProgress = 0;           // Non-zero if a firmware coredump is in progress
++}
++
++namespace ot {
++namespace Hdlc {
++#define kFlagHciEvent                       0x04    // UART HCI message type
++#define HCI_EVENT_OPCODE_VENDOR             0xFF    // vendor specific event
++#define HCI_BRCM_VSE_SUBCODE_DBFW_DUMP      0x1B    // dbfw dump vse
++#define HCI_BRCM_VSE_SUBCODE_HOST_EVT       0x61    // event for AP host
++#define HCI_BRCM_VSE_SUBCODE_BCS_TIMELINE   0x6A    // event for BCS Timeline
++
++#define HCI_BRCM_DBFW_DUMPTYPE_COREDUMP     0x03    // core dump
++#define HCI_BRCM_DBFW_DUMPTYPE_TRACEDUMP2   0x04    // dbfw trace log dump
++
++#define HCI_BRCM_DBFW_COREDUMPTYPE_END      0xFF
++
++// DBFW parameter message offsets
++#define BRCM_DBFW_OFFSET_DUMP_TYPE          0x05
++#define BRCM_DBFW_OFFSET_DUMP_LENGTH        0x06
++#define BRCM_DBFW_OFFSET_DUMP_CHECKSUM      0x07
++#define BRCM_DBFW_OFFSET_DUMP_COREDUMP_TYPE 0x08
++
++const char BRCM_COREDUMPFILE_PREFIX[] = "core_dump";
++#define    BRCM_COREDUMPFILE_MAXPATH   256 // Maximum size for core dump file pathname
++#define    BRCM_COREDUMPFILE_MAXCOUNT  20  // Maximum number of core dump files
++char       BrcmCoreDumpFilename[BRCM_COREDUMPFILE_MAXPATH] = {0x00};
++FILE *     BrcmCoreDumpFile = nullptr;        // file for Core dump
++
++void Brcm_open_core_dump_file(void)
++{
++    uint32_t i;
++    struct stat st_folder;
++    struct stat aStat;
++    bool new_filename_available_core_dump = false;
++    char filename[40];
++    struct timeval now;
++    struct tm* tm_info;
++    gettimeofday(&now, NULL);
++    tm_info = localtime(&now.tv_sec);
++    strftime(filename, sizeof(filename), "%m%d_%H%M%S", tm_info);
++
++    if (stat(BRCM_LOGDUMPFILE_FOLDER, &st_folder) == -1)
++    {
++        mkdir(BRCM_LOGDUMPFILE_FOLDER, 0755);
++    }
++    for (i=0; i < BRCM_COREDUMPFILE_MAXCOUNT; i++)
++    {
++        snprintf(BrcmCoreDumpFilename, BRCM_COREDUMPFILE_MAXPATH, "%s/%s_%s_%s_%05d.bin", BRCM_LOGDUMPFILE_FOLDER, RadioUrl, BRCM_COREDUMPFILE_PREFIX, filename, i);
++        if (stat(BrcmCoreDumpFilename, &aStat) == -1)
++        {
++            if (errno == ENOENT)    // if  "file not found"
++            {
++                new_filename_available_core_dump = true;
++            }
++            break;
++        }
++    }
++    // Found new unused filename for core dump
++    if (new_filename_available_core_dump)
++    {
++        if ((BrcmCoreDumpFile = fopen(BrcmCoreDumpFilename, "wb")) == nullptr)
++        {
++            // If unable open (or no available filename)
++            otLogCritPlat("Unable to open file for core dump file:%s",BrcmCoreDumpFilename);
++        }
++        else
++        {
++            // Indicate that coredump collection is in progress
++            g_BrcmCoreDumpInProgress = 1;
++            otLogCritPlat("core dump is on progress (%s)\n", BrcmCoreDumpFilename);
++        }
++    }
++}
++
++bool Decoder::BrcmDecodeVseByte(uint8_t byte)
++{
++    bool byte_processed = false;
++
++    /* printf("BrcmDecodeVseByte byte:0x(%x) mState:(%d) mBrcmSubState:(%d) mBrcmHciEvtLen:(%d) mBrcmHciEvtBufCurLen:(%d) mBrcmDbfwDumpType:(%d) \n",
++              byte, mState, mBrcmSubState, mBrcmHciEvtLen, mBrcmHciEvtBufCurLen, mBrcmDbfwDumpType); */
++    switch (mState)
++    {
++    case kStateNoSync:
++        /* In case that if the first packet is a HCI rather than a Spinel */
++        if ((mDecodedLength == 0) && (byte == kFlagHciEvent))
++        {
++            printf("================================== \n");
++            printf("In case that if the first packet is HCI rather than Spinel \n");
++            printf("================================== \n");
++            mState = kStateBrcmHciEvent;
++
++            // Wait for hci event opcode
++            mBrcmSubState = kBrcmSubStateHciEvtOpcode;
++            byte_processed = true;
++
++            mBrcmHciEvtBufCurLen = 0;
++            mBrcmHciEvtBuf[mBrcmHciEvtBufCurLen++] = byte;
++        }
++        /* In a bad state - trying to sync to start of next message */
++        else if (byte == kFlagHciEvent)
++        {
++            mState = kStateBrcmHciEvent;
++
++            // Wait for hci event opcode
++            mBrcmSubState = kBrcmSubStateHciEvtOpcode;
++            byte_processed = true;
++        }
++        mBrcmBcsTimeline = false;
++        break;
++
++    case kStateSync:
++        if ((mDecodedLength == 0) && (byte == kFlagHciEvent))
++        {
++            mState = kStateBrcmHciEvent;
++
++            // Wait for hci event opcode
++            mBrcmSubState = kBrcmSubStateHciEvtOpcode;
++            byte_processed = true;
++
++            mBrcmHciEvtBufCurLen = 0;
++            mBrcmHciEvtBuf[mBrcmHciEvtBufCurLen++] = byte;
++            mBrcmBcsTimeline = false;
++        }
++        break;
++
++
++    case kStateBrcmHciEvent:
++        byte_processed = true;
++
++        // Add byte to hci event buffer
++        if (mBrcmHciEvtBufCurLen < 258)
++        {
++            mBrcmHciEvtBuf[mBrcmHciEvtBufCurLen++] = byte;
++        }
++        else
++        {
++            otLogCritPlat("HCI evt buf overflow");
++        }
++
++        switch (mBrcmSubState)
++        {
++        case kBrcmSubStateHciEvtOpcode:
++            mBrcmHciEvtOpcode = byte;
++
++            // Wait for length LSB
++            mBrcmSubState = kBrcmSubStateHciEvtLen;
++            break;
++
++        case kBrcmSubStateHciEvtLen:
++            mBrcmHciEvtLen = byte;
++
++            // Wait for event parameters (if any)
++            if (!mBrcmHciEvtLen)
++            {
++                // Events with no parameters (not handled)
++                mState = kStateSync;
++            }
++            else if (mBrcmHciEvtOpcode == HCI_EVENT_OPCODE_VENDOR)
++            {
++                mBrcmSubState = kBrcmSubStateVseSubcode;
++            }
++            else
++            {
++                // Not VSE: ignore remainder of HCI event
++                mBrcmSubState = kBrcmSubStateHciEvtIgnore;
++            }
++            break;
++
++        case kBrcmSubStateVseSubcode:
++            mBrcmHciEvtLen--;
++
++            // Wait for event parameters (if any)
++            if (!mBrcmHciEvtLen)
++            {
++                // sub events with no parameters (not handled)
++                mState = kStateSync;
++            }
++            else if (byte == HCI_BRCM_VSE_SUBCODE_DBFW_DUMP)
++            {
++                mBrcmSubState = kBrcmSubStateDbfwParams;
++            }
++            else if (byte == HCI_BRCM_VSE_SUBCODE_HOST_EVT)
++            {
++                mBrcmSubState = kBrcmSubStateDbfwParams;
++            }
++            else if (byte == HCI_BRCM_VSE_SUBCODE_BCS_TIMELINE)
++            {
++                mBrcmSubState = kBrcmSubStateDbfwParams;
++                mBrcmBcsTimeline = true;
++            }
++            else
++            {
++                // Not DBFW VSE or event for Host : ignore remainder of HCI event
++                mBrcmSubState = kBrcmSubStateHciEvtIgnore;
++            }
++            break;
++
++        case kBrcmSubStateDbfwParams:
++            mBrcmHciEvtLen--;
++
++            /* printf("BrcmDecodeVseByte mBrcmHciEvtLen:(%d) mBrcmHciEvtBufCurLen:(%d) mBrcmDbfwDumpType:(%d) \n", mBrcmHciEvtLen, mBrcmHciEvtBufCurLen, mBrcmDbfwDumpType); */
++
++            if (mBrcmHciEvtBufCurLen == BRCM_DBFW_OFFSET_DUMP_TYPE)
++            {
++                mBrcmDbfwDumpType = byte;
++            }
++            else if (mBrcmHciEvtBufCurLen == BRCM_DBFW_OFFSET_DUMP_COREDUMP_TYPE)
++            {
++                mBrcmDbfwCoreDumpType = byte;
++            }
++
++            // Handle end of DBFW event
++            if (!mBrcmHciEvtLen)
++            {
++                // save coredumps
++                if (mBrcmDbfwDumpType == HCI_BRCM_DBFW_DUMPTYPE_COREDUMP)
++                {
++                    // If first coredump VSE, then open new
++                    if (mBrcmHciEvtCount == 0)
++                    {
++                        // First VSE - open new logfile using next unused filename in sequence
++                        Brcm_open_core_dump_file();
++                    }
++
++                    // Write the dbfw event to file
++                    printf("coredump vse %d\n", mBrcmHciEvtCount);
++                    if (BrcmCoreDumpFile)
++                    {
++                        fwrite(mBrcmHciEvtBuf, sizeof(char), mBrcmHciEvtBufCurLen, BrcmCoreDumpFile);
++                    }
++
++                    // If end of coredump marker, then close the dump file
++                    if (mBrcmDbfwCoreDumpType == HCI_BRCM_DBFW_COREDUMPTYPE_END)
++                    {
++                        fclose(BrcmCoreDumpFile);
++                        BrcmCoreDumpFile = nullptr;
++                        g_BrcmCoreDumpInProgress = 0;
++                        printf("Core dump collection completed\n");
++                    }
++
++                    mBrcmHciEvtCount++;
++                }
++
++#ifdef BRCM_OPENTHREAD_REDIRECT_DBFW_LOG
++                /* save all other DBFW event data */
++                else // if (mBrcmDbfwDumpType == HCI_BRCM_DBFW_DUMPTYPE_TRACEDUMP2)
++                {
++                    // Handle end of DBFW log
++                    if (!mBrcmHciEvtLen)
++                    {
++                        if(mBrcmBcsTimeline)
++                        {
++                            // Write the BCS timeline event to file
++                            if (BrcmBcsTimelineFile)
++                            {
++                                fwrite(mBrcmHciEvtBuf, sizeof(char), mBrcmHciEvtBufCurLen, BrcmBcsTimelineFile);
++                            }
++                            else
++                            {
++                                otLogCritPlat("BrcmBcsTimelineFile is null");
++                            }
++                        }
++                        else
++                        {
++                            // Write the dbfw event to file
++                            if (BrcmDbfwLogDumpFile)
++                            {
++                                fwrite(mBrcmHciEvtBuf, sizeof(char), mBrcmHciEvtBufCurLen, BrcmDbfwLogDumpFile);
++                            }
++                            else
++                            {
++                                otLogCritPlat("mBrcmDbfwLogDumpFile is null");
++                            }
++                        }
++                        mState = kStateSync;
++                    }
++                }
++#endif
++                mState = kStateSync;
++            }
++            break;
++
++
++        case kBrcmSubStateHciEvtIgnore:
++            mBrcmHciEvtLen--;
++
++            if (!mBrcmHciEvtLen)
++            {
++                /* Reached end of HCI event - return to sync state (wait for start of next spinel/hci event) */
++                mState = kStateSync;
++            }
++            break;
++        default:
++            break;
++        }
++        break;
++
++        default:
++            break;
++    }
++
++    return (byte_processed);
++}
++
++} // namespace Hdlc
++} // namespace ot
++#endif  // BRCM_OPENTHREAD_REDIRECT_DBFW_VSE
+diff --git a/src/lib/hdlc/hdlc.cpp b/src/lib/hdlc/hdlc.cpp
+index 5eaf55b..5262532 100644
+--- a/src/lib/hdlc/hdlc.cpp
++++ b/src/lib/hdlc/hdlc.cpp
+@@ -1,3 +1,15 @@
++/*****************************************************************************
++* Copyright (c) 2023 - 2024, Broadcom Inc. The term "Broadcom Inc." refers   *
++* solely to the Broadcom Inc. corporate affiliate that distributes the       *
++* Licensed Product.                                                          *
++*
++* All Rights Reserved.                                                       *
++*                                                                            *
++* This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.    *
++* the contents of this file may not be disclosed to third parties, copied    *
++* or duplicated in any form, in whole or in part, without the prior          *
++* written permission of Broadcom Inc.                                        *
++******************************************************************************/
+ /*
+  *    Copyright (c) 2016, The OpenThread Authors.
+  *    All rights reserved.
+@@ -216,6 +228,11 @@ void Decoder::Init(Spinel::FrameWritePointer &aFrameWritePointer, FrameHandler a
+ 
+ void Decoder::Reset(void)
+ {
++#ifdef BRCM_OPENTHREAD_REDIRECT_DBFW_VSE
++    if (mState == kStateBrcmHciEvent)    // Suppress reset if in the middle of receiving dbfw dump
++        return;
++#endif /* BRCM_OPENTHREAD_REDIRECT_DBFW_VSE */
++
+     mState         = kStateNoSync;
+     mFcs           = 0;
+     mDecodedLength = 0;
+@@ -227,6 +244,14 @@ void Decoder::Decode(const uint8_t *aData, uint16_t aLength)
+     {
+         uint8_t byte = *aData++;
+ 
++#ifdef BRCM_OPENTHREAD_REDIRECT_DBFW_VSE
++        if (BrcmDecodeVseByte(byte))
++        {
++            /* Processed by BRCM */
++            continue;
++        }
++#endif
++
+         switch (mState)
+         {
+         case kStateNoSync:
+@@ -304,6 +329,12 @@ void Decoder::Decode(const uint8_t *aData, uint16_t aLength)
+             }
+ 
+             break;
++
++#ifdef BRCM_OPENTHREAD_REDIRECT_DBFW_VSE
++        case kStateBrcmHciEvent:
++            // kStateBrcmHciEvent state is handled by BrcmDecodeVseByte
++            break;
++#endif // BRCM_OPENTHREAD_REDIRECT_DBFW_VSE
+         }
+     }
+ }
+diff --git a/src/lib/hdlc/hdlc.hpp b/src/lib/hdlc/hdlc.hpp
+index 222a4ec..3b7685e 100644
+--- a/src/lib/hdlc/hdlc.hpp
++++ b/src/lib/hdlc/hdlc.hpp
+@@ -1,3 +1,15 @@
++/*****************************************************************************
++* Copyright (c) 2023 - 2024, Broadcom Inc. The term "Broadcom Inc." refers   *
++* solely to the Broadcom Inc. corporate affiliate that distributes the       *
++* Licensed Product.                                                          *
++*
++* All Rights Reserved.                                                       *
++*                                                                            *
++* This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.    *
++* the contents of this file may not be disclosed to third parties, copied    *
++* or duplicated in any form, in whole or in part, without the prior          *
++* written permission of Broadcom Inc.                                        *
++******************************************************************************/
+ /*
+  *    Copyright (c) 2016, The OpenThread Authors.
+  *    All rights reserved.
+@@ -41,6 +53,12 @@
+ 
+ #include "lib/spinel/multi_frame_buffer.hpp"
+ 
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++#ifdef OPENTHREAD_PLATFORM_CORE_CONFIG_FILE
++#include OPENTHREAD_PLATFORM_CORE_CONFIG_FILE
++#endif
++#endif
++
+ namespace ot {
+ 
+ /**
+@@ -169,8 +187,34 @@ private:
+         kStateNoSync,
+         kStateSync,
+         kStateEscaped,
++#ifdef BRCM_OPENTHREAD_REDIRECT_DBFW_VSE
++        kStateBrcmHciEvent,
++#endif /* BRCM_OPENTHREAD_REDIRECT_DBFW_VSE */
+     };
+ 
++#ifdef BRCM_OPENTHREAD_REDIRECT_DBFW_VSE
++    #define BRCM_HCI_VSE_DUMPFILE_MAXPATH   256     // Maximum size for dump file pathname
++    #define BRCM_HCI_VSE_DUMPFILE_MAXCOUNT  100000  // Maximum number of dump files (00000-99999)
++
++    enum BrcmSubState
++    {
++        kBrcmSubStateHciEvtOpcode,  /* waiting for HCI event opcode */
++        kBrcmSubStateHciEvtLen,     /* waiting for HCI event param len */
++        kBrcmSubStateVseSubcode,    /* waiting for vse subcode */
++        kBrcmSubStateDbfwParams,    /* waiting for HCI event params */
++        kBrcmSubStateHciEvtIgnore,  /* waiting for rest of HCI event (unhandled event) */
++    };
++    BrcmSubState        mBrcmSubState;
++    uint8_t             mBrcmHciEvtOpcode;
++    uint8_t             mBrcmHciEvtLen;
++    uint8_t             mBrcmHciEvtBuf[258];  /* hci pre-amble [1] + hci event opcode [1] + hci event param len [1] + hci params [0-255] */
++    uint16_t            mBrcmHciEvtBufCurLen;
++    uint16_t            mBrcmHciEvtCount = 0;
++    uint8_t             mBrcmDbfwDumpType;
++    uint8_t             mBrcmDbfwCoreDumpType;
++    uint8_t             mBrcmBcsTimeline;
++    bool BrcmDecodeVseByte(uint8_t byte);
++#endif /* BRCM_OPENTHREAD_REDIRECT_DBFW_VSE */
+     State                      mState;
+     Spinel::FrameWritePointer *mWritePointer;
+     FrameHandler               mFrameHandler;
+diff --git a/src/lib/spinel/CMakeLists.txt b/src/lib/spinel/CMakeLists.txt
+index 70f6c67..d20035e 100644
+--- a/src/lib/spinel/CMakeLists.txt
++++ b/src/lib/spinel/CMakeLists.txt
+@@ -1,3 +1,15 @@
++###############################################################################
++# Copyright (c) 2024, Broadcom Inc. The term "Broadcom Inc." refers
++# solely to the Broadcom Inc. corporate affiliate that distributes the
++# Licensed Product.
++#
++# All Rights Reserved.
++#
++# This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.
++# the contents of this file may not be disclosed to third parties, copied
++# or duplicated in any form, in whole or in part, without the prior
++# written permission of Broadcom Inc.
++###############################################################################
+ #
+ #  Copyright (c) 2020, The OpenThread Authors.
+ #  All rights reserved.
+@@ -65,6 +77,7 @@ target_compile_options(openthread-spinel-rcp PRIVATE
+ set(COMMON_INCLUDES
+     ${PROJECT_SOURCE_DIR}/src
+     ${PROJECT_SOURCE_DIR}/src/core
++    ${PROJECT_SOURCE_DIR}/examples/platforms
+ )
+ 
+ set(COMMON_SOURCES
+@@ -96,6 +109,7 @@ target_sources(openthread-radio-spinel
+         radio_spinel.cpp
+         spinel_driver.cpp
+         spinel_helper.cpp
++        brcm_spinel_log.c
+ )
+ target_sources(openthread-spinel-ncp PRIVATE ${COMMON_SOURCES})
+ target_sources(openthread-spinel-rcp PRIVATE ${COMMON_SOURCES})
+diff --git a/src/lib/spinel/brcm_spinel_defs.h b/src/lib/spinel/brcm_spinel_defs.h
+new file mode 100755
+index 0000000..82cf452
+--- /dev/null
++++ b/src/lib/spinel/brcm_spinel_defs.h
+@@ -0,0 +1,305 @@
++/*****************************************************************************
++ * Copyright (c) 2023 - 2024, Broadcom Inc.                                  *
++ *                                                                           *
++ * All Rights Reserved.                                                      *
++ *                                                                           *
++ * This is UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.;             *
++ * the contents of this file may not be disclosed to third parties, copied   *
++ * or duplicated in any form, in whole or in part, without the prior         *
++ * written permission of Broadcom Inc.                                       *
++ *****************************************************************************/
++/**
++ * @file brcm_spinel_defs.h
++ * @brief Broadcom spinel interface
++ */
++#ifndef BRCM_SPINEL_DEFS_H
++#define BRCM_SPINEL_DEFS_H
++
++#include "spinel.h"
++
++/* Broadcom Spinel Vendor Capabilities */
++enum {
++    SPINEL_CAP_BRCM_RESERVED_0                  = SPINEL_CAP_VENDOR__BEGIN,     /* 15360 (0x3C00) */
++    SPINEL_CAP_BRCM_RCP_SUPPORTS_CSL_TX         = SPINEL_CAP_VENDOR__BEGIN + 1,
++
++    SPINEL_CAP_BRCM_MAX
++};
++
++/* Broadcom Spinel Vendor Commands */
++enum {
++    /**
++      * MLME/MCPS request or response (Host -> NCP)
++      *
++      * Encoding: 'd'
++      *    `d`: MLME/MCPS request or response data
++      *
++      * This command sends MLME/MCPS request or response from the host to the device.
++      */
++    SPINEL_CMD_VENDOR_MLME_MCPS_H2D = SPINEL_CMD_VENDOR__BEGIN,
++
++    /**
++      * MLME/MCPS indication or confirm (NCP -> Host)
++      *
++      * Encoding: 'd'
++      *    `d`: MLME/MCPS indication or confirm data
++      *
++      * This command sends MLME/MCPS indication or confirm from the device to the host.
++      */
++    SPINEL_CMD_VENDOR_MLME_MCPS_D2H = SPINEL_CMD_VENDOR__BEGIN + 1,
++
++    /**
++     * Configure CSL (Used for NCP mode only)
++     *
++     * Encoding:
++     *      'C' parameter to configure (see SPINEL_BRCM_NCP_CSL_* definitions)
++     *      [
++     *          parameter value:
++     *          'C' if SPINEL_BRCM_NCP_CSL_CHANNEL
++     *          'S' if SPINEL_BRCM_NCP_CSL_PERIOD
++     *          'L' if SPINEL_BRCM_NCP_CSL_TIMEOUT
++     *      ]
++     */
++    SPINEL_CMD_BRCM_NCP_CSL,
++};
++
++
++/* Broadcom Spinel Vendor Properties */
++enum {
++    /**
++     * HW Address (IEEE EUI-64)
++     *
++     * Encoding:
++     *      'E' Factory-assigned hardware address IEEE EUI-64
++     */
++    SPINEL_PROP_BRCM_UNUSED_0       = SPINEL_PROP_VENDOR__BEGIN,
++
++    /**
++     * OT configuration/dataset
++     *
++     * Encoding:
++     *      'S' Settings key
++     *      'i' Index
++     *      'd' [optional] data. If omitted, indicates delete settings key (or wipe all keys if
++     *                           settings key is 0xFFFF).
++     */
++    SPINEL_PROP_BRCM_SETTINGS,
++
++    /**
++     * Currently unused
++     */
++    SPINEL_PROP_BRCM_CSL_TBD_0,
++
++    /**
++     * Currently unused
++     */
++    SPINEL_PROP_BRCM_CSL_TBD_1,
++
++    /**
++     * Energy detection of multiple channels
++     *
++     * Encoding:
++     *      'L' Mask of channels
++     *      'S' Scan duration
++     */
++    SPINEL_PROP_BRCM_ENERGY_SCAN,
++
++    /**
++     * Supporting MLME primitive
++     *
++     * Encoding:
++     *      'b' Enabled or disabled to support MLME primitive
++     */
++    SPINEL_PROP_BRCM_SUPPORT_MLME,
++
++    /**
++     * Session priority
++     *
++     * Encoding:
++     *      'C' Priority value.
++     */
++    SPINEL_PROP_BRCM_SESSION_PRI,
++
++    /**
++     * Results for Energy-Detect scan
++     *
++     * Encoding:
++     *      'L' Mask of channels
++     *      'd' Energy-Detect Scan results
++     */
++    SPINEL_PROP_BRCM_ENERGY_SCAN_RESULTS,
++
++    /**
++     * Local loopback test: on PROP_SET, respond with PROP_IS using same payload
++     *
++     * Encoding:
++     *      'd' Loopback data
++     *
++     */
++    SPINEL_PROP_BRCM_LOCAL_LOOPBACK,
++
++    /**
++     * Enable/Disable BCS timeline log
++     *
++     * Encoding:
++     *      'C'  Enable/Disable
++     *
++     */
++    SPINEL_PROP_BRCM_BCS_TIMELINE,
++
++     /**
++     * Set 802.15.4 interface (e.g. OpenThread vs. ZigBee)
++     *
++     * Encoding:
++     *      'C' : Interface ID
++     *
++     */
++    SPINEL_PROP_MULTIPAN_INTERFACE,
++
++    /**
++     * Set priority for the currently selected interface
++     *
++     * Encoding:
++     *      'C' Priority
++     *
++     */
++    SPINEL_PROP_MULTIPAN_PRIORITY,
++
++    /**
++     * Get Thread or ZigBee statistics
++     *
++     * Encoding:
++     *      'L' : Format version ID (SPINEL_BRCM_STATS_FORMAT_VERSION)
++     *      'L' : RX count
++     *      'L' : RX ACK count
++     *      'L' : TX count
++     *      'L' : TX ACK count
++     *      'L' : CSMA_CA OK count
++     *      'L' : CSMA_CA fail count
++     *      'L' : CSMA_CA timeout count
++     */
++    SPINEL_PROP_MULTIPAN_THREAD_STATS,
++    SPINEL_PROP_MULTIPAN_ZIGBEE_STATS,
++
++    /**
++     * Get/reset Thread/ZigBee switching time statistics
++     *
++     * Encoding:
++     *      tbd
++     *
++     */
++    SPINEL_PROP_MULTIPAN_SWITCHING_TIME,
++
++    /**
++     * Get/reset context switching requests success/failures
++     *
++     * Encoding:
++     *      tbd
++     *
++     */
++    SPINEL_PROP_MULTIPAN_SWITCHING_COUNTERS,
++
++    /*************************************************************************
++     * BRCM CSL transmitter vendor-specific spinel properties
++     */
++    /**
++     *
++     * Disable CSL TX to child
++     *
++     * Encoding:
++     *      'S' TBD
++     *      'E' TBD
++     *
++     */
++    SPINEL_PROP_BRCM_CSL_TX_DISABLE = SPINEL_PROP_VENDOR__BEGIN + 0x1C,
++
++    /**
++     * Send pending CSL_TX frame immediately (in response to receiving a data-request)
++     *
++     * Encoding:
++     *      'S' Destination short address of pending CSL_TX frame to send
++     *
++     */
++    SPINEL_PROP_BRCM_CSL_TX_PENDING_FRAME = SPINEL_PROP_VENDOR__BEGIN + 0x1D,
++
++    /*************************************************************************
++     * BRCM CSL receiver vendor-specific spinel properties
++     */
++
++    /**
++     * Enable/disable CSL
++     *
++     * Encoding:
++     *      'S' CSL period
++     *      'E' Extended Address
++     */
++    SPINEL_PROP_BRCM_CSL_ENABLE = SPINEL_PROP_VENDOR__BEGIN + 0x20,
++
++    /**
++     * CSL parent clock accuracy (in ppm), as notified by parent using the CSL Clock Accuracy TLV
++     *
++     * Encoding:
++     *      'C' CSL parent clock accuracy, in ppm.
++     *
++     */
++    SPINEL_PROP_BRCM_CSL_PARENT_CLOCK_ACCURACY,
++
++    /**
++     *
++     * CSL parent clock uncertainty (in us units), as notified by parent using the CSL Clock Accuracy TLV
++     *
++     * Encoding:
++     *      'C'  CSL parent uncertainty, in us units.
++     *
++     */
++    SPINEL_PROP_BRCM_CSL_PARENT_UNCERTAINTY,
++
++    /**
++     * Thread duty cycle
++     *
++     * Duration and interval for granting 802.15.4 resources in the RCP
++     * (used for co-existence with Bluetooth and WiFi)
++     *
++     * Encoding:
++     *      'L' high duty cycle duration (in microseconds, 0 to disable guaranteed duration)
++     *      'L' period   (in microseconds)
++     *
++     */
++    SPINEL_PROP_BRCM_THREAD_DUTY_CYCLE,
++
++    /****************************************************************
++     * Broadcom util properties
++     */
++    SPINEL_PROP_VENDOR_UTILS__BEGIN =       SPINEL_PROP_VENDOR__BEGIN + 0x80,
++
++    /// Firmware Vendor Version.
++    /** Format: 'U'
++    *  Type: Read-Only
++    *
++    * This property defines vendor firmware version.
++    */
++    SPINEL_PROP_VENDOR_VERSION = SPINEL_PROP_VENDOR_UTILS__BEGIN + 0,
++
++};
++
++
++/* CSL parameters */
++enum {
++    SPINEL_BRCM_NCP_CSL_CHANNEL,
++    SPINEL_BRCM_NCP_CSL_PERIOD,
++    SPINEL_BRCM_NCP_CSL_TIMEOUT
++};
++
++
++/* Spinel properties for meshcop used by pyspinel (deprecated) */
++enum {
++    SPINEL_PROP_MESHCOP_DEPRECATED__BEGIN   = 0x1600,
++
++    SPINEL_PROP_MESHCOP_JOINER_ENABLE       = SPINEL_PROP_MESHCOP_DEPRECATED__BEGIN + 0,  // [b]
++    SPINEL_PROP_MESHCOP_JOINER_CREDENTIAL,      // [D]
++    SPINEL_PROP_MESHCOP_JOINER_URL,             // [U]
++    SPINEL_PROP_MESHCOP_BORDER_AGENT_ENABLE,    // [b]
++
++    SPINEL_PROP_MESHCOP_DEPRECATED__END     = 0x1700
++};
++
++#endif /* BRCM_SPINEL_DEFS_H */
+diff --git a/src/lib/spinel/brcm_spinel_log.c b/src/lib/spinel/brcm_spinel_log.c
+new file mode 100755
+index 0000000..8958405
+--- /dev/null
++++ b/src/lib/spinel/brcm_spinel_log.c
+@@ -0,0 +1,232 @@
++/*****************************************************************************
++ * Copyright (c) 2023 - 2024, Broadcom Inc.                                  *
++ *                                                                           *
++ * All Rights Reserved.                                                      *
++ *                                                                           *
++ * This is UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.;             *
++ * the contents of this file may not be disclosed to third parties, copied   *
++ * or duplicated in any form, in whole or in part, without the prior         *
++ * written permission of Broadcom Inc.                                       *
++ *****************************************************************************/
++
++/**
++ * @file brcm_spinel_log.c
++ * @brief Broadcom spinel interface
++ */
++#include <stdio.h>
++#include <stdlib.h>
++#include <openthread/dataset.h>
++#include "common/logging.hpp"
++#include "utils/code_utils.h"
++#include "spinel.h"
++#include "brcm_spinel_log.h"
++
++#define LOGBUF_BYTES_PER_LINE   16
++
++/************************************************************************8
++ * spinel/hdlc logging functions
++ */
++
++/* brcm spinel flags (see SPINEL_BRCM_FL_* definitions */
++uint32_t spinel_brcm_flags = 0;
++
++/* Structure definition for spinel value-to-string look-up table */
++struct spinel_cstr
++{
++    uint32_t    val;
++    const char *str;
++};
++
++/* Spinel value-to-string look-up */
++static const char *brcm_spinel_to_cstr(const struct spinel_cstr *table, uint32_t val)
++{
++    int i;
++
++    for (i = 0; table[i].str; i++)
++        if (val == table[i].val)
++            return table[i].str;
++    return NULL;
++}
++
++/* spinel command value-to-string look-up */
++const char *brcm_spinel_command_to_cstr(spinel_command_t command)
++{
++    const char *cstr;
++    static const struct spinel_cstr brcm_spinel_commands_cstr[] = {
++        {SPINEL_CMD_VENDOR_MLME_MCPS_H2D, "VENDOR_MLME_MCPS_H2D"},
++        {SPINEL_CMD_VENDOR_MLME_MCPS_D2H, "VENDOR_MLME_MCPS_D2H"},
++        {SPINEL_CMD_BRCM_NCP_CSL, "BRCM_NCP_CSL"},
++        {0, NULL},
++    };
++
++    if ((cstr = brcm_spinel_to_cstr(brcm_spinel_commands_cstr, command)) == NULL)
++        cstr = spinel_command_to_cstr(command);
++
++    return cstr;
++}
++
++/* spinel property value-to-string look-up */
++const char *brcm_spinel_prop_key_to_cstr(spinel_prop_key_t prop_key)
++{
++    const char *cstr;
++    static const struct spinel_cstr brcm_spinel_prop_cstr[] = {
++        {SPINEL_PROP_BRCM_UNUSED_0, "BRCM_UNUSED_0"},
++        {SPINEL_PROP_BRCM_SETTINGS, "BRCM_SETTINGS"},
++        {SPINEL_PROP_BRCM_ENERGY_SCAN, "BRCM_ENERGY_SCAN"},
++        {SPINEL_PROP_BRCM_SUPPORT_MLME, "BRCM_SUPPORT_MLME"},
++        {SPINEL_PROP_BRCM_SESSION_PRI, "BRCM_SESSION_PRI"},
++        {SPINEL_PROP_BRCM_ENERGY_SCAN_RESULTS, "BRCM_ENERGY_SCAN_RESULTS"},
++        {SPINEL_PROP_BRCM_LOCAL_LOOPBACK, "BRCM_LOCAL_LOOPBACK"},
++        {SPINEL_PROP_BRCM_CSL_TX_DISABLE, "BRCM_CSL_TX_DISABLE"},
++        {SPINEL_PROP_BRCM_CSL_ENABLE, "BRCM_CSL_ENABLE"},
++        {SPINEL_PROP_BRCM_CSL_PARENT_CLOCK_ACCURACY, "BRCM_CSL_PARENT_CLOCK_ACCURACY"},
++        {SPINEL_PROP_BRCM_CSL_PARENT_UNCERTAINTY, "BRCM_CSL_PARENT_UNCERTAINTY"},
++        {SPINEL_PROP_BRCM_THREAD_DUTY_CYCLE, "BRCM_THREAD_DUTY_CYCLE"},
++        {SPINEL_PROP_BRCM_BCS_TIMELINE, "BRCM_BCS_TIMELINE"},
++        {SPINEL_PROP_MULTIPAN_PRIORITY, "BRCM_MULTIPAN_PRIORITY"},
++
++        /* Additional properties (currently not included in OpenThread's spinel_prop_key_to_cstr) */
++        {SPINEL_PROP_RCP_TIMESTAMP, "RCP_TIMESTAMP"},
++
++        {0, NULL},
++    };
++
++    if ((cstr = brcm_spinel_to_cstr(brcm_spinel_prop_cstr, prop_key)) == NULL)
++        cstr = spinel_prop_key_to_cstr(prop_key);
++
++    return cstr;
++}
++
++#ifndef BRCM_SPINEL_DAEMON
++/* Log spinel message */
++void spinel_brcm_LogMsg(bool is_tx, uint8_t spinel_hdr, uint8_t cmd, uint32_t key)
++{
++    otEXPECT(spinel_brcm_flags & SPINEL_BRCM_FL_LOG_SPINEL_ENABLE);      /* Check if spinel logging is enabled */
++
++    otLogInfoPlat("[brcm] %s (%d) %s[%s]",
++            (is_tx ? "-> RCP":"<- RCP"),
++            SPINEL_HEADER_GET_TID(spinel_hdr),
++            brcm_spinel_command_to_cstr(cmd),
++            brcm_spinel_prop_key_to_cstr(key));
++
++exit:
++    return;
++}
++
++/* Display buffer */
++void spinel_brcm_LogBuf(int is_read, const char *name, char *buf, int buf_len)
++{
++    int cur_len = LOGBUF_BYTES_PER_LINE;
++    int i, x = 0;
++    char tempbuf[128], *p;
++    static uint8_t isBcsTimeLine = 0;
++    static int len_BcsTimeLine = 0;
++    static int bcsTimelineCnt = 0;
++    otEXPECT(spinel_brcm_flags & SPINEL_BRCM_FL_LOG_HDLC_ENABLE);
++
++    if (!buf)
++    {
++        return;
++    }
++
++    /* If the buffer is BCS timeline log, this logic will skip to print the bufffer */
++    if (is_read)
++    {
++        int is_parseDone = 0;
++        while(is_parseDone == 0)
++        {
++            //otLogInfoPlat("[brcm]       BCS isBcsTimeLine:%d, len_BcsTimeLine:%d, buf[4]:%d, buf_len:%d", isBcsTimeLine, len_BcsTimeLine, (uint8_t)buf[4], buf_len);
++            if (isBcsTimeLine == 0)
++            {
++                uint8_t *pp = (uint8_t *)buf;
++                if ((buf_len > 4) && (pp[0]==0x04) && (pp[1]==0xFF) && (pp[3]==0x6A)) // 04=event, ff=VSE, 6A=BCS
++                {   /* It is a BCS timeline data */
++                    isBcsTimeLine = 1;
++                    len_BcsTimeLine = pp[4];
++                    if ((buf_len-5) > len_BcsTimeLine)
++                    {
++                        /* There are more HCI events than expected. There could have more VSEs or Spinel data in the buffer */
++                        /* clear the variables and loop again */
++                        buf += len_BcsTimeLine; // move to the next packet(VSE or Spinel data)
++                        buf_len -= len_BcsTimeLine; // reduce the buffer length by len_BcsTimeLine
++                        len_BcsTimeLine = 0;         // received all of the BCS timelin data
++                        isBcsTimeLine = 0;
++                        is_parseDone = 0;
++                        /* Don't need to print BCS data, so continue to parse remained buffer */
++                        continue;
++                    }
++                    else
++                    {
++                        len_BcsTimeLine = len_BcsTimeLine-(buf_len-5); // 5 is VSE header length
++                        //otLogInfoPlat("[brcm]       BCS timeline len_BcsTimeLine:%d",len_BcsTimeLine);
++                    }
++                }
++            }
++            else
++            {
++                /* When it reaches here, it means there are stil the BCS timeline data to read */
++                if (buf_len > len_BcsTimeLine)
++                {
++                    /* There are more HCI events than expected. There could have more VSEs or Spinel data in the buffer */
++                    /* clear the variables and loop again */
++                    buf += len_BcsTimeLine; // move to the next packet(VSE or Spinel data)
++                    buf_len -= len_BcsTimeLine; // reduce the buffer length by len_BcsTimeLine
++                    len_BcsTimeLine = 0;         // received all of the BCS timelin data
++                    isBcsTimeLine = 0;
++                    is_parseDone = 0;
++                    /* Don't need to print BCS data, so continue to parse remained buffer */
++                    continue;
++                }
++                else
++                {
++                    len_BcsTimeLine = len_BcsTimeLine - buf_len;
++                }
++
++            }
++            if (isBcsTimeLine) // Do not print BCS timeline log
++            {
++                if (len_BcsTimeLine == 0) // Reveived all of the BCS timeline data
++                {
++                    isBcsTimeLine = 0;
++                }
++                //otLogInfoPlat("[brcm]       BCS timeline len_BcsTimeLine:%d return!!!!",len_BcsTimeLine);
++                if ((bcsTimelineCnt++) % 40 == 0)
++                {
++                    otLogCritPlat("[brcm]       BCS timeline");
++                }
++                return;
++            }
++            is_parseDone = 1;
++        }
++    }
++    /* Display name/title if any */
++    if (name)
++    {
++        otLogInfoPlat("[brcm] is_read:%d, %s (%d bytes):", is_read, name, buf_len);
++    }
++    /* Display the bytes */
++    while (buf_len)
++    {
++        p = tempbuf;
++        sprintf(p, "    %04X:", x);
++        p += 9;
++        if (buf_len < LOGBUF_BYTES_PER_LINE)
++        {
++            cur_len = buf_len;
++        }
++        for (i=0; i<cur_len; i++)
++        {
++            sprintf(p, " %02X", (uint8_t)buf[i]);
++            p+=3;
++        }
++        *p = '\0';
++        otLogInfoPlat("[brcm] %s", tempbuf);
++        x += cur_len;
++        buf_len -= cur_len;
++        buf += cur_len;
++    }
++
++exit:
++    return;
++}
++#endif  /* !BRCM_SPINEL_DAEMON */
+diff --git a/src/lib/spinel/brcm_spinel_log.h b/src/lib/spinel/brcm_spinel_log.h
+new file mode 100755
+index 0000000..8ffab55
+--- /dev/null
++++ b/src/lib/spinel/brcm_spinel_log.h
+@@ -0,0 +1,47 @@
++/*****************************************************************************
++ * Copyright (c) 2023 - 2024, Broadcom Inc.                                  *
++ *                                                                           *
++ * All Rights Reserved.                                                      *
++ *                                                                           *
++ * This is UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.;             *
++ * the contents of this file may not be disclosed to third parties, copied   *
++ * or duplicated in any form, in whole or in part, without the prior         *
++ * written permission of Broadcom Inc.                                       *
++ *****************************************************************************/
++
++/**
++ * @file brcm_spinel_log.h
++ * @brief Broadcom spinel interface
++ */
++#ifndef BRCM_SPINEL_LOG_H
++#define BRCM_SPINEL_LOG_H
++
++#include "brcm_spinel_defs.h"
++
++/* Spinel logging definitions */
++#define SPINEL_BRCM_FL_LOG_SPINEL_ENABLE    0x00000001
++#define SPINEL_BRCM_FL_LOG_HDLC_ENABLE      0x00000002
++extern uint32_t spinel_brcm_flags;      /* see SPINEL_BRCM_FL_* definitions */
++
++
++#if defined(__cplusplus)
++extern "C" {
++#endif
++
++/* Convert Spinel property key to readable string */
++char *spinel_brcm_KeyIdToStr(uint32_t key);
++
++/* Convert Spinel command ID to readable string */
++char *spinel_brcm_CmdIdToStr(uint32_t key);
++
++/* Display spinel hdlc buffer */
++void spinel_brcm_LogBuf(int is_read, const char *name, char *buf, int buf_len);
++
++/* Display spinel message */
++void spinel_brcm_LogMsg(bool is_tx, uint8_t spinel_hdr, uint8_t cmd, uint32_t key);
++
++#if defined(__cplusplus)
++}
++#endif
++
++#endif /* BRCM_SPINEL_LOG_H */
+diff --git a/src/lib/spinel/logger.cpp b/src/lib/spinel/logger.cpp
+index 4ed74cf..3187f7a 100644
+--- a/src/lib/spinel/logger.cpp
++++ b/src/lib/spinel/logger.cpp
+@@ -1,3 +1,15 @@
++/*****************************************************************************
++* Copyright (c) 2023 - 2024, Broadcom Inc. The term "Broadcom Inc." refers   *
++* solely to the Broadcom Inc. corporate affiliate that distributes the       *
++* Licensed Product.                                                          *
++*
++* All Rights Reserved.                                                       *
++*                                                                            *
++* This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.    *
++* the contents of this file may not be disclosed to third parties, copied    *
++* or duplicated in any form, in whole or in part, without the prior          *
++* written permission of Broadcom Inc.                                        *
++******************************************************************************/
+ /*
+  *  Copyright (c) 2024, The OpenThread Authors.
+  *  All rights reserved.
+@@ -41,6 +53,14 @@
+ #include "lib/spinel/spinel.h"
+ #include "lib/utils/math.hpp"
+ #include "lib/utils/utils.hpp"
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++#include "lib/spinel/radio_spinel.hpp"
++#endif
++
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++extern "C" const char *brcm_spinel_prop_key_to_cstr(spinel_prop_key_t prop_key);
++#endif
++
+ 
+ namespace ot {
+ namespace Spinel {
+@@ -145,7 +165,11 @@ void Logger::LogSpinelFrame(const uint8_t *aFrame, uint16_t aLength, bool aTx)
+                       spinel_command_to_cstr(cmd));
+     EXPECT(cmd != SPINEL_CMD_RESET, NO_ACTION);
+ 
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++    start += Snprintf(start, static_cast<uint32_t>(end - start), ", key:%s", brcm_spinel_prop_key_to_cstr(key));
++#else
+     start += Snprintf(start, static_cast<uint32_t>(end - start), ", key:%s", spinel_prop_key_to_cstr(key));
++#endif
+     EXPECT(cmd != SPINEL_CMD_PROP_VALUE_GET, NO_ACTION);
+ 
+     switch (key)
+@@ -462,8 +486,13 @@ void Logger::LogSpinelFrame(const uint8_t *aFrame, uint16_t aLength, bool aTx)
+                                               &flags, &frame.mChannel, &frame.mInfo.mRxInfo.mLqi,
+                                               &frame.mInfo.mRxInfo.mTimestamp, &receiveError);
+             EXPECT(unpacked > 0, error = OT_ERROR_PARSE);
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++            start += Snprintf(start, static_cast<uint32_t>(end - start), ", seqnum:%d, len:%u, rssi:%d ...",
++                              static_cast<Mac::Frame *>(&frame)->GetSequence(), frame.mLength, frame.mInfo.mRxInfo.mRssi);
++#else
+             start += Snprintf(start, static_cast<uint32_t>(end - start), ", len:%u, rssi:%d ...", frame.mLength,
+                               frame.mInfo.mRxInfo.mRssi);
++#endif
+             OT_UNUSED_VARIABLE(start); // Avoid static analysis error
+             LogDebg("%s", buf);
+ 
+@@ -497,9 +526,16 @@ void Logger::LogSpinelFrame(const uint8_t *aFrame, uint16_t aLength, bool aTx)
+                 &frame.mInfo.mTxInfo.mTxDelay, &frame.mInfo.mTxInfo.mTxDelayBaseTime);
+ 
+             EXPECT(unpacked > 0, error = OT_ERROR_PARSE);
++
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++            start += Snprintf(start, static_cast<uint32_t>(end - start),
++                              ", seqnum:%d, len:%u, channel:%u, maxbackoffs:%u, maxretries:%u ...", static_cast<Mac::Frame *>(&frame)->GetSequence(),
++                              frame.mLength, frame.mChannel, frame.mInfo.mTxInfo.mMaxCsmaBackoffs, frame.mInfo.mTxInfo.mMaxFrameRetries);
++#else
+             start += Snprintf(start, static_cast<uint32_t>(end - start),
+                               ", len:%u, channel:%u, maxbackoffs:%u, maxretries:%u ...", frame.mLength, frame.mChannel,
+                               frame.mInfo.mTxInfo.mMaxCsmaBackoffs, frame.mInfo.mTxInfo.mMaxFrameRetries);
++#endif
+             OT_UNUSED_VARIABLE(start); // Avoid static analysis error
+             LogDebg("%s", buf);
+ 
+diff --git a/src/lib/spinel/radio_spinel.cpp b/src/lib/spinel/radio_spinel.cpp
+index 0bd60e4..8ca41db 100644
+--- a/src/lib/spinel/radio_spinel.cpp
++++ b/src/lib/spinel/radio_spinel.cpp
+@@ -1,3 +1,15 @@
++/*****************************************************************************
++* Copyright (c) 2023 - 2024, Broadcom Inc. The term "Broadcom Inc." refers   *
++* solely to the Broadcom Inc. corporate affiliate that distributes the       *
++* Licensed Product.                                                          *
++*
++* All Rights Reserved.                                                       *
++*                                                                            *
++* This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.    *
++* the contents of this file may not be disclosed to third parties, copied    *
++* or duplicated in any form, in whole or in part, without the prior          *
++* written permission of Broadcom Inc.                                        *
++******************************************************************************/
+ /*
+  *  Copyright (c) 2020, The OpenThread Authors.
+  *  All rights reserved.
+@@ -50,6 +62,15 @@
+ #include "lib/spinel/spinel_helper.hpp"
+ #include "lib/utils/utils.hpp"
+ 
++#if (defined(BRCM_OPENTHREAD_HDLC_LOG_ENABLE) && (BRCM_OPENTHREAD_HDLC_LOG_ENABLE))
++#include "brcm_spinel_log.h"
++#endif
++
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++extern "C" const char *brcm_spinel_prop_key_to_cstr(spinel_prop_key_t prop_key);
++#endif
++
++
+ namespace ot {
+ namespace Spinel {
+ 
+@@ -326,6 +347,9 @@ void RadioSpinel::HandleNotification(const uint8_t *aFrame, uint16_t aLength, bo
+     aShouldSaveFrame = false;
+ 
+     unpacked = spinel_datatype_unpack(aFrame, aLength, "CiiD", &header, &cmd, &key, &data, &len);
++#if (defined(BRCM_OPENTHREAD_HDLC_LOG_ENABLE) && (BRCM_OPENTHREAD_HDLC_LOG_ENABLE))
++        spinel_brcm_LogMsg(false, header, cmd, key);
++#endif /* BRCM_OPENTHREAD_HDLC_LOG_ENABLE */
+ 
+     EXPECT(unpacked > 0, error = OT_ERROR_PARSE);
+     EXPECT(SPINEL_HEADER_GET_TID(header) == 0, error = OT_ERROR_PARSE);
+@@ -371,6 +395,9 @@ void RadioSpinel::HandleNotification(const uint8_t *aFrame, uint16_t aLength)
+     otError           error = OT_ERROR_NONE;
+ 
+     unpacked = spinel_datatype_unpack(aFrame, aLength, "CiiD", &header, &cmd, &key, &data, &len);
++#if (defined(BRCM_OPENTHREAD_HDLC_LOG_ENABLE) && (BRCM_OPENTHREAD_HDLC_LOG_ENABLE))
++    spinel_brcm_LogMsg(false, header, cmd, key);
++#endif /* BRCM_OPENTHREAD_HDLC_LOG_ENABLE */
+     EXPECT(unpacked > 0, error = OT_ERROR_PARSE);
+     EXPECT(SPINEL_HEADER_GET_TID(header) == 0, error = OT_ERROR_PARSE);
+     EXPECT(cmd == SPINEL_CMD_PROP_VALUE_IS, NO_ACTION);
+@@ -392,6 +419,12 @@ void RadioSpinel::HandleResponse(const uint8_t *aBuffer, uint16_t aLength)
+     otError           error  = OT_ERROR_NONE;
+ 
+     rval = spinel_datatype_unpack(aBuffer, aLength, "CiiD", &header, &cmd, &key, &data, &len);
++
++#if (defined(BRCM_OPENTHREAD_HDLC_LOG_ENABLE) && (BRCM_OPENTHREAD_HDLC_LOG_ENABLE))
++        spinel_brcm_LogMsg(false, header, cmd, key);
++#endif /* BRCM_OPENTHREAD_HDLC_LOG_ENABLE */
++
++
+     EXPECT(rval > 0 && cmd >= SPINEL_CMD_PROP_VALUE_IS && cmd <= SPINEL_CMD_PROP_VALUE_REMOVED, error = OT_ERROR_PARSE);
+ 
+     if (mWaitingTid == SPINEL_HEADER_GET_TID(header))
+@@ -714,6 +747,12 @@ otError RadioSpinel::ParseRadioFrame(otRadioFrame   &aFrame,
+ 
+         aFrame.mInfo.mRxInfo.mAckedWithFramePending = ((flags & SPINEL_MD_FLAG_ACKED_FP) != 0);
+         aFrame.mInfo.mRxInfo.mAckedWithSecEnhAck    = ((flags & SPINEL_MD_FLAG_ACKED_SEC) != 0);
++
++#if (defined(BRCM_OPENTHREAD_CSL_TRANSMITTER) && BRCM_OPENTHREAD_CSL_TRANSMITTER)
++        aFrame.mInfo.mRxInfo.mEnhAckSecProcessed = false;
++#endif // BRCM_OPENTHREAD_CSL_TRANSMITTER
++
++
+     }
+     else if (receiveError < OT_NUM_ERRORS)
+     {
+@@ -734,6 +773,11 @@ void RadioSpinel::RadioReceive(void)
+ {
+     if (!mIsPromiscuous)
+     {
++#if (defined(BRCM_OPENTHREAD_CSL_RECEIVER_ENABLE) && BRCM_OPENTHREAD_CSL_RECEIVER_ENABLE)
++        // BRCM RCP allows receiving for all states on the host except kStateDisabled (to support CSL in RCP)
++        if (mState == kStateDisabled)
++            ExitNow();
++#else   // !BRCM_OPENTHREAD_CSL_RECEIVER_ENABLE
+         switch (mState)
+         {
+         case kStateDisabled:
+@@ -745,8 +789,8 @@ void RadioSpinel::RadioReceive(void)
+         case kStateTransmitDone:
+             break;
+         }
++#endif // !BRCM_OPENTHREAD_CSL_RECEIVER_ENABLE
+     }
+-
+ #if OPENTHREAD_CONFIG_DIAG_ENABLE
+     if (otPlatDiagModeGet())
+     {
+@@ -1572,8 +1616,25 @@ void RadioSpinel::HandleTransmitDone(uint32_t          aCommand,
+         unpacked = spinel_datatype_unpack(aBuffer, aLength, SPINEL_DATATYPE_UINT8_S SPINEL_DATATYPE_UINT32_S, &keyId,
+                                           &frameCounter);
+         EXPECT(unpacked > 0, error = OT_ERROR_PARSE);
++
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE) // Vendor TxDone fields
++        aBuffer += unpacked;
++        aLength -= static_cast<uint16_t>(unpacked);
++#endif // BRCM_OPENTHREAD_ENABLE
+         static_cast<Mac::TxFrame *>(mTransmitFrame)->SetKeyId(keyId);
+         static_cast<Mac::TxFrame *>(mTransmitFrame)->SetFrameCounter(frameCounter);
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE) // Vendor TxDone fields
++        {
++            uint8_t txRetryCount;
++            int8_t  txPower;
++            static_cast<Mac::TxFrame *>(mTransmitFrame)->mInfo.mTxInfo.mBrcmRetryCount = 0xFF;
++            static_cast<Mac::TxFrame *>(mTransmitFrame)->mInfo.mTxInfo.mBrcmTxPower    = -127;
++            unpacked = spinel_datatype_unpack(aBuffer, aLength, SPINEL_DATATYPE_UINT8_S SPINEL_DATATYPE_INT8_S, &txRetryCount, &txPower);
++            static_cast<Mac::TxFrame *>(mTransmitFrame)->mInfo.mTxInfo.mBrcmRetryCount = txRetryCount;
++            static_cast<Mac::TxFrame *>(mTransmitFrame)->mInfo.mTxInfo.mBrcmTxPower    = txPower;
++        }
++#endif // BRCM_OPENTHREAD_ENABLE
++
+ 
+ #if OPENTHREAD_SPINEL_CONFIG_RCP_RESTORATION_MAX_COUNT > 0
+         mMacFrameCounterSet = true;
+@@ -1581,6 +1642,18 @@ void RadioSpinel::HandleTransmitDone(uint32_t          aCommand,
+     }
+ 
+ exit:
++#if (defined(BRCM_OPENTHREAD_CSL_TRANSMITTER) && BRCM_OPENTHREAD_CSL_TRANSMITTER)
++    /* If enhAck was received, process enhAck security now, so that the peer's frame counter is
++     * updated prior to processing other RX frames in the spinel queue (e.g.data-request)
++     */
++    if ((error == OT_ERROR_NONE) && (mAckRadioFrame.mLength != 0))
++    {
++        // Handle enhAck security (if applicable)
++        otPlatRadioProcessEnhAckSecurity(mInstance, mTransmitFrame, &mAckRadioFrame);
++    }
++#endif // BRCM_OPENTHREAD_CSL_TRANSMITTER
++
++
+     // A parse error indicates an RCP misbehavior, so recover the RCP immediately.
+     mState = kStateTransmitDone;
+     if (error != OT_ERROR_PARSE)
+diff --git a/src/lib/spinel/radio_spinel.hpp b/src/lib/spinel/radio_spinel.hpp
+index 4ca2d72..be6b3d5 100644
+--- a/src/lib/spinel/radio_spinel.hpp
++++ b/src/lib/spinel/radio_spinel.hpp
+@@ -1,3 +1,15 @@
++/*****************************************************************************
++* Copyright (c) 2023 - 2024, Broadcom Inc. The term "Broadcom Inc." refers   *
++* solely to the Broadcom Inc. corporate affiliate that distributes the       *
++* Licensed Product.                                                          *
++*
++* All Rights Reserved.                                                       *
++*                                                                            *
++* This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.    *
++* the contents of this file may not be disclosed to third parties, copied    *
++* or duplicated in any form, in whole or in part, without the prior          *
++* written permission of Broadcom Inc.                                        *
++******************************************************************************/
+ /*
+  *  Copyright (c) 2018, The OpenThread Authors.
+  *  All rights reserved.
+@@ -235,6 +247,32 @@ public:
+      */
+     otError GetIeeeEui64(uint8_t *aIeeeEui64);
+ 
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++    /**
++     * [brcm] This method updates the hw address (IeeeEui64) on the radio transceiver
++     *
++     * @param[in]   aExtAddress             New hw address
++     *
++     * @retval  OT_ERROR_NONE               Successfully set the property.
++     * @retval  OT_ERROR_BUSY               Failed due to another operation is on going.
++     * @retval  OT_ERROR_RESPONSE_TIMEOUT   Failed due to no response received from the transceiver.
++     *
++     */
++    otError SetBrcmIeeeEui64(const otExtAddress &aExtAddress);
++
++    /**
++     * Read RSSI of the last received frame
++     *
++     * @returns RSSI of the last received frame
++     *
++     */
++    int8_t ReadLastRxRssi()
++    {
++        return mRxRadioFrame.mInfo.mRxInfo.mRssi;
++    }
++
++
++#endif /* BRCM_OPENTHREAD_ENABLE */
+     /**
+      * Sets the Extended Address for address filtering.
+      *
+diff --git a/src/lib/spinel/spinel_driver.cpp b/src/lib/spinel/spinel_driver.cpp
+index 421ac47..7b2d9bd 100644
+--- a/src/lib/spinel/spinel_driver.cpp
++++ b/src/lib/spinel/spinel_driver.cpp
+@@ -37,6 +37,13 @@
+ #include "lib/utils/math.hpp"
+ #include "lib/utils/utils.hpp"
+ 
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++#ifdef OPENTHREAD_PLATFORM_CORE_CONFIG_FILE
++#include OPENTHREAD_PLATFORM_CORE_CONFIG_FILE
++#endif
++#include "brcm_spinel_log.h"
++#endif
++
+ namespace ot {
+ namespace Spinel {
+ 
+@@ -187,6 +194,10 @@ otError SpinelDriver::SendCommand(uint32_t aCommand, spinel_prop_key_t aKey, spi
+     packed = spinel_datatype_pack(buffer, sizeof(buffer), "Cii", SPINEL_HEADER_FLAG | SPINEL_HEADER_IID(mIid) | aTid,
+                                   aCommand, aKey);
+ 
++#if (defined(BRCM_OPENTHREAD_HDLC_LOG_ENABLE) && (BRCM_OPENTHREAD_HDLC_LOG_ENABLE))
++    spinel_brcm_LogMsg(true, buffer[0], aCommand, aKey);
++#endif
++
+     EXPECT(packed > 0 && static_cast<size_t>(packed) <= sizeof(buffer), error = OT_ERROR_NO_BUFS);
+ 
+     offset = static_cast<uint16_t>(packed);
+@@ -213,6 +224,10 @@ otError SpinelDriver::SendCommand(uint32_t          aCommand,
+     packed = spinel_datatype_pack(buffer, sizeof(buffer), "Cii", SPINEL_HEADER_FLAG | SPINEL_HEADER_IID(mIid) | aTid,
+                                   aCommand, aKey);
+ 
++#if (defined(BRCM_OPENTHREAD_HDLC_LOG_ENABLE) && (BRCM_OPENTHREAD_HDLC_LOG_ENABLE))
++    spinel_brcm_LogMsg(true, buffer[0], aCommand, aKey);
++#endif
++
+     EXPECT(packed > 0 && static_cast<size_t>(packed) <= sizeof(buffer), error = OT_ERROR_NO_BUFS);
+ 
+     offset = static_cast<uint16_t>(packed);
+diff --git a/src/posix/CMakeLists.txt b/src/posix/CMakeLists.txt
+index d8081d6..7269b25 100644
+--- a/src/posix/CMakeLists.txt
++++ b/src/posix/CMakeLists.txt
+@@ -44,33 +44,6 @@ set(OT_READLINE_VALUES
+ set(OT_READLINE "" CACHE STRING "set readline library name")
+ set_property(CACHE OT_READLINE PROPERTY STRINGS ${OT_READLINE_VALUES})
+ 
+-if(OT_READLINE STREQUAL "")
+-    foreach(X IN LISTS OT_READLINE_VALUES)
+-        find_library(READLINE ${X})
+-        if (READLINE)
+-            set(OT_READLINE ${X})
+-            break()
+-        endif()
+-    endforeach()
+-elseif(OT_READLINE)
+-    find_library(READLINE ${OT_READLINE})
+-
+-    if (NOT READLINE)
+-        message(FATAL_ERROR "Failed to find ${OT_READLINE}")
+-    endif()
+-endif()
+-
+-if (READLINE)
+-    message(STATUS "Readline: ${OT_READLINE}")
+-
+-    find_library(NCURSES ncurses)
+-    if (NOT NCURSES)
+-        message(FATAL_ERROR "Failed to find ncurses")
+-    endif()
+-
+-    list(APPEND READLINE_LINK_LIBRARIES "${READLINE}" "${NCURSES}")
+-endif()
+-
+ if(OT_DAEMON)
+     include(daemon.cmake)
+ 
+diff --git a/src/posix/main.c b/src/posix/main.c
+index 09db02a..fabf7b1 100644
+--- a/src/posix/main.c
++++ b/src/posix/main.c
+@@ -1,3 +1,15 @@
++/*****************************************************************************
++* Copyright (c) 2023 - 2024, Broadcom Inc. The term "Broadcom Inc." refers   *
++* solely to the Broadcom Inc. corporate affiliate that distributes the       *
++* Licensed Product.                                                          *
++*
++* All Rights Reserved.                                                       *
++*                                                                            *
++* This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.    *
++* the contents of this file may not be disclosed to third parties, copied    *
++* or duplicated in any form, in whole or in part, without the prior          *
++* written permission of Broadcom Inc.                                        *
++******************************************************************************/
+ /*
+  *  Copyright (c) 2018, The OpenThread Authors.
+  *  All rights reserved.
+@@ -68,7 +80,16 @@
+ #include <lib/spinel/coprocessor_type.h>
+ #include <openthread/openthread-system.h>
+ #include <openthread/platform/misc.h>
+-
++#if (defined(BRCM_OPENTHREAD_HDLC_LOG_ENABLE) && (BRCM_OPENTHREAD_HDLC_LOG_ENABLE))
++#include "lib/spinel/brcm_spinel_log.h"
++#endif // BRCM_OPENTHREAD_HDLC_LOG_ENABLE
++
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++extern otError ProcessMultipanPriority(void *aInstance, uint8_t aArgsLength, char *aArgs[]);
++extern otError ProcessBcsTimeline(void *aInstance, uint8_t aArgsLength, char *aArgs[]);
++extern otError ProcessBrcmVersion(void *aInstance, uint8_t aArgsLength, char *aArgs[]);
++extern otError ProcessBrcmLastRxRssi(void *aInstance, uint8_t aArgsLength, char *aArgs[]);
++#endif
+ /**
+  * Initializes NCP app.
+  *
+@@ -188,7 +209,12 @@ static void ParseArg(int aArgCount, char *aArgVector[], PosixConfig *aConfig)
+     aConfig->mPlatformConfig.mPersistentInterface = false;
+     aConfig->mPlatformConfig.mSpeedUpFactor       = 1;
+     aConfig->mLogLevel                            = OT_LOG_LEVEL_CRIT;
++
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++    /* Broadcom prefers to use dynamic Thread interface id with wpan%d */
++#else
+     aConfig->mPlatformConfig.mInterfaceName       = OPENTHREAD_POSIX_CONFIG_THREAD_NETIF_DEFAULT_NAME;
++#endif
+ #ifdef __linux__
+     aConfig->mPlatformConfig.mRealTimeSignal = SIGRTMIN;
+ #endif
+@@ -356,6 +382,12 @@ static const otCliCommand kCommands[] = {
+     {"exit", ProcessExit},
+ #endif
+     {"netif", ProcessNetif},
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++    {"multipanpriority", ProcessMultipanPriority},
++    {"timeline", ProcessBcsTimeline},
++    {"brcmversion", ProcessBrcmVersion},
++    {"brcmlastrssi", ProcessBrcmLastRxRssi},
++#endif
+ };
+ 
+ int main(int argc, char *argv[])
+@@ -373,10 +405,18 @@ int main(int argc, char *argv[])
+     OT_SETUP_RESET_JUMP(argv);
+ 
+     ParseArg(argc, argv, &config);
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++    openlog("", (config.mIsVerbose ? LOG_PERROR : 0), LOG_DAEMON);
++#else
+     openlog(argv[0], LOG_PID | (config.mIsVerbose ? LOG_PERROR : 0), LOG_DAEMON);
++#endif
+     setlogmask(setlogmask(0) & LOG_UPTO(LOG_DEBUG));
+     instance = InitInstance(&config);
+ 
++#if (defined(BRCM_OPENTHREAD_HDLC_LOG_ENABLE) && (BRCM_OPENTHREAD_HDLC_LOG_ENABLE))
++    spinel_brcm_flags = (SPINEL_BRCM_FL_LOG_HDLC_ENABLE | SPINEL_BRCM_FL_LOG_SPINEL_ENABLE);
++#endif
++
+ #if !OPENTHREAD_POSIX_CONFIG_DAEMON_ENABLE
+     otAppCliInit(instance);
+ #endif
+diff --git a/src/posix/platform/CMakeLists.txt b/src/posix/platform/CMakeLists.txt
+index b4ac241..cafd381 100644
+--- a/src/posix/platform/CMakeLists.txt
++++ b/src/posix/platform/CMakeLists.txt
+@@ -1,3 +1,15 @@
++###############################################################################
++# Copyright (c) 2024, Broadcom Inc. The term "Broadcom Inc." refers
++# solely to the Broadcom Inc. corporate affiliate that distributes the
++# Licensed Product.
++#
++# All Rights Reserved.
++#
++# This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.
++# the contents of this file may not be disclosed to third parties, copied
++# or duplicated in any form, in whole or in part, without the prior
++# written permission of Broadcom Inc.
++###############################################################################
+ #
+ #  Copyright (c) 2019, The OpenThread Authors.
+ #  All rights reserved.
+@@ -153,6 +165,9 @@ add_library(openthread-posix
+     udp.cpp
+     utils.cpp
+     virtual_time.cpp
++    brcm_radio_spinel.cpp
++    brcm_radio_spinel_csl.cpp
++    hdlc_interface_6M.cpp
+ )
+ 
+ include(vendor.cmake)
+diff --git a/src/posix/platform/brcm_radio_spinel.cpp b/src/posix/platform/brcm_radio_spinel.cpp
+new file mode 100755
+index 0000000..42b54a2
+--- /dev/null
++++ b/src/posix/platform/brcm_radio_spinel.cpp
+@@ -0,0 +1,132 @@
++/*****************************************************************************
++ * Copyright (c) 2023 - 2024, Broadcom Inc.                                  *
++ *                                                                           *
++ * All Rights Reserved.                                                      *
++ *                                                                           *
++ * This is UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.;             *
++ * the contents of this file may not be disclosed to third parties, copied   *
++ * or duplicated in any form, in whole or in part, without the prior         *
++ * written permission of Broadcom Inc.                                       *
++ *****************************************************************************/
++
++#include "platform-posix.h"
++
++
++#include <string.h>
++#include <sys/stat.h>
++
++#include "common/new.hpp"
++#include "lib/spinel/radio_spinel.hpp"
++#include "posix/platform/radio.hpp"
++#include "hdlc_interface.hpp"
++#include "hdlc_interface.hpp"
++
++
++#include "../../../examples/platforms/brcm/include/brcm_radio.h"
++#include "lib/spinel/brcm_spinel_defs.h"
++
++//extern ot::Spinel::RadioSpinel<ot::Posix::HdlcInterface, RadioProcessContext> sRadioSpinel;
++extern ot::Spinel::RadioSpinel &GetRadioSpinel(void);
++
++
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++
++#define BRCM_RADIO_SPINEL_TEMPSTR_MAXLEN    256
++uint8_t brcm_radio_spinel_tempstr[BRCM_RADIO_SPINEL_TEMPSTR_MAXLEN];
++
++BRCM_SPINEL_M154_STATS_t brcm_spinel_m154_stats;
++
++/* Send PROP_SET(SPINEL_PROP_BRCM_ENERGY_SCAN) */
++void otPlatBrcmEnergyScan(otInstance *aInstance, uint32_t aScanMask, uint16_t aScanDuration)
++{
++    OT_UNUSED_VARIABLE(aInstance);
++
++    SuccessOrDie(GetRadioSpinel().Set(SPINEL_PROP_BRCM_ENERGY_SCAN,
++            SPINEL_DATATYPE_UINT32_S SPINEL_DATATYPE_UINT16_S,
++            aScanMask,
++            aScanDuration));
++}
++
++extern "C" void otPlatRadioSpinelLoopback(otInstance *aInstance, const uint8_t *aData, uint16_t aDataLen)
++{
++    OT_UNUSED_VARIABLE(aInstance);
++
++    SuccessOrDie(GetRadioSpinel().Set(SPINEL_PROP_BRCM_LOCAL_LOOPBACK,
++            SPINEL_DATATYPE_DATA_WLEN_S,
++            aData,
++            aDataLen));
++}
++
++/* Get the FW version */
++uint8_t *otPlatRadioBrcmBrcmVersion(otInstance *aInstance)
++{
++    OT_UNUSED_VARIABLE(aInstance);
++    GetRadioSpinel().Get(SPINEL_PROP_VENDOR_VERSION, SPINEL_DATATYPE_UTF8_S, brcm_radio_spinel_tempstr, BRCM_RADIO_SPINEL_TEMPSTR_MAXLEN);
++    return (brcm_radio_spinel_tempstr);
++}
++
++/* Enable BCS timeline function */
++void otPlatRadioBrcmSetBcsTimeline(otInstance *aInstance, uint8_t aEnable)
++{
++    OT_UNUSED_VARIABLE(aInstance);
++
++    SuccessOrDie(GetRadioSpinel().Set(SPINEL_PROP_BRCM_BCS_TIMELINE,
++            SPINEL_DATATYPE_UINT8_S,
++            aEnable));
++    if (aEnable == 0)
++    {
++        /* Need to close the file to store all of the timeline data to the file */
++        extern bool BrcmBcsTimelineFileClose(void);
++        BrcmBcsTimelineFileClose();
++    }
++}
++
++/* Set the current firmware 802.15.4 context priority */
++void otPlatRadioBrcmSetContextPriority(otInstance *aInstance, uint8_t aPriority)
++{
++    OT_UNUSED_VARIABLE(aInstance);
++
++    SuccessOrDie(GetRadioSpinel().Set(SPINEL_PROP_MULTIPAN_PRIORITY,
++            SPINEL_DATATYPE_UINT8_S,
++            aPriority));
++}
++
++
++/* Get the current firmware 802.15.4 context priority */
++uint8_t otPlatRadioBrcmGetContextPriority(otInstance *aInstance)
++{
++    uint8_t priority = 0xFF;
++
++    OT_UNUSED_VARIABLE(aInstance);
++
++    GetRadioSpinel().Get(SPINEL_PROP_MULTIPAN_PRIORITY, SPINEL_DATATYPE_UINT8_S, &priority);
++    return (priority);
++
++}
++
++
++/* Set the 802.15.4 duty cycle configuration */
++void otPlatRadioBrcmSetThreadDutyCycle(otInstance *aInstance, const uint32_t high_duty_cycle, const uint32_t period)
++{
++    OT_UNUSED_VARIABLE(aInstance);
++    SuccessOrDie(GetRadioSpinel().Set(SPINEL_PROP_BRCM_THREAD_DUTY_CYCLE,
++            (SPINEL_DATATYPE_UINT32_S SPINEL_DATATYPE_UINT32_S),
++            high_duty_cycle, period));
++}
++
++/* Read current 802.15.4 duty cycle configuration */
++void otPlatRadioBrcmGetThreadDutyCycle(otInstance *aInstance, uint32_t *high_duty_cycle, uint32_t *period)
++{
++    OT_UNUSED_VARIABLE(aInstance);
++
++    SuccessOrDie(GetRadioSpinel().Get(SPINEL_PROP_BRCM_THREAD_DUTY_CYCLE,
++            (SPINEL_DATATYPE_UINT32_S SPINEL_DATATYPE_UINT32_S),
++            high_duty_cycle, period));
++}
++
++int8_t otPlatRadioBrcmReadLastRxRssi()
++{
++    return GetRadioSpinel().ReadLastRxRssi();
++}
++
++#endif // BRCM_OPENTHREAD_ENABLE
+diff --git a/src/posix/platform/brcm_radio_spinel_csl.cpp b/src/posix/platform/brcm_radio_spinel_csl.cpp
+new file mode 100755
+index 0000000..c1fbd63
+--- /dev/null
++++ b/src/posix/platform/brcm_radio_spinel_csl.cpp
+@@ -0,0 +1,98 @@
++/*****************************************************************************
++ * Copyright (c) 2023 - 2024, Broadcom Inc.                                  *
++ *                                                                           *
++ * All Rights Reserved.                                                      *
++ *                                                                           *
++ * This is UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.;             *
++ * the contents of this file may not be disclosed to third parties, copied   *
++ * or duplicated in any form, in whole or in part, without the prior         *
++ * written permission of Broadcom Inc.                                       *
++ *****************************************************************************/
++
++/**
++ * @file radio_brcm_csl.cpp
++ * @brief Implementation for sending CSL spinel messages (Broadcom-specific)
++ */
++#include "platform-posix.h"
++#include "lib/spinel/radio_spinel.hpp"
++#include "posix/platform/radio.hpp"
++#include "hdlc_interface.hpp"
++#include "lib/spinel/brcm_spinel_defs.h"
++
++//extern ot::Spinel::RadioSpinel<ot::Posix::HdlcInterface, RadioProcessContext> sRadioSpinel;
++extern ot::Spinel::RadioSpinel &GetRadioSpinel(void);
++
++#if (defined(BRCM_OPENTHREAD_CSL_RECEIVER_ENABLE) && BRCM_OPENTHREAD_CSL_RECEIVER_ENABLE)
++/************************************************************************
++ * BRCM: Add support for CSL spinel properties in RCP Mode
++ */
++otError otPlatRadioEnableCsl(otInstance *aInstance, uint32_t aCslPeriod, otShortAddress aShortAddr, const otExtAddress *aExtAddr)
++{
++    OT_UNUSED_VARIABLE(aInstance);
++    OT_UNUSED_VARIABLE(aShortAddr);     // TODO: update SPINEL_PROP_BRCM_CSL_ENABLE to include new aShortAddr parameter
++
++    return GetRadioSpinel().Set(SPINEL_PROP_BRCM_CSL_ENABLE,
++            SPINEL_DATATYPE_UINT16_S SPINEL_DATATYPE_EUI64_S,
++            (uint16_t)aCslPeriod,
++            aExtAddr);
++}
++
++/**
++ * Update CSL sample time in radio driver.
++ *
++ * Sample time is stored in radio driver as a copy to calculate phase when sending ACK with CSL IE.
++ *
++ * @param[in]  aInstance         The OpenThread instance structure.
++ * @param[in]  aCslSampleTime    The latest sample time.
++ *
++ * NOTE: stubbed BRCM CSL_RECEIVER, since timing is handled internally by the RCP
++ *
++ */
++void otPlatRadioUpdateCslSampleTime(otInstance *aInstance, uint32_t aCslSampleTime)
++{
++    OT_UNUSED_VARIABLE(aInstance);
++    OT_UNUSED_VARIABLE(aCslSampleTime);
++    return;
++}
++
++/* Set CSL parent clock accuracy (in ppm), as notified by parent using the CSL Clock Accuracy TLV */
++void otPlatRadioBrcmSetCslParentClockAccuracy(otInstance *aInstance, uint8_t aCslParentAccuracy)
++{
++    OT_UNUSED_VARIABLE(aInstance);
++
++    SuccessOrDie(GetRadioSpinel().Set(SPINEL_PROP_BRCM_CSL_PARENT_CLOCK_ACCURACY,
++            SPINEL_DATATYPE_UINT8_S,
++            aCslParentAccuracy));
++}
++
++/* Set CSL parent clock uncertainty (in us units), as notified by parent using the CSL Clock Accuracy TLV */
++void otPlatRadioBrcmSetCslParentUncertainty(otInstance *aInstance, uint8_t aCslParentUncert)
++{
++    OT_UNUSED_VARIABLE(aInstance);
++
++    SuccessOrDie(GetRadioSpinel().Set(SPINEL_PROP_BRCM_CSL_PARENT_UNCERTAINTY,
++            SPINEL_DATATYPE_UINT8_S,
++            aCslParentUncert));
++}
++#endif /* BRCM_OPENTHREAD_CSL_RECEIVER_ENABLE */
++
++
++#ifdef BRCM_OPENTHREAD_CSL_TRANSMITTER_ENABLE
++/* Disable CSL transmission */
++void otPlatRadioBrcmCslTransmitDisable(uint16_t aShortAddr, otExtAddress *aExtAddr)
++{
++    GetRadioSpinel().Set(SPINEL_PROP_BRCM_CSL_TX_DISABLE,
++            SPINEL_DATATYPE_UINT16_S SPINEL_DATATYPE_EUI64_S,
++            aShortAddr, aExtAddr);
++}
++#endif /* BRCM_OPENTHREAD_CSL_TRANSMITTER_ENABLE */
++
++#if (defined(BRCM_OPENTHREAD_CSL_TRANSMITTER) && BRCM_OPENTHREAD_CSL_TRANSMITTER)
++/* Notify radio to transmit pending CSL TX frame in response to receiving a data-request */
++void otPlatRadioBrcmCslTransmitPendingFrame(otInstance *aInstance, otShortAddress aShortAddr)
++{
++    OT_UNUSED_VARIABLE(aInstance);
++
++    GetRadioSpinel().Set(SPINEL_PROP_BRCM_CSL_TX_PENDING_FRAME, SPINEL_DATATYPE_UINT16_S, aShortAddr);
++}
++#endif
+diff --git a/src/posix/platform/hdlc_interface.cpp b/src/posix/platform/hdlc_interface.cpp
+index 321bfba..b5ff313 100644
+--- a/src/posix/platform/hdlc_interface.cpp
++++ b/src/posix/platform/hdlc_interface.cpp
+@@ -1,3 +1,15 @@
++/*****************************************************************************
++* Copyright (c) 2023 - 2024, Broadcom Inc. The term "Broadcom Inc." refers   *
++* solely to the Broadcom Inc. corporate affiliate that distributes the       *
++* Licensed Product.                                                          *
++*
++* All Rights Reserved.                                                       *
++*                                                                            *
++* This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.    *
++* the contents of this file may not be disclosed to third parties, copied    *
++* or duplicated in any form, in whole or in part, without the prior          *
++* written permission of Broadcom Inc.                                        *
++******************************************************************************/
+ /*
+  *  Copyright (c) 2018, The OpenThread Authors.
+  *  All rights reserved.
+@@ -62,6 +74,16 @@
+ 
+ #include "common/code_utils.hpp"
+ #include "lib/spinel/spinel.h"
++#ifdef BRCM_OPENTHREAD_ENABLE    // BRCM_SPINEL_DAEMON
++#include "common/logging.hpp"
++#include "lib/spinel/brcm_spinel_log.h"
++#include <sys/un.h>
++#define SPINELDAENMON_SOCKET_BASE_DIR   "/tmp"
++#endif    // BRCM_SPINEL_DAEMON
++
++#ifdef BRCM_OPENTHREAD_REDIRECT_DBFW_VSE
++extern "C" uint8_t g_BrcmCoreDumpInProgress;
++#endif // BRCM_OPENTHREAD_REDIRECT_DBFW_VSE
+ 
+ #ifdef __APPLE__
+ 
+@@ -150,6 +172,41 @@ otError HdlcInterface::Init(ReceiveFrameCallback aCallback, void *aCallbackConte
+ 
+     VerifyOrExit(mSockFd == -1, error = OT_ERROR_ALREADY);
+ 
++#ifdef BRCM_OPENTHREAD_ENABLE // BRCM_SPINEL_DAEMON
++    if (strstr(mRadioUrl.GetProtocol(), "daemon") != 0)
++    {
++        struct sockaddr_un sockname;
++        int rval;
++
++        if ((mSockFd = socket(AF_UNIX, SOCK_STREAM, 0)) == -1)
++        {
++            otLogCritPlat("Could not create socket for connecting to BRCM spinel daemon");
++            DieNow(OT_EXIT_RADIO_SPINEL_NO_RESPONSE);
++        }
++
++        /* Get instance */
++
++        memset(&sockname, 0, sizeof(struct sockaddr_un));
++        sockname.sun_family = AF_UNIX;
++        snprintf(sockname.sun_path, sizeof(sockname.sun_path), "%s/%s", SPINELDAENMON_SOCKET_BASE_DIR, mRadioUrl.GetPath());
++
++        if (connect(mSockFd, (struct sockaddr*)&sockname, sizeof(struct sockaddr_un)) == -1)
++        {
++            syslog(LOG_CRIT, "Unable to connect to socket %s/%s", SPINELDAENMON_SOCKET_BASE_DIR, mRadioUrl.GetPath());
++            DieNow(OT_EXIT_RADIO_SPINEL_NO_RESPONSE);
++        }
++
++        VerifyOrDie((rval = fcntl(mSockFd, F_GETFL)) != -1, OT_EXIT_ERROR_ERRNO);
++        VerifyOrDie((rval = fcntl(mSockFd, F_SETFL, rval | O_NONBLOCK | O_CLOEXEC)) != -1, OT_EXIT_ERROR_ERRNO);
++
++        mHdlcDecoder.Init(aFrameBuffer, HandleHdlcFrame, this);
++        mReceiveFrameCallback = aCallback;
++        mReceiveFrameContext  = aCallbackContext;
++        mReceiveFrameBuffer   = &aFrameBuffer;
++
++        ExitNow();
++    }
++#endif  // BRCM_SPINEL_DAEMON
+     VerifyOrDie(stat(mRadioUrl.GetPath(), &st) == 0, OT_EXIT_ERROR_ERRNO);
+ 
+     if (S_ISCHR(st.st_mode))
+@@ -199,12 +256,82 @@ void HdlcInterface::Read(void)
+ 
+     if (rval > 0)
+     {
++#if (defined(BRCM_OPENTHREAD_HDLC_LOG_ENABLE) && (BRCM_OPENTHREAD_HDLC_LOG_ENABLE))
++        spinel_brcm_LogBuf(1, "HdlcInterface::Read", (char *)buffer, (int)rval);
++#endif /* BRCM_OPENTHREAD_HDLC_LOG_ENABLE */
+         Decode(buffer, static_cast<uint16_t>(rval));
+     }
+     else if ((rval < 0) && (errno != EAGAIN) && (errno != EINTR))
+     {
+         DieNow(OT_EXIT_ERROR_ERRNO);
+     }
++
++#ifdef BRCM_OPENTHREAD_REDIRECT_DBFW_VSE
++    // If coredump is in progress, read the rest of the coredump VSEs
++    while (g_BrcmCoreDumpInProgress)
++    {
++        struct timeval timeout;
++        timeout.tv_sec = static_cast<time_t>(10);    // Wait time in between DBFW VSEs
++
++        fd_set read_fds;
++        fd_set error_fds;
++
++        FD_ZERO(&read_fds);
++        FD_ZERO(&error_fds);
++        FD_SET(mSockFd, &read_fds);
++        FD_SET(mSockFd, &error_fds);
++
++        rval = select(mSockFd + 1, &read_fds, nullptr, &error_fds, &timeout);
++
++        //printf("HdlcInterface::Read rval(%ld)\n", rval);
++        //printf("HdlcInterface::Read rval(%ld), timeout.tv_sec:%ld\n", rval, timeout.tv_sec);
++
++        if (rval > 0)
++        {
++            if (FD_ISSET(mSockFd, &read_fds))
++            {
++                rval = read(mSockFd, buffer, sizeof(buffer));
++
++                if (rval > 0)
++                {
++                    Decode(buffer, static_cast<uint16_t>(rval));
++                }
++                else if ((rval < 0) && (errno != EAGAIN) && (errno != EINTR))
++                {
++                    DieNow(OT_EXIT_ERROR_ERRNO);
++                }
++            }
++            else
++            {
++                DieNow(OT_EXIT_FAILURE);
++            }
++        }
++        else
++        {
++            /*
++            EBADF
++            One or more of the file descriptor sets specified a file descriptor that is not a valid open file descriptor or
++            specified a file descriptor that does not support selection.
++
++            EINTR
++            A signal interrupted the call or the time limit expired.
++
++            EISDIR
++            One or more the file descriptor sets specified a file descriptor that refers to an open directory.
++
++            EINVAL A component of timeout is outside the acceptable range. */
++
++            printf("HdlcInterface::Read ENOENT:%d, EBADF:%d, EINTR:%d, EISDIR:%d, EINVAL:%d\n", ENOENT, EBADF, EINTR, EISDIR, EINVAL);
++            printf("HdlcInterface::Read rval(%ld), timeout.tv_sec:%ld, errno:%d\n", (long int)rval, (long int)timeout.tv_sec , errno);
++            if(timeout.tv_sec)
++            {
++                printf("timer is not expired, continue to read\n");
++                continue;
++            }
++            DieNow(OT_EXIT_RADIO_SPINEL_NO_RESPONSE);
++        }
++    }
++#endif // BRCM_OPENTHREAD_REDIRECT_DBFW_VSE
+ }
+ 
+ void HdlcInterface::Decode(const uint8_t *aBuffer, uint16_t aLength) { mHdlcDecoder.Decode(aBuffer, aLength); }
+@@ -237,6 +364,11 @@ otError HdlcInterface::Write(const uint8_t *aFrame, uint16_t aLength)
+ #if OPENTHREAD_POSIX_VIRTUAL_TIME
+     virtualTimeSendRadioSpinelWriteEvent(aFrame, aLength);
+ #else
++
++#if (defined(BRCM_OPENTHREAD_HDLC_LOG_ENABLE) && (BRCM_OPENTHREAD_HDLC_LOG_ENABLE))
++    spinel_brcm_LogBuf(0, "HdlcInterface::Write", (char *)aFrame, (int)aLength);
++#endif /* BRCM_OPENTHREAD_HDLC_LOG_ENABLE */
++
+     while (aLength)
+     {
+         ssize_t rval = write(mSockFd, aFrame, aLength);
+@@ -452,6 +584,17 @@ int HdlcInterface::OpenFile(const Url::Url &aRadioUrl)
+     int fd   = -1;
+     int rval = 0;
+ 
++#ifdef BRCM_OPENTHREAD_ENABLE
++    const char    *value_speed;
++    if ((value_speed = aRadioUrl.GetValue("uart-baudrate")))
++    {
++        uint32_t baudrate = static_cast<uint32_t>(atoi(value_speed));
++        if (baudrate == 6000000)
++        {
++            return OpenFile_6M_BaudRate(aRadioUrl);
++        }
++    }
++#endif
+     fd = open(aRadioUrl.GetPath(), O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
+     if (fd == -1)
+     {
+diff --git a/src/posix/platform/hdlc_interface.hpp b/src/posix/platform/hdlc_interface.hpp
+index b7a1870..b6354ce 100644
+--- a/src/posix/platform/hdlc_interface.hpp
++++ b/src/posix/platform/hdlc_interface.hpp
+@@ -1,3 +1,15 @@
++/*****************************************************************************
++* Copyright (c) 2023 - 2024, Broadcom Inc. The term "Broadcom Inc." refers   *
++* solely to the Broadcom Inc. corporate affiliate that distributes the       *
++* Licensed Product.                                                          *
++*
++* All Rights Reserved.                                                       *
++*                                                                            *
++* This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.    *
++* the contents of this file may not be disclosed to third parties, copied    *
++* or duplicated in any form, in whole or in part, without the prior          *
++* written permission of Broadcom Inc.                                        *
++******************************************************************************/
+ /*
+  *  Copyright (c) 2018, The OpenThread Authors.
+  *  All rights reserved.
+@@ -221,6 +233,18 @@ private:
+      */
+     int OpenFile(const Url::Url &aRadioUrl);
+ 
++#ifdef BRCM_OPENTHREAD_ENABLE
++    /**
++     * This method opens file specified by aRadioUrl for 6M baudrate only.
++     *
++     * @param[in] aRadioUrl  A reference to object containing path to file and data for configuring
++     *                       the connection with tty type file.
++     *
++     * @retval The file descriptor of newly opened file.
++     */
++    int OpenFile_6M_BaudRate(const Url::Url &aRadioUrl);
++#endif
++
+     /**
+      * Closes file associated with the file descriptor.
+      */
+diff --git a/src/posix/platform/hdlc_interface_6M.cpp b/src/posix/platform/hdlc_interface_6M.cpp
+new file mode 100755
+index 0000000..9fa4b27
+--- /dev/null
++++ b/src/posix/platform/hdlc_interface_6M.cpp
+@@ -0,0 +1,199 @@
++/*****************************************************************************
++* Copyright (c) 2023 - 2024, Broadcom Inc. The term "Broadcom Inc." refers   *
++* solely to the Broadcom Inc. corporate affiliate that distributes the       *
++* Licensed Product.                                                          *
++*
++* All Rights Reserved.                                                       *
++*                                                                            *
++* This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.    *
++* the contents of this file may not be disclosed to third parties, copied    *
++* or duplicated in any form, in whole or in part, without the prior          *
++* written permission of Broadcom Inc.                                        *
++******************************************************************************/
++/*
++ *  Copyright (c) 2018, The OpenThread Authors.
++ *  All rights reserved.
++ *
++ *  Redistribution and use in source and binary forms, with or without
++ *  modification, are permitted provided that the following conditions are met:
++ *  1. Redistributions of source code must retain the above copyright
++ *     notice, this list of conditions and the following disclaimer.
++ *  2. Redistributions in binary form must reproduce the above copyright
++ *     notice, this list of conditions and the following disclaimer in the
++ *     documentation and/or other materials provided with the distribution.
++ *  3. Neither the name of the copyright holder nor the
++ *     names of its contributors may be used to endorse or promote products
++ *     derived from this software without specific prior written permission.
++ *
++ *  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++ *  AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ *  IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ *  ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
++ *  LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ *  CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ *  SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ *  INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ *  CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ *  ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
++ *  POSSIBILITY OF SUCH DAMAGE.
++ */
++
++/**
++ * @file
++ *   This file includes the implementation for the HDLC interface to radio (RCP)
++ *   only for the 6M Baudrate serial port open.
++ */
++
++#include "hdlc_interface.hpp"
++#include "platform-posix.h"
++
++#include <assert.h>
++#include <errno.h>
++#include <fcntl.h>
++#if OPENTHREAD_POSIX_CONFIG_RCP_PTY_ENABLE
++#include <sys/ioctl.h>
++#include <asm/termbits.h>   /* Definition of struct termios,
++                               struct termios2, and
++                               Bnnn, BOTHER, CBAUD, CLOCAL,
++                               TC*{FLUSH,ON,OFF} and other constants */
++#endif
++#include <stdarg.h>
++#include <stdlib.h>
++#include <sys/resource.h>
++#include <sys/stat.h>
++#include <sys/time.h>
++#include <sys/wait.h>
++#include <syslog.h>
++#include <unistd.h>
++
++
++#include <openthread/logging.h>
++#include "common/code_utils.hpp"
++
++#ifdef BRCM_OPENTHREAD_ENABLE    // BRCM_SPINEL_DAEMON
++#include "common/logging.hpp"
++#include "lib/spinel/brcm_spinel_log.h"
++#include <sys/un.h>
++#define SPINELDAENMON_SOCKET_BASE_DIR   "/tmp"
++#endif    // BRCM_SPINEL_DAEMON
++
++#ifdef BRCM_OPENTHREAD_REDIRECT_DBFW_VSE
++extern "C" uint8_t g_BrcmCoreDumpInProgress;
++#endif // BRCM_OPENTHREAD_REDIRECT_DBFW_VSE
++
++
++#if OPENTHREAD_POSIX_CONFIG_RCP_BUS == OT_POSIX_RCP_BUS_UART
++
++using ot::Spinel::SpinelInterface;
++
++namespace ot {
++namespace Posix {
++#ifdef BRCM_OPENTHREAD_ENABLE
++int HdlcInterface::OpenFile_6M_BaudRate(const Url::Url &aRadioUrl)
++{
++    int fd = -1;
++    int rval = 0;
++
++    otLogCritPlat("OpenFile_6m: GetPath:%s ", aRadioUrl.GetPath());
++    fd = open(aRadioUrl.GetPath(), O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
++
++    if (fd == -1)
++    {
++        perror("open uart failed");
++        ExitNow();
++    }
++
++    if (isatty(fd))
++    {
++        struct termios2 tios;
++        const char    *value;
++        int      stopBit  = 1;
++        uint32_t baudrate = 115200;
++
++        VerifyOrExit((rval = ioctl(fd, TCGETS2, &tios)) == 0, perror("TCGETS error"));
++        tios.c_cflag = CS8 | HUPCL | CREAD | CLOCAL;
++
++        if ((value = aRadioUrl.GetValue("uart-parity")) != nullptr)
++        {
++            otLogCritPlat("uart-parity value:%s ===============================", value);
++            if (strncmp(value, "odd", 3) == 0)
++            {
++                tios.c_cflag |= PARENB;
++                tios.c_cflag |= PARODD;
++            }
++            else if (strncmp(value, "even", 4) == 0)
++            {
++                tios.c_cflag |= PARENB;
++            }
++            else
++            {
++                DieNow(OT_EXIT_INVALID_ARGUMENTS);
++            }
++        }
++
++        if ((value = aRadioUrl.GetValue("uart-stop")) != nullptr)
++        {
++            stopBit = atoi(value);
++            otLogCritPlat("uart-stop:%d ===============================", stopBit);
++        }
++
++        switch (stopBit)
++        {
++            case 1:
++                tios.c_cflag &= static_cast<unsigned long>(~CSTOPB);
++                break;
++            case 2:
++                tios.c_cflag |= CSTOPB;
++                break;
++            default:
++                DieNow(OT_EXIT_INVALID_ARGUMENTS);
++                break;
++        }
++
++        if ((value = aRadioUrl.GetValue("uart-baudrate")))
++        {
++            baudrate = static_cast<uint32_t>(atoi(value));
++        }
++
++        mBaudRate = baudrate;
++
++        if ((value = aRadioUrl.GetValue("uart-flow-control")) != nullptr)
++        {
++            tios.c_cflag |= CRTSCTS;
++        }
++        tios.c_cflag &= ~CBAUD;
++        tios.c_cflag |= BOTHER;
++        tios.c_ospeed = baudrate;
++        tios.c_ispeed = baudrate;
++
++        /* This is the significant part for 6M baudrate configuration */
++        /* Input flags - Turn off input processing */
++        // Turn off s/w flow ctrl
++        tios.c_iflag &= ~(IXON | IXOFF | IXANY);
++
++        // Disable any special handling of received bytes
++        tios.c_iflag &= ~(IGNBRK | BRKINT | ICRNL |
++                            INLCR | PARMRK | INPCK | ISTRIP | IGNCR);
++
++        /* Output flags - Turn off output processing */
++        tios.c_oflag = 0;
++
++        /* Local mode flags */
++        // echo off, echo newline off, canonical mode off,
++        // extended input processing off, signal chars off
++        tios.c_lflag &= ~(ECHO | ECHONL | ICANON | IEXTEN | ISIG);
++
++        VerifyOrExit((rval = ioctl(fd, TCSETS2, &tios)) == 0, perror("6M TCSETS2 error@ioctl"));
++    }
++
++exit:
++    if (rval != 0)
++    {
++        DieNow(OT_EXIT_FAILURE);
++    }
++    return fd;
++}
++#endif
++} // namespace Posix
++} // namespace ot
++#endif // OPENTHREAD_POSIX_CONFIG_RCP_BUS == OT_POSIX_RCP_BUS_UART
+diff --git a/src/posix/platform/openthread-core-posix-config.h b/src/posix/platform/openthread-core-posix-config.h
+index cfe1bc0..61a7dc1 100644
+--- a/src/posix/platform/openthread-core-posix-config.h
++++ b/src/posix/platform/openthread-core-posix-config.h
+@@ -1,3 +1,15 @@
++/*****************************************************************************
++* Copyright (c) 2023 - 2024, Broadcom Inc. The term "Broadcom Inc." refers   *
++* solely to the Broadcom Inc. corporate affiliate that distributes the       *
++* Licensed Product.                                                          *
++*
++* All Rights Reserved.                                                       *
++*                                                                            *
++* This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.    *
++* the contents of this file may not be disclosed to third parties, copied    *
++* or duplicated in any form, in whole or in part, without the prior          *
++* written permission of Broadcom Inc.                                        *
++******************************************************************************/
+ /*
+  *  Copyright (c) 2017, The OpenThread Authors.
+  *  All rights reserved.
+@@ -116,6 +128,104 @@
+ #define OPENTHREAD_CONFIG_IP6_MAX_EXT_MCAST_ADDRS 8
+ #endif
+ 
++/************************* start for Broadcom *************************************/
++/* [BRCM] Broadcom-specific configuration items */
++/**
++ * @def BRCM_OPENTHREAD_CSL_TRANSMITTER
++ *
++ * Define to 1 to enable
++ * 1. If a poll(data-request) is received and a CSL_TX frame is pending in the RCP for the data poll sender,
++ *     notify RCP radio to send the pending CSL TX frame in response to receiving a data-request.
++ * 2. Process incoming EnhAck security at spinel/radio layer (to increment peer's framecounter),
++ *    so correct framecounter is used when validating pending rx frames (e.g. data-requests) in the queue
++ */
++#define BRCM_OPENTHREAD_CSL_TRANSMITTER 1
++
++/**
++ * @def BRCM_OPENTHREAD_HDLC_LOG_ENABLE
++ *
++ * Define to 1 to enable hdlc and spinel logging
++ *
++ */
++#define BRCM_OPENTHREAD_HDLC_LOG_ENABLE 1
++
++/**
++ * @def BRCM_OPENTHREAD_REDIRECT_DBFW_LOG
++ *
++ * Define to 1 to enable parsing of BT HCI DBFW log in HDLC and redirecting
++ *   DBFW log to a file
++ *
++ * note: BRCM_OPENTHREAD_REDIRECT_DBFW_VSE must be 1 to enable this feature
++ *
++ */
++#define BRCM_OPENTHREAD_REDIRECT_DBFW_LOG 1
++
++/**
++ * @def BRCM_OPENTHREAD_REDIRECT_DBFW_VSE
++ *
++ * Define to 1 to enable parsing of BT HCI VSEs in HDLC and redirecting
++ *    DBFW coredump VSEs to a file
++ *
++ */
++#define BRCM_OPENTHREAD_REDIRECT_DBFW_VSE 1
++
++/**
++ * @def BRCM_OPENTHREAD_CSL_RECEIVER_ENABLE
++ *
++ * Define to 1 to enable brcm csl reciever (enables setting csl related parameters in RCP using spinel)
++ *
++ */
++#define BRCM_OPENTHREAD_CSL_RECEIVER_ENABLE 1
++
++/**
++ * @def OPENTHREAD_CONFIG_MAC_CSL_MIN_PERIOD
++ *
++ * This setting configures the minimum CSL period that could be used, in units of milliseconds.
++ * "csl period 15840" is NG, "csl period 16000" is OK.
++ * The "csl period" number in the CLI command must be multiple of 160 microsecond.
++ */
++#ifndef OPENTHREAD_CONFIG_MAC_CSL_MIN_PERIOD
++#define OPENTHREAD_CONFIG_MAC_CSL_MIN_PERIOD 16
++#endif
++
++/**
++ * @def OPENTHREAD_CONFIG_MAC_CSL_REQUEST_AHEAD_US
++ *
++ * Define how many microseconds ahead should MAC deliver CSL frame to SubMac.
++ *
++ */
++#ifndef OPENTHREAD_CONFIG_MAC_CSL_REQUEST_AHEAD_US
++#define OPENTHREAD_CONFIG_MAC_CSL_REQUEST_AHEAD_US 12000
++#endif
++
++/**
++ * @def OPENTHREAD_CONFIG_PING_SENDER_DEFAULT_DEADLINE
++ *
++ * Specifies the default ping timeout in milliseconds. The timeout is the max acceptable time gap between each ping
++ * request and its reply.
++ *
++ */
++#ifndef OPENTHREAD_CONFIG_PING_SENDER_DEFAULT_TIMEOUT
++#define OPENTHREAD_CONFIG_PING_SENDER_DEFAULT_TIMEOUT 4000
++#endif
++
++/**
++ * @def OPENTHREAD_CONFIG_PLATFORM_USEC_TIMER_ENABLE
++ *
++ * Define to 1 if you want to enable microsecond backoff timer implemented in platform.
++ */
++#ifndef OPENTHREAD_CONFIG_PLATFORM_USEC_TIMER_ENABLE
++#define OPENTHREAD_CONFIG_PLATFORM_USEC_TIMER_ENABLE 1
++#endif
++
++/************************* end for Broadcom *************************************/
++
++/**
++ * @def OPENTHREAD_CONFIG_HISTORY_TRACKER_ENABLE
++ *
++ * Define as 1 to enable History Tracker module.
++ *
++ */
+ #ifndef OPENTHREAD_CONFIG_HISTORY_TRACKER_ENABLE
+ #define OPENTHREAD_CONFIG_HISTORY_TRACKER_ENABLE 1
+ #endif
+diff --git a/src/posix/platform/openthread-posix-daemon-config.h b/src/posix/platform/openthread-posix-daemon-config.h
+index 07ba61b..93cea5d 100644
+--- a/src/posix/platform/openthread-posix-daemon-config.h
++++ b/src/posix/platform/openthread-posix-daemon-config.h
+@@ -42,7 +42,7 @@
+  */
+ #ifndef OPENTHREAD_POSIX_CONFIG_DAEMON_SOCKET_BASENAME
+ #ifdef __linux__
+-#define OPENTHREAD_POSIX_CONFIG_DAEMON_SOCKET_BASENAME "/run/openthread-%s"
++#define OPENTHREAD_POSIX_CONFIG_DAEMON_SOCKET_BASENAME "/tmp/openthread-%s"
+ #else
+ #define OPENTHREAD_POSIX_CONFIG_DAEMON_SOCKET_BASENAME "/tmp/openthread-%s"
+ #endif
+diff --git a/src/posix/platform/radio.cpp b/src/posix/platform/radio.cpp
+index 6bc33c2..cbc06b5 100644
+--- a/src/posix/platform/radio.cpp
++++ b/src/posix/platform/radio.cpp
+@@ -1,3 +1,15 @@
++/*****************************************************************************
++* Copyright (c) 2023 - 2024, Broadcom Inc. The term "Broadcom Inc." refers   *
++* solely to the Broadcom Inc. corporate affiliate that distributes the       *
++* Licensed Product.                                                          *
++*
++* All Rights Reserved.                                                       *
++*                                                                            *
++* This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.    *
++* the contents of this file may not be disclosed to third parties, copied    *
++* or duplicated in any form, in whole or in part, without the prior          *
++* written permission of Broadcom Inc.                                        *
++******************************************************************************/
+ /*
+  *  Copyright (c) 2020, The OpenThread Authors.
+  *  All rights reserved.
+@@ -214,6 +226,10 @@ ot::Spinel::RadioSpinel &GetRadioSpinel(void) { return sRadio.GetRadioSpinel();
+ ot::Posix::RcpCapsDiag &GetRcpCapsDiag(void) { return sRadio.GetRcpCapsDiag(); }
+ #endif
+ 
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++extern "C" bool platformIsDiagEnabled() {return GetRadioSpinel().IsDiagEnabled();}
++#endif
++
+ void platformRadioDeinit(void) { GetRadioSpinel().Deinit(); }
+ 
+ void platformRadioHandleStateChange(otInstance *aInstance, otChangedFlags aFlags)
+@@ -603,23 +619,49 @@ exit:
+ 
+ void otPlatDiagModeSet(bool aMode)
+ {
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++    // clear the Diag Output callback(mOutputCallback) to skip FW result message
++    setDiagOutput(nullptr, 0);
++#endif
+     SuccessOrExit(GetRadioSpinel().PlatDiagProcess(aMode ? "start" : "stop"));
+     GetRadioSpinel().SetDiagEnabled(aMode);
+ 
+ exit:
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++    // restore the Diag Output callback(mOutputCallback)
++    freeDiagOutput();
++#endif
+     return;
+ }
+ 
+ bool otPlatDiagModeGet(void) { return GetRadioSpinel().IsDiagEnabled(); }
+ 
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++void otPlatDiagTxPowerGet()
++{
++    char cmd[OPENTHREAD_CONFIG_DIAG_CMD_LINE_BUFFER_SIZE];
++
++    snprintf(cmd, sizeof(cmd), "power");
++    SuccessOrExit(GetRadioSpinel().PlatDiagProcess(cmd));
++
++exit:
++    return;
++}
++#endif
++
+ void otPlatDiagTxPowerSet(int8_t aTxPower)
+ {
+     char cmd[OPENTHREAD_CONFIG_DIAG_CMD_LINE_BUFFER_SIZE];
+ 
+     snprintf(cmd, sizeof(cmd), "power %d", aTxPower);
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++    SuccessOrExit(GetRadioSpinel().PlatDiagProcess(cmd));
++#else
+     SuccessOrExit(GetRadioSpinel().PlatDiagProcess(cmd));
++#endif
+ 
+ exit:
++
+     return;
+ }
+ 
+@@ -627,10 +669,18 @@ void otPlatDiagChannelSet(uint8_t aChannel)
+ {
+     char cmd[OPENTHREAD_CONFIG_DIAG_CMD_LINE_BUFFER_SIZE];
+ 
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++    // clear the Diag Output callback(mOutputCallback) to skip FW result message
++    setDiagOutput(nullptr, 0);
++#endif
+     snprintf(cmd, sizeof(cmd), "channel %d", aChannel);
+     SuccessOrExit(GetRadioSpinel().PlatDiagProcess(cmd));
+ 
+ exit:
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++    // restore the Diag Output callback(mOutputCallback)
++    freeDiagOutput();
++#endif
+     return;
+ }
+ 
+diff --git a/src/posix/platform/settings.cpp b/src/posix/platform/settings.cpp
+index 844e9bb..d3af6a1 100644
+--- a/src/posix/platform/settings.cpp
++++ b/src/posix/platform/settings.cpp
+@@ -1,3 +1,15 @@
++/*****************************************************************************
++* Copyright (c) 2023 - 2024, Broadcom Inc. The term "Broadcom Inc." refers   *
++* solely to the Broadcom Inc. corporate affiliate that distributes the       *
++* Licensed Product.                                                          *
++*
++* All Rights Reserved.                                                       *
++*                                                                            *
++* This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.    *
++* the contents of this file may not be disclosed to third parties, copied    *
++* or duplicated in any form, in whole or in part, without the prior          *
++* written permission of Broadcom Inc.                                        *
++******************************************************************************/
+ /*
+  *  Copyright (c) 2016, The OpenThread Authors.
+  *  All rights reserved.
+@@ -88,8 +100,19 @@ static void getSettingsFileName(otInstance *aInstance, char aFileName[kMaxFileNa
+ 
+     otPlatRadioGetIeeeEui64(aInstance, reinterpret_cast<uint8_t *>(&nodeId));
+     nodeId = ot::BigEndian::HostSwap64(nodeId);
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++    extern char        nodeName[256];
++    char l_nodeName[10] = {0};
++    memcpy(l_nodeName,nodeName,strlen(nodeName));
++    snprintf(aFileName, kMaxFileNameSize, OPENTHREAD_CONFIG_POSIX_SETTINGS_PATH "/%s_%s_%" PRIx64 ".%s",
++             offset == nullptr ? "0" : offset, l_nodeName, nodeId, (aSwap ? "swap" : "data"));
++
++    otLogCritPlat("eui64: %" PRIx64 "\n", nodeId);
++    otLogCritPlat("getSettingsFileName: %s", aFileName);
++#else
+     snprintf(aFileName, kMaxFileNameSize, OPENTHREAD_CONFIG_POSIX_SETTINGS_PATH "/%s_%" PRIx64 ".%s",
+              offset == nullptr ? "0" : offset, nodeId, (aSwap ? "swap" : "data"));
++#endif
+ }
+ 
+ static int swapOpen(otInstance *aInstance)
+diff --git a/src/posix/platform/system.cpp b/src/posix/platform/system.cpp
+index 9bb7e3e..60dc1b5 100644
+--- a/src/posix/platform/system.cpp
++++ b/src/posix/platform/system.cpp
+@@ -1,3 +1,15 @@
++/*****************************************************************************
++* Copyright (c) 2023 - 2024, Broadcom Inc. The term "Broadcom Inc." refers   *
++* solely to the Broadcom Inc. corporate affiliate that distributes the       *
++* Licensed Product.                                                          *
++*
++* All Rights Reserved.                                                       *
++*                                                                            *
++* This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.    *
++* the contents of this file may not be disclosed to third parties, copied    *
++* or duplicated in any form, in whole or in part, without the prior          *
++* written permission of Broadcom Inc.                                        *
++******************************************************************************/
+ /*
+  *  Copyright (c) 2016, The OpenThread Authors.
+  *  All rights reserved.
+@@ -60,6 +72,11 @@
+ #include "posix/platform/spinel_driver_getter.hpp"
+ #include "posix/platform/udp.hpp"
+ 
++#ifdef BRCM_OPENTHREAD_REDIRECT_DBFW_LOG
++#include <sys/stat.h>
++#include <time.h>
++#endif
++
+ otInstance *gInstance = nullptr;
+ bool        gDryRun   = false;
+ 
+@@ -131,8 +148,163 @@ void otSysSetInfraNetif(const char *aInfraNetifName, int aIcmp6Socket)
+ }
+ #endif
+ 
++#ifdef BRCM_OPENTHREAD_REDIRECT_DBFW_LOG
++char        BRCM_LOGDUMPFILE_FOLDER[] = "logDump";
++#define     BRCM_LOGDUMPFILE_MAXPATH   256     // Maximum size for log dump file pathname
++#define     BRCM_LOGDUMPFILE_MAXCOUNT  100000  // Maximum number of log dump files (00000-99999)
++FILE *      BrcmDbfwLogDumpFile = nullptr;     // file for DBFW trace log
++FILE *      BrcmBcsTimelineFile = nullptr;     // file for BCS timeline log
++char        BrcmHciLogDumpFilename[BRCM_LOGDUMPFILE_MAXPATH] = {0x00};
++char        BrcmHciBcsTimelinFilename[BRCM_LOGDUMPFILE_MAXPATH] = {0x00};
++const char  BRCM_LOGDUMPFILE_PREFIX[] = "log_dump";
++const char  BRCM_BCSDUMPFILE_PREFIX[] = "bcs_dump";
++char        nodeName[BRCM_LOGDUMPFILE_MAXPATH] = {0x00};
++char        RadioUrl[10] = {'0',};
++
++bool BrcmDbfwLogFileClose(void)
++{
++    if(BrcmDbfwLogDumpFile)
++    {
++        fclose(BrcmDbfwLogDumpFile);
++        BrcmDbfwLogDumpFile = nullptr;
++        otLogCritPlat("BrcmDbfwFileClose closed\n");
++    }
++    else
++    {
++        otLogCritPlat("BrcmDbfwFileClose is NULL !!!!!!!!!!!! \n");
++    }
++    return true;
++}
++
++bool BrcmBcsTimelineFileClose(void)
++{
++    if(BrcmBcsTimelineFile)
++    {
++        fclose(BrcmBcsTimelineFile);
++        BrcmBcsTimelineFile = nullptr;
++        otLogCritPlat("BrcmBcsTimelineFile closed\n");
++    }
++    else
++    {
++        otLogCritPlat("BrcmBcsTimelineFile is NULL !!!!!!!!!!!! \n");
++    }
++    return true;
++}
++
++bool BrcmDbfwLogFileOpen(char *p_nodeName)
++{
++    uint32_t i;
++    struct stat st_folder;
++    struct stat aStat;
++    bool new_filename_available = false;
++    bool new_filename_available_bcs_timeline = false;
++
++    memcpy(RadioUrl,p_nodeName,strlen(p_nodeName));
++    otLogCritPlat("BrcmDbfwLogFileOpen RadioUrl:%s, len:%d\n", RadioUrl, (int) strlen(p_nodeName));
++    // First VSE - open new logfile using next unused filename in sequence
++
++    char filename[40];
++    struct timeval now;
++    struct tm* tm_info;
++    gettimeofday(&now, NULL);
++    tm_info = localtime(&now.tv_sec);
++    strftime(filename, sizeof(filename), "%m%d_%H%M%S", tm_info);
++
++    if (stat(BRCM_LOGDUMPFILE_FOLDER, &st_folder) == -1)
++    {
++        VerifyOrDie(mkdir(BRCM_LOGDUMPFILE_FOLDER, 0755) == 0, OT_EXIT_ERROR_ERRNO);
++    }
++    for (i=0; i < BRCM_LOGDUMPFILE_MAXCOUNT; i++)
++    {
++        snprintf(BrcmHciBcsTimelinFilename, BRCM_LOGDUMPFILE_MAXPATH, "%s/%s_%s_%s_%05d.bin", BRCM_LOGDUMPFILE_FOLDER,RadioUrl,BRCM_BCSDUMPFILE_PREFIX, filename,i);
++        if (stat(BrcmHciBcsTimelinFilename, &aStat) == -1)
++        {
++            if (errno == ENOENT)    // if  "file not found"
++            {
++                new_filename_available_bcs_timeline = true;
++            }
++            break;
++        }
++    }
++    // Found new unused filename for BCS timeline
++    if (new_filename_available_bcs_timeline)
++    {
++        if ((BrcmBcsTimelineFile = fopen(BrcmHciBcsTimelinFilename, "wb")) == nullptr)
++        {
++            // If unable open (or no available filename)
++            otLogCritPlat("Unable to open file for BCS timeline log file:%s",BrcmHciBcsTimelinFilename);
++        }
++        else
++        {
++            otLogCritPlat("BCS log is on progress (%s)\n", BrcmHciBcsTimelinFilename);
++        }
++    }
++
++
++    for (i=0; i < BRCM_LOGDUMPFILE_MAXCOUNT; i++)
++    {
++        snprintf(BrcmHciLogDumpFilename, BRCM_LOGDUMPFILE_MAXPATH, "%s/%s_%s_%s_%05d.bin", BRCM_LOGDUMPFILE_FOLDER,RadioUrl,BRCM_LOGDUMPFILE_PREFIX, filename,i);
++        if (stat(BrcmHciLogDumpFilename, &aStat) == -1)
++        {
++            if (errno == ENOENT)    // if  "file not found"
++            {
++                new_filename_available = true;
++            }
++            break;
++        }
++    }
++
++    // Found new unused filename for DBFW trace log
++    if (new_filename_available)
++    {
++        if ((BrcmDbfwLogDumpFile = fopen(BrcmHciLogDumpFilename, "wb")) == nullptr)
++        {
++            // If unable open (or no available filename)
++            otLogCritPlat("Unable to open file for DBFW log file:%s",BrcmHciLogDumpFilename);
++        }
++        else
++        {
++            otLogCritPlat("DBFW log is on progress (%s)\n", BrcmHciLogDumpFilename);
++        }
++    }
++
++    return true;
++}
++#endif
+ void platformInitRcpMode(otPlatformConfig *aPlatformConfig)
+ {
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++    char *pNodeName_start = NULL;
++    char *pNodeName_end = NULL;
++
++    otLogCritPlat("mUrls: %s", (char *)aPlatformConfig->mCoprocessorUrls.mUrls[0]);
++    /* Try to get node name for x86_64 linux system*/
++    if ((pNodeName_start = strstr((char *)aPlatformConfig->mCoprocessorUrls.mUrls[0], "tty")) != NULL)
++    {
++       pNodeName_end = strchr(pNodeName_start, '?');
++    }
++    /* Try to get node name in case of btmux(dbd.sock interface) */
++    else if ((pNodeName_start = strstr((char *)aPlatformConfig->mCoprocessorUrls.mUrls[0], "dbd")) != NULL)
++    {
++       pNodeName_end = strstr(pNodeName_start, ".sock");
++    }
++    if (pNodeName_start && pNodeName_end)
++    {
++        memcpy(nodeName,pNodeName_start, pNodeName_end - pNodeName_start);
++    }
++    otLogCritPlat("platformInit nodeName is:%s",nodeName);
++    otLogCritPlat("pNodeName_start: %s", pNodeName_start);
++#ifdef BRCM_OPENTHREAD_REDIRECT_DBFW_LOG
++    if(strlen(nodeName))
++    {
++        BrcmDbfwLogFileOpen(nodeName);
++    }
++    else
++    {
++        otLogCritPlat("mRadioUrls is empty");
++    }
++#endif
++#endif
+     platformRadioInit(get802154RadioUrl(aPlatformConfig->mCoprocessorUrls));
+ 
+     // For Dry-Run option, only init the co-processor.
+@@ -310,6 +482,13 @@ exit:
+ 
+ void platformDeinitRcpMode(void)
+ {
++
++#ifdef BRCM_OPENTHREAD_REDIRECT_DBFW_LOG
++    BrcmDbfwLogFileClose();
++    BrcmBcsTimelineFileClose();
++#endif
++
++
+ #if OPENTHREAD_POSIX_VIRTUAL_TIME
+     virtualTimeDeinit();
+ #endif
+diff --git a/start_brcm_ot-cli.sh b/start_brcm_ot-cli.sh
+new file mode 100755
+index 0000000..87bd456
+--- /dev/null
++++ b/start_brcm_ot-cli.sh
+@@ -0,0 +1,37 @@
++#!/bin/bash
++
++##############################################################################
++# Launch OpenThread simulator with BRCM RCP
++#
++# Prerequisite: build Openthread posix simulator (e.g. using mSpinel.sh)
++##############################################################################
++
++# Usage for connecting to device driver: start_brcm_ot-cli.sh <port> [<baud>] [<Debug level>]
++#   e.g. start_brcm_ot-cli.sh /dev/ttyUSB0 3000000
++#
++# Usage for connecting to daemon socket: start_brcm_ot-daemon.sh <socket name>
++#   e.g. start_brcm_ot-cli.sh dbd.sock
++
++# Check for uart
++if [[ $1 == *"tty"* ]]; then
++    #if uart, check for baudrate, if not specified, use 115200
++    if [ -z "$2" ]; then
++        BAUD=115200
++    else
++        BAUD=$2
++    fi
++
++    if [ "$3" ]; then
++       DEBUG=$3
++       PARAMS='spinel+hdlc+uart://'$1'?uart-baudrate='$BAUD'&uart-flow-control=1 -d $3'
++    else
++       PARAMS='spinel+hdlc+uart://'$1'?uart-baudrate='$BAUD'&uart-flow-control=1'
++    fi
++else
++    PARAMS='spinel+hdlc+daemon://'$1
++fi
++
++echo ./build/posix/src/posix/ot-cli -v $PARAMS
++echo
++sudo ./build/posix/src/posix/ot-cli -v $PARAMS
++
+diff --git a/start_brcm_ot-ctl.sh b/start_brcm_ot-ctl.sh
+new file mode 100755
+index 0000000..9a3ec17
+--- /dev/null
++++ b/start_brcm_ot-ctl.sh
+@@ -0,0 +1,5 @@
++#!/bin/sh
++
++# Usage: start_brcm_ot-ctl.sh
++#
++sudo ./build/posix/src/posix/ot-ctl
+diff --git a/start_brcm_ot-daemon.sh b/start_brcm_ot-daemon.sh
+new file mode 100755
+index 0000000..51a00d7
+--- /dev/null
++++ b/start_brcm_ot-daemon.sh
+@@ -0,0 +1,39 @@
++#!/bin/bash
++
++# Usage for connecting to device driver: start_brcm_ot-daemon.sh <port> [<baud>] [<Debug level>]
++#   e.g. start_brcm_ot-daemon.sh /dev/ttyUSB0 3000000
++#
++# Usage for connecting to daemon socket: start_brcm_ot-daemon.sh <socket name>
++#   e.g. start_brcm_ot-daemon.sh dbd.sock
++
++# Check for uart
++if [[ $1 == *"tty"* ]]; then
++    #if uart, check for baudrate, if not specified, use 115200
++    if [ -z "$2" ]; then
++        BAUD=115200
++    else
++        BAUD=$2
++    fi
++    if [ "$3" ]; then
++       DEBUG=$3
++       PARAMS='spinel+hdlc+uart://'$1'?uart-baudrate='$BAUD'&uart-flow-control=1 -d '$DEBUG''
++    else
++       PARAMS='spinel+hdlc+uart://'$1'?uart-baudrate='$BAUD'&uart-flow-control=1'
++    fi
++else
++    if [ "$2" ]; then
++       DEBUG=$2
++       PARAMS='spinel+hdlc+daemon://'$1' -d '$DEBUG''
++    else
++       PARAMS='spinel+hdlc+daemon://'$1
++    fi
++fi
++
++# Get the current date and time
++now=$(date +"%Y-%m-%d_%H-%M-%S")
++
++# Create the filename with the date and time
++logFile="log_$now.txt"
++
++echo ./build/posix/src/posix/ot-daemon -v $PARAMS
++sudo ./build/posix/src/posix/ot-daemon -v $PARAMS 2>&1 | tee $logFile
+\ No newline at end of file
+diff --git a/tests/unit/CMakeLists.txt b/tests/unit/CMakeLists.txt
+old mode 100644
+new mode 100755

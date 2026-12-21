@@ -1,0 +1,38 @@
+# Invoke from an external build directory; do not build in the source tree.
+TEST_DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
+APP_DIR := $(abspath $(TEST_DIR)/..)
+SOURCE_WORKSPACE := $(abspath $(APP_DIR)/../../../..)
+ifneq ($(filter $(SOURCE_WORKSPACE) $(SOURCE_WORKSPACE)/%,$(abspath $(CURDIR))),)
+$(error Run this Makefile from an external build workspace)
+endif
+
+CC ?= gcc
+CFLAGS += -std=gnu99 -Wall -Wextra -g -I$(APP_DIR)/include
+HEADERS := $(wildcard $(APP_DIR)/include/*.h)
+VULN_SRCS := $(TEST_DIR)/test_vuln_regressions.c \
+             $(APP_DIR)/src/ethoam_common.c \
+             $(APP_DIR)/src/daemon/ethoam_timer.c \
+             $(APP_DIR)/src/daemon/ethoam_tlv.c \
+             $(APP_DIR)/src/daemon/ethoam_output.c
+ENGINE_SRCS := $(APP_DIR)/src/daemon/ethoam_3ah.c \
+               $(APP_DIR)/src/daemon/ethoam_1ag.c \
+               $(APP_DIR)/src/daemon/ethoam_1731.c \
+               $(APP_DIR)/src/daemon/ethoam_ipc_server.c
+WORKER_SRCS := $(TEST_DIR)/test_lb_worker.c \
+               $(APP_DIR)/src/ethoam_common.c \
+               $(APP_DIR)/src/daemon/ethoam_timer.c \
+               $(APP_DIR)/src/daemon/ethoam_output.c
+
+all: ethoam_vuln_tests ethoam_lb_worker_tests
+
+ethoam_vuln_tests: $(VULN_SRCS) $(ENGINE_SRCS) $(HEADERS)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(VULN_SRCS) $(LDLIBS)
+
+ethoam_lb_worker_tests: $(WORKER_SRCS) $(APP_DIR)/src/daemon/ethoam_3ah_lb.c $(HEADERS)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(WORKER_SRCS) $(LDLIBS)
+
+run: all
+	./ethoam_vuln_tests
+	./ethoam_lb_worker_tests
+
+.PHONY: all run

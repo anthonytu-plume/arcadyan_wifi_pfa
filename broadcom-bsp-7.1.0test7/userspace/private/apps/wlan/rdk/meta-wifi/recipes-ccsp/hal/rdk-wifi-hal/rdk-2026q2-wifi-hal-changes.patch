@@ -1,0 +1,34 @@
+--- a/platform/broadcom/platform.c
++++ b/platform/broadcom/platform.c
+@@ -73,7 +73,7 @@
+ #endif
+ #endif // TCXB7_PORT || TCXB8_PORT || XB10_PORT || SCXER10_PORT || TCHCBRV2_PORT || SKYSR213_PORT || SCXF10_PORT || RDKB_ONE_WIFI_PROD
+
+-#if defined(CONFIG_IEEE80211BE) && defined(XB10_PORT)
++#if defined(CONFIG_IEEE80211BE) && (defined(XB10_PORT) || defined(RDKB_ONE_WIFI_PROD))
+ #define MLO_ENAB 1
+ #endif
+
+@@ -1384,6 +1384,12 @@
+         }
+     }
+
++#if defined(MLO_ENAB)
++    platform_vap_enable_update(vap_map, g_wifi_hal.num_radios, -1, NULL); /* Bring all VAPs up, including MLDs */
++    wifi_hal_error_print("%s:%d: calling wifi_setup.sh onewifi_post_init\r\n", __func__, __LINE__);
++    system("wifi_setup.sh onewifi_post_init &");
++#endif /* MLO_ENAB */
++
+     return 0;
+ }
+
+@@ -5408,7 +5414,8 @@
+     nvram_update_wl_mlo_apply(conf->iface, 1, &nvram_changed);
+
+     nvram_update_wl_mlo_config(vap->radio_index,
+-        mld_conf->mld_link_id < MAX_NUM_MLD_LINKS ? mld_conf->mld_link_id : -1, &nvram_changed);
++        (!conf->disable_11be && mld_conf->mld_link_id < MAX_NUM_MLD_LINKS) ?
++            mld_conf->mld_link_id : -1, &nvram_changed);
+
+     old_mld_link_id = hapd->mld_link_id;
+     hapd->mld_link_id = platform_get_link_id_for_radio_index(vap->radio_index, vap->vap_index);

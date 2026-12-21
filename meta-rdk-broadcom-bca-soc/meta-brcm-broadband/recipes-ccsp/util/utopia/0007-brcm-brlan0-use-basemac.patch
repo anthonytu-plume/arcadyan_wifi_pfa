@@ -1,0 +1,47 @@
+--- git.orig/source/service_multinet/service_multinet_lib.c
++++ git/source/service_multinet/service_multinet_lib.c
+@@ -55,7 +55,9 @@
+ #include "secure_wrapper.h"
+ //#include "nethelper.h"
+ #include "util.h"
+-
++#if defined(_PLATFORM_BCM_BROADBAND_)
++#include "platform_hal.h"
++#endif
+ #define LOCAL_BRLAN1UP_FILE "/tmp/brlan1_up"
+ #if defined(MOCA_HOME_ISOLATION)
+ #define LOCAL_MOCABR_UP_FILE "/tmp/MoCABridge_up"
+@@ -192,9 +194,32 @@ int getIfName(char *ifName, char *port)
+ //TODO Move these to a common lib
+ #ifndef MULTILAN_FEATURE
+ static int nethelper_bridgeCreate(char* brname) {
+-    
++#if defined(_PLATFORM_BCM_BROADBAND_)
++    char basemac[18];
++    int ret = RETURN_OK;
++
++    if (!strncmp(brname, "brlan0", sizeof("brlan0")))
++    {
++        memset(basemac, 0, sizeof(basemac));
++        ret = platform_hal_GetBaseMacAddress(basemac);
++        if (ret == RETURN_OK)
++        {
++            MNET_DEBUG("SYSTEM CALL: brctl addbr %s; ifconfig %s hw ether %s; ifconfig %s up" COMMA brname COMMA brname COMMA basemac COMMA brname);
++            v_secure_system("brctl addbr %s; ifconfig %s hw ether %s; ifconfig %s up", brname, brname, basemac, brname);
++        }
++        else
++        {
++            MNET_DEBUG("Failed to get mac address for %s"COMMA brname);
++        }
++    }
++    else
++    {
++#endif
+     MNET_DEBUG("SYSTEM CALL: brctl addbr %s; ifconfig %s up" COMMA brname COMMA brname); 
+     v_secure_system("brctl addbr %s; ifconfig %s up", brname, brname);
++#if defined(_PLATFORM_BCM_BROADBAND_)
++    }
++#endif
+     return 0;
+ }
+ #endif

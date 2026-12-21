@@ -1,0 +1,70 @@
+OBJS := ../../src/wifi_main.o  ../../src/manager.o \
+	../../src/dm_action_ssid.o	\
+	../../src/dm_action_radio.o 	\
+	../../src/dm_action_ap.o	\
+	../../src/dm_event.o		\
+	../../src/wifi_radio.o		\
+	../../src/wifi_ssid.o		\
+	../../src/wifi_ap.o		\
+	../../src/wifi_link.o		\
+	../../src/wifi_method.o		\
+	../../src/wifi_diagnostic.o	\
+	../../src/wifi_event.o		\
+	../../src/wifi_restart_manager.o \
+	../../src/wifi_util.o
+
+CFLAGS := -iquote ../../include_priv -I../../include_priv/ $(CFLAGS)
+CFLAGS += -I$(BCM_FSBUILD_DIR)/public/include -I$(BCM_FSBUILD_DIR)/public/include/prplos
+CFLAGS += -Wall -Wextra -Werror \
+          -Wformat=2 -Wshadow -Wwrite-strings -Wredundant-decls -fPIC \
+          -Wmissing-declarations -Wno-attributes -Wno-format-nonliteral \
+          -DSAHTRACES_ENABLED -DSAHTRACES_LEVEL=500
+
+# NeoBDK build: compile wifi_qos and wifi_interfacestack.
+# BDK_15 enables static index allocation [900001-999999] for BDK 1.5 phase compatibility.
+ifneq ($(strip $(BUILD_NEO_BDK)),)
+CFLAGS += -DBUILD_NEO_BDK -DBDK_15
+OBJS += ../../src/wifi_qos.o \
+	../../src/wifi_interfacestack.o
+endif
+
+# prplOS + SmartMesh(bcmsmesh) profile: enables the WlBrIndex-driven bridge-port
+# reconciliation in manager.c, which calls into tr181-bridging's Bridging.Bridge.
+# data model. That component does not exist on Neo BDK, so this is guarded
+# separately from BUILD_NEO_BDK above.
+ifneq ($(strip $(BUILD_SMARTMESH_FOR_PRPL)),)
+CFLAGS += -DBUILD_SMARTMESH_FOR_PRPL
+endif
+
+# Library search paths and linker options
+LD_FLAGS  = $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH)
+LD_FLAGS += -L$(BCM_FSBUILD_DIR)/public/lib -L$(BCM_FSBUILD_DIR)/private/lib
+LD_FLAGS += -L$(INSTALL_DIR)/lib -L$(INSTALL_DIR)/usr/lib
+
+# AMX and WLAN libraries
+LDLIBS  = -lamxb -lamxc -lamxp -lamxd -lamxo -lamxm -lamxj -lsahtrace -lamxutils
+LDLIBS += -lwlsysutil -lsys_util
+
+# These are public API headers needed by other apps which want to call this lib.
+# Private/internal headers should not be listed here.
+HEADERS := 
+
+all: $(LIB)
+	mkdir -p $(HEADER_INSTALL_DIR)
+
+$(LIB): $(OBJS)
+	$(CC) -shared $(BCM_LD_FLAGS) -Wl,-soname,$(notdir $@) -o $@ $(OBJS) $(LD_FLAGS) $(LDLIBS)
+
+
+# save binary from build subdir (supports multi-arch)
+save_binaries:
+	-cp $(LIB) $(mdir)/$(SAVED)
+
+# delete source files from source dir (does not know about multi-arch or mdir)
+delete_source:
+	rm -rf ./src ./include_priv Makefile.fullsrc
+
+
+# Generate and use dependencies.
+CFLAGS += -MD
+-include $(OBJS:%.o=%.d)

@@ -1,0 +1,29 @@
+--- a/source/TR-181/integration_src.shared/xdsl_hal.c	2023-08-09 13:35:37.832425388 +0800
++++ b/source/TR-181/integration_src.shared/xdsl_hal.c	2023-08-09 13:36:29.654387951 +0800
+@@ -2541,7 +2541,7 @@ ANSC_STATUS atm_hal_setLinkInfoParam(PDM
+         /* At this point json message has been set with atm enabled or disabled parameter 
+            based on link establishment or link disconnection. Set remianing params 
+            if this is an atm interface addition/enabled case */
+-#ifndef _SR300_PRODUCT_REQ_
++#if !defined(_SR300_PRODUCT_REQ_) && !defined(_PLATFORM_BCM_BROADBAND_)
+         memset(&param, 0, sizeof(param));
+         snprintf(param.name, sizeof(param), ATM_LINK_NAME, config->InstanceNumber);
+         snprintf(param.value, sizeof(param.value), "%s", config->Name);
+@@ -2569,7 +2569,7 @@ ANSC_STATUS atm_hal_setLinkInfoParam(PDM
+         param.type = PARAM_STRING;
+         json_hal_add_param(jmsg, SET_REQUEST_MESSAGE, &param);
+ 
+-#ifndef _SR300_PRODUCT_REQ_
++#if !defined(_SR300_PRODUCT_REQ_) && !defined(_PLATFORM_BCM_BROADBAND_)
+         memset(&param, 0, sizeof(param));
+         snprintf(param.name, sizeof(param), ATM_LINK_AAL, config->InstanceNumber);
+         switch(config->AAL)
+@@ -2598,7 +2598,7 @@ ANSC_STATUS atm_hal_setLinkInfoParam(PDM
+         snprintf(param.name, sizeof(param), ATM_LINK_LINKTYPE, config->InstanceNumber);
+         switch(config->LinkType)
+         {
+-#ifdef _SR300_PRODUCT_REQ_
++#if defined(_SR300_PRODUCT_REQ_) || defined(_PLATFORM_BCM_BROADBAND_)
+             case EOA:
+                 snprintf(param.value, sizeof(param.value), "%s", "EoA");
+                 break;

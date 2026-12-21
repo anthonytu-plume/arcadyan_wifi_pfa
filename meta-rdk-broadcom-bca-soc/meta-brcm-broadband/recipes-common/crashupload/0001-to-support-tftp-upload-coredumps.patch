@@ -1,0 +1,45 @@
+diff --git a/uploadDumps.sh b/uploadDumps.sh
+index 3e844ef..f5698ea 100755
+--- a/uploadDumps.sh
++++ b/uploadDumps.sh
+@@ -1195,6 +1195,30 @@ uploadToS3()
+     return $ec
+ }
+
++upload_coredumps_tftp()
++{
++       if [ ! -f "/tmp/DCMresponse.txt" ];then
++               return 1
++       fi
++       URL=`grep 'LogUploadSettings:UploadRepository:URL' /tmp/DCMresponse.txt | cut -d ':' -f6 |tr -d '"'`
++       PROTOCOL=`grep 'LogUploadSettings:UploadRepository:uploadProtocol' /tmp/DCMresponse.txt | cut -d ':' -f6 | tr -d '"'`
++       if [ "$PROTOCOL" != "TFTP" ];then
++               return 1
++       fi
++
++       TFTP_SERVER_IP=$URL
++       cd /minidumps
++       curDir=`pwd`
++       logMessage "+++++++++++++++++++TFTP_SERVER_IP: $TFTP_SERVER_IP, pwd:$curDir"
++       uploadFiles=`ls *.tgz`
++       for f in $uploadFiles
++               do
++                       logMessage "+++++++++++++++++++FILENAME: $f, TFTP_SERVER_IP: $TFTP_SERVER_IP, pwd:$curDir"
++                       tftp -p -r $f $TFTP_SERVER_IP
++       done
++       return 0
++}
++
+ VERSION_FILE="version.txt"
+ VERSION_FILE_PATH="/${VERSION_FILE}"
+ boxType=$BOX_TYPE
+@@ -1715,6 +1739,9 @@ processDumps()
+                      break
+                 fi
+             done
++                       upload_coredumps_tftp
++                       status=$?
++                       logMessage "++++++++upload_coredumps_tftp returns $status++++++++++++"
+             if [ $status -ne 0 ];then
+                   logMessage "[$0]: S3 Amazon Upload of $DUMP_NAME Failed..!"
+                   if [  "$DUMP_NAME" == "minidump" ]; then

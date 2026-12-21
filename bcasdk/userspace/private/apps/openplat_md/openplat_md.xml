@@ -1,0 +1,369 @@
+<?xml version="1.0"?>
+<objects xmlns:doc="http://www.freedesktop.org/dbus/1.0/doc.dtd">
+<object name="/com/broadcom/openplat_md">
+  <interface name="com.broadcom.openplat_md_modsw">
+    <method name='ChangeDuState'>
+      <arg direction='in' type='i' name='reqId'>
+        <doc:doc><doc:summary>ReqId is sent in the request and included in the response for verification purposes</doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='operation'>
+        <doc:doc><doc:summary>Operation string must be Install, Update or Uninstall</doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='url'>
+        <doc:doc><doc:summary>URL as defined in RFC 3986 that specifies the location of software module package to be installed.  This URL must not include the userinfo component defained in RFC 3986. The maximum length of URL is 1024 characters. Required for install and update operation.</doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='uuid'>
+        <doc:doc><doc:summary>Unique ID to describe DU. Required for update and uninstall operation.</doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='username'>
+        <doc:doc><doc:summary>Username of maximum 256 characters. It is optional and is used to authenticate with the file server.</doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='password'>
+        <doc:doc><doc:summary>Password of maximum 256 characters. It is optional and is used to authenticate with the file server.</doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='execEnvFullPath'>
+        <doc:doc><doc:summary>Full path to the execution environment object in which the DU will be installed. Required for install operation.</doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='version'>
+        <doc:doc><doc:summary>The version of the DU package. The maximum length of version is 32 characters. This is an optional argument.</doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='requiredRoles'>
+        <doc:doc><doc:summary>The roles which the application installed by this command will need to be assigned in order to be able to function at all. This new parameter is introduced in TR181 2.16 in InstallDU() command.</doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='optionalRoles'>
+        <doc:doc><doc:summary>The additional roles which the application installed by this command will need to be assigned in order to be functional at all. This new parameter is introduced in TR181 2.16 in InstallDU() command.</doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='i' name='privileged'>
+        <doc:doc><doc:summary>This parameter indicates whether the containerized application runs in privileged mode. False-Unprivileged container. True-Privileged container. This new parameter is introduced in TR181 2.18 in InstallDU() command.</doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='registerTrustPaths'>
+        <doc:doc><doc:summary>Comma-separated list of strings. Each entry in the list is an Object Path, Command Path, Event Path, or Parameter Path that determines the element(s) of the data model that the application installed by this command has permission to register. This new parameter is introduced in TR181 2.19 in InstallDU() command.</doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='i' name='remoteProtocol'>
+        <doc:doc><doc:summary>Openplat project provides ChangeDuState method based on TR69 to support application lifecycle capabilities. USP command InstallDU() has some additional input parameters which do not exist in TR69.  This parameter is used to indicate if this method is invoked from 0- CWMP or 1-USP.</doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='u' name='result'>
+        <doc:doc><doc:summary>Operation result code defined by BcmRet enum in beep.h</doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='i' name='reqId'>
+        <doc:doc><doc:summary>ReqId is sent in the request and included in the response for verification purposes</doc:summary></doc:doc>
+      </arg>
+      <doc:doc>
+        <doc:description>Change state transitions of Install, Update, Uninstall for a Deployment Unit (DU), such as installing a new DU, updating an existing DU, or uninstalling an existing DU.</doc:description>
+      </doc:doc>
+    </method>
+    <method name='ChangeDuStateCompleteResponse'>
+      <arg direction='in' type='i' name='reqId'>
+        <doc:doc><doc:summary>
+          The reqId of the associated ChangeDuState request by openplat_md for verification purpose
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='u' name='operation'>
+        <doc:doc><doc:summary>
+          State change operation OpenplatDuOperation enum specified in the associated ChangeDuState request
+          One of: 'install', 'update', 'uninstall'
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='url'>
+        <doc:doc><doc:summary>
+          URL specified in the associated ChangeDuState request. Maximum length: 1024 characters
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='username'>
+        <doc:doc><doc:summary>
+          Username specified in the associated ChangeDuState request. Maximum length: 256 characters
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='password'>
+        <doc:doc><doc:summary>
+          Password specified in the associated ChangeDuState request. Maximum length: 256 characters
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='packageId'>
+        <doc:doc><doc:summary>
+          Package unique ID specified in the associated ChangeDuState request. Maximum length: 48 characters
+          This is the packageId assigned by EE; DUID made is unique across the system by openplat_md.
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='u' name='status'>
+        <doc:doc><doc:summary>
+          Package operation result status defined by OpenplatDuStatus enum in openplat.h
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='u' name='operationResult'>
+        <doc:doc><doc:summary>
+          Operation result code defined by BcmRet enum in bcm_retcodes.h
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='resultString'>
+        <doc:doc><doc:summary>
+          Description of error if applicable (optional)
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='as' name='packageInfo'>
+        <doc:doc><doc:summary>
+          DU and EU information of the new package being installed or updated successfully. See detail in Application Note.
+          For uninstall or unsuccesful install or update, this parameter contains empty information.
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='s' name='response'>
+        <doc:doc><doc:summary>
+          Response message with success or error information. Maximum length: 256 characters
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='u' name='result'>
+        <doc:doc><doc:summary>
+          Result code defined by BcmRet enum in bcm_retcodes.h
+        </doc:summary></doc:doc>
+      </arg>
+      <doc:doc><doc:description>
+        This method shall be called by EE manager in response to ChangeDuState request by openplat_md.
+      </doc:description></doc:doc>
+    </method>
+    <method name='EuStateChangeNotify'>
+      <arg direction='in' type='s' name='euuid'>
+        <doc:doc><doc:summary>
+          EUUID specified in the associated ChangeEuState request. Maximum length: 64 characters
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='u' name='status'>
+        <doc:doc><doc:summary>
+          Application state change status defined by OpenplatEuStatus enum in openplat.h
+          One of: 'Idle', 'Starting', 'Active', 'Stopping'
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='u' name='executionFaultCode'>
+        <doc:doc><doc:summary>
+          Application state change fault code defined by OpenplatEuFaultCode enum in openplat.h
+          One of: 'NoFault', 'FailureOnStart', 'FailureOnAutoStart', 'FailureOnStop', 'FailureWhileActive', 'DependencyFailure', 'UnStartable'
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='executionFaultMsg'>
+        <doc:doc><doc:summary>
+          Detail explanation of the fault. Maximum length: 256 characters
+        </doc:summary></doc:doc>
+      </arg>
+      <doc:doc><doc:description>
+        This method shall be called by EE manager to notify the status change of an EU.
+      </doc:description></doc:doc>
+    </method>
+    <method name='EeStartupCompleteNotify'>
+      <doc:doc><doc:description>
+        This method shall be called by EE manager to notify completion of start-up.
+      </doc:description></doc:doc>
+    </method>
+    <method name='SetHostEeNetworkInfo'>
+      <arg direction='in' type='i' name='reqId'>
+        <doc:doc><doc:summary>ReqId is sent in the request and included in the response for verification purposes</doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='primaryIfName'>
+        <doc:doc><doc:summary>primaryIfName is sent in the request to indicate the primary interface name for EUs.</doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='primaryIfAddr'>
+        <doc:doc><doc:summary>primaryIfAddr is sent in the request to indicate the primary interface address for EUs' DNS server purpose.</doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='secondaryIfName'>
+        <doc:doc><doc:summary>secondaryIfName is sent in the request to indicate the secondary interface name for EUs.</doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='secondaryIfAddr'>
+        <doc:doc><doc:summary>secondaryIfAddr is sent in the request to indicate the secondary interface address for EUs' DNS server purpose.</doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='wanOnlyIfName'>
+        <doc:doc><doc:summary>wanOnlyIfName is sent in the request to indicate the WAN only interface name for EUs.</doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='wanOnlyIfAddr'>
+        <doc:doc><doc:summary>wanOnlyIfAddr is sent in the request to indicate the WAN only interface address for EUs' DNS server purpose.</doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='privilegedLogicalIf'>
+        <doc:doc><doc:summary>privilegedLogicalIf is sent in the request to indicate the logical interface of privileged container.</doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='primaryLogicalIf'>
+          <doc:doc><doc:summary>primaryLogicalIf is sent in the request to indicate the logical interface of primary network.</doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='secondaryLogicalIf'>
+        <doc:doc><doc:summary>secondaryLogicalIf is sent in the request to indicate the logical interface of secondary network.</doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='wanOnlyLogicalIf'>
+        <doc:doc><doc:summary>wanOnlyLogicalIf is sent in the request to indicate the logical interface of WAN only network.</doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='i' name='reqId'>
+        <doc:doc><doc:summary>ReqId is sent in the request and included in the response for verification purposes</doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='u' name='result'>
+        <doc:doc><doc:summary>Operation result code as defined BcmRet enum in bcm_retcodes.h</doc:summary></doc:doc>
+      </arg>
+      <doc:doc>
+        <doc:description>Setup network mode information for Host EE</doc:description>
+      </doc:doc>
+    </method>
+    <method name='SetHostEeDynamicMountsInfo'>
+      <arg direction='in' type='s' name='volumeName'>
+        <doc:doc><doc:summary>volumeName is sent in the request to indicate the volume name of the changing mounts information.</doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='deviceName'>
+        <doc:doc><doc:summary>deviceName is sent in the request to indicate the device name related to the changing mounts.</doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='i' name='isAdd'>
+        <doc:doc><doc:summary>isAdd is 1 for mount operation. isAdd is 0 for umount operation.</doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='u' name='result'>
+        <doc:doc><doc:summary>Operation result code as defined BcmRet enum in bcm_retcodes.h</doc:summary></doc:doc>
+      </arg>
+      <doc:doc>
+        <doc:description>System management entity can use this method to inform Host EE regarding the mounts information at runtime.</doc:description>
+      </doc:doc>
+    </method>
+  </interface>
+</object>
+<object name="/com/broadcom/busgate">
+  <interface name="com.broadcom.busgate">
+    <method name='SetBusGatePolicy'>
+      <arg direction='in' type='s' name='username'>
+        <doc:doc><doc:summary>
+          Username of the user. Maximum length: 32 characters
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='as' name='privileges'>
+        <doc:doc><doc:summary>
+           Array of privilege rules. Each rule is specified in jason format as below (See BEEP Application Note for definitions):
+           'name':'well-known bus name', 'object':'object path', 'interface':'interface name', 'method':'method name'
+           'name':'well-known bus name', 'object':'object path', 'interface':'interface name', 'signal':'signal name'
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='s' name='response'>
+        <doc:doc><doc:summary>
+          Response message with success or error information. Maximum length: 256 characters
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='u' name='result'>
+        <doc:doc><doc:summary>
+          Result code defined by BcmRet enum in bcm_retcodes.h
+        </doc:summary></doc:doc>
+      </arg>
+      <doc:doc><doc:description>
+        Set up Bus Gate policy for a user. This method can only be called by an EE manager.
+      </doc:description></doc:doc>
+    </method>
+    <method name='DeleteBusGatePolicy'>
+      <arg direction='in' type='s' name='username'>
+        <doc:doc><doc:summary>
+          Username of the user. Maximum length: 32 characters
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='s' name='response'>
+        <doc:doc><doc:summary>
+          Response message with success or error information. Maximum length: 256 characters
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='u' name='result'>
+        <doc:doc><doc:summary>
+          Result code defined by BcmRet enum in bcm_retcodes.h
+        </doc:summary></doc:doc>
+      </arg>
+      <doc:doc><doc:description>
+        Delete Bus Gate policy of a user. This method can only be called by an EE manager.
+      </doc:description></doc:doc>
+    </method>
+  </interface>
+</object>
+<object name="/com/broadcom/usermanagement">
+  <interface name="com.broadcom.usermanagement">
+    <method name='GetUniqueUsername'>
+      <arg direction='out' type='s' name='username'>
+        <doc:doc><doc:summary>
+          A unique 32-byte username. Fix length: 32
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='s' name='response'>
+        <doc:doc><doc:summary>
+          Response message with success or error information. Maximum length: 256 characters
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='u' name='result'>
+        <doc:doc><doc:summary>
+          Result code defined by BcmRet enum in bcm_retcodes.h
+        </doc:summary></doc:doc>
+      </arg>
+      <doc:doc><doc:description>
+        Get a randomly generated unique 32-byte username. This method can only be called by an EE manager.
+      </doc:description></doc:doc>
+    </method>
+    <method name='GetMyContainerUsername'>
+      <arg direction='out' type='s' name='username'>
+        <doc:doc><doc:summary>
+          Username of the EE container. Maximum length: 32 characters
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='s' name='response'>
+        <doc:doc><doc:summary>
+          Response message with success or error information. Maximum length: 256 characters
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='u' name='result'>
+        <doc:doc><doc:summary>
+          Result code defined by BcmRet enum in bcm_retcodes.h
+        </doc:summary></doc:doc>
+      </arg>
+      <doc:doc><doc:description>
+        Get the username of my EE container. This method can only be called by an EE manager.
+      </doc:description></doc:doc>
+    </method>
+    <method name='AddUser'>
+      <arg direction='in' type='s' name='username'>
+        <doc:doc><doc:summary>
+          Username of the user. Maximum length: 32 characters
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='i' name='uid'>
+        <doc:doc><doc:summary>
+          uid of -1 specifies add user with the next available uid in the range reserved for the EE.
+          uid greater than or equal to 0 specifies add user with uid+baseUid, where baseUid is the base uid of the range reserved for the EE.
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='in' type='s' name='info'>
+        <doc:doc><doc:summary>
+          User information such as full name or description. Maximum length: 128 characters
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='i' name='eeUid'>
+        <doc:doc><doc:summary>
+          uid of the added user in the EE name space.
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='s' name='response'>
+        <doc:doc><doc:summary>
+          Response message with success or error information. Maximum length: 256 characters
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='u' name='result'>
+        <doc:doc><doc:summary>
+          Result code defined by BcmRet enum in bcm_retcodes.h
+        </doc:summary></doc:doc>
+      </arg>
+      <doc:doc><doc:description>
+        Add a user to the host name space. This method can only be called by an EE manager.
+      </doc:description></doc:doc>
+    </method>
+    <method name='DeleteUser'>
+      <arg direction='in' type='s' name='username'>
+        <doc:doc><doc:summary>
+          Username of the user. Maximum length: 32 characters
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='s' name='response'>
+        <doc:doc><doc:summary>
+          Response message with success or error information. Maximum length: 256 characters
+        </doc:summary></doc:doc>
+      </arg>
+      <arg direction='out' type='u' name='result'>
+        <doc:doc><doc:summary>
+          Result code defined by BcmRet enum in bcm_retcodes.h
+        </doc:summary></doc:doc>
+      </arg>
+      <doc:doc><doc:description>
+        Delete a user from the host name space. This method can only be called by an EE manager.
+      </doc:description></doc:doc>
+    </method>
+  </interface>
+</object>
+</objects>

@@ -1,0 +1,80 @@
+#!/usr/bin/perl
+use strict;
+use warnings;
+use FindBin qw($Bin);
+use lib "$Bin/../../../hostTools/PerlLib";
+use BRCM::GenConfig;
+
+my $c = new BRCM::GenConfig( shift);
+my $ver = shift;
+
+######   Any config changes start here #####
+
+# Disable options not needed for SPL
+$c->set('CONFIG_BCMBCA_HTTPD','n');
+if ( $ver && $ver =~ m/v4/g) { 
+    $c->unset('CONFIG_BRCM_SEC_GEN3V_MLDSA');
+    $c->set('CONFIG_BRCM_SEC_GEN3V_ECDSA','y');
+} elsif ( $ver && $ver =~ m/v5/g) { 
+    $c->unset('CONFIG_BRCM_SEC_GEN3V_ECDSA');
+    $c->set('CONFIG_BRCM_SEC_GEN3V_MLDSA','y');
+} elsif ( $ver && $ver =~ m/v5d3/g) { 
+    $c->unset('CONFIG_BRCM_SEC_GEN3V_ECDSA');
+    $c->set('CONFIG_BRCM_SEC_GEN3V_MLDSA','y');
+} elsif ( $ver && $ver =~ m/v5d4/g) { 
+    $c->set('CONFIG_BRCM_SEC_GEN3V_ECDSA','y');
+    $c->set('CONFIG_BRCM_SEC_GEN3V_MLDSA','y');    
+} else {
+    $c->unset('CONFIG_BRCM_SEC_GEN3V_MLDSA');
+    $c->unset('CONFIG_BRCM_SEC_GEN3V_ECDSA');
+}
+
+# Disable options for other flash devices
+$c->unset('CONFIG_NAND');
+$c->unset('CONFIG_SPL_NAND_SUPPORT');
+$c->unset('CONFIG_TPL_NAND_SUPPORT');
+$c->unset('CONFIG_CMD_NAND');
+$c->unset('CONFIG_CMD_UBI');
+$c->unset('CONFIG_NAND_BRCMNAND');
+$c->unset('CONFIG_MTD_RAW_NAND');
+
+$c->unset('CONFIG_MMC');
+$c->unset('CONFIG_SPL_MMC_SUPPORT');
+$c->unset('CONFIG_SPL_LIBDISK_SUPPORT');
+$c->unset('CONFIG_SPL_FS_EXT4');
+$c->unset('CONFIG_SYS_MMCSD_RAW_MODE_U_BOOT_USE_PARTITION');
+$c->unset('CONFIG_SYS_MMCSD_RAW_MODE_U_BOOT_USE_SECTOR');
+$c->unset('CONFIG_TPL_MMC_SUPPORT');
+$c->unset('CONFIG_CMD_MMC');
+$c->unset('CONFIG_CMD_PART');
+$c->unset('CONFIG_CMD_GPT');
+$c->unset('CONFIG_CMD_GPT_RENAME');
+$c->unset('CONFIG_EFI_PARTITION');
+$c->unset('CONFIG_PARTITION_TYPE_GUID');
+$c->unset('CONFIG_DM_MMC');
+$c->unset('CONFIG_SUPPORT_EMMC_BOOT');
+$c->unset('CONFIG_MMC_SDHCI');
+$c->unset('CONFIG_MMC_SDHCI_BCMBCA');
+
+$c->set('CONFIG_SPL_SPI_FLASH_SUPPORT','y');
+$c->set('CONFIG_TPL_SPI_FLASH_SUPPORT','y');
+$c->set('CONFIG_SPL_SPI_FLASH_MTD','y');
+$c->set('CONFIG_SPL_DM_SPI','y');
+$c->set('CONFIG_SPL_DM_SPI_FLASH','y');
+$c->set('CONFIG_TPL_SPI_FLASH_TINY','y');
+$c->set('CONFIG_TPL_SPI_FLASH_MTD','y');
+$c->set('CONFIG_TPL_DM_SPI_FLASH','y');
+$c->set('CONFIG_CMD_SF','y');
+$c->set('CONFIG_CMD_SF_TEST','y');
+$c->set('CONFIG_CMD_SPI','y');
+$c->set('CONFIG_DM_SPI_FLASH','y');
+$c->set('CONFIG_SPI_FLASH','y');
+$c->set('CONFIG_SPI_FLASH_MACRONIX','y');
+$c->set('CONFIG_SPI_FLASH_MTD','y');
+$c->set('CONFIG_SPL_WATCHDOG_SUPPORT','y');
+
+$c->set('CONFIG_LZO','y');
+
+#####   End of config changes #####
+$c->write();
+

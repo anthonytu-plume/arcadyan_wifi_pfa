@@ -1,0 +1,116 @@
+diff -Naur obuspa_orig/src/core/main.c obuspa_new/src/core/main.c
+--- obuspa_orig/src/core/main.c	2025-02-27 13:57:04.000000000 -0800
++++ obuspa_new/src/core/main.c	2025-05-01 12:31:00.952073900 -0700
+@@ -176,6 +176,21 @@
+ void MAIN_Stop(void);
+ 
+ #ifndef OVERRIDE_MAIN
++static int createDefaultDatabaseDirectory(void)
++{
++   int err = USP_ERR_OK;
++   char cmd[256] = {0};
++
++   USP_SNPRINTF(cmd, sizeof(cmd), "mkdir -p %s", DEFAULT_DATABASE_DIR);
++   if (system(cmd) == -1)
++   {
++      USP_LOG_Error("cmd <%s> failed.", cmd);
++      err = USP_ERR_INTERNAL_ERROR;
++   }
++
++   return err;
++}
++
+ /*********************************************************************//**
+ **
+ ** main
+@@ -356,6 +371,15 @@
+         usleep(DAEMON_START_DELAY_MS*1000);
+     }
+ 
++    if (strstr(db_file, DEFAULT_DATABASE_DIR) != NULL)
++    {
++        // Create "/data/usp" directory if not exist
++        err = createDefaultDatabaseDirectory();
++        if (err != USP_ERR_OK)
++        {
++            goto exit;
++        }
++    }
+ 
+     // Exit if unable to start USP Agent
+     err = MAIN_Start(db_file, enable_mem_info);
+diff -Naur obuspa_orig/src/core/usp_service.c obuspa_new/src/core/usp_service.c
+--- obuspa_orig/src/core/usp_service.c	2025-07-24 15:58:41.329541143 -0700
++++ obuspa_new/src/core/usp_service.c	2025-07-25 12:53:08.024257647 -0700
+@@ -316,7 +316,27 @@
+         }
+ 
+         USP_LOG_Error("%s: Received an ERROR Response to Register message (err_code=%d, err_msg='%s')", __FUNCTION__, usp->body->error->err_code, usp->body->error->err_msg);
+-        return;
++
++        /* when usp robot crashes, it cannot clean up successfully.   Broker will respond
++         * header {
++         *  msg_id: "proto::usp_superRobot-1-2025-07-24T22:21:34Z"
++         *  msg_type: ERROR
++         * }
++         * body {
++         *  error {
++         *    err_code: 7029
++         *    err_msg: "IsPathAlreadyRegistered: Endpoint 'proto::usp_superRobot' has already registered 'Device.X_BROADCOM_COM_USP_SUPERR"
++         * 
++         * Vendor still wants to still know that the registration process is done.  For the other errors, it's a real failure.
++         */
++        if (usp->body->error->err_code == USP_ERR_PATH_ALREADY_REGISTERED)
++        {
++            goto notifyVendor;
++        }
++        else
++        {
++            return;
++        }
+     }
+ 
+     // Exit if we did not receive a response message, or the message is invalid or failed to parse
+@@ -351,6 +371,17 @@
+                 break;
+         }
+     }
++
++ notifyVendor:
++    /* let the usp service know the data registration process is complete */
++    {
++        usp_register_complete_cb_t vendorCb;
++        vendorCb = vendor_hook_callbacks.usp_register_complete_cb;
++        if (vendorCb != NULL)
++        {
++            vendorCb();
++        }
++    }
+ }
+ 
+ /*********************************************************************//**
+
+
+--- obuspa_orig/src/include/usp_api.h	2025-07-24 17:12:41.991894147 -0700
++++ obuspa_new/src/include/usp_api.h	2025-07-24 17:30:45.869438710 -0700
+@@ -371,6 +371,10 @@
+ typedef int (*load_agent_cert_cb_t)(SSL_CTX *ctx);
+ #endif
+ 
++#ifndef REMOVE_USP_SERVICE
++typedef int (*usp_register_complete_cb_t)(void);
++#endif
++
+ //-------------------------------------------------------------------------
+ // Typedef for structure containing core vendor hook callbacks
+ // IMPORTANT:  DO NOT WRITE CODE THAT DEPENDS ON THE POSITION OF THE CALLBACK WITHIN THIS STRUCTURE !
+@@ -407,6 +411,9 @@
+     modify_firmware_updated_cb_t            modify_firmware_updated_cb;
+     can_mtp_connect_cb_t                    can_mtp_connect_cb;
+ 
++#ifndef REMOVE_USP_SERVICE
++    usp_register_complete_cb_t              usp_register_complete_cb;
++#endif    
+ } vendor_hook_cb_t;
+ 
+ //-------------------------------------------------------------------------

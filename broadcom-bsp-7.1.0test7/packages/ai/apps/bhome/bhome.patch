@@ -1,0 +1,22 @@
+--- ffmpeg/Makefile~	2025-11-07 23:18:38.000000000 +0100
++++ ffmpeg/Makefile	2026-09-16 12:15:23.666648413 +0200
+@@ -65,7 +65,7 @@
+ 
+ # Shared lib
+ FFMPEG_CONFIG_SO := --prefix=$(FFMPEG_PREFIX) --arch=$(USER_ARCH) --cross-prefix=$(CROSS_COMPILE) \
+-                    --enable-cross-compile --target-os=linux --pkg-config=$(dir $(CC))/pkg-config --disable-doc \
++                    --enable-cross-compile --target-os=linux --pkg-config=$(dir $(word 1,$(CC)))/pkg-config --disable-doc \
+ 					--enable-shared --disable-static \
+ 					--disable-programs --datadir=$(DATADIR)
+ 
+--- objdetect/Makefile~	2025-11-07 23:18:38.000000000 +0100
++++ objdetect/Makefile	2026-09-16 12:35:53.823543659 +0200
+@@ -87,7 +87,7 @@
+ 
+ objdetect_prepare: CMakeToolchain.m4
+ 	mkdir -p $(CMAKE_BUILD_DIR)
+-	m4 -Dcc=$(CC) -Dcxx=$(CXX) -Dstripper=$(STRIP) -Drootpath=$(TOOLCHAIN_SYSROOT) CMakeToolchain.m4 > $(CMAKE_BUILD_DIR)/CMakeToolchain.txt
++	m4 -Dcc="$(CC)" -Dcxx="$(CXX)" -Dstripper=$(STRIP) -Drootpath=$(TOOLCHAIN_SYSROOT) CMakeToolchain.m4 > $(CMAKE_BUILD_DIR)/CMakeToolchain.txt
+ 	touch $@
+ 
+ mlmodels:

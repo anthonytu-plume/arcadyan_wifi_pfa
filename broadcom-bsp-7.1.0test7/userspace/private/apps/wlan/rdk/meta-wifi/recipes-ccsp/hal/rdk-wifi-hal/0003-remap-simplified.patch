@@ -1,0 +1,221 @@
+diff --git a/src/wifi_hal_nl80211_utils.c b/src/wifi_hal_nl80211_utils.c
+index 5fac20b..a995ed1 100644
+--- a/src/wifi_hal_nl80211_utils.c
++++ b/src/wifi_hal_nl80211_utils.c
+@@ -2046,58 +2046,26 @@ static int find_country_code_match(const char *const cc[], const char *const cou
+ #ifdef RDKB_ONE_WIFI_PROD
+ #define NUM_RADIOS 3
+ 
+-static bool parse_wiphy_band_mapping(FILE *fp, int *pcie_index) {
+-    char line[LINE_MAX];
+-    int curr_phy_idx;
+-    bool in_wiphy = false;
+-
+-    while (fgets(line, sizeof(line), fp)) {
+-        // Detect start of Wiphy
+-        char *wiphy_ptr = strstr(line, "Wiphy ");
+-        if (wiphy_ptr == line) {
+-            // Example: "Wiphy phy2"
+-            if (sscanf(line, "Wiphy phy%d", &curr_phy_idx) == 1) {
+-                in_wiphy = true;
+-            }
+-            continue;
+-        }
+-        // If in a Wiphy stanza, look for "Band N:"
+-        if (in_wiphy) {
+-            // Skip leading spaces
+-            char *trimmed = line;
+-            while (*trimmed == ' ' || *trimmed == '\t') ++trimmed;
+-
+-            // Look for "Band N:"
+-            if (strncmp(trimmed, "Band ", 5) == 0) {
+-                int band_num;
+-                if (sscanf(trimmed, "Band %d:", &band_num) == 1) {
+-                    --band_num; /* The iw tool prints nl_band->nla_type + 1 */
+-                    if (curr_phy_idx < NUM_RADIOS &&
+-                        ((band_num < NUM_NL80211_BANDS) && (band_num >= 0)))
+-                        pcie_index[((band_num == NL80211_BAND_6GHZ) ? 2 : band_num)] = curr_phy_idx;
+-                    else {
+-                        wifi_hal_error_print("%s:%d: Recieved phy_index:%d Num Radios:%d \
+-                            band_num:%d NUM_NL80211_BANDS:%d\n", __func__, __LINE__, \
+-                            curr_phy_idx, NUM_RADIOS, band_num, NUM_NL80211_BANDS);
+-                        return false;
+-                    }
+-                } else {
+-                    wifi_hal_error_print("%s:%d: Unable to read the band num %s\n", __func__, __LINE__, trimmed);
+-                    return false;
+-                }
+-                in_wiphy = false;
+-            }
+-        }
+-    }
+-    return true;
+-}
+-static void remap_phy_index(wifi_interface_name_idex_map_t *map, int map_size, const int *pcie_index, int pcie_size)
+-{
++/**
++ * remap_phy_index - Remap phy_index in interface map using radio-to-wiphy mapping
++ * @map: Interface index map array
++ * @map_size: Size of the interface index map
++ * @radio_to_phy: Array mapping radio index to wiphy/phy index
++ * @radio_count: Number of radios
++ *
++ * This function updates the phy_index field in the interface_index_map based on
++ * the radio-to-wiphy mapping obtained from "iw dev" commands.
++ *
++ * For each interface (e.g., "wl0.1", "wl1.2"), it extracts the radio index (0, 1)
++ * and uses the radio_to_phy mapping to set the correct phy_index.
++ */
++static void remap_phy_index(wifi_interface_name_idex_map_t *map, int map_size,
++                            const int *radio_to_phy, int radio_count) {
+     for (int i = 0; i < map_size; ++i) {
+         if (!map[i].interface_name)
+             continue;
+ 
+-        // Find the digit after "wl" (e.g., wl0.1, wl1, etc)
++        // Find the digit after "wl" (e.g., wl0.1, wl1, wl2.3, etc)
+         char *p = map[i].interface_name;
+         if (strncmp(p, "wl", 2) != 0)
+             continue;
+@@ -2106,28 +2074,131 @@ static void remap_phy_index(wifi_interface_name_idex_map_t *map, int map_size, c
+         if (!isdigit((unsigned char)*p))
+             continue;
+ 
+-        int idx = *p - '0';  // Get the integer
+-        if (idx < 0 || idx >= pcie_size)
++        int radio_idx = *p - '0';  // Get the radio index (0, 1, 2, etc.)
++
++        if (radio_idx < 0 || radio_idx >= radio_count) {
++            wifi_hal_error_print("%s:%d: Radio index %d out of range [0-%d] for interface %s\n",
++                __func__, __LINE__, radio_idx, radio_count - 1, map[i].interface_name);
+             continue;
+-        if (pcie_index[idx] != -1) {
+-            map[i].phy_index = pcie_index[idx];
++        }
++
++        if (radio_to_phy[radio_idx] != -1) {
++            wifi_hal_info_print("%s:%d: Remapping %s: phy_index %u -> %d (radio %d)\n",
++                __func__, __LINE__, map[i].interface_name,
++                map[i].phy_index, radio_to_phy[radio_idx], radio_idx);
++            map[i].phy_index = radio_to_phy[radio_idx];
+         } else {
+-            wifi_hal_error_print("%s:%d: idx:%d doesnt exist \n", __func__, __LINE__, idx);
++            wifi_hal_error_print("%s:%d: No wiphy mapping for radio %d (interface %s)\n",
++                __func__, __LINE__, radio_idx, map[i].interface_name);
+         }
+     }
+ }
+ 
+-void remap_wifi_interface_name_index_map() {
++/**
++ * get_wiphy_index_for_interface - Get wiphy index for a specific interface
++ * @interface_name: Interface name (e.g., "wl0", "wl1", "wl2")
++ * @wiphy_index: Output parameter to store the wiphy index
++ *
++ * Returns: 0 on success, -1 on failure
++ *
++ * This function executes "iw dev <interface> info | grep wiphy" to get the
++ * wiphy number associated with the given interface.
++ * Expected output format: "	wiphy Y" where Y is the wiphy number.
++ */
++static int get_wiphy_index_for_interface(const char *interface_name, int *wiphy_index) {
+     FILE *fp;
+-    int pcie_index[NUM_RADIOS] = {-1, -1, -1};
++    char cmd[256];
++    char line[LINE_MAX];
++    int found = 0;
++
++    if (!interface_name || !wiphy_index) {
++        wifi_hal_error_print("%s:%d: Invalid parameters\n", __func__, __LINE__);
++        return -1;
++    }
++
++    // Build command: iw dev wlX info | grep wiphy
++    snprintf(cmd, sizeof(cmd), "iw dev %s info 2>/dev/null | grep wiphy", interface_name);
+ 
+-    fp = popen("iw list", "r");
+-    if (parse_wiphy_band_mapping(fp, pcie_index)) {
+-        remap_phy_index(interface_index_map, interface_index_map_size, pcie_index, NUM_RADIOS);
++    fp = popen(cmd, "r");
++    if (!fp) {
++        wifi_hal_error_print("%s:%d: Failed to execute command: %s\n", __func__, __LINE__, cmd);
++        return -1;
+     }
++
++    // Read output line - expected format: "	wiphy Y"
++    while (fgets(line, sizeof(line), fp)) {
++        char *wiphy_ptr = strstr(line, "wiphy ");
++        if (wiphy_ptr) {
++            // Skip past "wiphy " to get the number
++            wiphy_ptr += 6; // strlen("wiphy ")
++            if (sscanf(wiphy_ptr, "%d", wiphy_index) == 1) {
++                found = 1;
++                wifi_hal_info_print("%s:%d: Interface %s -> wiphy %d\n",
++                    __func__, __LINE__, interface_name, *wiphy_index);
++                break;
++            }
++        }
++    }
++
+     pclose(fp);
++
++    if (!found) {
++        wifi_hal_error_print("%s:%d: Could not find wiphy for interface %s\n",
++            __func__, __LINE__, interface_name);
++        return -1;
++    }
++
++    return 0;
++}
++/**
++ * remap_wifi_interface_name_index_map - Remap interface phy_index using iw dev
++ * This function determines the wiphy-to-radio mapping using the "iw dev" command.
++ * Method:
++ * - For each radio interface (wl0, wl1, wl2), execute "iw dev wlX info | grep wiphy"
++ * - Parse the output to extract the wiphy number: " wiphy Y"
++ * - Build a mapping: radio_index X -> wiphy Y
++ * - Use this mapping to update phy_index in interface_index_map
++ */
++void remap_wifi_interface_name_index_map() {
++    int radio_to_phy[NUM_RADIOS];
++    char interface_name[16];
++    int wiphy_idx;
++    int radio_map_ok = 1;
++
++    // Initialize radio_to_phy mapping with -1 (invalid)
++    for (int i = 0; i < NUM_RADIOS; i++) {
++        radio_to_phy[i] = -1;
++    }
++
++    wifi_hal_info_print("%s:%d: Starting interface remapping using 'iw dev' method\n",
++        __func__, __LINE__);
++
++    // Query each radio interface (wl0, wl1, wl2) to get its wiphy number
++    for (int radio_idx = 0; radio_idx < NUM_RADIOS; radio_idx++) {
++        snprintf(interface_name, sizeof(interface_name), "wl%d", radio_idx);
++
++        if (get_wiphy_index_for_interface(interface_name, &wiphy_idx) == 0) {
++            radio_to_phy[radio_idx] = wiphy_idx;
++            wifi_hal_info_print("%s:%d: Radio %d (%s) -> wiphy %d\n",
++                __func__, __LINE__, radio_idx, interface_name, wiphy_idx);
++        } else {
++            wifi_hal_error_print("%s:%d: Failed to get wiphy for radio %d (%s)\n",
++                __func__, __LINE__, radio_idx, interface_name);
++            radio_map_ok = 0;
++            break;
++        }
++    }
++
++    if (radio_map_ok == 1) {
++      // Apply the radio-to-wiphy mapping to interface_index_map
++      remap_phy_index(interface_index_map, interface_index_map_size, radio_to_phy, NUM_RADIOS);
++      wifi_hal_info_print("%s:%d: Interface remapping completed\n", __func__, __LINE__);
++    } else {
++      wifi_hal_error_print("%s:%d: interface_index_map is not updated !\n", __func__, __LINE__);
++    }
+ }
+ 
++
+ #endif /* RDKB_ONE_WIFI_PROD */
+ 
+ int get_wifi_op_class_info(wifi_countrycode_type_t country_code, wifi_country_radio_op_class_t *op_classes)

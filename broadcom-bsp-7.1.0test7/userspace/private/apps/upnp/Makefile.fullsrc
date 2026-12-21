@@ -1,0 +1,104 @@
+
+EXE = upnp
+
+dynamic all: conditional_build
+
+
+CURR_DIR  := $(shell pwd)
+SRCBASE   := $(shell (cd $(CURR_DIR) && pwd -P))
+
+ifeq ($(BCM_MODULAR_BUILD),)
+# Old way: infer location of make.common based on pwd.
+BUILD_DIR := $(subst /userspace, /userspace,$(CURR_DIR))
+BUILD_DIR := $(subst $(eval) ,,$(wordlist 2,$(words $(BUILD_DIR)),x $(BUILD_DIR)))
+include $(BUILD_DIR)/make.common
+else
+# New Modular Build way: EXT_BUILD_DIR must be set.
+# Also point BUILD_DIR to EXT_BUILD_DIR
+BUILD_DIR := $(EXT_BUILD_DIR)
+include $(EXT_BUILD_DIR)/make.common
+endif
+
+
+#
+# Private apps and libs are allowed to link with libraries from the
+# private and public directories.
+#
+# WARNING: Do not modify this section unless you understand the
+# license implications of what you are doing.
+#
+ALLOWED_LIB_DIRS := /lib:/private/lib:/public/lib
+
+SHARED		= ./router/shared
+IGD			= ./igd/linux
+LIBUPNP		= ./protocol/linux
+
+CFLAGS	+= -s -Os
+CFLAGS  += -I$(TOOLCHAIN)/include
+CFLAGS  += $(BRCM_WERROR_CFLAGS)
+CFLAGS  += -Werror -Wfatal-errors -Wno-format-truncation -Wno-unused-but-set-parameter -Wno-cast-function-type
+
+export CFLAGS
+
+#DEBUG	:= 1
+
+IGD_OBJS = $(IGD)/linux_main.o $(IGD)/linux_net.o $(IGD)/linux_igd.o \
+			  $(IGD)/igd.o $(IGD)/dev2.o $(IGD)/igd_desc.o $(IGD)/wancommon.o $(IGD)/wanppp.o $(IGD)/wanipc.o \
+			  $(IGD)/layer3.o $(IGD)/wandsllinkconfig.o
+
+SHARED_OBJS = $(SHARED)/shutils.o $(SHARED)/linux_timer.o $(SHARED)/pcpiwf.o
+
+
+ifneq ($(strip $(BUILD_BRCM_BDK)),)
+# Remove all mdm_cbk_* and bcm_*_hal libs from CMS_CORE_LIBS.  In BDK, this
+# app runs in the sysmgmt component, so link with mdm_cbk_sysmgmt
+MDM_CORE_LIBS := $(patsubst -lmdm_cbk_%,,$(CMS_CORE_LIBS))
+MDM_CORE_LIBS := $(patsubst -lbcm_%_hal,,$(MDM_CORE_LIBS))
+MDM_CORE_LIBS += -lmdm_cbk_sysmgmt
+else
+# CMS mode: link with all CMS_CORE_LIBS as usual.
+MDM_CORE_LIBS := $(CMS_CORE_LIBS)
+endif
+
+LIBS = -L./protocol/linux  -lupnp \
+	-L$(INSTALL_DIR)/lib -lcms_dal -lcms_msg $(CMS_COMMON_LIBS) -L$(INSTALL_DIR)/lib $(MDM_CORE_LIBS)
+
+ifeq ($(strip $(BRCM_USER_SSP)),y)
+CFLAGS  += $(SSP_MIN_COMPILER_OPTS)
+LIBS += -L$(INSTALL_DIR)/lib $(SSP_LIBS) 
+endif
+
+ifneq ($(strip $(BUILD_UPNP)),)
+ifneq ($(strip $(BUILD_BRCM_CMS))$(strip $(BUILD_BRCM_BDK)),)
+conditional_build: $(EXE)
+	install -d $(INSTALL_DIR)/bin
+	install -m 755 upnp $(INSTALL_DIR)/bin
+	$(STRIP) $(INSTALL_DIR)/bin/upnp
+else
+conditional_build:
+	@echo "skipping upnp (cms/bdk not built)"
+endif
+else
+conditional_build:
+	@echo "skipping $(EXE) (not configured)"
+endif
+
+clean:
+	$(MAKE) -C $(IGD) clean
+	$(MAKE) -C $(SHARED) clean
+	$(MAKE) -C $(LIBUPNP) clean
+	rm -f upnp
+
+binaryonly_dist_clean: clean generic_binaryonly_dist_clean
+	rm -f Makefile.fullsrc brcm-credits.xml
+	rm -rf *.c *.h linux igd include protocol router
+$(EXE): FORCE
+	$(MAKE) -C $(SHARED) SRCBASE=$(SRCBASE) BUILD_DIR=$(BUILD_DIR)
+	$(MAKE) -C $(LIBUPNP) SRCBASE=$(SRCBASE) BUILD_DIR=$(BUILD_DIR)
+	$(MAKE) -C $(IGD) SRCBASE=$(SRCBASE) BUILD_DIR=$(BUILD_DIR)
+	$(CC) $(BCM_LD_FLAGS) -o $(EXE) $(IGD_OBJS) $(SHARED_OBJS) $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH) $(LIBS)
+ifneq ($(DEBUG),1)
+	$(STRIP) $(EXE)
+endif
+
+FORCE:

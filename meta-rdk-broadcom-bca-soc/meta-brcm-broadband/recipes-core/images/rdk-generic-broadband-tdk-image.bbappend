@@ -1,0 +1,2 @@
+require brcm-image.inc
+

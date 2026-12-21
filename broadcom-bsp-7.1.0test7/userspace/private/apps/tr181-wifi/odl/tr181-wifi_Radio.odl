@@ -1,0 +1,1346 @@
+/****************************************************************************
+**
+   <:copyright-BRCM:2021:DUAL/GPL:standard
+
+      Copyright (c) 2021 Broadcom
+      All Rights Reserved
+
+   Unless you and Broadcom execute a separate written software license
+   agreement governing use of this software, this software is licensed
+   to you under the terms of the GNU General Public License version 2
+   (the "GPL"), available at http://www.broadcom.com/licenses/GPLv2.php,
+   with the following added to such license:
+
+      As a special exception, the copyright holders of this software give
+      you permission to link this software with independent modules, and
+      to copy and distribute the resulting executable under terms of your
+      choice, provided that you also meet, for each linked independent
+      module, the terms and conditions of the license of that module.
+      An independent module is a module which is not derived from this
+      software.  The special exception does not apply to any modifications
+      of the software.
+
+   Not withstanding the above, under no circumstances may you combine
+   this software in any way with any other Broadcom software provided
+   under a license other than the GPL, without Broadcom's express prior
+   written consent.
+
+   :>
+**
+****************************************************************************/
+%define {
+    /**
+     * This object models an 802.11 wireless radio on a device (a stackable interface object).
+     * If the device can establish more than one connection simultaneously (e.g. a dual radio device),
+     * a separate Radio instance MUST be used for each physical radio of the device.
+     */
+    select WiFi.Radio {
+        on action add-inst call radio_instance_add;
+        on action destroy call radio_instance_destroy;
+
+        /**
+         * Enables or disables the radio. This parameter is based on ifAdminStatus from RFC2863.
+         */
+        %persistent bool Enable {
+            userflags %wlssk_restart;
+            default true;
+        }
+
+        /**
+         * The current operational state of the radio.
+         */
+        %read-only string Status {
+            on action validate call check_enum ["Up", "Down", "Unknown", "Dormant", "NotPresent", "LowerLayerDown", "Error"];
+            default "Down";
+        }
+
+        /**
+         * A non-volatile handle used to reference this instance. Alias provides a mechanism
+         * for an ACS to label this instance for future reference.
+         */
+        %persistent %unique %key string Alias;
+
+        /**
+         * The textual name of the radio as assigned by the CPE.
+         */
+        %persistent %read-only string Name;
+
+        /**
+         * The accumulated time in seconds since the radio entered its current operational state.
+         */
+        %read-only uint32 LastChange {
+            on action read call radio_get_parameter;
+        }
+
+        /**
+         * Comma-separated list of strings. Each list item MUST be the path name of an interface object
+         * that is stacked immediately below this interface object.
+         */
+        %persistent string LowerLayers;
+
+        /**
+         * Indicates whether the interface points towards the Internet (true) or towards End Devices (false).
+         */
+        %persistent %read-only bool Upstream;
+
+        /**
+         * The maximum PHY bit rate supported by this interface (expressed in Mbps).
+         */
+        %read-only uint32 MaxBitRate  {
+            on action read call radio_get_parameter; 
+        }
+
+        /**
+         * Comma-separated list of strings. List items indicate the frequency bands at which the radio can operate.
+         * Should be detected from hardware
+         */
+        %persistent %read-only string SupportedFrequencyBands;
+
+        /**
+         * Broadcom specific parameter for AP/STA support.
+         */
+        %persistent bool X_BROADCOM_COM_WlApstaSupported {
+            default false;
+        }
+
+        /**
+         * Broadcom specific country parameter.
+         */
+        %persistent string X_BROADCOM_COM_WlCountry {
+            default "US";
+        }
+
+        /**
+         * Broadcom specific SSID index parameter.
+         */
+        %persistent %read-only int32 X_BROADCOM_COM_WlSsidIdx {
+            default 0;
+        }
+
+        /**
+         * Broadcom specific regulatory revision parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlRegRev {
+            default 0;
+        }
+
+        /**
+         * Broadcom specific ATF parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlAtf {
+            default 1;
+        }
+
+        /**
+         * Broadcom specific TAF parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlTaf {
+            default -1;
+        }
+
+        /**
+         * Indicates the frequency band at which the radio is operating.
+         */
+        %persistent string OperatingFrequencyBand {
+            userflags %wlssk_restart;
+            on action validate call check_enum ["2.4GHz", "5GHz", "6GHz"];
+            default "2.4GHz";
+        }
+
+        /**
+         * Comma-separated list of strings. List items indicate which IEEE 802.11 standards this Radio
+         * instance can support simultaneously, in the frequency band specified by OperatingFrequencyBand.
+         */
+        %persistent %read-only string SupportedStandards;
+
+        /**
+         * Comma-separated list of strings. List items indicate which IEEE 802.11 standard this Radio
+         * instance is configured for.
+         */
+        %persistent string OperatingStandards {
+            userflags %wlssk_restart;
+            on action write call radio_set_operating_standards;
+        }
+
+        /**
+         * Comma-separated list of strings. List items represent possible radio channels for the wireless
+         * standard and the regulatory domain.
+         */
+        %read-only string PossibleChannels {
+            on action read call radio_get_parameter;
+        }
+
+        /**
+         * Comma-separated list of strings. List items represent channels that the radio determines to be
+         * currently in use (including any that it is using itself).
+         */
+        %read-only string ChannelsInUse {
+            on action read call radio_get_parameter;
+        }
+
+        /**
+         * Broadcom specific wireless channel parameter.
+         */
+        %persistent uint32 X_BROADCOM_COM_WlChannel {
+            userflags %wlssk_restart;
+            on action validate call check_range { min = 0, max = 255 };
+            default 1;
+        }
+
+        /**
+         * The current radio channel used by the connection.
+         */
+        uint32 Channel {
+            userflags %wlssk_restart;
+            on action validate call check_range { min = 0, max = 255 };
+            on action read call radio_get_parameter;
+            default 0;
+        }
+
+        /**
+         * Last value written to Channel, mirrored on every Channel write
+         * (see handle_radio_channel_changed). Unlike Channel itself, this is
+         * never overridden by a live driver query on read - it always
+         * reflects what was configured, independent of whether the driver
+         * has caught up yet.
+         */
+        %persistent uint32 X_BROADCOM_COM_ChannelConfigured {
+            on action validate call check_range { min = 0, max = 255 };
+            default 0;
+        }
+
+        /**
+         * Indicates whether automatic channel selection is supported by this radio.
+         */
+        %persistent %read-only bool AutoChannelSupported {
+            default true;
+        }
+
+        /**
+         * Enable or disable automatic channel selection.
+         */
+        %persistent bool AutoChannelEnable {
+            userflags %wlssk_restart;
+            default true;
+        }
+
+        /**
+         * The time period in seconds between two consecutive automatic channel selections.
+         */
+        %persistent uint32 AutoChannelRefreshPeriod {
+            default 900;
+        }
+
+        /**
+         * The accumulated time in seconds since the current Channel came into use.
+         */
+        uint32 ChannelLastChange {
+            default 0;
+        }
+
+        /**
+         * The cause of the last channel selection. Enumeration of: {Manual, Auto_Startup, Auto_User, Auto_Refresh, Auto_Dynamic, Auto_DFS, Unknown}
+         */
+        %persistent string ChannelLastSelectionReason {
+            default "";
+        }
+
+        /**
+         * Maximum number of SSIDs supported on this radio.
+         */
+        %persistent %read-only uint32 MaxSupportedSSIDs {
+            default 0;
+        }
+
+        /**
+         * Maximum number of associated devices supported.
+         */
+        %persistent %read-only uint32 MaxSupportedAssociations {
+            on action validate call check_range { min = 1, max = 1024 };
+            default 128;
+        }
+
+        /**
+         * This radio's WiFi firmware version.
+         */
+        %read-only string FirmwareVersion {
+            default "";
+        }
+
+        /**
+         * Comma-separated list of strings. These are the valid writable values for OperatingChannelBandwidth.
+         */
+        %persistent %read-only string SupportedOperatingChannelBandwidths {
+            default "";
+        }
+
+        /**
+         * The Maximum supported bandwidth. Auto means detected by hardware capabilities.
+         */
+        %persistent string SupportedChannelBandwidth {
+            on action validate call check_enum ["20MHz", "40MHz", "80MHz", "160MHz", "80+80MHz", "320MHz", "Auto"];
+            default "20MHz";
+        }
+
+        /**
+         * The preferred channel bandwidth to be used (applicable to 802.11n and 802.11ac specifications only).
+         */
+        %persistent string OperatingChannelBandwidth {
+            userflags %wlssk_restart;
+            on action validate call check_enum ["20MHz", "40MHz", "80MHz", "160MHz", "80+80MHz", "320MHz", "320MHz-1", "320MHz-2", "Auto"];
+            default "20MHz";
+        }
+
+        /**
+         * The channel bandwidth currently in use.
+         */
+        %read-only string CurrentOperatingChannelBandwidth {
+            on action read call radio_get_parameter; 
+        }
+
+        /**
+         * The secondary extension channel position, applicable when operating in wide channel mode.
+         */
+        %persistent string ExtensionChannel {
+            on action validate call check_enum ["AboveControlChannel", "BelowControlChannel", "Auto", "X_BROADCOM_COM_AboveCtrlChLL", "X_BROADCOM_COM_AboveCtrlChLU", "X_BROADCOM_COM_BelowCtrlChUL", "X_BROADCOM_COM_BelowCtrlChUU", "X_BROADCOM_COM_AboveCtrlChLLL", "X_BROADCOM_COM_AboveCtrlChLLU", "X_BROADCOM_COM_AboveCtrlChLUL", "X_BROADCOM_COM_AboveCtrlChLUU", "X_BROADCOM_COM_BelowCtrlChULL", "X_BROADCOM_COM_BelowCtrlChULU", "X_BROADCOM_COM_BelowCtrlChUUL", "X_BROADCOM_COM_BelowCtrlChUUU", "X_BROADCOM_COM_CtrlChLLLLL", "X_BROADCOM_COM_CtrlChLLLLU", "X_BROADCOM_COM_CtrlChLLLUL", "X_BROADCOM_COM_CtrlChLLLUU", "X_BROADCOM_COM_CtrlChLLULL", "X_BROADCOM_COM_CtrlChLLULU", "X_BROADCOM_COM_CtrlChLLUUL", "X_BROADCOM_COM_CtrlChLLUUU", "X_BROADCOM_COM_CtrlChLULLL", "X_BROADCOM_COM_CtrlChLULLU", "X_BROADCOM_COM_CtrlChLULUL", "X_BROADCOM_COM_CtrlChLULUU", "X_BROADCOM_COM_CtrlChLUULL", "X_BROADCOM_COM_CtrlChLUULU", "X_BROADCOM_COM_CtrlChLUUUL", "X_BROADCOM_COM_CtrlChLUUUU"];
+            default "BelowControlChannel";
+        }
+
+        /**
+         * The guard interval value between OFDM symbols (applicable to 802.11n and 802.11ac specifications only).
+         */
+        %persistent string GuardInterval {
+            on action validate call check_enum ["400nsec", "800nsec", "Auto"];
+            default "Auto";
+        }
+
+        /**
+         * When operating in 80+80MHz, this parameter determines the Center Frequency Segment 0 for the first 80 MHz channel.
+         */
+        %persistent uint32 CenterFrequencySegment0 {
+            default 0;
+        }
+
+        /**
+         * When operating in 80+80MHz, this parameter determines the Center Frequency Segment 1 for the second 80 MHz channel.
+         */
+        %persistent uint32 CenterFrequencySegment1 {
+            default 0;
+        }
+
+        /**
+         * 6GHz 320MHz band scheme identifier (1 or 2). Used to determine the frequency allocation scheme for 320MHz channels in 6GHz band.
+         */
+        %persistent uint32 X_BROADCOM_COM_BandScheme {
+            on action validate call check_range { min = 1, max = 2 };
+            default 1;
+        }
+
+        /**
+         * The Modulation Coding Scheme index (applicable to 802.11n and 802.11ac specifications only).
+         */
+        %persistent int32 MCS {
+            on action validate call check_range { min = -1, max = 32 };
+            default -1;
+        }
+
+        /**
+         * Comma-separated list of strings. List items represent supported transmit power levels as percentage of full power.
+         */
+        %persistent %read-only string TransmitPowerSupported;
+
+        /**
+         * Indicates the current transmit power level as a percentage of full power.
+         */
+        int32 TransmitPower {
+            userflags %wlssk_restart;
+            on action validate call check_range { min = -1, max = 100 };
+            on action read call radio_get_parameter; 
+            default 100;
+        }
+
+        /**
+         * Indicates whether IEEE 802.11h functionality is supported by this radio.
+         */
+        %persistent %read-only bool IEEE80211hSupported;
+
+        /**
+         * Indicates whether IEEE 802.11h functionality is enabled on this radio.
+         */
+        %persistent bool IEEE80211hEnabled;
+
+        /**
+         * The 802.11d Regulatory Domain. First two octets are ISO3166-1 two-character country code.
+         */
+        %persistent string RegulatoryDomain {
+            userflags %wlssk_restart;
+            default "US ";
+        }
+
+        /**
+         * The maximum number of retransmissions of a short packet.
+         */
+        %persistent uint32 RetryLimit {
+            on action validate call check_range { min = 0, max = 7 };
+            default 7;
+        }
+
+        /**
+         * A request for the clear channel assessment (CCA) report.
+         */
+        string CCARequest;
+
+        /**
+         * The clear channel assessment (CCA) report.
+         */
+        %read-only string CCAReport;
+
+        /**
+         * A request for a received power indicator (RPI) histogram.
+         */
+        string RPIHistogramRequest;
+
+        /**
+         * Received power indicator (RPI) histogram report.
+         */
+        %read-only string RPIHistogramReport;
+
+        /**
+         * This specifies the current maximum size, in octets, of the MPDU that can be delivered to the PHY.
+         */
+        %persistent uint32 FragmentationThreshold {
+            default 2346;
+        }
+
+        /**
+         * This indicates the number of octets in an MPDU, below which an RTS/CTS handshake is not performed.
+         */
+        %persistent uint32 RTSThreshold {
+            default 2347;
+        }
+
+        /**
+         * This indicates the maximum number of transmission attempts of a frame, the length of which is greater than RTSThreshold.
+         */
+        %persistent uint32 LongRetryLimit {
+            default 6;
+        }
+
+        /**
+         * Time interval between transmitting beacons (expressed in TU).
+         */
+        %persistent uint32 BeaconPeriod {
+            default 100;
+        }
+
+        /**
+         * This specifies the number of beacon intervals that elapse between transmission of Beacon frames containing a TIM element whose DTIM Count field is 0.
+         */
+        %persistent uint32 DTIMPeriod {
+            default 1;
+        }
+
+        /**
+         * This determines whether or not packet aggregation (commonly called "frame aggregation") is enabled.
+         */
+        %persistent bool PacketAggregationEnable;
+
+        /**
+         * The type of preamble.
+         */
+        %persistent string PreambleType;
+
+        /**
+         * The set of data rates, in Mbps, that have to be supported by all stations that desire to join this BSS.
+         */
+        %persistent string BasicDataTransmitRates;
+
+        /**
+         * Maximum access point data transmit rates in Mbps for unicast frames.
+         */
+        %persistent string OperationalDataTransmitRates;
+
+        /**
+         * Data transmit rates in Mbps for unicast frames at which the access point will permit a station to connect.
+         */
+        %persistent %read-only string SupportedDataTransmitRates;
+
+        /**
+         * Broadcom specific regulatory mode parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlRegMode {
+            default 1;
+        }
+
+        /**
+         * Broadcom specific interference TCP TX fail parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlIntferTcptxfail {
+            default 5;
+        }
+
+        /**
+         * Broadcom specific interference period parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlIntferPeriod {
+            default 1;
+        }
+
+        /**
+         * Broadcom specific interference count parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlIntferCnt {
+            default 3;
+        }
+
+        /**
+         * Broadcom specific interference TX fail parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlIntferTxfail {
+            default 5;
+        }
+
+        /**
+         * Broadcom specific core revision parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlCoreRev {
+            default 0;
+        }
+
+        /**
+         * Broadcom specific basic rate parameter.
+         */
+        %persistent string X_BROADCOM_COM_WlBasicRate {
+            default "default";
+        }
+
+        /**
+         * Broadcom specific protection parameter.
+         */
+        %persistent string X_BROADCOM_COM_WlProtection {
+            default "auto";
+        }
+
+        /**
+         * Broadcom specific preamble type parameter.
+         */
+        %persistent string X_BROADCOM_COM_WlPreambleType {
+            default "long";
+        }
+
+        /**
+         * Broadcom specific frame burst parameter.
+         */
+        %persistent string X_BROADCOM_COM_WlFrameBurst {
+            default "on";
+        }
+
+        /**
+         * Broadcom specific frame burst override parameter.
+         */
+        %persistent string X_BROADCOM_COM_WlFrameBurstOverride {
+            default "on";
+        }
+
+        /**
+         * Broadcom specific beacon rotate parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlBcnRotate {
+            default 0;
+        }
+
+        /**
+         * Broadcom specific rate parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlRate {
+            default 0;
+        }
+
+        /**
+         * Broadcom specific G mode parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlgMode {
+            default 1;
+        }
+
+        /**
+         * Broadcom specific multicast rate parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlMCastRate {
+            default 0;
+        }
+
+        /**
+         * Broadcom specific antenna diversity parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlAntDiv {
+            default -1;
+        }
+
+        /**
+         * Broadcom specific DFS pre-ISM parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlDfsPreIsm {
+            default -1;
+        }
+
+        /**
+         * Broadcom specific DFS post-ISM parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlDfsPostIsm {
+            default -1;
+        }
+
+        /**
+         * Broadcom specific TPC dB parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlTpcDb {
+            default 0;
+        }
+
+        /**
+         * Broadcom specific M bands parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlMBands {
+            default 2;
+        }
+
+        /**
+         * Broadcom specific N protection parameter.
+         */
+        %persistent string X_BROADCOM_COM_WlNProtection {
+            default "auto";
+        }
+
+        /**
+         * Broadcom specific AMPDU parameter.
+         */
+        %persistent string X_BROADCOM_COM_WlAmpdu {
+            default "auto";
+        }
+
+        /**
+         * Broadcom specific AMSDU parameter.
+         */
+        %persistent string X_BROADCOM_COM_WlAmsdu {
+            default "auto";
+        }
+
+        /**
+         * Broadcom specific N mode parameter.
+         */
+        %persistent string X_BROADCOM_COM_WlNmode {
+            default "auto";
+        }
+
+        /**
+         * Broadcom specific STBC TX parameter.
+         */
+        %persistent string X_BROADCOM_COM_WlStbcTx {
+            default "auto";
+        }
+
+        /**
+         * Broadcom specific STBC RX parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlStbcRx {
+            default 1;
+        }
+
+        /**
+         * Broadcom specific lazy WDS parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlLazyWds {
+            default 0;
+        }
+
+        /**
+         * Broadcom specific OBSS coexistence parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlObssCoex {
+            default 1;
+        }
+
+        /**
+         * Broadcom specific WDS parameter.
+         */
+        %persistent string X_BROADCOM_COM_WlWds {
+            default "";
+        }
+
+        /**
+         * Broadcom specific WDS security parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlWdsSec {
+            default 0;
+        }
+
+        /**
+         * Broadcom specific WDS timeout parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlWdsTimeout {
+            default 1;
+        }
+
+        /**
+         * Broadcom specific WDS security enable parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlWdsSecEnable {
+            default 0;
+        }
+
+        /**
+         * Broadcom specific enable URE parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlEnableUre {
+            default 0;
+        }
+
+        /**
+         * Broadcom specific TX beamforming BFE capability parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlTxbfBfeCap {
+            default 2;
+        }
+
+        /**
+         * Broadcom specific TX beamforming BFR capability parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlTxbfBfrCap {
+            default 2;
+        }
+
+        /**
+         * Broadcom specific TX beamforming implementation parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlTxbfImp {
+            default 1;
+        }
+
+        /**
+         * Broadcom specific WME AP BE parameter.
+         */
+        %persistent string X_BROADCOM_COM_WlWmeApBe {
+            default "15 63 3 0 0 off off";
+        }
+
+        /**
+         * Broadcom specific WME AP BK parameter.
+         */
+        %persistent string X_BROADCOM_COM_WlWmeApBk {
+            default "15 1023 7 0 0 off off";
+        }
+
+        /**
+         * Broadcom specific WME AP VI parameter.
+         */
+        %persistent string X_BROADCOM_COM_WlWmeApVi {
+            default "7 15 1 6016 3008 off off";
+        }
+
+        /**
+         * Broadcom specific WME AP VO parameter.
+         */
+        %persistent string X_BROADCOM_COM_WlWmeApVo {
+            default "3 7 1 3264 1504 off off";
+        }
+
+        /**
+         * Broadcom specific WME STA BE parameter.
+         */
+        %persistent string X_BROADCOM_COM_WlWmeStaBe {
+            default "15 1023 3 0 0 off off";
+        }
+
+        /**
+         * Broadcom specific WME STA BK parameter.
+         */
+        %persistent string X_BROADCOM_COM_WlWmeStaBk {
+            default "15 1023 7 0 0 off off";
+        }
+
+        /**
+         * Broadcom specific WME STA VI parameter.
+         */
+        %persistent string X_BROADCOM_COM_WlWmeStaVi {
+            default "7 15 2 6016 3008 off off";
+        }
+
+        /**
+         * Broadcom specific WME STA VO parameter.
+         */
+        %persistent string X_BROADCOM_COM_WlWmeStaVo {
+            default "3 7 2 3264 1504 off off";
+        }
+
+        /**
+         * Broadcom specific WMF unicast IGMP query parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlWmfUcigmpQuery {
+            default 1;
+        }
+
+        /**
+         * Broadcom specific WMF unicast UPnP parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlWmfUcastUpnp {
+            default 0;
+        }
+
+        /**
+         * Broadcom specific WMF IGMP query filter parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlWmfIgmpqFilter {
+            default 1;
+        }
+
+        /**
+         * Broadcom specific WMF PSTA disable parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlWmfPstaDisable {
+            default 0;
+        }
+
+        /**
+         * Broadcom specific PS pretend retry limit parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlPspretendRetryLimit {
+            default 5;
+        }
+
+        /**
+         * Broadcom specific AMPDU retry limit TID parameter.
+         */
+        %persistent string X_BROADCOM_COM_WlAmpduRtylimitTid {
+            default "5 5 5 5 5 5 5 5";
+        }
+
+        /**
+         * Broadcom specific AMPDU RR retry limit TID parameter.
+         */
+        %persistent string X_BROADCOM_COM_WlAmpduRrRtylimitTid {
+            default "2 2 2 2 2 2 2 2";
+        }
+
+        /**
+         * Broadcom specific PSR MRPT parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlPsrMrpt {
+            default 0;
+        }
+
+        /**
+         * Broadcom specific MU features parameter.
+         */
+        %persistent string X_BROADCOM_COM_WlMuFeatures {
+            default "0x8000";
+        }
+
+        /**
+         * Broadcom specific VHT mode parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlVhtMode {
+            default -1;
+        }
+
+        /**
+         * Broadcom specific VHT features parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlVhtFeatures {
+            default -1;
+        }
+
+        /**
+         * Broadcom specific HE features parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlHeFeatures {
+            default -1;
+        }
+
+        /**
+         * Broadcom specific EHT features parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlEhtFeatures {
+            default -1;
+        }
+
+        /**
+         * Broadcom specific RX AMSDU in AMPDU override parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlRxAmsduInAmpduOvr {
+            default -1;
+        }
+
+        /**
+         * Broadcom specific OBSS dynamic bandwidth parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlObssDynBw {
+            default 0;
+        }
+
+        /**
+         * Broadcom specific calibration period parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlCalPeriod {
+            default -1;
+        }
+
+        /**
+         * Broadcom specific PSTA inactivity parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlPstaInact {
+            default 600;
+        }
+
+        /**
+         * Broadcom specific probe response software parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlProbRespSw {
+            default 1;
+        }
+
+        /**
+         * Broadcom specific TX chain parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlTxChain {
+            on action validate call check_range { min = 0, max = 15 };
+            default 0;
+        }
+
+        /**
+         * Broadcom specific RX chain parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlRxChain {
+            on action validate call check_range { min = 0, max = 15 };
+            default 0;
+        }
+
+        /**
+         * Broadcom specific RIFS advertisement parameter.
+         */
+        %persistent string X_BROADCOM_COM_WlRifsAdvert {
+            default "auto";
+        }
+
+        /**
+         * Broadcom specific VLAN priority mode parameter.
+         */
+        %persistent string X_BROADCOM_COM_WlVlanPrioMode {
+            default "off";
+        }
+
+        /**
+         * Broadcom specific management RSSI policy parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlMgmtRssiPolicy {
+            default 0;
+        }
+
+        /**
+         * Broadcom specific LED DC parameter.
+         */
+        %persistent string X_BROADCOM_COM_WlLedDc {
+            default "0x640000";
+        }
+
+        /**
+         * Broadcom specific RX streams parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_RxStreams {
+            default 0;
+        }
+
+        /**
+         * Broadcom specific TX streams parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_TxStreams {
+            default 0;
+        }
+
+        /**
+         * Throughput statistics for this interface.
+         */
+        %read-only object Stats {
+            on action read call radio_get_stats;
+
+            /**
+             * The total number of bytes transmitted out of the interface, including framing characters.
+             */
+            %volatile %read-only uint64 BytesSent;
+
+            /**
+             * The total number of bytes received on the interface, including framing characters.
+             */
+            %volatile %read-only uint64 BytesReceived;
+
+            /**
+             * The total number of packets transmitted out of the interface.
+             */
+            %volatile %read-only uint64 PacketsSent;
+
+            /**
+             * The total number of packets received on the interface.
+             */
+            %volatile %read-only uint64 PacketsReceived;
+
+            /**
+             * The total number of outbound packets that could not be transmitted because of errors.
+             */
+            %volatile %read-only uint32 ErrorsSent;
+
+            /**
+             * The total number of inbound packets that contained errors preventing them from being delivered to a higher-layer protocol.
+             */
+            %volatile %read-only uint32 ErrorsReceived;
+
+            /**
+             * The total number of outbound packets which were chosen to be discarded even though no errors had been detected to prevent their being transmitted.
+             */
+            %volatile %read-only uint32 DiscardPacketsSent;
+
+            /**
+             * The total number of inbound packets which were chosen to be discarded even though no errors had been detected to prevent their being delivered.
+             */
+            %volatile %read-only uint32 DiscardPacketsReceived;
+
+            /**
+             * The number of packets that were received with a detected Physical Layer Convergence Protocol (PLCP) header error.
+             */
+            %volatile %read-only uint32 PLCPErrorCount {
+                default 0;
+            }
+
+            /**
+             * The number of packets that were received with a detected FCS error.
+             */
+            %volatile %read-only uint32 FCSErrorCount {
+                default 0;
+            }
+
+            /**
+             * The number of packets that were received with a detected invalid MAC header error.
+             */
+            %volatile %read-only uint32 InvalidMACCount {
+                default 0;
+            }
+
+            /**
+             * The number of packets that were received, but which were destined for a MAC address that is not associated with this interface.
+             */
+            %volatile %read-only uint32 PacketsOtherReceived {
+                default 0;
+            }
+
+            /**
+             * An indicator of average noise strength received at this radio, measured in dBm.
+             */
+            %volatile %read-only int32 Noise;
+
+            /**
+             * The total number of times that the Channel has changed since the WiFi.Radio entered its current operating state.
+             * The orginal data type is bool, does not make sense. Now change it to uint32
+             */
+            %volatile %read-only uint32 TotalChannelChangeCount {
+                default 0;
+            }
+
+            /**
+             * The number of times that the Channel has changed due to manual channel selection since the WiFi.Radio entered its current operating state.
+             */
+            %volatile %read-only uint32 ManualChannelChangeCount {
+                default 0;
+            }
+
+            /**
+             * The number of times that the Channel has changed due to automatic channel selection procedure launched at radio startup since the WiFi.Radio entered its current operating state.
+             */
+            %volatile %read-only uint32 AutoStartupChannelChangeCount {
+                default 0;
+            }
+
+            /**
+             * The number of times that the Channel has changed due to automatic channel selection procedure triggered by the user since the WiFi.Radio entered its current operating state.
+             */
+            %volatile %read-only uint32 AutoUserChannelChangeCount {
+                default 0;
+            }
+
+            /**
+             * The number of times that the Channel has changed due to automatic channel selection procedure triggered by the AutoChannelRefreshPeriod timer since the WiFi.Radio entered its current operating state.
+             */
+            %volatile %read-only uint32 AutoRefreshChannelChangeCount {
+                default 0;
+            }
+
+            /**
+             * The number of times that the Channel has changed due to automatic channel selection procedure dynamically triggered to adjust to environmental interference since the WiFi.Radio entered its current operating state.
+             */
+            %volatile %read-only uint32 AutoDynamicChannelChangeCount {
+                default 0;
+            }
+
+            /**
+             * The number of times that the Channel has changed due to automatic channel selection procedure triggered by DFS since the WiFi.Radio entered its current operating state.
+             */
+            %volatile %read-only uint32 AutoDFSChannelChangeCount {
+                default 0;
+            }
+        }
+
+        /**
+         * This object contains parameters related to ACSD settings for each radio.
+         */
+        %persistent object X_BROADCOM_COM_AcsdCfg {
+            /**
+             * ACS excluded channels with comma separated channel list.
+             */
+            %persistent string AcsExclChannels {
+                default "";
+            }
+
+            /**
+             * ACS FCS mode.
+             */
+            %persistent int32 AcsFcsMode {
+                default 1;
+            }
+
+            /**
+             * ACS DFS parameter.
+             */
+            %persistent int32 AcsDfs {
+                default 2;
+            }
+
+            /**
+             * ACS CI scan timer.
+             */
+            %persistent int32 AcsCiScanTimer {
+                default 4;
+            }
+
+            /**
+             * ACS CI scan timeout.
+             */
+            %persistent int32 AcsCiScanTimeout {
+                default 300;
+            }
+
+            /**
+             * ACS scan entry expire time.
+             */
+            %persistent int32 AcsScanEntryExpire {
+                default 3600;
+            }
+
+            /**
+             * ACS TX idle count.
+             */
+            %persistent int32 AcsTxIdleCnt {
+                default 0;
+            }
+
+            /**
+             * ACS channel dwell time.
+             */
+            %persistent int32 AcsChanDwellTime {
+                default 70;
+            }
+
+            /**
+             * ACS channel flop period.
+             */
+            %persistent int32 AcsChanFlopPeriod {
+                default 70;
+            }
+
+            /**
+             * ACS DCS CSA unicast.
+             */
+            %persistent int32 AcsDcsCsaUnicast {
+                default 1;
+            }
+
+            /**
+             * ACS background DFS ahead.
+             */
+            %persistent int32 AcsBgdfsAhead {
+                default 1;
+            }
+
+            /**
+             * ACS background DFS avoid on far STA.
+             */
+            %persistent int32 AcsBgdfsAvoidOnFarSta {
+                default 1;
+            }
+
+            /**
+             * ACS background DFS enable.
+             */
+            %persistent int32 AcsBgdfsEnab {
+                default 1;
+            }
+
+            /**
+             * ACS background DFS fallback blocking CAC.
+             */
+            %persistent int32 AcsBgdfsFallbackBlockingCac {
+                default 1;
+            }
+
+            /**
+             * ACS background DFS idle frames threshold.
+             */
+            %persistent int32 AcsBgdfsIdleFramesThld {
+                default 360000;
+            }
+
+            /**
+             * ACS background DFS idle interval.
+             */
+            %persistent int32 AcsBgdfsIdleInterval {
+                default 3600;
+            }
+
+            /**
+             * ACS background DFS TX blank threshold.
+             */
+            %persistent int32 AcsBgdfsTxblankThreshold {
+                default 50;
+            }
+
+            /**
+             * ACS boot only mode.
+             */
+            %persistent int32 AcsBootOnly {
+                default 0;
+            }
+
+            /**
+             * ACS channel animation number of segments.
+             */
+            %persistent int32 AcsChanimNum_segments {
+                default 10;
+            }
+
+            /**
+             * ACS far STA RSSI threshold.
+             */
+            %persistent int32 AcsFarStaRssi {
+                default -75;
+            }
+
+            /**
+             * ACS segment channel animation.
+             */
+            %persistent int32 AcsSegmentChanim {
+                default 1;
+            }
+
+            /**
+             * ACS use extended scan.
+             */
+            %persistent int32 AcsUseEscan {
+                default 1;
+            }
+
+            /**
+             * ACS SCS DFS scan.
+             */
+            %persistent int32 AcsScsDfsScan {
+                default 0;
+            }
+
+            /**
+             * ACS start on non-DFS channels.
+             */
+            %persistent int32 AcsStartOnNondfs {
+                default 0;
+            }
+
+            /**
+             * ACS ignore TX fail.
+             */
+            %persistent int32 AcsIgnoreTxfail {
+                default 0;
+            }
+
+            /**
+             * ACS AP interference number of seconds.
+             */
+            %persistent int32 AcsApInttrfNumsecs {
+                default 5;
+            }
+
+            /**
+             * ACS AP interference total number of seconds.
+             */
+            %persistent int32 AcsApInttrfTotalNumsecs {
+                default 5;
+            }
+
+            /**
+             * ACS STA interference number of seconds.
+             */
+            %persistent int32 AcsStaInttrfNumsecs {
+                default 5;
+            }
+
+            /**
+             * ACS dynamic 160MHz.
+             */
+            %persistent int32 AcsDyn160;
+
+            /**
+             * ACS DFS reentry.
+             */
+            %persistent int32 AcsDfsReentry {
+                default 1;
+            }
+
+            /**
+             * ACS AP interference threshold.
+             */
+            %persistent int32 AcsApInttrfThresh {
+                default 150;
+            }
+
+            /**
+             * ACS AP interference total threshold.
+             */
+            %persistent int32 AcsApInttrfTotalThresh {
+                default 250;
+            }
+
+            /**
+             * ACS STA interference threshold.
+             */
+            %persistent int32 AcsStaInttrfThresh {
+                default 150;
+            }
+
+            /**
+             * ACS traffic threshold enable.
+             */
+            %persistent int32 AcsTrafficThreshholdEnable {
+                default 1;
+            }
+
+            /**
+             * ACS access category enable.
+             */
+            %persistent string AcsAccessCategoryEnable {
+                default "2 3";
+            }
+        }
+    }
+}
+
+%populate {
+    on event "dm:instance-added" call radio_instance_added
+        filter 'path == "WiFi.Radio."';
+    
+    on event "dm:object-changed" call radio_changed
+		filter 'path matches "WiFi\.Radio\.[0-9]+\.$"';
+}

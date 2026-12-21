@@ -1,0 +1,105 @@
+<?xml version="1.0"?>
+<xmlMandatorySingleRootNode copyright="Broadcom Limited, 2020" >
+
+
+
+
+<object name="InternetGatewayDevice." shortObjectName="FakeParentObject" specSource="Broadcom" profile="Unspecified" requirements="P" supportLevel="Present" />
+  <description source="BROADCOM">This is a fake object node for the DataModelDesigner to draw the object hierarchy properly.  It will not be inserted into the data model.   The Short Object Name must be FakeParentObject. </description>
+
+
+
+
+<object name="InternetGatewayDevice.Device." shortObjectName="FakeParentObject" specSource="Broadcom" profile="Unspecified" requirements="P" supportLevel="Present" />
+  <description source="BROADCOM">This is a fake object node for the DataModelDesigner to draw the object hierarchy properly.  It will not be inserted into the data model.   The Short Object Name must be FakeParentObject. </description>
+
+
+
+
+<object name="InternetGatewayDevice.Device.STOMP." shortObjectName="Dev2StompObject" specSource="TR181" profile="Device2_STOMPConn:1" requirements="P" supportLevel="Present" oid="1930" lockZone="3"/>
+  <description source="TRx">The STOMP represents the STOMP capabilities of the device as described in [TR-369]. </description>
+
+  <parameter name="ConnectionNumberOfEntries" type="unsignedInt" specSource="TR181" profile="Device2_STOMPConn:1" requirements="R" supportLevel="ReadOnly" alwaysWriteToConfigFile="true" />
+    <description source="TRx">The number of entries in the Connection table. </description>
+
+
+
+<object name="InternetGatewayDevice.Device.STOMP.Connection.{i}." shortObjectName="Dev2StompConnectionObject" specSource="TR181" profile="Device2_STOMPConn:1" requirements="PC" supportLevel="DynamicInstances" />
+  <description source="TRx">The Connection represents a STOMP connection between the Agent and a STOMP server. At most one entry in this table can exist with all the same values for Host, Username and VirtualHost, or with a given value for Alias. On creation of a new table entry, the Agent MUST choose initial values for Host, Username and Alias such that the new entry does not conflict with any existing entries. The non-functional key parameter Alias is immutable and therefore MUST NOT change once it's been assigned. </description>
+
+  <parameter name="Alias" type="string" specSource="TR181" profile="Device2_STOMPConn:1" requirements="W" supportLevel="ReadWrite" maxLength="64" uniqueKey="true" defaultValue="cpe-stomp" autoGenerateAlias="true" />
+    <description source="TRx">A non-volatile unique key used to reference this instance. Alias provides a mechanism for a Controller to label this instance for future reference. The following mandatory constraints MUST be enforced: The value MUST NOT be empty. The value MUST start with a letter. If the value is not assigned by the Controller at creation time, the Agent MUST assign a value with an "cpe-" prefix. The value MUST NOT change once it's been assigned.</description>
+
+  <parameter name="Enable" type="boolean" specSource="TR181" profile="Device2_STOMPConn:1" requirements="W" supportLevel="ReadWrite" defaultValue="false" />
+    <description source="TRx">Enables or disables this Connection. This parameter is based on ifAdminStatus from [RFC2863]. </description>
+
+  <parameter name="Status" type="string" specSource="TR181" profile="Device2_STOMPConn:1" requirements="R" supportLevel="ReadOnly" validValuesArray="stompConnectionStatusValues" />
+    <description source="TRx">The current operational state of this Connection (see [Section 4.2.2/TR-181i2]). Enumeration of: Enabled, Disabled, Unknown, Connecting, ServerNotPresent, Error_Misconfigured, Error_AuthenticationFailure, or Error (OPTIONAL). When Enable is false then Status SHOULD normally be Disabled or Error if there is a fault condition on the interface). When Enable is changed to true then Status SHOULD change to Enabled if and only if the interface is able to transmit and receive PDUs; it SHOULD change to Unknown if the state of the interface can not be determined for some reason. </description>
+
+  <parameter name="LastChangeDate" type="dateTime" specSource="TR181" profile="Unspecified" requirements="R" supportLevel="ReadOnly" />
+    <description source="TRx">The date and time at which this Connection entered into its current operational state. </description>
+
+  <parameter name="Host" type="string" specSource="TR181" profile="Device2_STOMPConn:1" requirements="W" supportLevel="ReadWrite" maxLength="256" uniqueKey="true:2" uniqueKeyFunctional="true" />
+    <description source="TRx">The hostname or IP Address of the STOMP Server. </description>
+
+  <parameter name="Port" type="unsignedInt" specSource="TR181" profile="Device2_STOMPConn:1" requirements="W" supportLevel="ReadWrite" defaultValue="61613" maxValue="65535" minValue="1" />
+    <description source="TRx">The port number of the STOMP Server. </description>
+
+  <parameter name="Username" type="string" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" maxLength="256" uniqueKey="true:2" uniqueKeyFunctional="true" />
+    <description source="TRx">The username part of the credentials to be used when authenticating this Connection during connection establishment with the STOMP Server. </description>
+
+  <parameter name="Password" type="string" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" maxLength="256" isTr69Password="true" isConfigPassword="true" />
+    <description source="TRx">The password part of the credentials to be used when authenticating this Connection during connection establishment with the STOMP Server. When read, this parameter returns an empty string, regardless of the actual value. </description>
+
+  <parameter name="VirtualHost" type="string" specSource="TR181" profile="Device2_STOMPConn:1" requirements="W" supportLevel="ReadWrite" defaultValue="" maxLength="256" uniqueKey="true:2" uniqueKeyFunctional="true" />
+    <description source="TRx">The Virtual Host to use when establishing the connection. Some STOMP Server implementations utilize virtual hosts to place a context around credentials, permissions, and internal resources. </description>
+
+  <parameter name="EnableHeartbeats" type="boolean" specSource="TR181" profile="Device2_STOMPHeartbeat:1" requirements="W" supportLevel="ReadWrite" defaultValue="false" />
+    <description source="TRx">Enable or disable the STOMP Heart-beating mechanism as described in STOMP (for this Connection). When the STOMP Heart-beat mechanism is enabled, OutgoingHeartbeat and IncomingHeartbeat determine how the heart-beat header within the CONNECT frame is formatted. When the STOMP Heart-beat mechanism is disabled, OutgoingHeartbeat and IncomingHeartbeat are ignored and the CONNECT frame MUST NOT contain a heart-beat header element. Any changes to this parameter will not take effect until the next connection. </description>
+
+  <parameter name="OutgoingHeartbeat" type="unsignedInt" specSource="TR181" profile="Device2_STOMPHeartbeat:1" requirements="W" supportLevel="ReadWrite" defaultValue="0" />
+    <description source="TRx">Represents the Outgoing heart-beat timing of the STOMP Heart-beating mechanism as described in STOMP (for this Connection). The Outgoing heart-beat represents what the sender of the frame can do. A value of 0 means that it cannot send heart-beats. Any changes to this parameter will not take effect until the next connection. </description>
+
+  <parameter name="IncomingHeartbeat" type="unsignedInt" specSource="TR181" profile="Device2_STOMPHeartbeat:1" requirements="W" supportLevel="ReadWrite" defaultValue="0" />
+    <description source="TRx">Represents the Incoming heart-beat timing of the STOMP Heart-beating mechanism as described in STOMP (for this Connection). The Incoming heart-beat represents what the sender of the frame would like to get. A value of 0 means that it does not want to receive heart-beats. Any changes to this parameter will not take effect until the next connection. </description>
+
+  <parameter name="ServerRetryInitialInterval" type="unsignedInt" specSource="TR181" profile="Device2_STOMPConn:1" requirements="W" supportLevel="ReadWrite" defaultValue="60" maxValue="65535" minValue="1" />
+    <description source="TRx">The maximum first reconnection wait interval, in seconds, as specified in [TR-369]. The Device MUST use a random value between 0 and ServerRetryInitialInterval as the first reconnection wait interval. </description>
+
+  <parameter name="ServerRetryIntervalMultiplier" type="unsignedInt" specSource="TR181" profile="Device2_STOMPConn:1" requirements="W" supportLevel="ReadWrite" defaultValue="2000" maxValue="65535" minValue="1000" />
+    <description source="TRx">The reconnection interval multiplier as specified in [TR-369]. This value is expressed in units of 0.001. Hence the values of the multiplier range between 1.000 and 65.535. For the nth reconnection wait interval, the Device MUST use a random value, in seconds, between 0 and ServerRetryInitialInterval * (ServerRetryIntervalMultiplier / 1000) ** (n - 1). The server retry mechanism reaches its upper limit at 10 reconnection attempts. Meaning, that if the number of reconnection attempts exceeds 10, then the Device MUST use a random value, in seconds, between 0 and ServerRetryInitialInterval * (ServerRetryIntervalMultiplier / 1000) ** (10 - 1). </description>
+
+  <parameter name="ServerRetryMaxInterval" type="unsignedInt" specSource="TR181" profile="Device2_STOMPConn:1" requirements="W" supportLevel="ReadWrite" defaultValue="30720" minValue="1" />
+    <description source="TRx">The maximum reconnection wait interval, in seconds. If the nth reconnection wait interval calculated from ServerRetryInitialInterval and ServerRetryIntervalMultiplier exceeds the value of this parameter, then the Agent MUST use the value of this parameter as the next reconnection wait interval. </description>
+
+  <parameter name="EnableEncryption" type="boolean" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="true" />
+    <description source="TRx">When true, encryption MUST be used for this STOMP Connection. </description>
+
+
+
+<vsaInfo>
+
+<validstringarray name="stompConnectionStatusValues" />
+  <element>Enabled</element>
+  <element>Disabled</element>
+  <element>Unknown</element>
+  <element>Connecting</element>
+  <element>ServerNotPresent</element>
+  <element>Error_Misconfigured</element>
+  <element>Error_AuthenticationFailure</element>
+  <element>Error</element>
+
+</vsaInfo>
+
+
+
+<profileInfo>
+<profile name="Device2_STOMPConn:1" />
+<profile name="Device2_STOMPHeartbeat:1" />
+<profile name="Unspecified" />
+</profileInfo>
+
+
+
+</xmlMandatorySingleRootNode>
+

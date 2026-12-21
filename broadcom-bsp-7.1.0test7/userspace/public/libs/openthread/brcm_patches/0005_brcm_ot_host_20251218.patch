@@ -1,0 +1,407 @@
+diff --git a/examples/platforms/brcm/include/brcm_radio.h b/examples/platforms/brcm/include/brcm_radio.h
+index 41ff1b5..6266907 100755
+--- a/examples/platforms/brcm/include/brcm_radio.h
++++ b/examples/platforms/brcm/include/brcm_radio.h
+@@ -202,6 +202,17 @@ void otPlatRadioBrcmSetRxOnIdleUseQosPercentagePolicy(otInstance *aInstance, uin
+  */
+ void otPlatRadioBrcmGetRxOnIdleUseQosPercentagePolicy(otInstance *aInstance, uint8_t *use_qos_percentage_policy);
+ 
++/**
++ * Configure Wake On BLE(OpenThread) packet filter
++ *
++ * @param[in]  aInstance                    The OpenThread instance structure.
++ * @param[in]  set_clear                    1: clear filter configuration (no packets wake up the AP), 0: set filter configuration
++ * @param[in]  filter_dest_panid_broadcast  1: allow broadcast PAN ID (0xffff), 0: unicast only (ignored when set_clear is 1)
++ * @param[in]  filter_dest_addr_broadcast   1: allow broadcast address (0xffff), 0: unicast only (ignored when set_clear is 1)
++ *
++ * @return     nothing
++ */
++void otPlatRadioBrcmSetWobOT(otInstance *aInstance, uint8_t set_clear, uint8_t filter_dest_panid_broadcast, uint8_t filter_dest_addr_broadcast);
+ 
+ /**
+  * Read RSSI of the last received frame
+diff --git a/src/cli/cli.cpp b/src/cli/cli.cpp
+index 2571a98..8e396c9 100644
+--- a/src/cli/cli.cpp
++++ b/src/cli/cli.cpp
+@@ -8751,6 +8751,41 @@ extern "C" otError ProcessBrcmLastRxRssi(otInstance *aInstance, uint8_t aArgsLen
+     otCliOutputFormat("last rssi:%d\n", otPlatRadioBrcmReadLastRxRssi());
+     return OT_ERROR_NONE;
+ }
++
++/* Configure Wake On BLE(OpenThread) packet filter */
++extern "C" otError ProcessWobOtFilter(void *aInstance, uint8_t aArgsLength, char *aArgs[])
++{
++    uint8_t set_clear                    = 0;
++    uint8_t filter_dest_panid_broadcast  = 0;
++    uint8_t filter_dest_addr_broadcast   = 0;
++
++    if (aArgsLength == 0)
++    {
++        /* Display usage */
++        otCliOutputFormat("Usage: wobotfilter <set_clear> <filter_dest_panid_broadcast> <filter_dest_addr_broadcast>\n");
++        otCliOutputFormat("  set_clear: 1=clear filter (no packets wake AP), 0=set filter\n");
++        otCliOutputFormat("  filter_dest_panid_broadcast: 1=allow broadcast PAN ID (0xffff), 0=unicast only\n");
++        otCliOutputFormat("  filter_dest_addr_broadcast: 1=allow broadcast addr (0xffff), 0=unicast only\n");
++        return OT_ERROR_NONE;
++    }
++
++    if (aArgsLength != 3)
++    {
++        otCliOutputFormat("Error: requires exactly 3 parameters\n");
++        return OT_ERROR_INVALID_ARGS;
++    }
++
++    set_clear                   = (uint8_t)strtoul(aArgs[0], NULL, 0);
++    filter_dest_panid_broadcast = (uint8_t)strtoul(aArgs[1], NULL, 0);
++    filter_dest_addr_broadcast  = (uint8_t)strtoul(aArgs[2], NULL, 0);
++
++    otPlatRadioBrcmSetWobOT((otInstance *)aInstance, set_clear, filter_dest_panid_broadcast, filter_dest_addr_broadcast);
++
++    otCliOutputFormat("WoB OT Filter: set_clear=%d, panid_broadcast=%d, addr_broadcast=%d\n",
++                      set_clear, filter_dest_panid_broadcast, filter_dest_addr_broadcast);
++
++    return OT_ERROR_NONE;
++}
+ #endif
+ 
+ } // namespace Cli
+diff --git a/src/core/api/instance_api.cpp b/src/core/api/instance_api.cpp
+index 6ade809..9f4f1b8 100644
+--- a/src/core/api/instance_api.cpp
++++ b/src/core/api/instance_api.cpp
+@@ -1,5 +1,5 @@
+ /*****************************************************************************
+-* Copyright (c) 2023 - 2025, Broadcom Inc. The term "Broadcom Inc." refers   *
++* Copyright (c) 2023 - 2025, Broadcom Inc. The term "Broadcom Inc." refers   *
+ * solely to the Broadcom Inc. corporate affiliate that distributes the       *
+ * Licensed Product.                                                          *
+ *
+@@ -66,7 +66,7 @@
+ #endif // !defined(OPENTHREAD_BUILD_DATETIME)
+ 
+ #if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
+-#define BRCM_DAEMON_VERSION "v_1.0"
++#define BRCM_DAEMON_VERSION "v_1.1"
+ #endif
+ 
+ using namespace ot;
+diff --git a/src/core/diags/factory_diags.cpp b/src/core/diags/factory_diags.cpp
+index 8b37368..db4f5b7 100644
+--- a/src/core/diags/factory_diags.cpp
++++ b/src/core/diags/factory_diags.cpp
+@@ -394,12 +394,8 @@ Error Diags::ProcessPower(uint8_t aArgsLength, char *aArgs[])
+         SuccessOrExit(error = Utils::CmdLineParser::ParseAsInt8(aArgs[0], txPower));
+ 
+         mTxPower = txPower;
+-#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
+-        otPlatDiagTxPowerSet(mTxPower); // set the power and read back the FW power via spinel
+-#else
+         SuccessOrExit(error = Get<Radio>().SetTransmitPower(mTxPower));
+         otPlatDiagTxPowerSet(mTxPower);
+-#endif
+     }
+ 
+ exit:
+diff --git a/src/core/mac/mac.cpp b/src/core/mac/mac.cpp
+index deafb18..7bb93d2 100644
+--- a/src/core/mac/mac.cpp
++++ b/src/core/mac/mac.cpp
+@@ -606,13 +606,6 @@ void Mac::UpdateIdleMode(void)
+ 
+     if (shouldSleep)
+     {
+-/* [brcm] There are cases that such as channel monitor or discovery set other channel and do not restore the original channel.
+-This change is to ensure correct channel in sleep mode. */
+-#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
+-
+-        LogDebg("Idle mode: Radio sleeping, ensure correct channel:%d", mRadioChannel);
+-        mLinks.Receive(mRadioChannel);
+-#endif
+         mLinks.Sleep();
+         LogDebg("Idle mode: Radio sleeping");
+     }
+@@ -1072,11 +1065,6 @@ void Mac::BeginTransmit(void)
+ 
+ #if OPENTHREAD_CONFIG_MAC_CSL_TRANSMITTER_ENABLE
+     case kOperationTransmitDataCsl:
+-/* [brcm] There are cases that such as channel monitor or discovery set other channel and do not restore the original channel.
+-This change is to ensure correct channel in CSL TX */
+-#if BRCM_OPENTHREAD_ENABLE
+-        mLinks.Receive(mRadioChannel);
+-#endif
+         txFrames.SetMaxCsmaBackoffs(kMaxCsmaBackoffsCsl);
+         txFrames.SetMaxFrameRetries(kMaxFrameRetriesCsl);
+         frame = Get<CslTxScheduler>().HandleFrameRequest(txFrames);
+@@ -2684,7 +2672,7 @@ void Mac::ProcessCsl(const RxFrame &aFrame, const Address &aSrcAddr)
+     neighbor->SetLastRxTimestamp(aFrame.GetTimestamp());
+ #if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
+     LogDebg("ProcessCsl Timestamp=%lu Sequence=%u CslPeriod=%u CslPhase=%u TransmitPhase=%u",
+-            (long int)aFrame.GetTimestamp(), aFrame.GetSequence(), csl->GetPeriod(), csl->GetPhase(), neighbor->GetCslPhase());
++            (long int)aFrame.GetTimestamp(), aFrame.GetSequence(), csl->GetPeriod(), csl->GetPhase(), neighbor->GetCslPhase());
+ #else
+     LogDebg("Timestamp=%lu Sequence=%u CslPeriod=%u CslPhase=%u TransmitPhase=%u",
+             ToUlong(static_cast<uint32_t>(aFrame.GetTimestamp())), aFrame.GetSequence(), csl->GetPeriod(),
+diff --git a/src/core/mac/sub_mac.cpp b/src/core/mac/sub_mac.cpp
+index 9d4bf8e..e0b488a 100644
+--- a/src/core/mac/sub_mac.cpp
++++ b/src/core/mac/sub_mac.cpp
+@@ -1038,6 +1038,17 @@ void SubMac::RadioSample(void)
+ 
+     SetState(kStateRadioSample);
+ 
++#if (defined(BRCM_OPENTHREAD_CSL_RECEIVER_ENABLE) && BRCM_OPENTHREAD_CSL_RECEIVER_ENABLE)
++/* [BRCM] Set RX channel to CSL channel in RadioSample state.
++ * This ensures correct channel is used after operations like Channel Monitor or Discovery that may change the channel without restoration.
++ */
++    if (mCslChannel)
++    {
++        LogDebg("RadioSample Receive mCslChannel:%d", mCslChannel);
++        IgnoreError(Get<Radio>().Receive(mCslChannel));
++        ExitNow();
++    }
++#endif
+     if (!RadioSupportsReceiveTiming())
+     {
+         UpdateRadioSampleState();
+diff --git a/src/core/mac/sub_mac_csl_receiver.cpp b/src/core/mac/sub_mac_csl_receiver.cpp
+index 96c5df0..efb7221 100644
+--- a/src/core/mac/sub_mac_csl_receiver.cpp
++++ b/src/core/mac/sub_mac_csl_receiver.cpp
+@@ -116,20 +116,20 @@ void SubMac::SetCslParams(uint16_t aPeriod, uint8_t aChannel, ShortAddress aShor
+     mCslPeriod     = aPeriod;
+ 
+     mCslTimer.Stop();
+-#if (!defined(BRCM_OPENTHREAD_CSL_RECEIVER_ENABLE) || !BRCM_OPENTHREAD_CSL_RECEIVER_ENABLE)
+-    // [brcm] Do not start csl timer for CSL wake/sleep (this his handled by brcm radio)
+     if (mCslPeriod > 0)
+     {
++#if (!defined(BRCM_OPENTHREAD_CSL_RECEIVER_ENABLE) || !BRCM_OPENTHREAD_CSL_RECEIVER_ENABLE)
++        /* [brcm] Do not start csl timer for CSL wake/sleep (this is handled by brcm radio) */
+         mCslSampleTimeRadio = static_cast<uint32_t>(Get<Radio>().GetNow());
+         mCslSampleTimeLocal = TimerMicro::GetNow();
+ 
+         HandleCslTimer();
++#endif
+     }
+     else if (!RadioSupportsReceiveTiming())
+     {
+         UpdateRadioSampleState();
+     }
+-#endif
+ exit:
+     return;
+ }
+diff --git a/src/lib/spinel/brcm_spinel_defs.h b/src/lib/spinel/brcm_spinel_defs.h
+index 89fff37..4a2e2d8 100755
+--- a/src/lib/spinel/brcm_spinel_defs.h
++++ b/src/lib/spinel/brcm_spinel_defs.h
+@@ -164,6 +164,17 @@ enum {
+      */
+     SPINEL_PROP_MULTIPAN_PRIORITY,
+ 
++    /**
++     * Configure Wake On BLE(OpenThread) packet filter
++     *
++     * Encoding:
++     *      'C' : set_clear - 1: clear filter configuration (none of packets wake up the AP), 0: set filter configuration
++     *      'C' : filter_dest_panid_broadcast - 1: allow broadcast PAN ID (0xffff), 0: unicast only (filter out 0xffff) (ignored when set_clear is 1)
++     *      'C' : filter_dest_addr_broadcast - 1: allow broadcast address (0xffff), 0: unicast only (filter out 0xffff) (ignored when set_clear is 1)
++     *
++     */
++    SPINEL_PROP_WOB_OT,
++
+     /**
+      * Get Thread or ZigBee statistics
+      *
+diff --git a/src/lib/spinel/brcm_spinel_log.c b/src/lib/spinel/brcm_spinel_log.c
+index daa61b2..a0bef80 100755
+--- a/src/lib/spinel/brcm_spinel_log.c
++++ b/src/lib/spinel/brcm_spinel_log.c
+@@ -84,6 +84,7 @@ const char *brcm_spinel_prop_key_to_cstr(spinel_prop_key_t prop_key)
+         {SPINEL_PROP_BRCM_THREAD_DUTY_CYCLE, "BRCM_THREAD_DUTY_CYCLE"},
+         {SPINEL_PROP_BRCM_BCS_TIMELINE, "BRCM_BCS_TIMELINE"},
+         {SPINEL_PROP_MULTIPAN_PRIORITY, "BRCM_MULTIPAN_PRIORITY"},
++        {SPINEL_PROP_WOB_OT, "BRCM_WOB_OT"},
+         {SPINEL_PROP_BRCM_RX_ON_IDLE_USE_QOS_PERCENTAGE_POLICY, "BRCM_RX_ON_IDLE_USE_QOS_PERCENTAGE_POLICY"},
+         /* Additional properties (currently not included in OpenThread's spinel_prop_key_to_cstr) */
+         {SPINEL_PROP_RCP_TIMESTAMP, "RCP_TIMESTAMP"},
+diff --git a/src/lib/spinel/spinel_driver.cpp b/src/lib/spinel/spinel_driver.cpp
+index c9ebf9d..82cc4c7 100644
+--- a/src/lib/spinel/spinel_driver.cpp
++++ b/src/lib/spinel/spinel_driver.cpp
+@@ -143,11 +143,6 @@ void SpinelDriver::ResetCoprocessor(bool aSoftwareReset)
+     bool hardwareReset;
+     bool resetDone = false;
+ 
+-#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
+-    // Avoid resetting the device twice in a row in Multipan RCP architecture
+-    VerifyOrExit(!mIsCoprocessorReady, resetDone = true);
+-#endif
+-
+ #if OPENTHREAD_CONFIG_MULTIPAN_RCP_ENABLE
+     // Avoid resetting the device twice in a row in Multipan RCP architecture
+     VerifyOrExit(!mIsCoprocessorReady, resetDone = true);
+diff --git a/src/posix/main.c b/src/posix/main.c
+index d00e4b6..5ac767a 100644
+--- a/src/posix/main.c
++++ b/src/posix/main.c
+@@ -1,5 +1,5 @@
+ /*****************************************************************************
+-* Copyright (c) 2023 - 2025, Broadcom Inc. The term "Broadcom Inc." refers   *
++* Copyright (c) 2023 - 2025, Broadcom Inc. The term "Broadcom Inc." refers   *
+ * solely to the Broadcom Inc. corporate affiliate that distributes the       *
+ * Licensed Product.                                                          *
+ *
+@@ -90,6 +90,7 @@ extern otError ProcessBcsTimeline(void *aInstance, uint8_t aArgsLength, char *aA
+ extern otError ProcessBrcmVersion(void *aInstance, uint8_t aArgsLength, char *aArgs[]);
+ extern otError ProcessBrcmLastRxRssi(void *aInstance, uint8_t aArgsLength, char *aArgs[]);
+ extern otError ProcessBrcmRxOnIdleQosPercentagePolicy(void *aInstance, uint8_t aArgsLength, char *aArgs[]);
++extern otError ProcessWobOtFilter(void *aInstance, uint8_t aArgsLength, char *aArgs[]);
+ #endif
+ /**
+  * Initializes NCP app.
+@@ -385,6 +386,7 @@ static const otCliCommand kCommands[] = {
+     {"netif", ProcessNetif},
+ #if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
+     {"multipanpriority", ProcessMultipanPriority},
++    {"wobotfilter", ProcessWobOtFilter},
+     {"timeline", ProcessBcsTimeline},
+     {"brcmversion", ProcessBrcmVersion},
+     {"brcmlastrssi", ProcessBrcmLastRxRssi},
+diff --git a/src/posix/platform/brcm_radio_spinel.cpp b/src/posix/platform/brcm_radio_spinel.cpp
+index b1e5f10..9a8f7c7 100755
+--- a/src/posix/platform/brcm_radio_spinel.cpp
++++ b/src/posix/platform/brcm_radio_spinel.cpp
+@@ -138,6 +138,18 @@ void otPlatRadioBrcmSetRxOnIdleUseQosPercentagePolicy(otInstance *aInstance, con
+     SuccessOrDie(GetRadioSpinel().Set(SPINEL_PROP_BRCM_RX_ON_IDLE_USE_QOS_PERCENTAGE_POLICY, SPINEL_DATATYPE_BOOL_S, use_qos_percentage_policy));
+ }
+ 
++/* Configure Wake On BLE(OpenThread) packet filter */
++void otPlatRadioBrcmSetWobOT(otInstance *aInstance, uint8_t set_clear, uint8_t filter_dest_panid_broadcast, uint8_t filter_dest_addr_broadcast)
++{
++    OT_UNUSED_VARIABLE(aInstance);
++
++    SuccessOrDie(GetRadioSpinel().Set(SPINEL_PROP_WOB_OT,
++            SPINEL_DATATYPE_UINT8_S SPINEL_DATATYPE_UINT8_S SPINEL_DATATYPE_UINT8_S,
++            set_clear,
++            filter_dest_panid_broadcast,
++            filter_dest_addr_broadcast));
++}
++
+ int8_t otPlatRadioBrcmReadLastRxRssi()
+ {
+     return GetRadioSpinel().ReadLastRxRssi();
+diff --git a/src/posix/platform/radio.cpp b/src/posix/platform/radio.cpp
+index 0f4c514..6668a8c 100644
+--- a/src/posix/platform/radio.cpp
++++ b/src/posix/platform/radio.cpp
+@@ -662,18 +662,10 @@ exit:
+ 
+ void otPlatDiagModeSet(bool aMode)
+ {
+-#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
+-    // clear the Diag Output callback(mOutputCallback) to skip FW result message
+-    setDiagOutput(nullptr, 0);
+-#endif
+     SuccessOrExit(GetRadioSpinel().PlatDiagProcess(aMode ? "start" : "stop"));
+     GetRadioSpinel().SetDiagEnabled(aMode);
+ 
+ exit:
+-#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
+-    // restore the Diag Output callback(mOutputCallback)
+-    freeDiagOutput();
+-#endif
+     return;
+ }
+ 
+@@ -697,11 +689,7 @@ void otPlatDiagTxPowerSet(int8_t aTxPower)
+     char cmd[OPENTHREAD_CONFIG_DIAG_CMD_LINE_BUFFER_SIZE];
+ 
+     snprintf(cmd, sizeof(cmd), "power %d", aTxPower);
+-#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
+-    SuccessOrExit(GetRadioSpinel().PlatDiagProcess(cmd));
+-#else
+     SuccessOrExit(GetRadioSpinel().PlatDiagProcess(cmd));
+-#endif
+ 
+ exit:
+     return;
+@@ -711,18 +699,10 @@ void otPlatDiagChannelSet(uint8_t aChannel)
+ {
+     char cmd[OPENTHREAD_CONFIG_DIAG_CMD_LINE_BUFFER_SIZE];
+ 
+-#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
+-    // clear the Diag Output callback(mOutputCallback) to skip FW result message
+-    setDiagOutput(nullptr, 0);
+-#endif
+     snprintf(cmd, sizeof(cmd), "channel %d", aChannel);
+     SuccessOrExit(GetRadioSpinel().PlatDiagProcess(cmd));
+ 
+ exit:
+-#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
+-    // restore the Diag Output callback(mOutputCallback)
+-    freeDiagOutput();
+-#endif
+     return;
+ }
+ 
+diff --git a/src/posix/platform/system.cpp b/src/posix/platform/system.cpp
+index 3e1eaa5..a157924 100644
+--- a/src/posix/platform/system.cpp
++++ b/src/posix/platform/system.cpp
+@@ -73,11 +73,6 @@
+ #include "posix/platform/spinel_driver_getter.hpp"
+ #include "posix/platform/udp.hpp"
+ 
+-#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
+-#include "lib/spinel/radio_spinel.hpp"
+-#include "lib/spinel/brcm_spinel_defs.h"
+-#endif
+-
+ #ifdef BRCM_OPENTHREAD_REDIRECT_DBFW_LOG
+ #include <sys/stat.h>
+ #include <time.h>
+@@ -88,10 +83,6 @@ bool        gDryRun   = false;
+ 
+ CoprocessorType sCoprocessorType = OT_COPROCESSOR_UNKNOWN;
+ 
+-#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
+-extern ot::Spinel::RadioSpinel &GetRadioSpinel(void);
+-#endif
+-
+ static void processStateChange(otChangedFlags aFlags, void *aContext)
+ {
+     otInstance *instance = static_cast<otInstance *>(aContext);
+@@ -286,8 +277,8 @@ bool BrcmDbfwLogFileOpen(char *p_nodeName)
+ void platformInitRcpMode(otPlatformConfig *aPlatformConfig)
+ {
+ #if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
+-    char *pNodeName_start = NULL;
+-    char *pNodeName_end = NULL;
++    char *pNodeName_start = NULL;
++    char *pNodeName_end = NULL;
+ 
+     otLogCritPlat("mUrls: %s", (char *)aPlatformConfig->mCoprocessorUrls.mUrls[0]);
+     /* Try to get node name for x86_64 linux system*/
+@@ -307,7 +298,7 @@ void platformInitRcpMode(otPlatformConfig *aPlatformConfig)
+     otLogCritPlat("platformInit nodeName is:%s",nodeName);
+     otLogCritPlat("pNodeName_start: %s", pNodeName_start);
+ #ifdef BRCM_OPENTHREAD_REDIRECT_DBFW_LOG
+-    if(nodeName[0])
++    if(nodeName[0])
+     {
+         BrcmDbfwLogFileOpen(nodeName);
+     }
+@@ -465,11 +456,6 @@ otInstance *otSysInit(otPlatformConfig *aPlatformConfig)
+         platformSetUp(aPlatformConfig);
+     }
+ 
+-#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
+-    SuccessOrDie(GetRadioSpinel().Set(SPINEL_PROP_BRCM_RX_ON_IDLE_USE_QOS_PERCENTAGE_POLICY, SPINEL_DATATYPE_BOOL_S, true));
+-    SuccessOrDie(GetRadioSpinel().Set(SPINEL_PROP_MULTIPAN_PRIORITY, SPINEL_DATATYPE_UINT8_S, 3));
+-#endif
+-
+     return gInstance;
+ }
+ 

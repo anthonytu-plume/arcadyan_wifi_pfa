@@ -1,0 +1,43 @@
+diff --git a/source/dhcp_client_utils/Makefile.am b/source/dhcp_client_utils/Makefile.am
+index 2eea3b1..cc19230 100644
+--- a/source/dhcp_client_utils/Makefile.am
++++ b/source/dhcp_client_utils/Makefile.am
+@@ -24,4 +24,5 @@ ACLOCAL_AMFLAGS = -I m4
+
+ lib_LTLIBRARIES = libdhcp_client_utils.la
+ libdhcp_client_utils_la_SOURCES = dhcpv4_client_utils.c udhcpc_client_utils.c ti_udhcpc_client_utils.c dhcpv6_client_utils.c dibbler_client_utils.c dhcp_client_common.c ti_dhcp6c_client_utils.c
++libdhcp_client_utils_la_SOURCES += dhcp_client_utils_brcm.c
+ libdhcp_client_utils_la_LDFLAGS = -lhal_platform -lsysevent -lsyscfg
+diff --git a/source/dhcp_client_utils/dhcp_client_utils.h b/source/dhcp_client_utils/dhcp_client_utils.h
+index 274c52e..72a830f 100644
+--- a/source/dhcp_client_utils/dhcp_client_utils.h
++++ b/source/dhcp_client_utils/dhcp_client_utils.h
+@@ -90,3 +90,8 @@ void free_opt_list_data (dhcp_opt_list * opt_list);
+ int signal_process (pid_t pid, int signal);
+ int add_dhcp_opt_to_list (dhcp_opt_list ** opt_list, int opt, char * opt_val);
+ void create_dir_path(const char *dirpath);
++
++#if defined(_PLATFORM_BCM_BROADBAND_)
++int update_global_config(char *ifname, FILE *fout);
++#endif
++
+diff --git a/source/dhcp_client_utils/dibbler_client_utils.c b/source/dhcp_client_utils/dibbler_client_utils.c
+index 0fa468c..f4e28dc 100644
+--- a/source/dhcp_client_utils/dibbler_client_utils.c
++++ b/source/dhcp_client_utils/dibbler_client_utils.c
+@@ -148,6 +148,15 @@ static int dibbler_client_prepare_config (dibbler_client_info * client_info)
+     snprintf(buff, sizeof(buff), "script \"%s\"\n", DIBBLER_SCRIPT_FILE);
+     fputs(buff, fout);
+     fputs(DIBBLER_LOG_CONFIG, fout);
++
++#if defined(_PLATFORM_BCM_BROADBAND_)
++    // this is to update duid-type for ppp interface
++    if (update_global_config(param->ifname, fout))
++    {
++        DBG_PRINT("%s %d: ppp ifname %s duid-type updated\n", __FUNCTION__, __LINE__, param->ifname);
++    }
++    else
++#endif
+     fputs(DIBBLER_DUID_LL_CONFIG, fout);
+ 
+ 

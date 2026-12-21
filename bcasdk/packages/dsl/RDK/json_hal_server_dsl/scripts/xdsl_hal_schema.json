@@ -1,0 +1,6540 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://gerrit.teamccp.com/rdk/rdkb/components/opensource/ccsp/halinterface/generic/xdsl_json/xdsl_hal_schema.json",
+  "title": "xDSL HAL Schema",
+  "description": "xDSL HAL JSON Schema definitions. DO NOT modify the contents of this schema file. RDK community team make necessary changes and release",
+
+  "definitions": {
+
+    "schemaVersion" : {
+      "description": "Supported version of the schema. DO NOT modify the value of the version string. HAL operation cannot be performed without correct supported version.",
+      "type": "string",
+      "const": "0.0.1"
+    },
+
+    "moduleName" : {
+        "description": "Module name to be used in JSON message",
+        "type": "string",
+        "const": "xdslhal"
+    },
+
+    "typeHex": {
+      "type": "string",
+      "pattern": "^([a-fA-F0-9]{2})+$"
+    },
+
+    "action": {
+      "description": "List of action strings that can be used in a JSON message that is exchanged between RDK Manager & Vendor Software.",
+      "type": "string",
+      "enum": [
+        "getSchema",
+        "getParameters",
+        "getParametersResponse",
+        "setParameters",
+        "subscribeEvent",
+        "getActiveSubscriptions",
+        "getActiveSubscriptionsResponse",
+        "getSchemaResponse",
+        "publishEvent",
+        "deleteObject",
+        "result"
+      ]
+    },
+
+    "getParameters": {
+      "description": "Supported parameters of 'getParameters' action used by RDK Manager JSON HAL client.",
+      "anyOf": [
+        { "$ref": "#/definitions/getParameterSupportedList" },
+        { "$ref": "#/definitions/getParameterOptionalList" }
+      ],
+      "required": [ "name" ]
+    },
+
+
+    "getParametersResponse": {
+      "description": "Supported parameters of 'getParametersResponse' action used by Vendor Software JSON HAL server",
+      "anyOf": [
+        { "$ref": "#/definitions/getParameterSupportedList" },
+        { "$ref": "#/definitions/getParameterOptionalList" }
+      ],
+      "required": [ "name","type", "value" ]
+    },
+
+    "getSchema": {
+      "description": "The 'getSchema' action used by RDK Manager JSON HAL client. This action doesn't have any params list."
+    },
+
+    "getSchemaResponse": {
+      "description": "Properties of 'getSchemaResponse' action used by Vendor software JSON HAL server.",
+      "type": "object",
+      "properties": {
+        "FilePath": {
+          "type": "string",
+          "pattern": "^(.+)\/([^/]+)$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [ "FilePath" ]
+    },
+
+    "setParameters": {
+      "description": "Supported parameters of 'setParameters' action used by RDK Manager JSON HAL client.",
+      "anyOf": [
+        { "$ref": "#/definitions/setParameterSupportedList" },
+        { "$ref": "#/definitions/setParameterOptionalList" }
+      ],
+      "required": [ "name", "type", "value" ]
+    },
+
+    "result": {
+      "type": "object",
+      "properties": {
+        "Status": { "$ref": "#/definitions/resultStatusEnumList" }
+      },
+      "additionalProperties": false,
+      "required": [ "Status" ]
+    },
+
+    "subscribeEvent": {
+      "description": "RDK Manager uses this action to subscribe any event that it wants to receive from the Vendor Software",
+      "anyOf": [
+        { "$ref": "#/definitions/subscribeEventSupportedList" }
+      ],
+      "required": [ "name", "notificationType" ]
+    },
+
+    "publishEvent": {
+      "description": "Vendor Software uses this action to publish events that are subscribed by the RDK Manager",
+      "anyOf": [
+          { "$ref": "#/definitions/subscribeEventSupportedList" }
+      ],      
+      "required": [ "name", "value" ]
+    },
+
+    "deleteObject": {
+      "anyOf": [
+        { "$ref": "#/definitions/dslLineObjectName" }
+      ],
+      "required": [ "name" ]
+    },
+
+    "notificationType": {
+      "type": "string",
+      "enum": [
+        "interval",
+        "onChange"
+      ],
+      "default": "onChange"
+    },
+
+    "resultStatusEnumList": {
+      "description": "Result string for any action that is requested",
+      "type": "string",
+      "enum": [
+        "Success",
+        "Failed",
+        "Invalid Argument",
+        "Not Supported"
+      ],
+      "default": "Success"
+    },
+
+    "subscribeEventSupportedList": {
+      "description": "Supported data model parameter list for subscribeEvent and publishEvent actions",
+      "anyOf": [
+          { "$ref": "#/definitions/dslLineLinkStatus" },
+          { "$ref": "#/definitions/fastLineLinkStatus" }
+      ]
+    },
+
+    "setParameterSupportedList": {
+      "description": "Supported data model parameter list for setParameters action",
+      "anyOf": [
+        { "$ref": "#/definitions/dslLineStandardsSupported" },
+        { "$ref": "#/definitions/dslLineAllowedProfiles" },
+        { "$ref": "#/definitions/dslLineEnable" },
+        { "$ref": "#/definitions/dslChannelEnable" }
+      ]
+    },
+
+    "setParameterOptionalList": {
+      "description": "Optional data model parameter list for setParameters action",
+      "anyOf": [
+        { "$ref": "#/definitions/dslLineEnableDataGathering" },
+        { "$ref": "#/definitions/dslADSLLineTestDiagnosticsState" }
+      ]
+    },
+
+    "getParameterSupportedList": {
+      "description": "Supported data model parameter list for getParameters action",
+      "anyOf": [
+        { "$ref": "#/definitions/dslLineObjectName" },
+        { "$ref": "#/definitions/dslLineEnable" },
+        { "$ref": "#/definitions/dslLineEnableDataGathering" },
+        { "$ref": "#/definitions/dslLineStatus" },
+        { "$ref": "#/definitions/dslLineName" },
+        { "$ref": "#/definitions/dslLineLastChange" },
+        { "$ref": "#/definitions/dslLineUpstream" },
+        { "$ref": "#/definitions/dslLineFirmwareVersion" },
+        { "$ref": "#/definitions/dslLineLinkStatus" },
+        { "$ref": "#/definitions/dslLineStandardsSupported" },
+        { "$ref": "#/definitions/dslLineXTSE" },
+        { "$ref": "#/definitions/dslLineStandardUsed" },
+        { "$ref": "#/definitions/dslLineXTSUsed" },
+        { "$ref": "#/definitions/dslLineLineEncoding" },
+        { "$ref": "#/definitions/dslLineAllowedProfiles" },
+        { "$ref": "#/definitions/dslLineCurrentProfile" },
+        { "$ref": "#/definitions/dslLinePowerManagementState" },
+        { "$ref": "#/definitions/dslLineSuccessFailureCause" },
+        { "$ref": "#/definitions/dslLineUPBOKLE" },
+        { "$ref": "#/definitions/dslLineTRELLISds" },
+        { "$ref": "#/definitions/dslLineTRELLISus" },
+        { "$ref": "#/definitions/dslLineACTSNRMODEds" },
+        { "$ref": "#/definitions/dslLineACTSNRMODEus" },
+        { "$ref": "#/definitions/dslLineLineNumber" },
+        { "$ref": "#/definitions/dslLineUpstreamMaxBitRate" },
+        { "$ref": "#/definitions/dslLineDownstreamMaxBitRate" },
+        { "$ref": "#/definitions/dslLineUpstreamNoiseMargin" },
+        { "$ref": "#/definitions/dslLineDownstreamNoiseMargin" },
+        { "$ref": "#/definitions/dslLineSNRMpbus" },
+        { "$ref": "#/definitions/dslLineSNRMpbds" },
+        { "$ref": "#/definitions/dslLineINMIATOds" },
+        { "$ref": "#/definitions/dslLineINMIATSds" },
+        { "$ref": "#/definitions/dslLineINMCCds" },
+        { "$ref": "#/definitions/dslLineINMINPEQMODEds" },
+        { "$ref": "#/definitions/dslLineUpstreamAttenuation" },
+        { "$ref": "#/definitions/dslLineDownstreamAttenuation" },
+        { "$ref": "#/definitions/dslLineUpstreamPower" },
+        { "$ref": "#/definitions/dslLineDownstreamPower" },
+        { "$ref": "#/definitions/dslLineXTURVendor" },
+        { "$ref": "#/definitions/dslLineXTURCountry" },
+        { "$ref": "#/definitions/dslLineXTURANSIStd" },
+        { "$ref": "#/definitions/dslLineXTURANSIRev" },
+        { "$ref": "#/definitions/dslLineXTUCVendor" },
+        { "$ref": "#/definitions/dslLineXTUCCountry" },
+        { "$ref": "#/definitions/dslLineXTUCANSIStd" },
+        { "$ref": "#/definitions/dslLineXTUCANSIRev" },
+
+        { "$ref": "#/definitions/dslLineChannelStatsObjectName" },
+        { "$ref": "#/definitions/dslLineChannelStatsBytesSent" },
+        { "$ref": "#/definitions/dslLineChannelStatsBytesReceived" },
+        { "$ref": "#/definitions/dslLineChannelStatsPacketsSent" },
+        { "$ref": "#/definitions/dslLineChannelStatsPacketsReceived" },
+        { "$ref": "#/definitions/dslLineChannelStatsErrorsSent" },
+        { "$ref": "#/definitions/dslLineChannelStatsErrorsReceived" },
+        { "$ref": "#/definitions/dslLineChannelStatsDiscardPacketsSent" },
+        { "$ref": "#/definitions/dslLineChannelStatsDiscardPacketsReceived" },
+        { "$ref": "#/definitions/dslLineChannelStatsTotalStart" },
+        { "$ref": "#/definitions/dslLineChannelStatsShowtimeStart" },
+        { "$ref": "#/definitions/dslLineChannelStatsLastShowtimeStart" },
+        { "$ref": "#/definitions/dslLineChannelStatsCurrentDayStart" },
+        { "$ref": "#/definitions/dslLineChannelStatsQuarterHourStart" },
+
+        { "$ref": "#/definitions/dslLineStatsAllObjectName" },
+        { "$ref": "#/definitions/dslLineStatsAllErroredSecs" },
+
+        { "$ref": "#/definitions/dslLineTestParamsObjectName" },
+        { "$ref": "#/definitions/lineTestParamsHLOGGds" },
+        { "$ref": "#/definitions/lineTestParamsHLOGGus" },
+        { "$ref": "#/definitions/lineTestParamsHLOGpsds" },
+        { "$ref": "#/definitions/lineTestParamsHLOGpsus" },
+        { "$ref": "#/definitions/lineTestParamsHLOGMTds" },
+        { "$ref": "#/definitions/lineTestParamsHLOGMTus" },
+        { "$ref": "#/definitions/lineTestParamsQLNGds" },
+        { "$ref": "#/definitions/lineTestParamsQLNGus" },
+        { "$ref": "#/definitions/lineTestParamsQLNpsds" },
+        { "$ref": "#/definitions/lineTestParamsQLNpsus" },
+        { "$ref": "#/definitions/lineTestParamsQLNMTds" },
+        { "$ref": "#/definitions/lineTestParamsQLNMTus" },
+        { "$ref": "#/definitions/lineTestParamsSNRGds" },
+        { "$ref": "#/definitions/lineTestParamsSNRGus" },
+        { "$ref": "#/definitions/lineTestParamsSNRpsds" },
+        { "$ref": "#/definitions/lineTestParamsSNRpsus" },
+        { "$ref": "#/definitions/lineTestParamsSNRMTds" },
+        { "$ref": "#/definitions/lineTestParamsSNRMTus" },
+        { "$ref": "#/definitions/lineTestParamsLATNds" },
+        { "$ref": "#/definitions/lineTestParamsLATNus" },
+        { "$ref": "#/definitions/lineTestParamsSATNds" },
+        { "$ref": "#/definitions/lineTestParamsSATNus" },
+
+        { "$ref": "#/definitions/dslChannelObjectName" },
+        { "$ref": "#/definitions/dslChannelEnable" },
+        { "$ref": "#/definitions/dslChannelStatus" },
+        { "$ref": "#/definitions/dslChannelName" },
+        { "$ref": "#/definitions/dslChannelLastChange" },
+        { "$ref": "#/definitions/dslChannelLinkEncapsulationSupported" },
+        { "$ref": "#/definitions/dslChannelLinkEncapsulationUsed" },
+        { "$ref": "#/definitions/dslChannelLPATH" },
+        { "$ref": "#/definitions/dslChannelINTLVDEPTH" },
+        { "$ref": "#/definitions/dslChannelINTLVBLOCK" },
+        { "$ref": "#/definitions/dslChannelActualInterleavingDelay" },
+        { "$ref": "#/definitions/dslChannelACTINP" },
+        { "$ref": "#/definitions/dslChannelINPREPORT" },
+        { "$ref": "#/definitions/dslChannelNFEC" },
+        { "$ref": "#/definitions/dslChannelRFEC" },
+        { "$ref": "#/definitions/dslChannelLSYMB" },
+        { "$ref": "#/definitions/dslChannelUpstreamCurrRate" },
+        { "$ref": "#/definitions/dslChannelDownstreamCurrRate" },
+
+        { "$ref": "#/definitions/channelStatsAllObjectName" },
+        { "$ref": "#/definitions/channelStatsAllErrors" },
+
+        { "$ref": "#/definitions/dslBondingGroupObjectName" },
+        { "$ref": "#/definitions/dslBondingGroupEnable" },
+        { "$ref": "#/definitions/dslBondingGroupStatus" },
+        { "$ref": "#/definitions/dslBondingGroupName" },
+        { "$ref": "#/definitions/dslBondingGroupLastChange" },
+        { "$ref": "#/definitions/dslBondingGroupGroupStatus" },
+        { "$ref": "#/definitions/dslBondingGroupGroupID" },
+        { "$ref": "#/definitions/dslBondingGroupBondSchemesSupported" },
+        { "$ref": "#/definitions/dslBondingGroupBondScheme" },
+        { "$ref": "#/definitions/dslBondingGroupGroupCapacity" },
+        { "$ref": "#/definitions/dslBondingGroupRunningTime" },
+        { "$ref": "#/definitions/dslBondingGroupTargetUpRate" },
+        { "$ref": "#/definitions/dslBondingGroupTargetDownRate" },
+        { "$ref": "#/definitions/dslBondingGroupThreshLowUpRate" },
+        { "$ref": "#/definitions/dslBondingGroupThreshLowDownRate" },
+        { "$ref": "#/definitions/dslBondingGroupUpstreamDifferentialDelayTolerance" },
+        { "$ref": "#/definitions/dslBondingGroupDownstreamDifferentialDelayTolerance" },
+        { "$ref": "#/definitions/dslBondingGroupBondedChannelNumberOfEntries" },
+
+        { "$ref": "#/definitions/dslBondedChannelObjectName" },
+        { "$ref": "#/definitions/dslBondedChannelChannel" },
+
+        { "$ref": "#/definitions/dslBondingGroupStatsObjectName" },
+        { "$ref": "#/definitions/bondingGroupStatsBytesSent" },
+        { "$ref": "#/definitions/bondingGroupStatsBytesReceived" },
+        { "$ref": "#/definitions/bondingGroupStatsPacketsSent" },
+        { "$ref": "#/definitions/bondingGroupStatsPacketsReceived" },
+        { "$ref": "#/definitions/bondingGroupStatsErrorsSent" },
+        { "$ref": "#/definitions/bondingGroupStatsErrorsReceived" },
+        { "$ref": "#/definitions/bondingGroupStatsUnicastPacketsSent" },
+        { "$ref": "#/definitions/bondingGroupStatsUnicastPacketsReceived" },
+        { "$ref": "#/definitions/bondingGroupStatsDiscardPacketsSent" },
+        { "$ref": "#/definitions/bondingGroupStatsDiscardPacketsReceived" },
+        { "$ref": "#/definitions/bondingGroupStatsMulticastPacketsSent" },
+        { "$ref": "#/definitions/bondingGroupStatsMulticastPacketsReceived" },
+        { "$ref": "#/definitions/bondingGroupStatsBroadcastPacketsSent" },
+        { "$ref": "#/definitions/bondingGroupStatsBroadcastPacketsReceived" },
+        { "$ref": "#/definitions/bondingGroupStatsUnknownProtoPacketsReceived" },
+        { "$ref": "#/definitions/bondingGroupStatsTotalStart" },
+        { "$ref": "#/definitions/bondingGroupStatsShowtimeStart" },
+        { "$ref": "#/definitions/bondingGroupStatsLastShowtimeStart" },
+        { "$ref": "#/definitions/bondingGroupStatsCurrentDayStart" },
+        { "$ref": "#/definitions/bondingGroupStatsQuarterHourStart" },
+
+        { "$ref": "#/definitions/bondingGroupStatsAllObjectName" },
+        { "$ref": "#/definitions/bondingGroupStatsAllErrorsFailureReasons" },
+        { "$ref": "#/definitions/bondingGroupStatsAllErrors" },
+
+        { "$ref": "#/definitions/dslDiagnosticsADSLLineTestObjectName" },
+        { "$ref": "#/definitions/dslADSLLineTestDiagnosticsState" },
+        { "$ref": "#/definitions/dslADSLLineTestInterface" },
+        { "$ref": "#/definitions/dslADSLLineTestACTPSDds" },
+        { "$ref": "#/definitions/dslADSLLineTestACTPSDus" },
+        { "$ref": "#/definitions/dslADSLLineTestACTATPds" },
+        { "$ref": "#/definitions/dslADSLLineTestACTATPus" },
+        { "$ref": "#/definitions/dslADSLLineTestHLINSCds" },
+        { "$ref": "#/definitions/dslADSLLineTestHLINSCus" },
+        { "$ref": "#/definitions/dslADSLLineTestHLINGds" },
+        { "$ref": "#/definitions/dslADSLLineTestHLINGus" },
+        { "$ref": "#/definitions/dslADSLLineTestHLOGGds" },
+        { "$ref": "#/definitions/dslADSLLineTestHLOGGus" },
+        { "$ref": "#/definitions/dslADSLLineTestHLOGpsds" },
+        { "$ref": "#/definitions/dslADSLLineTestHLOGpsus" },
+        { "$ref": "#/definitions/dslADSLLineTestHLOGMTds" },
+        { "$ref": "#/definitions/dslADSLLineTestHLOGMTus" },
+        { "$ref": "#/definitions/dslADSLLineTestLATNpbds" },
+        { "$ref": "#/definitions/dslADSLLineTestLATNpbus" },
+        { "$ref": "#/definitions/dslADSLLineTestSATNds" },
+        { "$ref": "#/definitions/dslADSLLineTestSATNus" },
+        { "$ref": "#/definitions/dslADSLLineTestHLINpsds" },
+        { "$ref": "#/definitions/dslADSLLineTestHLINpsus" },
+        { "$ref": "#/definitions/dslADSLLineTestQLNGds" },
+        { "$ref": "#/definitions/dslADSLLineTestQLNGus" },
+        { "$ref": "#/definitions/dslADSLLineTestQLNpsds" },
+        { "$ref": "#/definitions/dslADSLLineTestQLNpsus" },
+        { "$ref": "#/definitions/dslADSLLineTestQLNMTds" },
+        { "$ref": "#/definitions/dslADSLLineTestQLNMTus" },
+        { "$ref": "#/definitions/dslADSLLineTestSNRGds" },
+        { "$ref": "#/definitions/dslADSLLineTestSNRGus" },
+        { "$ref": "#/definitions/dslADSLLineTestSNRpsds" },
+        { "$ref": "#/definitions/dslADSLLineTestSNRpsus" },
+        { "$ref": "#/definitions/dslADSLLineTestSNRMTds" },
+        { "$ref": "#/definitions/dslADSLLineTestSNRMTus" },
+        { "$ref": "#/definitions/dslADSLLineTestBITSpsds" },
+        { "$ref": "#/definitions/dslADSLLineTestBITSpsus" },
+
+        { "$ref": "#/definitions/dslDiagnosticsSeltuerObjectName" },
+        { "$ref": "#/definitions/dslSeltuerDiagnosticsState" },
+        { "$ref": "#/definitions/dslSeltuerInterface" },
+        { "$ref": "#/definitions/dslSeltuerUERMaxMeasurementDuration" },
+        { "$ref": "#/definitions/dslSeltuerExtendedBandwidthOperation" },
+        { "$ref": "#/definitions/dslSeltuerUER" },
+        { "$ref": "#/definitions/dslSeltuerUERScaleFactor" },
+        { "$ref": "#/definitions/dslSeltuerUERGroupSize" },
+        { "$ref": "#/definitions/dslSeltuerUERVar" },
+
+        { "$ref": "#/definitions/dslDiagnosticsSeltqlnObjectName" },
+        { "$ref": "#/definitions/dslSeltqlnDiagnosticsState" },
+        { "$ref": "#/definitions/dslSeltqlnInterface" },
+        { "$ref": "#/definitions/dslSeltqlnQLNMaxMeasurementDuration" },
+        { "$ref": "#/definitions/dslSeltqlnExtendedBandwidthOperation" },
+        { "$ref": "#/definitions/dslSeltqlnQLN" },
+        { "$ref": "#/definitions/dslSeltqlnQLNGroupSize" },
+
+        { "$ref": "#/definitions/dslDiagnosticsSeltpObjectName" },
+        { "$ref": "#/definitions/dslSeltpDiagnosticsState" },
+        { "$ref": "#/definitions/dslSeltpInterface" },
+        { "$ref": "#/definitions/dslSeltpCapacityEstimateEnabling" },
+        { "$ref": "#/definitions/dslSeltpCapacitySignalPSD" },
+        { "$ref": "#/definitions/dslSeltpCapacityNoisePSD" },
+        { "$ref": "#/definitions/dslSeltpCapacityTargetMargin" },
+        { "$ref": "#/definitions/dslSeltpLoopTermination" },
+        { "$ref": "#/definitions/dslSeltpLoopLength" },
+        { "$ref": "#/definitions/dslSeltpLoopTopology" },
+        { "$ref": "#/definitions/dslSeltpAttenuationCharacteristics" },
+        { "$ref": "#/definitions/dslSeltpMissingFilter" },
+        { "$ref": "#/definitions/dslSeltpCapacityEstimate" },
+
+        { "$ref": "#/definitions/fastLineObjectName" },
+        { "$ref": "#/definitions/fastLineEnable" },
+        { "$ref": "#/definitions/fastLineStatus" },
+        { "$ref": "#/definitions/fastLineName" },
+        { "$ref": "#/definitions/fastLineLastChange" },
+        { "$ref": "#/definitions/fastLineUpstream" },
+        { "$ref": "#/definitions/fastLineFirmwareVersion" },
+        { "$ref": "#/definitions/fastLineLinkStatus" },
+        { "$ref": "#/definitions/fastLineAllowedProfiles" },
+        { "$ref": "#/definitions/fastLineCurrentProfile" },
+        { "$ref": "#/definitions/fastLinePowerManagementState" },
+        { "$ref": "#/definitions/fastLineSuccessFailureCause" },
+        { "$ref": "#/definitions/fastLineUPBOKLER" },
+        { "$ref": "#/definitions/fastLineLastTransmittedDownstreamSignal" },
+        { "$ref": "#/definitions/fastLineLastTransmittedUpstreamSignal" },
+        { "$ref": "#/definitions/fastLineUPBOKLE" },
+        { "$ref": "#/definitions/fastLineLineNumber" },
+        { "$ref": "#/definitions/fastLineUpstreamMaxBitRate" },
+        { "$ref": "#/definitions/fastLineDownstreamMaxBitRate" },
+        { "$ref": "#/definitions/fastLineUpstreamNoiseMargin" },
+        { "$ref": "#/definitions/fastLineDownstreamNoiseMargin" },
+        { "$ref": "#/definitions/fastLineUpstreamAttenuation" },
+        { "$ref": "#/definitions/fastLineDownstreamAttenuation" },
+        { "$ref": "#/definitions/fastLineUpstreamPower" },
+        { "$ref": "#/definitions/fastLineDownstreamPower" },
+        { "$ref": "#/definitions/fastLineSNRMRMCds" },
+        { "$ref": "#/definitions/fastLineSNRMRMCus" },
+        { "$ref": "#/definitions/fastLineBITSRMCpsds" },
+        { "$ref": "#/definitions/fastLineBITSRMCpsus" },
+        { "$ref": "#/definitions/fastLineFEXTCANCELds" },
+        { "$ref": "#/definitions/fastLineFEXTCANCELus" },
+        { "$ref": "#/definitions/fastLineETRds" },
+        { "$ref": "#/definitions/fastLineETRus" },
+        { "$ref": "#/definitions/fastLineATTETRds" },
+        { "$ref": "#/definitions/fastLineATTETRus" },
+        { "$ref": "#/definitions/fastLineMINEFTR" },
+
+        { "$ref": "#/definitions/fastLineStatsObjectName" },
+        { "$ref": "#/definitions/fastLineStatsBytesSent" },
+        { "$ref": "#/definitions/fastLineStatsBytesReceived" },
+        { "$ref": "#/definitions/fastLineStatsPacketsSent" },
+        { "$ref": "#/definitions/fastLineStatsPacketsReceived" },
+        { "$ref": "#/definitions/fastLineStatsErrorsSent" },
+        { "$ref": "#/definitions/fastLineStatsErrorsReceived" },
+        { "$ref": "#/definitions/fastLineStatsDiscardPacketsSent" },
+        { "$ref": "#/definitions/fastLineStatsDiscardPacketsReceived" },
+        { "$ref": "#/definitions/fastLineStatsTotalStart" },
+        { "$ref": "#/definitions/fastLineStatsShowtimeStart" },
+        { "$ref": "#/definitions/fastLineStatsLastShowtimeStart" },
+        { "$ref": "#/definitions/fastLineStatsCurrentDayStart" },
+        { "$ref": "#/definitions/fastLineStatsQuarterHourStart" },
+
+        { "$ref": "#/definitions/fastLineStatsAllObjectName" },
+        { "$ref": "#/definitions/fastLineStatsAll" },
+
+        { "$ref": "#/definitions/fastLineTestParamsObjectName" },
+        { "$ref": "#/definitions/fastLineTestParamsSNRGds" },
+        { "$ref": "#/definitions/fastLineTestParamsSNRGus" },
+        { "$ref": "#/definitions/fastLineTestParamsSNRpsds" },
+        { "$ref": "#/definitions/fastLineTestParamsSNRpsus" },
+        { "$ref": "#/definitions/fastLineTestParamsSNRMTds" },
+        { "$ref": "#/definitions/fastLineTestParamsSNRMTus" },
+        { "$ref": "#/definitions/fastLineTestParamsACTINP" },
+        { "$ref": "#/definitions/fastLineTestParamsNFEC" },
+        { "$ref": "#/definitions/fastLineTestParamsRFEC" },
+        { "$ref": "#/definitions/fastLineTestParamsUpstreamCurrRate" },
+        { "$ref": "#/definitions/fastLineTestParamsDownstreamCurrRate" },
+        { "$ref": "#/definitions/fastLineTestParamsACTINPREIN" }
+      ]
+    },
+
+    "getParameterOptionalList": {
+      "description": "Optional data model parameter list for getParameters action",
+      "anyOf": [
+        { "$ref": "#/definitions/dslLineUPBOKLER" },
+        { "$ref": "#/definitions/dslLineUPBOKLEPb" },
+        { "$ref": "#/definitions/dslLineUPBOKLERPb" },
+        { "$ref": "#/definitions/dslLineRXTHRSHds" },
+        { "$ref": "#/definitions/dslLineACTRAMODEds" },
+        { "$ref": "#/definitions/dslLineACTRAMODEus" },
+        { "$ref": "#/definitions/dslLineACTINPROCds" },
+        { "$ref": "#/definitions/dslLineACTINPROCus" },
+        { "$ref": "#/definitions/dslLineSNRMROCds" },
+        { "$ref": "#/definitions/dslLineSNRMROCus" },
+        { "$ref": "#/definitions/dslLineLastStateTransmittedDownstream" },
+        { "$ref": "#/definitions/dslLineLastStateTransmittedUpstream" },
+        { "$ref": "#/definitions/dslLineMREFPSDds" },
+        { "$ref": "#/definitions/dslLineMREFPSDus" },
+        { "$ref": "#/definitions/dslLineLIMITMASK" },
+        { "$ref": "#/definitions/dslLineUS0MASK" },
+        { "$ref": "#/definitions/dslLineVirtualNoisePSDds" },
+        { "$ref": "#/definitions/dslLineVirtualNoisePSDus" },
+        { "$ref": "#/definitions/dslLineACTUALCE" },
+
+        { "$ref": "#/definitions/dslChannelACTNDR" },
+        { "$ref": "#/definitions/dslChannelACTINPREIN" },
+
+        { "$ref": "#/definitions/dslLineDataGatheringObjectName" },
+        { "$ref": "#/definitions/lineDataGatheringLoggingDepthR" },
+        { "$ref": "#/definitions/lineDataGatheringActLoggingDepthReportingR" },
+        { "$ref": "#/definitions/lineDataGatheringEventTraceBufferR" },
+
+        { "$ref": "#/definitions/dslLineStatsCurrentDayX_RDK_SuccessfulRetrains" },
+        { "$ref": "#/definitions/dslLineStatsCurDayQHourX_RDK_LinkRetrain" },
+        { "$ref": "#/definitions/dslLineStatsCurrentDayX_RDK_InitErrors" },
+        { "$ref": "#/definitions/dslLineStatsCurrentDayX_RDK_InitTimeouts" },
+        { "$ref": "#/definitions/dslChannelStatsCurDayQHourX_RDK_LinkRetrain" },
+        { "$ref": "#/definitions/dslChannelStatsCurrentDayX_RDK_InitErrors" },
+        { "$ref": "#/definitions/dslChannelStatsCurrentDayX_RDK_InitTimeouts" },
+        { "$ref": "#/definitions/dslChannelStatsCurrentDayX_RDK_SeverelyErroredSecs" },
+        { "$ref": "#/definitions/dslChannelStatsCurrentDayX_RDK_ErroredSecs" },
+        { "$ref": "#/definitions/dslX_RDK_NLNMechotonoiseratio" }
+
+      ]
+    },
+
+    "lineStatusEnumList": {
+      "type": "string",
+      "enum": [
+        "Up",
+        "Down",
+        "Unknown",
+        "Dormant",
+        "NotPresent",
+        "LowerLayerDown",
+        "Error"
+      ]
+    },
+
+    "linkStatusEnumList": {
+      "type": "string",
+      "enum": [
+        "Up",
+        "Initializing",
+        "EstablishingLink",
+        "NoSignal",
+        "Disabled",
+        "Error"
+      ]
+    },
+
+    "standardsSupportedEnumList": {
+        "type": "string",
+        "enum": [
+          "G.992.1_Annex_A",
+          "G.992.1_Annex_B",
+          "G.992.1_Annex_C",
+          "T1.413",
+          "T1.413i2",
+          "ETSI_101_388",
+          "G.992.2",
+          "G.992.3_Annex_A",
+          "G.992.3_Annex_B",
+          "G.992.3_Annex_C",
+          "G.992.3_Annex_I",
+          "G.992.3_Annex_J",
+          "G.992.3_Annex_L",
+          "G.992.3_Annex_M",
+          "G.992.4",
+          "G.992.5_Annex_A",
+          "G.992.5_Annex_B",
+          "G.992.5_Annex_C",
+          "G.992.5_Annex_I",
+          "G.992.5_Annex_J",
+          "G.992.5_Annex_M",
+          "G.993.1",
+          "G.993.1_Annex_A",
+          "G.993.2_Annex_A",
+          "G.993.2_Annex_B",
+          "G.993.2_Annex_C"
+        ]
+    },
+
+    "lineEncodingEnumList": {
+      "type": "string",
+      "enum": [
+        "DMT",
+        "CAP",
+        "2B1Q",
+        "43BT",
+        "PAM",
+        "QAM"
+      ]
+    },
+
+    "allowedProfilesEnumList": {
+        "type": "string",
+        "enum": [
+          "8a",
+          "8b",
+          "8c",
+          "8d",
+          "12a",
+          "12b",
+          "17a",
+          "17b",
+          "30a",
+          "35b"
+        ]
+    },
+
+    "powerManagementStateEnumList": {
+      "type": "string",
+      "enum": [
+        "L0",
+        "L1",
+        "L2",
+        "L3",
+        "L4"
+      ]
+    },
+
+    "linkEncapsulationEnumList": {
+      "type": "string",
+      "enum": [
+        "G.992.3_Annex_K_ATM",
+        "G.992.3_Annex_K_PTM",
+        "G.993.2_Annex_K_ATM",
+        "G.993.2_Annex_K_PTM",
+        "G.994.1 (Auto)"
+      ]
+    },
+
+    "dslDiagnosticsStateEnumList": {
+      "type": "string",
+      "enum": [
+        "None",
+        "Requested",
+        "Canceled",
+        "Complete",
+        "Error",
+        "Error_Internal",
+        "Error_Other"
+      ]
+    },
+
+    "dslLineObjectName": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.$"
+        }
+      }
+    },
+
+    "dslLineEnable": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.Enable$"
+        },
+        "type": {
+          "type": "string",
+          "const": "boolean"
+        },
+        "value": { "type": "boolean" }
+      }
+    },
+
+    "dslLineEnableDataGathering": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.EnableDataGathering$"
+        },
+        "type": {
+          "type": "string",
+          "const": "boolean"
+        },
+        "value": { "type": "boolean" }
+      }
+    },
+
+    "dslLineStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.Status$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": { "$ref": "#/definitions/lineStatusEnumList" }
+      }
+    },
+
+    "dslLineName": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.Name$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 64
+        }
+      }
+    },
+
+    "dslLineLastChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.LastChange$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineUpstream": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.Upstream$"
+        },
+        "type": {
+          "type": "string",
+          "const": "boolean"
+        },
+        "value": { "type": "boolean" }
+      }
+    },
+
+    "dslLineFirmwareVersion": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.FirmwareVersion$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 64
+        }
+      }
+    },
+
+    "dslLineLinkStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.LinkStatus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": { "$ref": "#/definitions/linkStatusEnumList" },
+        "notificationType": { "$ref":"#/definitions/notificationType" }
+      }
+    },
+
+    "dslLineStandardsSupported": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.StandardsSupported$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": { 
+          "type": "string",
+          "pattern": "^(G.992.1_Annex_A|G.992.1_Annex_B|G.992.1_Annex_C|T1.413|T1.413i2|ETSI_101_388|G.992.2|G.992.3_Annex_A|G.992.3_Annex_B|G.992.3_Annex_C|G.992.3_Annex_I|G.992.3_Annex_J|G.992.3_Annex_L|G.992.3_Annex_M|G.992.4|G.992.5_Annex_A|G.992.5_Annex_B|G.992.5_Annex_C|G.992.5_Annex_I|G.992.5_Annex_J|G.992.5_Annex_M|G.993.1|G.993.1_Annex_A|G.993.2_Annex_A|G.993.2_Annex_B|G.993.2_Annex_C)(,(G.992.1_Annex_A|G.992.1_Annex_B|G.992.1_Annex_C|T1.413|T1.413i2|ETSI_101_388|G.992.2|G.992.3_Annex_A|G.992.3_Annex_B|G.992.3_Annex_C|G.992.3_Annex_I|G.992.3_Annex_J|G.992.3_Annex_L|G.992.3_Annex_M|G.992.4|G.992.5_Annex_A|G.992.5_Annex_B|G.992.5_Annex_C|G.992.5_Annex_I|G.992.5_Annex_J|G.992.5_Annex_M|G.993.1|G.993.1_Annex_A|G.993.2_Annex_A|G.993.2_Annex_B|G.993.2_Annex_C))*$"
+        }
+      }
+    },
+
+    "dslLineXTSE": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.XTSE$"
+        },
+        "type": {
+          "type": "string",
+          "const": "hexBinary"
+        },
+        "value": {
+          "$ref": "#/definitions/typeHex",
+          "minLength": 16,
+          "maxLength": 16
+        }
+      }
+    },
+
+    "dslLineStandardUsed": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.StandardUsed$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": { "$ref": "#/definitions/standardsSupportedEnumList"  }
+      }
+    },
+
+    "dslLineXTSUsed": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.XTSUsed$"
+        },
+        "type": {
+          "type": "string",
+          "const": "hexBinary"
+        },
+        "value": {
+          "$ref": "#/definitions/typeHex",
+          "minLength": 16,
+          "maxLength": 16
+        }
+      }
+    },
+
+    "dslLineLineEncoding": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.LineEncoding$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": { "$ref": "#/definitions/lineEncodingEnumList" }
+      }
+    },
+
+    "dslLineAllowedProfiles": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.AllowedProfiles$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": { 
+          "type": "string",
+          "pattern" : "^(8a|8b|8c|8d|12a|12b|17a|17b|30a|35b)(,(8a|8b|8c|8d|12a|12b|17a|17b|30a|35b))*$"
+        }
+      }
+    },
+
+    "dslLineCurrentProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.CurrentProfile$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": { "$ref": "#/definitions/allowedProfilesEnumList" }
+      }
+    },
+
+    "dslLinePowerManagementState": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.PowerManagementState$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": { "$ref": "#/definitions/powerManagementStateEnumList" }
+      }
+    },
+
+    "dslLineSuccessFailureCause": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.SuccessFailureCause$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6
+        }
+      }
+    },
+
+    "dslLineUPBOKLE": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.UPBOKLE$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1280
+        }
+      }
+    },
+
+    "dslLineTRELLISds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.TRELLISds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "int"
+        },
+        "value": {
+          "type": "integer"
+        }
+      }
+    },
+
+    "dslLineTRELLISus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.TRELLISus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "int"
+        },
+        "value": {
+          "type": "integer"
+        }
+      }
+    },
+
+    "dslLineACTSNRMODEds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.ACTSNRMODEds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2
+        }
+      }
+    },
+
+    "dslLineACTSNRMODEus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.ACTSNRMODEus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineLineNumber": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.LineNumber$"
+        },
+        "type": {
+          "type": "string",
+          "const": "int"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+
+    "dslLineUpstreamMaxBitRate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.UpstreamMaxBitRate$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineDownstreamMaxBitRate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.DownstreamMaxBitRate$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineUpstreamNoiseMargin": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.UpstreamNoiseMargin$"
+        },
+        "type": {
+          "type": "string",
+          "const": "int"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": -64,
+          "maximum": 63
+        }
+      }
+    },
+
+    "dslLineDownstreamNoiseMargin": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.DownstreamNoiseMargin$"
+        },
+        "type": {
+          "type": "string",
+          "const": "int"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": -64,
+          "maximum": 63
+        }
+      }
+    },
+
+    "dslLineSNRMpbus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.SNRMpbus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 24
+        }
+      }
+    },
+
+    "dslLineSNRMpbds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.SNRMpbds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 24
+        }
+      }
+    },
+
+    "dslLineINMIATOds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.INMIATOds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 3,
+          "maximum": 511
+        }
+      }
+    },
+
+    "dslLineINMIATSds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.INMIATSds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7
+        }
+      }
+    },
+
+    "dslLineINMCCds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.INMCCds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64
+        }
+      }
+    },
+
+    "dslLineINMINPEQMODEds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.INMINPEQMODEds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        }
+      }
+    },
+
+    "dslLineUpstreamAttenuation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.UpstreamAttenuation$"
+        },
+        "type": {
+          "type": "string",
+          "const": "int"
+        },
+        "value": { "type": "integer" }
+      }
+    },
+
+    "dslLineDownstreamAttenuation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.DownstreamAttenuation$"
+        },
+        "type": {
+          "type": "string",
+          "const": "int"
+        },
+        "value": { "type": "integer" }
+      }
+    },
+
+    "dslLineUpstreamPower": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.UpstreamPower$"
+        },
+        "type": {
+          "type": "string",
+          "const": "int"
+        },
+        "value": { "type": "integer" }
+      }
+    },
+
+    "dslLineDownstreamPower": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.DownstreamPower$"
+        },
+        "type": {
+          "type": "string",
+          "const": "int"
+        },
+        "value": { "type": "integer" }
+      }
+    },
+
+    "dslLineXTURVendor": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.XTURVendor$"
+        },
+        "type": {
+          "type": "string",
+          "const": "hexBinary"
+        },
+        "value": {
+          "$ref": "#/definitions/typeHex",
+          "minLength": 8,
+          "maxLength": 8
+        }
+      }
+    },
+
+    "dslLineXTURCountry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.XTURCountry$"
+        },
+        "type": {
+          "type": "string",
+          "const": "hexBinary"
+        },
+        "value": {
+          "$ref": "#/definitions/typeHex",
+          "minLength": 4,
+          "maxLength": 4
+        }
+      }
+    },
+
+    "dslLineXTURANSIStd": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.XTURANSIStd$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineXTURANSIRev": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.XTURANSIRev$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineXTUCVendor": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.XTUCVendor$"
+        },
+        "type": {
+          "type": "string",
+          "const": "hexBinary"
+        },
+        "value": {
+          "$ref": "#/definitions/typeHex",
+          "minLength": 8,
+          "maxLength": 8
+        }
+      }
+    },
+
+    "dslLineXTUCCountry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.XTUCCountry$"
+        },
+        "type": {
+          "type": "string",
+          "const": "hexBinary"
+        },
+        "value": {
+          "$ref": "#/definitions/typeHex",
+          "minLength": 4,
+          "maxLength": 4
+        }
+      }
+    },
+
+    "dslLineXTUCANSIStd": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.XTUCANSIStd$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineXTUCANSIRev": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.XTUCANSIRev$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineUPBOKLER": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.UPBOKLER$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1280
+        }
+      }
+    },
+
+    "dslLineUPBOKLEPb": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.UPBOKLEPb$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      }
+    },
+
+    "dslLineUPBOKLERPb": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.UPBOKLERPb$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      }
+    },
+
+    "dslLineRXTHRSHds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.RXTHRSHds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "int"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": -640,
+          "maximum": 0
+        }
+      }
+    },
+
+    "dslLineACTRAMODEds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.ACTRAMODEds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4
+        }
+      }
+    },
+
+    "dslLineACTRAMODEus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.ACTRAMODEus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4
+        }
+      }
+    },
+
+    "dslLineACTINPROCds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.ACTINPROCds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineACTINPROCus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.ACTINPROCus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineSNRMROCds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.SNRMROCds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineSNRMROCus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.SNRMROCus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineLastStateTransmittedDownstream": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.LastStateTransmittedDownstream$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineLastStateTransmittedUpstream": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.LastStateTransmittedUpstream$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineMREFPSDds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.MREFPSDds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "base64"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 145
+        }
+      }
+    },
+
+    "dslLineMREFPSDus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.MREFPSDus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "base64"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 145
+        }
+      }
+    },
+
+    "dslLineLIMITMASK": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.LIMITMASK$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineUS0MASK": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.US0MASK$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineVirtualNoisePSDds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.VirtualNoisePSDds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "base64"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 97
+        }
+      }
+    },
+
+    "dslLineVirtualNoisePSDus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.VirtualNoisePSDus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "base64"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 49
+        }
+      }
+    },
+
+    "dslLineACTUALCE": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.ACTUALCE$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+
+    "dslLineChannelStatsObjectName": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.(Line|Channel)\\.\\d+\\.Stats\\.$"
+        }
+      }
+    },
+
+    "dslLineChannelStatsBytesSent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.(Line|Channel)\\.\\d+\\.Stats\\.BytesSent$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedLong"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineChannelStatsBytesReceived": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.(Line|Channel)\\.\\d+\\.Stats\\.BytesReceived$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedLong"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineChannelStatsPacketsSent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.(Line|Channel)\\.\\d+\\.Stats\\.PacketsSent$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedLong"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineChannelStatsPacketsReceived": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.(Line|Channel)\\.\\d+\\.Stats\\.PacketsReceived$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedLong"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineChannelStatsErrorsSent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.(Line|Channel)\\.\\d+\\.Stats\\.ErrorsSent$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedLong"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+
+    "dslLineChannelStatsErrorsReceived": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.(Line|Channel)\\.\\d+\\.Stats\\.ErrorsReceived$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineChannelStatsDiscardPacketsSent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.(Line|Channel)\\.\\d+\\.Stats\\.DiscardPacketsSent$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineChannelStatsDiscardPacketsReceived": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.(Line|Channel)\\.\\d+\\.Stats\\.DiscardPacketsReceived$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineChannelStatsTotalStart": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.(Line|Channel)\\.\\d+\\.Stats\\.TotalStart$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineChannelStatsShowtimeStart": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.(Line|Channel)\\.\\d+\\.Stats\\.ShowtimeStart$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineChannelStatsLastShowtimeStart": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.(Line|Channel)\\.\\d+\\.Stats\\.LastShowtimeStart$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineChannelStatsCurrentDayStart": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.(Line|Channel)\\.\\d+\\.Stats\\.CurrentDayStart$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineChannelStatsQuarterHourStart": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.(Line|Channel)\\.\\d+\\.Stats\\.QuarterHourStart$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineStatsAllObjectName": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.Stats\\.(Total|Showtime|LastShowtime|CurrentDay|QuarterHour)\\.$"
+        }
+      }
+    },
+
+    "dslLineStatsAllErroredSecs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.Stats\\.(Total|Showtime|LastShowtime|CurrentDay|QuarterHour)\\.(ErroredSecs|SeverelyErroredSecs)$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineStatsCurrentDayX_RDK_SuccessfulRetrains": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.Stats\\.CurrentDay\\.X_RDK_SuccessfulRetrains$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineStatsCurDayQHourX_RDK_LinkRetrain": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.Stats\\.(CurrentDay|QuarterHour)\\.X_RDK_LinkRetrain$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineStatsCurrentDayX_RDK_InitErrors": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.Stats\\.CurrentDay\\.X_RDK_InitErrors$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslLineStatsCurrentDayX_RDK_InitTimeouts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.Stats\\.CurrentDay\\.X_RDK_InitTimeouts$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+
+    "dslLineTestParamsObjectName": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.TestParams\\.$"
+        }
+      }
+    },
+
+    "lineTestParamsHLOGGds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.TestParams\\.HLOGGds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "lineTestParamsHLOGGus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.TestParams\\.HLOGGus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "lineTestParamsHLOGpsds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.TestParams\\.HLOGpsds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 2559
+        }
+      }
+    },
+
+    "lineTestParamsHLOGpsus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.TestParams\\.HLOGpsus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 2559
+        }
+      }
+    },
+
+    "lineTestParamsHLOGMTds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.TestParams\\.HLOGMTds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "lineTestParamsHLOGMTus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.TestParams\\.HLOGMTus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "lineTestParamsQLNGds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.TestParams\\.QLNGds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "lineTestParamsQLNGus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.TestParams\\.QLNGus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "lineTestParamsQLNpsds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.TestParams\\.QLNpsds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 2047
+        }
+      }
+    },
+
+    "lineTestParamsQLNpsus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.TestParams\\.QLNpsus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 2047
+        }
+      }
+    },
+
+    "lineTestParamsQLNMTds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.TestParams\\.QLNMTds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "lineTestParamsQLNMTus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.TestParams\\.QLNMTus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "lineTestParamsSNRGds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.TestParams\\.SNRGds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "lineTestParamsSNRGus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.TestParams\\.SNRGus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "lineTestParamsSNRpsds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.TestParams\\.SNRpsds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 2047
+        }
+      }
+    },
+
+    "lineTestParamsSNRpsus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.TestParams\\.SNRpsus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 2047
+        }
+      }
+    },
+
+    "lineTestParamsSNRMTds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.TestParams\\.SNRMTds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "lineTestParamsSNRMTus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.TestParams\\.SNRMTus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "lineTestParamsLATNds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.TestParams\\.LATNds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 35
+        }
+      }
+    },
+
+    "lineTestParamsLATNus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.TestParams\\.LATNus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 35
+        }
+      }
+    },
+
+    "lineTestParamsSATNds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.TestParams\\.SATNds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 35
+        }
+      }
+    },
+
+    "lineTestParamsSATNus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.TestParams\\.SATNus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 35
+        }
+      }
+    },
+
+
+    "dslLineDataGatheringObjectName": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.DataGathering\\.$"
+        }
+      }
+    },
+
+    "lineDataGatheringLoggingDepthR": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.DataGathering\\.LoggingDepthR$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "lineDataGatheringActLoggingDepthReportingR": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.DataGathering\\.ActLoggingDepthReportingR$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "lineDataGatheringEventTraceBufferR": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Line\\.\\d+\\.DataGathering\\.EventTraceBufferR$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 256
+        }
+      }
+    },
+
+
+
+    "dslChannelObjectName": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Channel\\.\\d+\\.$"
+        }
+      }
+    },
+
+    "dslChannelEnable": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Channel\\.\\d+\\.Enable$"
+        },
+        "type": {
+          "type": "string",
+          "const": "boolean"
+        },
+        "value": { "type": "boolean" }
+      }
+    },
+
+    "dslChannelStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Channel\\.\\d+\\.Status$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": { "$ref": "#/definitions/lineStatusEnumList" }
+      }
+    },
+
+    "dslChannelName": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Channel\\.\\d+\\.Name$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 64
+        }
+      }
+    },
+
+    "dslChannelLastChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Channel\\.\\d+\\.LastChange$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslChannelLinkEncapsulationSupported": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Channel\\.\\d+\\.LinkEncapsulationSupported$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": { "$ref": "#/definitions/linkEncapsulationEnumList" }
+      }
+    },
+
+    "dslChannelLinkEncapsulationUsed": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Channel\\.\\d+\\.LinkEncapsulationUsed$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": { "$ref": "#/definitions/linkEncapsulationEnumList" }
+      }
+    },
+
+    "dslChannelLPATH": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Channel\\.\\d+\\.LPATH$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        }
+      }
+    },
+
+    "dslChannelINTLVDEPTH": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Channel\\.\\d+\\.INTLVDEPTH$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslChannelINTLVBLOCK": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Channel\\.\\d+\\.INTLVBLOCK$"
+        },
+        "type": {
+          "type": "string",
+          "const": "int"
+        },
+        "value": { "type": "integer" }
+      }
+    },
+
+    "dslChannelActualInterleavingDelay": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Channel\\.\\d+\\.ActualInterleavingDelay$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslChannelACTINP": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Channel\\.\\d+\\.ACTINP$"
+        },
+        "type": {
+          "type": "string",
+          "const": "int"
+        },
+        "value": { "type": "integer" }
+      }
+    },
+
+    "dslChannelINPREPORT": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Channel\\.\\d+\\.INPREPORT$"
+        },
+        "type": {
+          "type": "string",
+          "const": "boolean"
+        },
+        "value": { "type": "boolean" }
+      }
+    },
+
+    "dslChannelNFEC": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Channel\\.\\d+\\.NFEC$"
+        },
+        "type": {
+          "type": "string",
+          "const": "int"
+        },
+        "value": { "type": "integer" }
+      }
+    },
+
+    "dslChannelRFEC": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Channel\\.\\d+\\.RFEC$"
+        },
+        "type": {
+          "type": "string",
+          "const": "int"
+        },
+        "value": { "type": "integer" }
+      }
+    },
+
+    "dslChannelLSYMB": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Channel\\.\\d+\\.LSYMB$"
+        },
+        "type": {
+          "type": "string",
+          "const": "int"
+        },
+        "value": {
+          "type": "integer"
+        }
+      }
+    },
+
+    "dslChannelUpstreamCurrRate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Channel\\.\\d+\\.UpstreamCurrRate$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslChannelDownstreamCurrRate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Channel\\.\\d+\\.DownstreamCurrRate$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslChannelACTNDR": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Channel\\.\\d+\\.ACTNDR$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslChannelACTINPREIN": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Channel\\.\\d+\\.ACTINPREIN$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        }
+      }
+    },
+
+    "channelStatsAllObjectName": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Channel\\.\\d+\\.Stats\\.(Total|Showtime|LastShowtime|CurrentDay|QuarterHour)\\.$"
+        }
+      }
+    },
+
+    "channelStatsAllErrors": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Channel\\.\\d+\\.Stats\\.(Total|Showtime|LastShowtime|CurrentDay|QuarterHour)\\.(XTURFECErrors|XTUCFECErrors|XTURHECErrors|XTUCHECErrors|XTURCRCErrors|XTUCCRCErrors)$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslChannelStatsCurDayQHourX_RDK_LinkRetrain": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Channel\\.\\d+\\.Stats\\.(CurrentDay|QuarterHour)\\.X_RDK_LinkRetrain$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslChannelStatsCurrentDayX_RDK_InitErrors": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Channel\\.\\d+\\.Stats\\.CurrentDay\\.X_RDK_InitErrors$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslChannelStatsCurrentDayX_RDK_InitTimeouts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Channel\\.\\d+\\.Stats\\.CurrentDay\\.X_RDK_InitTimeouts$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslChannelStatsCurrentDayX_RDK_SeverelyErroredSecs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Channel\\.\\d+\\.Stats\\.CurrentDay\\.X_RDK_SeverelyErroredSecs$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslChannelStatsCurrentDayX_RDK_ErroredSecs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Channel\\.\\d+\\.Stats\\.CurrentDay\\.X_RDK_ErroredSecs$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+
+    "dslBondingGroupObjectName": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.$"
+        }
+      }
+    },
+
+    "dslBondingGroupEnable": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.Enable$"
+        },
+        "type": {
+          "type": "string",
+          "const": "boolean"
+        },
+        "value": { "type": "boolean" }
+      }
+    },
+
+    "dslBondingGroupStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.Status$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": { "$ref": "#/definitions/lineStatusEnumList" }
+      }
+    },
+
+    "dslBondingGroupName": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.Name$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 64
+        }
+      }
+    },
+
+    "dslBondingGroupLastChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.LastChange$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslBondingGroupGroupStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.GroupStatus$"
+        },
+        "type": {
+          "type": "string",
+          "enum": [ "NoPeer", "PeerPowerLoss", "PeerBondSchemeMismatch", "LowRate" ]
+        },
+        "value": {
+          "type": "string"
+        }
+      }
+    },
+
+    "dslBondingGroupGroupID": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.GroupID$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslBondingGroupBondSchemesSupported": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.BondSchemesSupported$"
+        },
+        "type": {
+          "type": "string",
+          "enum": [ "ATM", "Ethernet", "TDIM" ]
+        },
+        "value": {
+          "type": "string"
+        }
+      }
+    },
+
+    "dslBondingGroupBondScheme": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.BondScheme$"
+        },
+        "type": {
+          "type": "string",
+          "enum": [ "ATM", "Ethernet", "TDIM" ]
+        },
+        "value": {
+          "type": "string"
+        }
+      }
+    },
+
+    "dslBondingGroupGroupCapacity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.GroupCapacity$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32
+        }
+      }
+    },
+
+    "dslBondingGroupRunningTime": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.RunningTime$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslBondingGroupTargetUpRate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.TargetUpRate$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslBondingGroupTargetDownRate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.TargetDownRate$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslBondingGroupThreshLowUpRate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.ThreshLowUpRate$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslBondingGroupThreshLowDownRate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.ThreshLowDownRate$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslBondingGroupUpstreamDifferentialDelayTolerance": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.UpstreamDifferentialDelayTolerance$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslBondingGroupDownstreamDifferentialDelayTolerance": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.DownstreamDifferentialDelayTolerance$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslBondingGroupBondedChannelNumberOfEntries": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.BondedChannelNumberOfEntries$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32
+        }
+      }
+    },
+
+
+    "dslBondedChannelObjectName": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.BondedChannel\\.\\d+\\.$"
+        }
+      }
+    },
+
+    "dslBondedChannelChannel": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.BondedChannel\\.\\d+\\.Channel"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 256
+        }
+      }
+    },
+
+
+
+    "dslBondingGroupStatsObjectName": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.Stats\\.$"
+        }
+      }
+    },
+
+    "bondingGroupStatsBytesSent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.Stats\\.BytesSent$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedLong"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "bondingGroupStatsBytesReceived": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.Stats\\.BytesReceived$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedLong"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "bondingGroupStatsPacketsSent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.Stats\\.PacketsSent$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedLong"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "bondingGroupStatsPacketsReceived": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.Stats\\.PacketsReceived$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedLong"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "bondingGroupStatsErrorsSent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.Stats\\.ErrorsSent$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "bondingGroupStatsErrorsReceived": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.Stats\\.ErrorsReceived$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "bondingGroupStatsUnicastPacketsSent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.Stats\\.UnicastPacketsSent$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedLong"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "bondingGroupStatsUnicastPacketsReceived": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.Stats\\.UnicastPacketsReceived$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedLong"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "bondingGroupStatsDiscardPacketsSent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.Stats\\.DiscardPacketsSent$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "bondingGroupStatsDiscardPacketsReceived": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.Stats\\.DiscardPacketsReceived$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "bondingGroupStatsMulticastPacketsSent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.Stats\\.MulticastPacketsSent$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedLong"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "bondingGroupStatsMulticastPacketsReceived": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.Stats\\.MulticastPacketsReceived$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedLong"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "bondingGroupStatsBroadcastPacketsSent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.Stats\\.BroadcastPacketsSent$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedLong"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "bondingGroupStatsBroadcastPacketsReceived": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.Stats\\.BroadcastPacketsReceived$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedLong"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "bondingGroupStatsUnknownProtoPacketsReceived": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.Stats\\.UnknownProtoPacketsReceived$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "bondingGroupStatsTotalStart": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.Stats\\.TotalStart$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "bondingGroupStatsShowtimeStart": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.Stats\\.ShowtimeStart$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "bondingGroupStatsLastShowtimeStart": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.Stats\\.LastShowtimeStart$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "bondingGroupStatsCurrentDayStart": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.Stats\\.CurrentDayStart$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "bondingGroupStatsQuarterHourStart": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.Stats\\.QuarterHourStart$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "bondingGroupStatsAllObjectName": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.Stats\\.(Total|CurrentDay|QuarterHour)\\.$"
+        }
+      }
+    },
+
+    "bondingGroupStatsAllErrorsFailureReasons": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.Stats\\.(Total|CurrentDay|QuarterHour)\\.FailureReasons$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "string",
+          "enum": [ "LowRate", "ExcessiveDelay", "InsufficientBuffers", "Other" ]
+        }
+      }
+    },
+
+    "bondingGroupStatsAllErrors": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.BondingGroup\\.\\d+\\.Stats\\.(Total|CurrentDay|QuarterHour)\\.(UpstreamRate|DownstreamRate|UpstreamPacketLoss|DownstreamPacketLoss|UpstreamDifferentialDelay|DownstreamDifferentialDelay|FailureCount|ErroredSeconds|SeverelyErroredSeconds|UnavailableSeconds)$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslDiagnosticsADSLLineTestObjectName": {
+      "description": "This object is to provide diagnostic information for a CPE with an ADSL2 or ADSL2+ modem WAN interface, but MAY also be used for ADSL.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.$"
+        }
+      }
+    },
+
+    "dslADSLLineTestDiagnosticsState": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.DiagnosticsState$"
+
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": { "$ref": "#/definitions/dslDiagnosticsStateEnumList" }
+      }
+    },
+
+    "dslADSLLineTestInterface": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.Interface$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 256
+        }
+      }
+    },
+
+
+    "dslADSLLineTestACTPSDds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.ACTPSDds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "int"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslADSLLineTestACTPSDus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.ACTPSDus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "int"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslADSLLineTestACTATPds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.ACTATPds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "int"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslADSLLineTestACTATPus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.ACTATPds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "int"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslADSLLineTestHLINSCds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.HLINSCds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "int"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslADSLLineTestHLINSCus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.HLINSCus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "int"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslADSLLineTestHLINGds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.HLINGds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslADSLLineTestHLINGus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.HLINGus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslADSLLineTestHLOGGds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.HLOGGds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslADSLLineTestHLOGGus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.HLOGGus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslADSLLineTestHLOGpsds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.HLOGpsds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 2559
+        }
+      }
+    },
+
+    "dslADSLLineTestHLOGpsus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.HLOGpsus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 2559
+        }
+      }
+    },
+
+    "dslADSLLineTestHLOGMTds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.HLOGMTds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslADSLLineTestHLOGMTus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.HLOGMTus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+
+    "dslADSLLineTestLATNpbds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.LATNpbds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 24
+        }
+      }
+    },
+
+    "dslADSLLineTestLATNpbus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.LATNpbus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 24
+        }
+      }
+    },
+
+    "dslADSLLineTestSATNds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.SATNds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 24
+        }
+      }
+    },
+
+    "dslADSLLineTestSATNus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.SATNus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 24
+        }
+      }
+    },
+
+    "dslADSLLineTestHLINpsds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.HLINpsds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 61430
+        }
+      }
+    },
+
+    "dslADSLLineTestHLINpsus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.HLINpsus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 61430
+        }
+      }
+    },
+
+
+    "dslADSLLineTestQLNGds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.QLNGds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslADSLLineTestQLNGus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.QLNGus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslADSLLineTestQLNpsds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.QLNpsds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 61430
+        }
+      }
+    },
+
+    "dslADSLLineTestQLNpsus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.QLNpsus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 61430
+        }
+      }
+    },
+
+    "dslADSLLineTestQLNMTds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.QLNMTds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslADSLLineTestQLNMTus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.QLNMTus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+
+    "dslADSLLineTestSNRGds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.SNRGds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslADSLLineTestSNRGus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.SNRGus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslADSLLineTestSNRpsds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.SNRpsds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 61430
+        }
+      }
+    },
+
+    "dslADSLLineTestSNRpsus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.SNRpsus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 61430
+        }
+      }
+    },
+
+    "dslADSLLineTestSNRMTds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.SNRMTds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslADSLLineTestSNRMTus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.SNRMTus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslADSLLineTestBITSpsds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.BITSpsds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 61430
+        }
+      }
+    },
+
+    "dslADSLLineTestBITSpsus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.ADSLLineTest\\.BITSpsus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 61430
+        }
+      }
+    },
+
+    "dslDiagnosticsSeltuerObjectName": {
+      "description": "This object contains DSL Single Ended Line Test - Physical Medium Dependent (SELT-PMD) Uncalibrated Echo Response (UER) diagnostics parameters.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.SELTUER\\.$"
+        }
+      }
+    },
+
+    "dslSeltuerDiagnosticsState": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.SELTUER\\.DiagnosticsState$"
+
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": { "$ref": "#/definitions/dslDiagnosticsStateEnumList" }
+      }
+    },
+
+    "dslSeltuerInterface": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.SELTUER\\.Interface$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 256
+        }
+      }
+    },
+
+    "dslSeltuerUERMaxMeasurementDuration": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.SELTUER\\.UERMaxMeasurementDuration$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 240
+        }
+      }
+    },
+
+    "dslSeltuerExtendedBandwidthOperation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.SELTUER\\.ExtendedBandwidthOperation$"
+        },
+        "type": {
+          "type": "string",
+          "const": "boolean"
+        },
+        "value": { "type": "boolean" }
+      }
+    },
+
+    "dslSeltuerUER": {
+      "description": "The Uncalibrated Echo Response (UER) [a(0),b(0)], [a(1),b(1)], Comma-separated list (1 to 4096 items) of UERComplexs",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.SELTUER\\.UER$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      }
+    },
+
+    "dslSeltuerUERScaleFactor": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.SELTUER\\.UERScaleFactor$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "dslSeltuerUERGroupSize": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.SELTUER\\.UERGroupSize$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        }
+      }
+    },
+
+    "dslSeltuerUERVar": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.SELTUER\\.UERVar$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      }
+    },
+
+
+    "dslDiagnosticsSeltqlnObjectName": {
+      "description": "This object contains DSL Single Ended Line Test - Physical Medium Dependent (SELT-PMD) Quiet Line Noise (QLN) diagnostics parameters.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.SELTQLN\\.$"
+        }
+      }
+    },
+
+    "dslSeltqlnDiagnosticsState": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.SELTQLN\\.DiagnosticsState$"
+
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": { "$ref": "#/definitions/dslDiagnosticsStateEnumList" }
+      }
+    },
+
+    "dslSeltqlnInterface": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.SELTQLN\\.Interface$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 256
+        }
+      }
+    },
+
+    "dslSeltqlnQLNMaxMeasurementDuration": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.SELTQLN\\.QLNMaxMeasurementDuration$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 240
+        }
+      }
+    },
+
+    "dslSeltqlnExtendedBandwidthOperation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.SELTQLN\\.ExtendedBandwidthOperation$"
+        },
+        "type": {
+          "type": "string",
+          "const": "boolean"
+        },
+        "value": { "type": "boolean" }
+      }
+    },
+
+    "dslSeltqlnQLN": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.SELTQLN\\.QLN$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 61430
+        }
+      }
+    },
+
+    "dslSeltqlnQLNGroupSize": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.SELTQLN\\.QLNGroupSize$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        }
+      }
+    },
+
+
+
+    "dslDiagnosticsSeltpObjectName": {
+      "description": "This object contains DSL Single-Ended Line Test - Processed (SELT-P) diagnostics parameters.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.SELTP\\.$"
+        }
+      }
+    },
+
+    "dslSeltpDiagnosticsState": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.SELTP\\.DiagnosticsState$"
+
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": { "$ref": "#/definitions/dslDiagnosticsStateEnumList" }
+      }
+    },
+
+    "dslSeltpInterface": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.SELTP\\.Interface$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 256
+        }
+      }
+    },
+
+    "dslSeltpCapacityEstimateEnabling": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.SELTP\\.CapacityEstimateEnabling$"
+        },
+        "type": {
+          "type": "string",
+          "const": "boolean"
+        },
+        "value": { "type": "boolean" }
+      }
+    },
+
+    "dslSeltpCapacitySignalPSD": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.SELTP\\.CapacitySignalPSD$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 256
+        }
+      }
+    },
+
+    "dslSeltpCapacityNoisePSD": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.SELTP\\.QLNGroupSize$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        }
+      }
+    },
+
+    "dslSeltpCapacityTargetMargin": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.SELTP\\.CapacityTargetMargin$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 310
+        }
+      }
+    },
+
+    "dslSeltpLoopTermination": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.SELTP\\.LoopTermination$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 21
+        }
+      }
+    },
+
+    "dslSeltpLoopLength": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.SELTP\\.LoopLength$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16383
+        }
+      }
+    },
+
+    "dslSeltpLoopTopology": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.SELTP\\.LoopTopology$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 256
+        }
+      }
+    },
+
+    "dslSeltpAttenuationCharacteristics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.SELTP\\.AttenuationCharacteristics$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 61430
+        }
+      }
+    },
+
+    "dslSeltpMissingFilter": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.SELTP\\.MissingFilter$"
+        },
+        "type": {
+          "type": "string",
+          "const": "boolean"
+        },
+        "value": { "type": "boolean" }
+      }
+    },
+
+    "dslX_RDK_NLNMechotonoiseratio": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "const": "Device.DSL.X_RDK_NLNM.echotonoiseratio"
+        },
+        "type": {
+          "type": "string",
+          "const": "int"
+        },
+        "value": {
+          "type": "integer"
+        }
+      }
+    },
+
+    "dslSeltpCapacityEstimate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.DSL\\.Diagnostics\\.SELTP\\.CapacityEstimate$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16383
+        }
+      }
+    },
+
+
+    "fastLineObjectName": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.$"
+        }
+      }
+    },
+
+    "fastLineEnable": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.Enable$"
+        },
+        "type": {
+          "type": "string",
+          "const": "boolean"
+        },
+        "value": { "type": "boolean" }
+      }
+    },
+
+    "fastLineStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.Status$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": { "$ref": "#/definitions/lineStatusEnumList" }
+      }
+    },
+
+    "fastLineName": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.Name$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 64
+        }
+      }
+    },
+
+    "fastLineLastChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.LastChange$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "fastLineUpstream": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.Upstream$"
+        },
+        "type": {
+          "type": "string",
+          "const": "boolean"
+        },
+        "value": { "type": "boolean" }
+      }
+    },
+
+    "fastLineFirmwareVersion": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.FirmwareVersion$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 64
+        }
+      }
+    },
+
+    "fastLineLinkStatus": {
+      "description": " There is an additional property of 'notificationType' added to this object",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.LinkStatus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": { "$ref": "#/definitions/linkStatusEnumList" },
+        "notificationType": { "$ref":"#/definitions/notificationType" }
+      }
+    },
+
+    "fastLineAllowedProfiles": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.AllowedProfiles$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "enum": [ "106a", "212a" ]
+        }
+      }
+    },
+
+    "fastLineCurrentProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.CurrentProfile$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "enum": [ "106a", "212a" ],
+          "default": ""
+        }
+      }
+    },
+
+    "fastLinePowerManagementState": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.PowerManagementState$"
+        },
+        "type": {
+          "type": "string",
+          "const": "string"
+        },
+        "value": {
+          "type": "string",
+          "enum": [ "L0", "L2.1", "L2.2", "L3" ]
+        }
+      }
+    },
+
+    "fastLineSuccessFailureCause": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.SuccessFailureCause$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5
+        }
+      }
+    },
+
+    "fastLineUPBOKLER": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.UPBOKLER$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1280
+        }
+      }
+    },
+
+    "fastLineLastTransmittedDownstreamSignal": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.LastTransmittedDownstreamSignal$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 21
+        }
+      }
+    },
+
+    "fastLineLastTransmittedUpstreamSignal": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.LastTransmittedUpstreamSignal$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 21
+        }
+      }
+    },
+
+    "fastLineUPBOKLE": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.UPBOKLE$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1280
+        }
+      }
+    },
+
+    "fastLineLineNumber": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.LineNumber$"
+        },
+        "type": {
+          "type": "string",
+          "const": "int"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+
+    "fastLineUpstreamMaxBitRate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.UpstreamMaxBitRate$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "fastLineDownstreamMaxBitRate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.DownstreamMaxBitRate$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "fastLineUpstreamNoiseMargin": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.UpstreamNoiseMargin$"
+        },
+        "type": {
+          "type": "string",
+          "const": "int"
+        },
+        "value": {
+          "type": "integer",
+          "maximum": 63
+        }
+      }
+    },
+
+    "fastLineDownstreamNoiseMargin": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.DownstreamNoiseMargin$"
+        },
+        "type": {
+          "type": "string",
+          "const": "int"
+        },
+        "value": {
+          "type": "integer",
+          "maximum": 63
+        }
+      }
+    },
+
+    "fastLineUpstreamAttenuation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.UpstreamAttenuation$"
+        },
+        "type": {
+          "type": "string",
+          "const": "int"
+        },
+        "value": { "type": "integer" }
+      }
+    },
+
+    "fastLineDownstreamAttenuation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.DownstreamAttenuation$"
+        },
+        "type": {
+          "type": "string",
+          "const": "int"
+        },
+        "value": { "type": "integer" }
+      }
+    },
+
+    "fastLineUpstreamPower": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.UpstreamPower$"
+        },
+        "type": {
+          "type": "string",
+          "const": "int"
+        },
+        "value": { "type": "integer" }
+      }
+    },
+
+    "fastLineDownstreamPower": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.DownstreamPower$"
+        },
+        "type": {
+          "type": "string",
+          "const": "int"
+        },
+        "value": { "type": "integer" }
+      }
+    },
+
+
+    "fastLineSNRMRMCds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.SNRMRMCds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "fastLineSNRMRMCus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.SNRMRMCus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+
+    "fastLineBITSRMCpsds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.BITSRMCpsds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "base64"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 4610
+        }
+      }
+    },
+
+    "fastLineBITSRMCpsus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.BITSRMCpsus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "base64"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 4610
+        }
+      }
+    },
+
+    "fastLineFEXTCANCELds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.FEXTCANCELds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "boolean"
+        },
+        "value": { "type": "boolean" }
+      }
+    },
+
+    "fastLineFEXTCANCELus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.FEXTCANCELus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "boolean"
+        },
+        "value": { "type": "boolean" }
+      }
+    },
+
+    "fastLineETRds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.ETRds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1280
+        }
+      }
+    },
+
+    "fastLineETRus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.ETRus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+
+    "fastLineATTETRds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.ATTETRds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "fastLineATTETRus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.ATTETRus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "fastLineMINEFTR": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.MINEFTR$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+
+    "fastLineStatsObjectName": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.Stats\\.$"
+        }
+      }
+    },
+
+    "fastLineStatsBytesSent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.Stats\\.BytesSent$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedLong"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "fastLineStatsBytesReceived": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.Stats\\.BytesReceived$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedLong"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "fastLineStatsPacketsSent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.Stats\\.PacketsSent$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedLong"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "fastLineStatsPacketsReceived": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.Stats\\.PacketsReceived$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedLong"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "fastLineStatsErrorsSent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.Stats\\.ErrorsSent$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedLong"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+
+    "fastLineStatsErrorsReceived": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.Stats\\.ErrorsReceived$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "fastLineStatsDiscardPacketsSent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.Stats\\.DiscardPacketsSent$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "fastLineStatsDiscardPacketsReceived": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.Stats\\.DiscardPacketsReceived$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "fastLineStatsTotalStart": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.Stats\\.TotalStart$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "fastLineStatsShowtimeStart": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.Stats\\.ShowtimeStart$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "fastLineStatsLastShowtimeStart": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.Stats\\.LastShowtimeStart$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "fastLineStatsCurrentDayStart": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.Stats\\.CurrentDayStart$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "fastLineStatsQuarterHourStart": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.Stats\\.QuarterHourStart$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "fastLineStatsAllObjectName": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.Stats\\.(Total|Showtime|LastShowtime|CurrentDay|QuarterHour)\\.$"
+        }
+      }
+    },
+
+    "fastLineStatsAll": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.Stats\\.(Total|Showtime|LastShowtime|CurrentDay|QuarterHour)\\.(ErroredSecs|SeverelyErroredSecs|LOSS|LORS|UAS|RTXUC|RTXTX|SuccessBSW|SuccessSRA|SuccessFRA|SuccessRPA|SuccessTIGA)$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "fastLineTestParamsObjectName": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.TestParams\\.$"
+        }
+      }
+    },
+
+    "fastLineTestParamsSNRGds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.TestParams\\.SNRGds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "fastLineTestParamsSNRGus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.TestParams\\.SNRGus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "fastLineTestParamsSNRpsds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.TestParams\\.SNRpsds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "base64"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 2047
+        }
+      }
+    },
+
+    "fastLineTestParamsSNRpsus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.TestParams\\.SNRpsus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "base64"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 2047
+        }
+      }
+    },
+
+    "fastLineTestParamsSNRMTds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.TestParams\\.SNRMTds$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "fastLineTestParamsSNRMTus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.TestParams\\.SNRMTus$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "fastLineTestParamsACTINP": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.TestParams\\.ACTINP$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "fastLineTestParamsNFEC": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.TestParams\\.NFEC$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "fastLineTestParamsRFEC": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.TestParams\\.RFEC$"
+        },
+        "type": {
+          "type": "string",
+          "const": "int"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "fastLineTestParamsUpstreamCurrRate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.TestParams\\.UpstreamCurrRate$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "fastLineTestParamsDownstreamCurrRate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.TestParams\\.DownstreamCurrRate$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+
+    "fastLineTestParamsACTINPREIN": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^Device\\.FAST\\.Line\\.\\d+\\.TestParams\\.ACTINPREIN$"
+        },
+        "type": {
+          "type": "string",
+          "const": "unsignedInt"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+
+  },
+
+  "type": "object",
+  "description": "JSON HAL message format used exchanged between RDK Manager and Vendor Software",
+  "required": [
+    "module",
+    "version",
+    "action",
+    "reqId"
+  ],
+  "properties": {
+    "module": {   "$ref": "#/definitions/moduleName"   },
+    "version": {  "$ref": "#/definitions/schemaVersion" },
+    "reqId": {
+      "type": "string",
+      "pattern": "^[0-9]+$"
+    },
+    "action": { "$ref": "#/definitions/action" }
+  },
+
+  "allOf": [
+    {
+      "description": "Conditional block to include data model parameters based on actions",
+      "if": {
+        "properties": { "action": { "const": "setParameters" } }
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "array",
+            "uniqueItems": true,
+            "minItems": 1,
+            "items": { "$ref": "#/definitions/setParameters" }
+          }
+        },
+        "required": [ "params" ]
+      }
+    },
+
+    {
+      "if": {
+        "properties": { "action": { "const": "getParameters" } }
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "array",
+            "uniqueItems": true,
+            "minItems": 1,
+            "items": { "$ref": "#/definitions/getParameters" }
+          }
+        },
+        "required": [ "params" ]
+      }
+    },
+
+    {
+      "if": {
+        "properties": { "action": { "const": "deleteObject" } }
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "array",
+            "uniqueItems": true,
+            "minItems": 1,
+            "items": { "$ref": "#/definitions/deleteObject" }
+          }
+        },
+        "required": [ "params" ]
+      }
+    },
+
+    {
+      "if": {
+        "properties": { "action": { "const": "subscribeEvent" } }
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "array",
+            "uniqueItems": true,
+            "minItems": 1,
+            "items": { "$ref": "#/definitions/subscribeEvent" }
+          }
+        },
+        "required": [ "params" ]
+      }
+    },
+
+    {
+      "if": {
+        "properties": { "action": { "const": "publishEvent" } }
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "array",
+            "uniqueItems": true,
+            "minItems": 1,
+            "items": { "$ref": "#/definitions/publishEvent" }
+          }
+        },
+        "required": [ "params" ]
+      }
+    },
+
+    {
+      "if": {
+        "properties": { "action": { "const": "result" } }
+      },
+      "then": {
+        "properties": {
+          "Result": {
+            "type": "object",
+            "$ref": "#/definitions/result"
+          }
+        },
+        "required": [ "Result" ]
+      }
+    },
+
+    {
+      "if": {
+        "properties": { "action": { "const": "getSchemaResponse" } }
+      },
+      "then": {
+        "properties": {
+          "SchemaInfo": {
+            "type": "object",
+            "$ref": "#/definitions/getSchemaResponse"
+          }
+        },
+        "required": [ "SchemaInfo" ]
+      }
+    },
+
+    {
+      "if": {
+        "properties": { "action": { "const": "getParametersResponse" } }
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "array",
+            "uniqueItems": true,
+            "minItems": 1,
+            "items": { "$ref": "#/definitions/getParametersResponse" }
+          }
+        },
+        "required": [ "params" ]
+      }
+    }
+  ]
+
+}

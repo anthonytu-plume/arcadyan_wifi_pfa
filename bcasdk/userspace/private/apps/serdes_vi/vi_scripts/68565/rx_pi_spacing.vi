@@ -1,0 +1,126 @@
+########################################
+# PINE : M8 SerDes - RX PI Spacing
+########################################
+# __ARG0 : desired_p_d_offset                                                                      
+# __ARG1 : desired_m1_d_offset
+#
+# Default value: desired_p_d_offset  = 16   &  desired_m1_d_offset = 40
+#
+# [*] NOTE :  
+#     Make sure both input values arein range of [0:64] so offset is smaller than UI
+########################################
+
+# MOV __ARG0, desired_p_d_offset
+# MOV __ARG1, desired_m1_d_offset
+
+MOV 16, desired_p_d_offset
+MOV 40, desired_m1_d_offset
+
+#Return values = 1
+MOV 3,__RETC
+
+# Start RX-PI spacing (Freeze RX-PI)
+MOV 0x1,@(0x801c4010{0x1}<<11)
+#################
+
+
+# set_clkp1_offset (desired_p_d_offset)
+# #####################################
+# #####################################
+MOV 0x2,@(0x801c4010{0x7}<<12)
+MOV 0x1,@(0x801c4010{0x7f})
+
+# d_location     = WAN.MERLINU_PHY_1.MERLINU_PMD_USER.DSC_A.RX_PI_CNT_BIN_D.cnt_bin_d_dreg.Read()
+# now_p_location = WAN.MERLINU_PHY_1.MERLINU_PMD_USER.DSC_A.RX_PI_CNT_BIN_D.cnt_bin_p1_dreg.Read()
+# next_p_location = d_location + desired_p_d_offset 
+MOV @(0x801c401c{0x7f}<<8),now_p_location
+MOV now_p_location,__RV0
+
+MOV @(0x801c401c{0x7f}), next_p_location # current d_location
+ADD desired_p_d_offset, next_p_location   #next_p_location = d_location + desired_p_d_offset 
+
+CMP next_p_location, now_p_location
+JMPEQ CLKP1_OFFSET_DONE
+JLT P1_Location_Decrement
+
+P1_Location_Increment: #if (next_p_location >= now_p_location): : Increment, right shift 
+    #step = next_p_location - now_p_location
+    MOV next_p_location, step
+    SUB now_p_location,  step
+    MOV 0x1,@(0x801c4010{0x1}<<10)
+    JMP MOVE_P1
+
+P1_Location_Decrement: # else :  Decrements, left shift
+    #step = now_p_location - next_p_location 
+    MOV now_p_location, step
+    SUB next_p_location,step 
+    MOV 0x0,@(0x801c4010{0x1}<<10)
+
+MOVE_P1: # for cnt in range ( 0 ,step): move the Slicer(P) the required steps  
+    # move selected PI by 1 step rx_pi_manual_strobe = 0 >> 1 >>0
+    MOV 0x1,@(0x801c4010{0x1}<<9)
+    MOV 0x0,@(0x801c4010{0x1}<<9)
+    SUB 1, step
+    CMP step, 0
+    JNE MOVE_P1
+
+CLKP1_OFFSET_DONE:
+
+
+
+
+# set_clk90_offset (desired_m1_d_offset)
+# #####################################
+MOV 0x4,@(0x801c4010{0x7}<<12)
+MOV 0x1,@(0x801c4010{0x7f})
+
+# now_m1_location = WAN.MERLINU_PHY_1.MERLINU_PMD_USER.DSC_A.RX_PI_CNT_BIN_M.cnt_bin_m1_mreg.Read()
+# d_location      = WAN.MERLINU_PHY_1.MERLINU_PMD_USER.DSC_A.RX_PI_CNT_BIN_M.cnt_bin_d_mreg.Read()
+# # next_m1_location = d_location + desired_m1_d_offset 
+MOV @(0x801c4024{0x7f}),now_m1_location
+MOV now_m1_location,__RV1
+MOV @(0x801c4024{0x7f}<<8), next_m1_location # current d_location
+ADD desired_m1_d_offset, next_m1_location   #next_m1_location = d_location + desired_m1_d_offset # 
+
+CMP next_m1_location, now_m1_location
+JMPEQ CLK90_OFFSET_DONE
+JLT M1_Location_Decrement
+
+M1_Location_Increment: # if (next_m1_location >= now_m1_location) : Increment, right shift 
+    #step = next_m1_location - now_m1_location
+    MOV next_m1_location, step
+    SUB now_m1_location,  step
+    MOV 0x1,@(0x801c4010{0x1}<<10)
+    JMP MOVE_M1
+
+M1_Location_Decrement: # else :  Decrements, left shift
+    #step = now_m1_location - next_m1_location 
+    MOV now_m1_location, step
+    SUB next_m1_location,step 
+    MOV 0x0,@(0x801c4010{0x1}<<10)
+
+MOVE_M1: # for cnt in range ( 0 ,step): move the Slicer(P) the required steps  
+    # move selected PI by 1 step rx_pi_manual_strobe = 0 >> 1 >>0
+    MOV 0x1,@(0x801c4010{0x1}<<9)
+    MOV 0x0,@(0x801c4010{0x1}<<9)
+    SUB 1, step
+    CMP step, 0
+    JNE MOVE_M1
+CLK90_OFFSET_DONE:
+#############################################################
+
+
+MOV @(0x801c4028{0xff}),CNT_D_MINUS_M1
+
+# Done = RX-PI spacing , UnFreeze RX-PI [rx_pi_manual_mode = 0 ]
+MOV 0x0,@(0x801c4010{0x1}<<11)
+
+
+# List of Return values
+MOV CNT_D_MINUS_M1,__RV2
+
+
+# ******************************************************
+
+HALT 0
+########################################

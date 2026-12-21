@@ -1,0 +1,92 @@
+#***********************************************************************
+#
+#  Copyright (c) 2025 Broadcom Corporation
+#  All Rights Reserved
+#
+#***********************************************************************/
+#!/bin/sh
+
+##
+# Application name - extracted from Makefile APP variable
+APP="@APP@"
+
+##
+# Compose default PID file path: /tmp/{APP}.pid
+DEFAULT_PID_FILE="/tmp/${APP}.pid"
+
+##
+# Remove 1st parameter {start, stop, restart}
+args="${@#* }"
+##
+# Launch process with parameters
+function start() {
+	# Wait for any existing PID file to be removed
+	wait_for_pid_removal ${DEFAULT_PID_FILE} 2
+	if [ $? -ne 0 ]; then
+		echo "Error: Failed to start ${APP} - PID file cleanup timeout"
+		exit 1
+	fi
+	echo "Starting ${APP} "$@"..."
+	/bin/${APP} $@  &
+}
+##
+# Stop process
+function stop() {
+	echo "Stopping ${APP} ..."
+	killall ${APP}
+}
+
+##
+# Wait for PID file to be removed with timeout
+# Usage: wait_for_pid_removal [pid_file] [timeout_seconds]
+# Default pid_file: /tmp/{APP}.pid (composed from APP variable)
+# Default timeout: 2 seconds
+function wait_for_pid_removal() {
+	local pid_file=${1:-${DEFAULT_PID_FILE}}
+	local timeout=${2:-2}
+	local iteration=0
+
+	# If PID file doesn't exist, return immediately
+	if [ ! -f "$pid_file" ]; then
+		return 0
+	fi
+
+	# Poll until PID file is removed or timeout
+	# Use integer sleep for POSIX compatibility
+	while [ -f "$pid_file" ] && [ $iteration -lt $timeout ]; do
+		sleep 1
+		iteration=$((iteration + 1))
+	done
+
+	# Check if PID file still exists after timeout
+	if [ -f "$pid_file" ]; then
+		echo "Warning: PID file $pid_file still exists after ${timeout}s timeout"
+		return 1
+	fi
+
+	return 0
+}
+
+case "$1" in
+	start)
+		start $args
+		exit 0
+		;;
+
+	stop)
+		stop
+		exit 0
+		;;
+
+	restart)
+		stop
+		start $args
+		exit 0
+		;;
+
+	*)
+		echo "Error, unsupported option..."
+		exit 1
+		;;
+esac
+

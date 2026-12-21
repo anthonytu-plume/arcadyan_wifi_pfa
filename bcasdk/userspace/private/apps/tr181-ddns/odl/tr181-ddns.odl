@@ -1,0 +1,93 @@
+/****************************************************************************
+**
+   <:copyright-BRCM:2026:DUAL/GPL:standard
+
+      Copyright (c) 2026 Broadcom
+      All Rights Reserved
+
+   Unless you and Broadcom execute a separate written software license
+   agreement governing use of this software, this software is licensed
+   to you under the terms of the GNU General Public License version 2
+   (the "GPL"), available at http://www.broadcom.com/licenses/GPLv2.php,
+   with the following added to such license:
+
+      As a special exception, the copyright holders of this software give
+      you permission to link this software with independent modules, and
+      to copy and distribute the resulting executable under terms of your
+      choice, provided that you also meet, for each linked independent
+      module, the terms and conditions of the license of that module.
+      An independent module is a module which is not derived from this
+      software.  The special exception does not apply to any modifications
+      of the software.
+
+   Not withstanding the above, under no circumstances may you combine
+   this software in any way with any other Broadcom software provided
+   under a license other than the GPL, without Broadcom's express prior
+   written consent.
+
+   :>
+**
+****************************************************************************/
+
+/**
+ * @file tr181-ddns.odl
+ * @brief DynamicDNS plugin ODL configuration for BDK 1.5
+ *
+ * This ODL file configures the tr181-ddns Ambiorix plugin.
+ * - Imports the shared library (tr181-ddns.so)
+ * - Includes the data model definition (tr181-ddns_definition.odl)
+ * - Declares the entry point (_tr181_ddns_main)
+ * - Enables persistence across reboots (dm-save)
+ * - Watches ubus events
+ *
+ * Copyright (c) 2026 Broadcom. All Rights Reserved.
+ */
+
+%config {
+    name = "tr181-ddns";
+
+    plugin_definition_file = "${name}_definition.odl";
+
+    defaults_dir = "${prefix}/${cfg-dir}/${name}/defaults.d";
+    defaults_file = "${defaults_dir}/${name}_defaults.odl";
+
+    /* Storage configuration for persistence */
+    rw_data_path = "${prefix}/data/config";
+    storage-path = "${rw_data_path}/${name}";
+    save_file = "${storage-path}/${name}.odl";
+
+    /* Plugin import directories */
+    import-dirs = [
+        ".",
+        "${prefix}${plugin-dir}/${name}",
+        "${prefix}/usr/lib/amx/${name}",
+        "${prefix}/lib/amx/modules"
+    ];
+
+    /* UBUS backend configuration */
+    ubus = {
+        watch-ubus-events = true
+    };
+
+    odl = {
+        dm-save = true,
+        dm-save-on-changed = true,
+        dm-save-delay = 1000,
+        /* Disable this when using manual loading */
+        dm-load = false
+    };
+}
+
+/* Import the shared library */
+import "${name}.so" as "${name}";
+
+include "${plugin_definition_file}";
+
+/* Manual loading: tries to include save_file first; if it doesn't exist, falls back to defaults_file */
+?include "${save_file}":"${defaults_file}";
+
+%define {
+    /* Entry point for the plugin */
+    entry-point tr181-ddns.tr181_ddns_main;
+
+}

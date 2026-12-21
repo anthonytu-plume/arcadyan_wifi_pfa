@@ -1,0 +1,47 @@
+diff -r 7aa08c2a3826 userspace/private/apps/dpid/netlink/dpiqos.h
+--- a/userspace/private/apps/dpid/netlink/dpiqos.h	Mon Apr 13 17:18:28 2026 +0800
++++ b/userspace/private/apps/dpid/netlink/dpiqos.h	Mon Apr 13 17:31:17 2026 +0800
+@@ -62,6 +62,43 @@
+ #include <nl-aux-core/nl-core.h>
+ #include <netlink/cache.h>
+ #else
++#if defined(RDK_BUILD)
++/* Compatibility stubs for CBQ structures removed in Linux 6.x */
++struct tc_cbq_lssopt {
++        unsigned char   change;
++        unsigned char   flags;
++        unsigned short  ewma_log;
++        unsigned short  level;
++        unsigned int    maxidle;
++        unsigned int    minidle;
++        unsigned int    offtime;
++};
++struct tc_cbq_wrropt {
++        unsigned char   flags;
++        unsigned char   priority;
++        unsigned char   cpriority;
++        unsigned char   reserved;
++        unsigned int    allot;
++        unsigned int    weight;
++};
++struct tc_cbq_ovl {
++        unsigned char   strategy;
++        unsigned char   priority;
++        unsigned short  pad;
++        unsigned int    penalty;
++};
++struct tc_cbq_fopt {
++        unsigned int    split;
++        unsigned int    defmap;
++        unsigned int    defpriority;
++};
++struct tc_cbq_police {
++        unsigned char   police;
++        unsigned char   __res1;
++        unsigned short  __res2;
++};
++#endif
++
+ #include <netlink-private/netlink.h>
+ #define _nl_init __init
+ #define _nl_exit __exit

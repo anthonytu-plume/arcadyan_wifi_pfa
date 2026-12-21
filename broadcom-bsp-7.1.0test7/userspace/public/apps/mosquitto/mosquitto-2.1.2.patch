@@ -1,0 +1,44 @@
+diff -Nru mosquitto-2.1.2.orig/config.mk mosquitto-2.1.2/config.mk
+--- mosquitto-2.1.2.orig/config.mk	2026-02-09 17:29:46.000000000 +0800
++++ mosquitto-2.1.2/config.mk	2026-07-14 15:43:24.851292638 +0800
+@@ -180,12 +180,12 @@
+ ARCH:=$(shell uname -p)
+ 
+ INSTALL?=install
+-prefix?=/usr/local
++prefix?=
+ incdir?=${prefix}/include
+ libdir?=${prefix}/lib${LIB_SUFFIX}
+ localedir?=${prefix}/share/locale
+ mandir?=${prefix}/share/man
+-STRIP?=strip
++STRIP?=$(SSTRIP)
+ 
+ ifeq ($(UNAME),SunOS)
+ 	ifeq ($(CC),cc)
+@@ -239,9 +239,10 @@
+ LIBMOSQ_COMMON:=-Wl,--whole-archive ${R}/libcommon/libmosquitto_common.a -Wl,--no-whole-archive -lcjson
+ 
+ ifeq ($(WITH_TLS),yes)
+-	LOCAL_CPPFLAGS+=-DWITH_TLS
++	LOCAL_CPPFLAGS+=-DWITH_TLS -I$(BCM_FSBUILD_DIR)/public/include
++	LOCAL_LDFLAGS+=-L$(BCM_FSBUILD_DIR)/public/lib
+ 	ifeq ($(WITH_TLS_PSK),yes)
+-		LOCAL_CPPFLAGS+=-DWITH_TLS_PSK
++		LOCAL_CPPFLAGS+=-DWITH_TLS_PSK -I$(BCM_FSBUILD_DIR)/public/include
+ 	endif
+ endif
+ 
+diff -Nru mosquitto-2.1.2.orig/mosquitto.conf mosquitto-2.1.2/mosquitto.conf
+--- mosquitto-2.1.2.orig/mosquitto.conf	2026-02-09 17:29:46.000000000 +0800
++++ mosquitto-2.1.2/mosquitto.conf	2026-07-14 15:42:34.654645782 +0800
+@@ -225,7 +225,8 @@
+ # If run as a non-root user, this setting has no effect.
+ # Note that on Windows this has no effect and so mosquitto should be started by
+ # the user you wish it to run as.
+-#user mosquitto
++# user mosquitto
++user admin
+ 
+ # =================================================================
+ # Listeners

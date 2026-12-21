@@ -1,0 +1,66 @@
+/**
+ * @file tr181-qos-brcm-lite.odl
+ * @brief Minimal QoS ODL for BDK 1.5 WiFi integration
+ *
+ * This ODL provides QoS namespace registration for WiFi.
+ * - Queue.{i}. with specified instance index support (e.g., Queue.900001.)
+ * - Queue.{i}.Stats. (returns zeros in lite version)
+ * - Shaper.{i}. (ODL defined, not actively used by WiFi)
+ *
+ * Note: Following tr181-wifi convention, objects are registered without
+ * "Device." prefix (e.g., "QoS" instead of "Device.QoS").
+ *
+ * This is a WiFi team private component for BDK 1.5.
+ * Will be replaced by tr181-qos-brcm in BDK 2.0.
+ *
+ * Copyright (c) 2026 Broadcom. All Rights Reserved.
+ */
+
+%config {
+    name = "tr181-qos-brcm-lite";
+
+    plugin_definition_file = "${name}_definition.odl";
+
+    defaults_dir = "${prefix}/${cfg-dir}/${name}/defaults.d";
+    defaults_file = "${defaults_dir}/${name}_defaults.odl";
+
+    /* Storage configuration for persistence */
+    rw_data_path = "${prefix}/data/config";
+    storage-path = "${rw_data_path}/${name}";
+    save_file = "${storage-path}/${name}.odl";
+
+    /* Plugin import directories */
+    import-dirs = [
+        ".",
+        "${prefix}${plugin-dir}/${name}",
+        "${prefix}/usr/lib/amx/${name}",
+        "${prefix}/lib/amx/modules"
+    ];
+
+    /* UBUS backend configuration */
+    ubus = {
+        watch-ubus-events = true
+    };
+
+    odl = {
+        dm-save = true,
+        dm-save-on-changed = true,
+        dm-save-delay = 1000,
+        /* Disable this when using manual loading */
+        dm-load = false
+    };
+}
+
+/* Import the shared library */
+import "${name}.so" as "${name}";
+
+include "${plugin_definition_file}";
+
+/* Manual loading: tries to include save_file first; if it doesn't exist, falls back to defaults_file */
+?include "${save_file}":"${defaults_file}";
+
+%define {
+    /* Entry point for the plugin */
+    entry-point tr181-qos-brcm-lite.tr181_qos_brcm_lite_main;
+
+}

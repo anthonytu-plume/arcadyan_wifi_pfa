@@ -1,0 +1,331 @@
+--- a/source/hostap-2.11/src/ap/drv_callbacks.c_orig	2026-06-26 18:43:09.143042242 -0700
++++ b/source/hostap-2.11/src/ap/drv_callbacks.c	2026-08-13 15:38:23.665380022 -0700
+@@ -936,7 +936,7 @@
+ 				       struct sta_info *sta,
+ 				       const u8 *addr)
+ {
+-	unsigned int link_id, i;
++	unsigned int link_id, i, j;
+ 	struct hostapd_data *tmp_hapd;
+ 	struct hapd_interfaces *interfaces = assoc_hapd->iface->interfaces;
+ 
+@@ -948,7 +948,10 @@
+ 		for (i = 0; i < interfaces->count; i++) {
+ 			struct sta_info *tmp_sta;
+ 
+-			tmp_hapd = interfaces->iface[i]->bss[0];
++			for (j = 0; j < interfaces->iface[i]->num_bss; j++) {
++				tmp_hapd = interfaces->iface[i]->bss[j];
++				if (tmp_hapd == NULL)
++					continue;
+ 
+ 			if (!tmp_hapd->conf->mld_ap ||
+ 			    assoc_hapd == tmp_hapd ||
+@@ -958,6 +961,7 @@
+ 			tmp_sta = ap_get_sta(tmp_hapd, addr);
+ 			if (tmp_sta)
+ 				ap_free_sta(tmp_hapd, tmp_sta);
++			}
+ 		}
+ 	}
+ 
+@@ -2444,8 +2448,8 @@
+ 			level = MSG_EXCESSIVE;
+ 	}
+ 
+-	wpa_dbg(hapd->msg_ctx, level, "Event %s (%d) received",
+-		event_to_string(event), event);
++	wpa_dbg(hapd->msg_ctx, level, "Event %s (%d) received from %s",
++		event_to_string(event), event, hapd->conf->iface);
+ #endif /* CONFIG_NO_STDOUT_DEBUG */
+ 
+ 	switch (event) {
+--- a/source/hostap-2.11/src/ap/ieee802_11.c_orig	2026-06-26 18:43:09.593041303 -0700
++++ b/source/hostap-2.11/src/ap/ieee802_11.c	2026-08-13 16:05:47.046113591 -0700
+@@ -3983,6 +3983,22 @@
+ 	const u8 *p2p_dev_addr = NULL;
+ 	struct hostapd_data *assoc_hapd;
+ 	struct sta_info *assoc_sta = NULL;
++	struct hostapd_data *wpa_hapd = hapd;
++
++#if defined(CONFIG_IEEE80211BE) && defined(CONFIG_DRIVER_BRCM)
++	/*
++	 * Use the MAP's wpa_auth for WPA/RSN operations(wpa_auth_sta_init, etc),
++	 * for SAE authentication ran on the MAP's hapd which stored the PMKSA there.
++	 */
++	if (hapd->conf->mld_ap &&
++	    sta->rx_link_id != (u8)-1 &&
++	    hapd->mld_link_id != sta->mld_assoc_link_id) {
++		struct hostapd_data *tmp =
++			hostapd_mld_get_link_bss(hapd, sta->mld_assoc_link_id);
++		if (tmp)
++			wpa_hapd = tmp;
++	}
++#endif /* CONFIG_IEEE80211BE && CONFIG_DRIVER_BRCM */
+ 
+ 	resp = check_ssid(hapd, sta, elems->ssid, elems->ssid_len);
+ 	if (resp != WLAN_STATUS_SUCCESS)
+@@ -4161,7 +4177,7 @@
+ 				assoc_sta = hostapd_ml_get_assoc_sta(
+ 					hapd, sta, &assoc_hapd);
+ 
+-			sta->wpa_sm = wpa_auth_sta_init(hapd->wpa_auth,
++			sta->wpa_sm = wpa_auth_sta_init(wpa_hapd->wpa_auth,
+ 							sta->addr,
+ 							p2p_dev_addr);
+ 
+@@ -4189,7 +4205,7 @@
+ #endif /* CONFIG_IEEE80211BE */
+ 
+ 		wpa_auth_set_auth_alg(sta->wpa_sm, sta->auth_alg);
+-		res = wpa_validate_wpa_ie(hapd->wpa_auth, sta->wpa_sm,
++		res = wpa_validate_wpa_ie(wpa_hapd->wpa_auth, sta->wpa_sm,
+ 					  hapd->iface->freq,
+ 					  wpa_ie, wpa_ie_len,
+ 					  elems->rsnxe ? elems->rsnxe - 2 :
+@@ -4338,14 +4354,14 @@
+ 
+ 		wpa_printf(MSG_DEBUG, "HS 2.0: OSEN association");
+ 		if (sta->wpa_sm == NULL)
+-			sta->wpa_sm = wpa_auth_sta_init(hapd->wpa_auth,
++			sta->wpa_sm = wpa_auth_sta_init(wpa_hapd->wpa_auth,
+ 							sta->addr, NULL);
+ 		if (sta->wpa_sm == NULL) {
+ 			wpa_printf(MSG_WARNING, "Failed to initialize WPA "
+ 				   "state machine");
+ 			return WLAN_STATUS_UNSPECIFIED_FAILURE;
+ 		}
+-		if (wpa_validate_osen(hapd->wpa_auth, sta->wpa_sm,
++		if (wpa_validate_osen(wpa_hapd->wpa_auth, sta->wpa_sm,
+ 				      elems->osen - 2, elems->osen_len + 2) < 0)
+ 			return WLAN_STATUS_INVALID_IE;
+ #endif /* CONFIG_HS20 */
+@@ -4491,6 +4507,21 @@
+ 		return WLAN_STATUS_UNSPECIFIED_FAILURE;
+ 	}
+ 
++#if defined(CONFIG_IEEE80211BE) && defined(CONFIG_DRIVER_BRCM)
++	/*
++	 * Pass the receiving link's hapd to __check_assoc_ies to validate
++	 * PHY-layer IEs(rates, HT/VHT/HE/EHT caps, 6 GHz band caps).
++	 */
++	if (hapd->conf->mld_ap &&
++	    sta->rx_link_id != (u8)-1 &&
++	    sta->rx_link_id != sta->mld_assoc_link_id) {
++		struct hostapd_data *tmp =
++			hostapd_mld_get_link_bss(hapd, sta->rx_link_id);
++		if (tmp)
++			hapd = tmp;
++	}
++#endif /* CONFIG_IEEE80211BE && CONFIG_DRIVER_BRCM */
++
+ 	return __check_assoc_ies(hapd, sta, ies, ies_len, &elems, reassoc,
+ 				 false);
+ }
+@@ -4581,10 +4612,17 @@
+ 	}
+ 
+ 	sta = ap_get_sta(hapd, origin_sta->addr);
++#if defined(CONFIG_DRIVER_BRCM)
++	if (origin_sta == sta) {
++		goto out;	/* This sta already exists in the hapd of MAP */
++	}
++#endif /* CONFIG_DRIVER_BRCM */
+ 	if (sta) {
+ 		wpa_printf(MSG_INFO, "MLD: link: Station already exists");
++#if !defined(CONFIG_DRIVER_BRCM)
+ 		status = WLAN_STATUS_UNSPECIFIED_FAILURE;
+ 		sta = NULL;
++#endif /* CONFIG_DRIVER_BRCM */
+ 		goto out;
+ 	}
+ 
+@@ -4599,7 +4637,10 @@
+ 	if (!mlbuf)
+ 		goto out;
+ 
+-#if !defined(CONFIG_DRIVER_BRCM)
++#if defined(CONFIG_DRIVER_BRCM)	
++	/* Skip since no Per-STA profile of rx link in assoc_req */
++	if (hapd->mld_link_id != origin_sta->rx_link_id)
++#endif /* CONFIG_DRIVER_BRCM */
+ 	if (ieee802_11_parse_link_assoc_req(ies, ies_len, &elems, mlbuf,
+ 					    hapd->mld_link_id, true) ==
+ 	    ParseFailed) {
+@@ -4608,10 +4649,12 @@
+ 		status = WLAN_STATUS_UNSPECIFIED_FAILURE;
+ 		goto out;
+ 	}
+-#endif /* !CONFIG_DRIVER_BRCM*/
+ 
+ 	sta->flags |= origin_sta->flags | WLAN_STA_ASSOC_REQ_OK;
+ 	sta->mld_assoc_link_id = origin_sta->mld_assoc_link_id;
++#if defined(CONFIG_DRIVER_BRCM)	
++	sta->rx_link_id = origin_sta->rx_link_id;
++#endif /* CONFIG_DRIVER_BRCM */
+ 
+ 	status = __check_assoc_ies(hapd, sta, NULL, 0, &elems, reassoc, true);
+ 	if (status != WLAN_STATUS_SUCCESS) {
+@@ -4671,8 +4714,13 @@
+ 	wpabuf_free(mlbuf);
+ 	link->status = status;
+ 
+-	if (!offload)
++	if (!offload) {
++#if defined(CONFIG_DRIVER_BRCM)
++		/* Skip building Per-STA profile for rx_link_id because its info is in the main body */
++		if (hapd->mld_link_id != origin_sta->rx_link_id)
++#endif /* CONFIG_DRIVER_BRCM */
+ 		ieee80211_ml_build_assoc_resp(hapd, link);
++	}
+ 
+ 	wpa_printf(MSG_DEBUG, "MLD: link: status=%u", status);
+ 	if (status != WLAN_STATUS_SUCCESS) {
+@@ -4712,42 +4760,31 @@
+ 	if (!hostapd_is_mld_ap(hapd))
+ 		return 0;
+ 
+-#ifdef CONFIG_DRIVER_BRCM
+-    /*
+-     * From hostapd perspective the RX link will always be main link (e.g. 0).
+-     * But BCM driver may have obtained the Assoc Req from the affiliated link (e.g. 1 or 2)
+-     * and will send the Assoc Resp also on the affiliated link
+-     * So, hapd->mld_link_id and sta->mld_assoc_link_id will always be 0, but the sta->rx_link_id may be 0, 1 or 2
+-     * In order to have proper Assoc Resp Multi-Link IE Per-Sta profile filled, we have to explicitly
+-     * build Per-Sta profile for the main link in case the Assoc Resp has actually been obtained on affiliated link
+-    */
+-    struct mld_link_info *rx_link_fake = NULL;
+-#endif
+-
+ 	for (i = 0; i < MAX_NUM_MLD_LINKS; i++) {
+ 		struct hostapd_data *bss = NULL;
+ 		struct mld_link_info *link = &sta->mld_info.links[i];
+ 		bool link_bss_found = false;
+ 
+-#ifdef CONFIG_DRIVER_BRCM
+-        /*
+-         * Check if the Assoc Resp has been obtained in affiliated link_addr
+-         * and store the fake mld_assoc_link_id to construct Per-Sta profile later
+-         */
+-        if (link->valid &&
+-                i == sta->mld_assoc_link_id &&
+-                sta->rx_link_id != sta->mld_assoc_link_id &&
+-                tx_link_status == WLAN_STATUS_SUCCESS) {
+-            wpa_printf(MSG_ERROR, "### %s: rx_link_id is not the mld_assoc_link_id", __func__);
+-            rx_link_fake = link;
+-        }
+-#endif
++#if defined(CONFIG_DRIVER_BRCM)
++		if (!link->valid)
++			continue;
++#else
+ 		if (!link->valid || i == sta->mld_assoc_link_id)
+ 			continue;
++#endif /* CONFIG_DRIVER_BRCM */
+ 
+ 		for_each_mld_link(bss, hapd) {
++#if defined(CONFIG_DRIVER_BRCM)
++			/* The hapd is always MAP(link0). The condition
++			 *	if (bss == hapd)
++			 *		continue;
++			 * will result in !link_bss_found, causing failure
++			 * when rx_link_id != 0 and MAP is in link_map.
++			 */
++#else
+ 			if (bss == hapd)
+ 				continue;
++#endif /* CONFIG_DRIVER_BRCM */
+ 
+ 			if (bss->mld_link_id != i)
+ 				continue;
+@@ -4775,13 +4812,6 @@
+ 				return -1;
+ 		}
+ 	}
+-#ifdef CONFIG_DRIVER_BRCM
+-    if (rx_link_fake && !offload) {
+-        rx_link_fake->status = WLAN_STATUS_SUCCESS;
+-        wpa_printf(MSG_ERROR, "### %s: build assoc resp for " MACSTR, __func__, MAC2STR(rx_link_fake->peer_addr));
+-        ieee80211_ml_build_assoc_resp(hapd, rx_link_fake);
+-    }
+-#endif
+ #endif /* CONFIG_IEEE80211BE */
+ 
+ 	return 0;
+@@ -4941,6 +4971,24 @@
+ 	struct ieee80211_mgmt *reply;
+ 	u8 *p;
+ 	u16 res = WLAN_STATUS_SUCCESS;
++	struct hostapd_data *orig_hapd = hapd;
++
++#if defined(CONFIG_IEEE80211BE) && defined(CONFIG_DRIVER_BRCM)
++	/*
++	 * Switch to the AAP's hapd to write proper IEs(rates, HT/VHT/HE/EHT,
++	 * RSNXE, ...) in the Assoc Resp body of the TRANSMITTING link.
++	 * Restored to orig_hapd just before hostapd_drv_send_mlme() so
++	 * the resp is dispatched through MAP.
++	 */
++	if (sta && hapd->conf->mld_ap &&
++	    sta->rx_link_id != (u8)-1 &&
++	    sta->rx_link_id != sta->mld_assoc_link_id) {
++		struct hostapd_data *rx_hapd =
++			hostapd_mld_get_link_bss(hapd, sta->rx_link_id);
++		if (rx_hapd)
++			hapd = rx_hapd;
++	}
++#endif /* CONFIG_IEEE80211BE && CONFIG_DRIVER_BRCM */
+ 
+ 	buflen = sizeof(struct ieee80211_mgmt) + 1024;
+ #ifdef CONFIG_FILS
+@@ -5257,6 +5305,16 @@
+ 	}
+ #endif /* CONFIG_FILS */
+ 
++#if defined(CONFIG_IEEE80211BE) && defined(CONFIG_DRIVER_BRCM)
++	/*
++	 * Restore hapd and SA/BSSID so the resp is sent via the MAP nl80211 IF.
++	 * The MAP driver will forward it to the AAP for over-the-air TX.
++	 */
++	hapd = orig_hapd;
++	os_memcpy(reply->sa, orig_hapd->own_addr, ETH_ALEN);
++	os_memcpy(reply->bssid, orig_hapd->own_addr, ETH_ALEN);
++#endif /* CONFIG_IEEE80211BE && CONFIG_DRIVER_BRCM */
++
+ 	if (hostapd_drv_send_mlme(hapd, reply, send_len, 0, NULL, 0, 0) < 0) {
+ 		wpa_printf(MSG_INFO, "Failed to send assoc resp: %s",
+ 			   strerror(errno));
+@@ -5518,15 +5576,21 @@
+ 	}
+ 
+ #if defined(CONFIG_DRIVER_BRCM)
++	if (sta)
++		sta->rx_link_id = (u8)-1;
+ 	if (sta && ap_sta_is_mld(hapd, sta)) {
+ 		u8 i, link_map = 0, rx_link_id = 0xff, link_addr[ETH_ALEN];
+ 		struct ieee802_11_elems elems;
+ 
++		os_memset(link_addr, 0, ETH_ALEN);
+ 		if (ieee802_11_parse_elems(pos, left, &elems, 1) != ParseFailed &&
+ 		    elems.vendor_mlo && elems.vendor_mlo_len) {
+-			link_map = elems.vendor_mlo[BMP_OFFSET];
+-			rx_link_id = elems.vendor_mlo[ASSOC_LINK_ID_OFFSET];
+-			os_memcpy(link_addr, &elems.vendor_mlo[ASSOC_LINK_ADDR_OFFSET], sizeof(link_addr));
++			if (elems.vendor_mlo_len > BMP_OFFSET)
++				link_map = elems.vendor_mlo[BMP_OFFSET];
++			if (elems.vendor_mlo_len > ASSOC_LINK_ID_OFFSET)
++				rx_link_id = elems.vendor_mlo[ASSOC_LINK_ID_OFFSET];
++			if (elems.vendor_mlo_len >= ASSOC_LINK_ADDR_OFFSET + ETH_ALEN)
++				os_memcpy(link_addr, &elems.vendor_mlo[ASSOC_LINK_ADDR_OFFSET], ETH_ALEN);
+ 
+ 			wpa_printf(MSG_ERROR, "### %s: rx_link_id=%u link_addr="MACSTR" ###", __func__,
+ 				rx_link_id, MAC2STR(link_addr));
+@@ -5546,7 +5610,8 @@
+ 					sta->mld_info.links[i].valid = 0;
+ 					continue;
+ 				}
+-				if (elems.vendor_mlo_len >= (LINK_ADDR_OFFSET + (i * ETH_ALEN))) {
++				/* Ensure enough bytes to read the full MAC address */
++				if (elems.vendor_mlo_len >= (LINK_ADDR_OFFSET + (i * ETH_ALEN) + ETH_ALEN)) {
+ 					os_memcpy(sta->mld_info.links[i].peer_addr, &elems.vendor_mlo[LINK_ADDR_OFFSET + i * ETH_ALEN], ETH_ALEN);
+ 					sta->mld_info.links[i].valid = 1;
+ 				}

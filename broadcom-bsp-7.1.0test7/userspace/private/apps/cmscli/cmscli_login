@@ -1,0 +1,23 @@
+#!/bin/sh
+#
+# Wrapper script for telnetd to launch cmscli with authentication
+#
+# This script is called by busybox telnetd with -l option
+# telnetd sets up stdin/stdout/stderr to the pty before calling this
+#
+# NOTE: This file must be executable (chmod +x)
+# The Makefile ensures this during installation
+#
+
+
+# Check if cmscli exists
+if [ ! -x /bin/cmscli ]; then
+    echo "Error: /bin/cmscli not found or not executable" 
+    logger -t cmscli_login "ERROR: /bin/cmscli not found"
+    exit 1
+fi
+
+# Execute cmscli with authentication (-a flag)
+# Use exec to replace the shell process with cmscli
+exec /bin/cmscli -a
+

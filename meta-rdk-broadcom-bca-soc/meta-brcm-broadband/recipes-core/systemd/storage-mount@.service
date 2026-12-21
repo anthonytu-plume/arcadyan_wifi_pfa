@@ -1,0 +1,15 @@
+[Unit]
+Description=Mount storage device %I
+After=local-fs.target
+BindsTo=dev-%i.device
+After=dev-%i.device
+
+[Service]
+Type=oneshot
+Environment="DEVNAME=/dev/%I"
+Environment="KERNEL=%I"
+Environment="SUBSYSTEM=block"
+Environment="STORAGE_ACTION=add"
+RemainAfterExit=yes
+ExecStart=/etc/udev_storage.sh add
+ExecStop=/etc/udev_storage.sh remove

@@ -1,0 +1,54 @@
+#include "inc/68565XSV.dtsi"
+
+/ {
+    model = "968565XSV_PVT3";
+};
+
+&sfp_bus {
+    phy_sfp_slan0 {
+        pinctrl-names = "default";
+        pinctrl-0 = <&a_signal_detect0_pin_2 &a_mod_abs0_pin_3>;
+        i2c-bus = <&i2c0_mux1>;
+        mod-def0-gpio = <&gpioc 3 GPIO_ACTIVE_LOW>;
+        tx-power-gpio = <&gpioc 17 GPIO_ACTIVE_HIGH>;
+        tx-disable-gpio = <&gpioc 22 GPIO_ACTIVE_HIGH>;
+        trx = <&wan_sfp>;
+        status = "okay";
+    };
+};
+
+&mdio_bus {
+    xphy4 {
+        caps-no-10000;
+        caps-no-5000;
+    };
+    serdes1_xphy {
+        reg = <0x1c>;
+        USXGMII-S;
+        enet-phy-lane-swap;
+        status = "okay";
+    };
+    serdes0 {
+        phy-handle = <&phy_sfp_slan0>;
+        10000-Base-R;
+        5000-Base-R;
+        2500-Base-X;
+        1000-Base-X;
+        status = "okay";
+    };
+    serdes1 {
+        phy-handle = <&serdes1_xphy>;
+        status = "okay";
+    };
+};
+
+&switch0 {
+    ports {
+        port_xgphy4 {
+            phy-mode = "hsgmii";
+        };
+        port_slan1@slan_sd {
+            phy-mode = "hsgmii";
+        };
+    };
+};

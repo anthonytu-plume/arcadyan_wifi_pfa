@@ -1,0 +1,61 @@
+Broadcom ACPE Controller
+
+The ACPE (ARM Cache Prefetch Engine) controller is a hardware block
+in Broadcom Wifi8 SoCs.
+
+Required properties:
+- compatible: Must be "brcm,bcm-acpe"
+- reg: List of register regions, corresponding to the names in reg-names.
+- reg-names: Must include the following fixed regions:
+  - "rev": Revision register
+  - "offsets": Offsets register
+  - "rules": Rules configuration
+  - "access": Access control
+  - "pvmap": Physical-Virtual Address Mapping
+  - "ctrl": Control register
+  - "acpcfg": ACPE configuration
+  And may include variable number of regions following these patterns:
+  - "proc-cfg-N": Processor configuration (N=0,1,...)
+  - "cmd-N": Command interface (N=0,1,...)
+  - "basic-stats-N": Basic statistics (N=0,1,...)
+  - "advanced-stats-N": Advanced statistics (N=0,1,...)
+  - "status-stats-N": FIFO levels and free-list sizes (N=0,1,...)
+
+Optional properties:
+- brcm,pvmap-win-size-unit: Unit size in bytes for the PVMAP window size register.
+  Defaults to 1 if not present. Common values are 1 (bytes) or 4 (words).
+- brcm,basic-stats-counter-offset: Byte offset of cycle_count within each
+  basic-stats-N region. sta_ctrl and sta_timer are always at offsets 0 and 4.
+  Defaults to 8 (counters follow sta_timer). BCM6775 A0 uses 16 because
+  offsets 8 and 12 are reserved. Supported values: 8, 16.
+
+Example:
+
+acpe: acpe@81210000 {
+    compatible = "brcm,bcm-acpe";
+    reg = <0x0 0x81210000 0x0 0x100 0x0>,
+          <0x0 0x81210100 0x0 0x100 0x0>,
+          /* ... other fixed regions ... */
+          <0x0 0x81211000 0x0 0x100 0x0>; /* cmd-0 */
+    reg-names = "rev", "offsets", "rules", "access", "pvmap", "ctrl", "acpcfg",
+                "cmd-0", "basic-stats-0";
+    brcm,pvmap-win-size-unit = <4>;
+    status = "okay";
+};
+
+BCM6775 A0 statistics:
+
+A0 has one shared statistics bank, exposed as stats-0, with these regions
+(offsets relative to ACPE base):
+  basic-stats-0:    0xf0, size 0x40
+  advanced-stats-0: 0x130, size 0x28
+  status-stats-0:   0x158, size 0x4c
+Set brcm,basic-stats-counter-offset = <0x10> to skip the two reserved words
+between sta_timer and cycle_count. The 6775 DTS enables these resources only
+for CONFIG_BRCM_CHIP_REV == 0x6775A0; later revisions need a verified map.
+
+Each scalar sysfs file contains one value. Source-based counters report
+cpu/hwspc/netproc values (write_allocate_count has only hwspc/netproc).
+sta_timer and all counters/status fields are read-only. sta_ctrl shows the
+defined control fields and accepts enable, disable, start, stop, or clear.
+There are no per-core arrays or invalid_base_addr_count registers in A0.

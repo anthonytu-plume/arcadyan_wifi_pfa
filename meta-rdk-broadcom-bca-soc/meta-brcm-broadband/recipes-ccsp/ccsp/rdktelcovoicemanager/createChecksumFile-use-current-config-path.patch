@@ -1,0 +1,39 @@
+From: Fix createChecksumFile when gVOICE_CONFIG_DEFAULT_NAME is empty
+Subject: [PATCH] createChecksumFile: use VOICE_CONFIG_DEFAULT_NAME when gVOICE_CONFIG_DEFAULT_NAME is empty
+
+When syscfg does not set Default_VoIP_Configuration_FileName,
+gVOICE_CONFIG_DEFAULT_NAME is never set (stays empty). createChecksumFile()
+then opened VOICE_CONFIG_DEFAULT_PATH + "" = "/usr/rdk/voicemanager/" which
+is a directory, causing "Failed to read JSON file ... errno 21" (EISDIR) and
+configuration was never sent to json_hal_server_voice.
+
+Use VOICE_CONFIG_DEFAULT_NAME (e.g. telcovoice_config_default.json) when
+gVOICE_CONFIG_DEFAULT_NAME is empty so the path is always to a file.
+
+Signed-off-by: RDK Builder <noreply@rdkcentral.com>
+
+---
+ source/TR-181/integration_src.shared/telcovoicemgr_dml_json_save.c | 12 +++++++++---
+ 1 file changed, 9 insertions(+), 3 deletions(-)
+
+diff --git a/source/TR-181/integration_src.shared/telcovoicemgr_dml_json_save.c b/source/TR-181/integration_src.shared/telcovoicemgr_dml_json_save.c
+--- a/source/TR-181/integration_src.shared/telcovoicemgr_dml_json_save.c
++++ b/source/TR-181/integration_src.shared/telcovoicemgr_dml_json_save.c
+@@ -1636,13 +1636,16 @@
+ {
+     void *pJsonConfig = NULL;
+     uint32_t confSize, readBytes;
++    const char *defaultName = (gVOICE_CONFIG_DEFAULT_NAME[0] != '\0')
++        ? gVOICE_CONFIG_DEFAULT_NAME
++        : VOICE_CONFIG_DEFAULT_NAME;
+     char filename[MAX_FILENAME_LENGTH] = {0};
+-    snprintf(filename, MAX_FILENAME_LENGTH, "%s%s", VOICE_CONFIG_DEFAULT_PATH,gVOICE_CONFIG_DEFAULT_NAME);
++    snprintf(filename, MAX_FILENAME_LENGTH, "%s%s", VOICE_CONFIG_DEFAULT_PATH, defaultName);
+     FILE *fpChksum = fopen(filename, "r");
+     if (NULL == fpChksum)
+     {
+         /* RDK log error and give up */
+-        CcspTraceError(("Failed to open JSON defaults file %s\n",filename));
++        CcspTraceError(("Failed to open JSON file for checksum %s\n", filename));
+         return -1;
+     }

@@ -1,0 +1,49 @@
+OBJS := proxy_main.o proxy_zbus.o
+
+LIBS := -lbcm_comp_md -lbcm_zbus_intf $(MDM_CORE_LIBS)\
+        -lmdm_cbk_tr69 -lmdm_cli -lcms_msg $(CMS_COMMON_LIBS)
+
+# All these libs are for D-bus
+ifneq ($(strip $(BUILD_DBUS)),)
+OBJS += proxy_dbus.o
+LIBS += -lbcm_dbus_intf
+LIBS += -ldbus-1 -lgio-2.0 -lglib-2.0 -lpcre2-8 -lgmodule-2.0 -lgobject-2.0 -lgthread-2.0
+LIBS += -lz -lexpat -lffi -lpthread -lrt
+endif
+
+# All these libs are for Openwrt/U-bus
+ifneq ($(strip $(BUILD_BRCM_OPENWRT)),)
+OBJS += proxy_ubus.o
+LIBS += -lbcm_ubus_intf
+LIBS += -lubox -lubus -lblobmsg_json -ljson-c
+endif
+
+
+# do we really support d-bus with uclibc?
+# ifneq ($(findstring uclibc, $(TOOLCHAIN_PREFIX)),)
+# LIBS += -lintl
+#  endif
+
+CFLAGS += -Werror -Wfatal-errors
+
+GCCVERSION = $(shell $(CROSS_COMPILE)gcc -dumpversion)
+ifneq "$(GCCVERSION)" "4.4.7"
+CFLAGS += -Wno-enum-compare
+endif
+
+$(EXE): $(OBJS)
+	$(CC) $(BCM_LD_FLAGS) -o $@ $(OBJS) \
+         $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH) $(CMS_LIB_PATH) $(LIBS)
+
+save_binaries:
+	-cp $(EXE) $(mdir)/$(SAVED)
+	-$(MAKE) -f $(name) clean
+
+# delete source files from source dir (does not know about multi-arch or mdir)
+delete_source:
+	rm -f *.c *.h *.o.*.save Makefile.fullsrc
+
+
+# Generate and use dependencies.
+CFLAGS += -MD
+-include $(OBJS:.o=.d)

@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: GPL-2.0+
+/*
+ * Copyright 2025 Broadcom Ltd.
+ */
+/dts-v1/;
+
+#include "bcm4918.dtsi"
+
+/ {
+	model = "Broadcom BCM94918 Reference Board";
+	compatible = "brcm,bcm94918", "brcm,bcm4918", "brcm,bcmbca";
+
+	aliases {
+		serial0 = &uart0;
+		spi1 = &hsspi;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+	};
+
+	memory {
+		device_type = "memory";
+		reg = <0x0 0x0 0x0 0x08000000>;
+	};
+};
+
+&uart0 {
+	status = "okay";
+};
+
+&nand_controller {
+	brcm,wp-not-connected;
+	status = "okay";
+};
+
+&nandcs {
+	nand-on-flash-bbt;
+	brcm,nand-ecc-use-strap;
+};
+
+&hsspi {
+	status = "okay";
+	spi-nand {
+		compatible = "spi-nand";
+		reg = <0>;
+		pinctrl-0 = <&spim_ss0_b_pin_43>;
+		pinctrl-names = "default";
+		#address-cells = <1>;
+		#size-cells = <0>;
+		bootph-all;
+		spi-max-frequency = <50000000>;
+#if !defined(CONFIG_BCMBCA_IKOS)
+		status = "okay";
+#else
+		status = "disabled";
+#endif
+
+	};
+	spi-nor@0 {
+		pinctrl-0 = <&spim_ss0_b_pin_43>;
+		pinctrl-names = "default";
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		spi-max-frequency = <50000000>;
+		bootph-all;
+#if !defined(CONFIG_BCMBCA_IKOS)
+		status = "okay";
+#else
+		status = "disabled";
+#endif
+	};
+};
+
+&mdio_bus {
+	phy_xphy0 {
+#if defined(CONFIG_BCMBCA_IKOS)
+		phy-type = "MAC2MAC";
+#endif
+		status = "okay";
+	};
+	phy_xphy1 {
+#if defined(CONFIG_BCMBCA_IKOS)
+		phy-type = "MAC2MAC";
+#endif
+		status = "okay";
+	};
+	phy_2g5phy0 {
+#if defined(CONFIG_BCMBCA_IKOS)
+		phy-type = "MAC2MAC";
+#endif
+		status = "okay";
+	};
+	phy_2g5phy1 {
+#if defined(CONFIG_BCMBCA_IKOS)
+		phy-type = "MAC2MAC";
+#endif
+		status = "okay";
+	};
+	phy_serdes0 {
+#if defined(CONFIG_BCMBCA_IKOS)
+		phy-type = "MAC2MAC";
+#endif
+		status = "okay";
+	};
+	phy_serdes1 {
+#if defined(CONFIG_BCMBCA_IKOS)
+		phy-type = "MAC2MAC";
+#endif
+		status = "okay";
+	};
+};
+
+&switch0 {
+	ports {
+		port_xphy0 {
+			status = "okay";
+		};
+
+		port_2g5phy0 {
+			status = "okay";
+		};
+
+		port_xphy1 {
+			status = "okay";
+		};
+
+		port_2g5phy1 {
+			status = "okay";
+		};
+		port_sgmii0 {
+			status = "okay";
+		};
+		port_sgmii1 {
+			status = "okay";
+		};
+	};
+};
+

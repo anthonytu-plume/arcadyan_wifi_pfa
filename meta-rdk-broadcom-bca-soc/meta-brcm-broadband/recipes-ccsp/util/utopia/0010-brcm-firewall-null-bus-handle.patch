@@ -1,0 +1,94 @@
+--- a/source/firewall/firewall.h
++++ b/source/firewall/firewall.h
+@@ -190,7 +190,7 @@ extern unsigned short sysevent_port;
+ */
+ bool IsHotspotActive(void);
+ #define TR181_ACTIVE_WAN_INTERFACE      "Device.X_RDK_WanManager.InterfaceActiveStatus"
+-#define PSM_VALUE_GET_STRING(name, str) PSM_Get_Record_Value2(bus_handle, CCSP_SUBSYS, name, NULL, &(str))
++#define PSM_VALUE_GET_STRING(name, str) (bus_handle ? PSM_Get_Record_Value2(bus_handle, CCSP_SUBSYS, name, NULL, &(str)) : CCSP_FAILURE)
+ 
+ /**
+ * @brief Get IPv6 addresses for a given interface.
+--- a/source/firewall/firewall.c
++++ b/source/firewall/firewall.c
+@@ -817,7 +817,7 @@ static inline int SET_IPT_PRI_MODULD(char *s){
+ #define PSM_NAME_TRUE_STATIC_ASN_ENABLE "Enable"
+ #endif
+ 
+-#define PSM_VALUE_GET_INS(name, pIns, ppInsArry) PsmGetNextLevelInstances(bus_handle, CCSP_SUBSYS, name, pIns, ppInsArry)
++#define PSM_VALUE_GET_INS(name, pIns, ppInsArry) (bus_handle ? PsmGetNextLevelInstances(bus_handle, CCSP_SUBSYS, name, pIns, ppInsArry) : CCSP_FAILURE)
+ 
+ #define PSM_NAME_SPEEDTEST_SERVER_CAPABILITY "eRT.com.cisco.spvtg.ccsp.tr181pa.Device.IP.Diagnostics.X_RDKCENTRAL-COM_SpeedTest.Server.Capability"
+ 
+@@ -1609,6 +1609,9 @@ static inline BOOL isMultiLANL2Instance(int instance){
+   char *pStr = NULL;
+   int rc = 0;
+ 
++  if (bus_handle == NULL)
++    return FALSE;
++
+    FIREWALL_DEBUG("Entering isMultiLANL2Instance\n");         
+   /* Fetch alias from l2net instance */
+   snprintf(query, MAX_QUERY, "dmsb.l2net.%d.Alias", instance);
+@@ -1621,10 +1624,14 @@ static inline BOOL isMultiLANL2Instance(int instance){
+    FIREWALL_DEBUG("value is %s\n" COMMA pStr);         
+   /* Look for the word "multiLAN" in the alias */
+   if(NULL == strcasestr(pStr, "multiLAN"))
++  {
++    AnscFreeMemory(pStr);
+     return FALSE;
++  }
+ 
+   FIREWALL_DEBUG("Exiting isMultiLANL2Instance\n");         
+   /* Found l2net alias and it contained "multiLAN", return TRUE */
++  AnscFreeMemory(pStr);
+   return TRUE;
+ }
+ 
+@@ -1637,6 +1644,9 @@ static inline BOOL isMultiLANL3Instance(int instance){
+   int pVal = 0;
+   int rc = 0;
+ 
++  if (bus_handle == NULL)
++    return FALSE;
++
+    FIREWALL_DEBUG("Entering isMultiLANL3Instance\n");         
+   /* Ignore invalid instance number so we don't have to validate it in the caller */
+   if(instance <= 0)
+@@ -13508,16 +13518,19 @@ int do_block_ports(FILE *filter_fp)
+ 
+    /*	RDKB-22836 :
+ 	If Server.Capability is enabled/true, Then open port #9869 to the LAN for use by SpeedTest	*/
+-   retPsmGet = PSM_VALUE_GET_STRING(PSM_NAME_SPEEDTEST_SERVER_CAPABILITY, strValue);
+-   if(retPsmGet == CCSP_SUCCESS && strValue != NULL)
++   if (bus_handle != NULL)
+    {
+-      if(strcmp("1", strValue) == 0)
++      retPsmGet = PSM_VALUE_GET_STRING(PSM_NAME_SPEEDTEST_SERVER_CAPABILITY, strValue);
++      if(retPsmGet == CCSP_SUCCESS && strValue != NULL)
+       {
+-         FIREWALL_DEBUG("Open the port 9869 to the LAN for use by SpeedTest \n");
+-         fprintf(filter_fp, "-A INPUT -i brlan0 -p tcp -m tcp --dport 9869 -j ACCEPT\n");
+-         fprintf(filter_fp, "-A INPUT -p tcp -m tcp --dport 9869 -j DROP\n");
+-         fprintf(filter_fp, "-A INPUT ! -i brlan0 -p tcp -m tcp --dport 9869 -j DROP\n");
+-         fprintf(filter_fp, "-A INPUT ! -i brlan0 -p udp -m udp --dport 9869 -j DROP\n");
++         if(strcmp("1", strValue) == 0)
++         {
++            FIREWALL_DEBUG("Open the port 9869 to the LAN for use by SpeedTest \n");
++            fprintf(filter_fp, "-A INPUT -i brlan0 -p tcp -m tcp --dport 9869 -j ACCEPT\n");
++            fprintf(filter_fp, "-A INPUT -p tcp -m tcp --dport 9869 -j DROP\n");
++            fprintf(filter_fp, "-A INPUT ! -i brlan0 -p tcp -m tcp --dport 9869 -j DROP\n");
++            fprintf(filter_fp, "-A INPUT ! -i brlan0 -p udp -m udp --dport 9869 -j DROP\n");
++         }
+          AnscFreeMemory(strValue);
+          strValue = NULL;
+       }
+@@ -15806,7 +15819,7 @@ ANSC_STATUS RdkBus_GetParamValues(
+     char                   *ParamName[ 1 ] = { 0 };
+     int                    ret = 0, nval = 0;
+ 
+-    if (!pReturnVal || returnValSize == 0) {
++    if (!bus_handle || !pReturnVal || returnValSize == 0) {
+ 	return ANSC_STATUS_FAILURE;
+     }
+ 

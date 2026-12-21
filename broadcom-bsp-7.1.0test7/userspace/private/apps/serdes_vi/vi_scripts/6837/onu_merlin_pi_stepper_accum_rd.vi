@@ -1,0 +1,41 @@
+########################################
+# call_msg: ..\..\ONU\Common\SyncE\MSG\onu_merlin_pi_stepper_accum_rd
+########################################
+# load atm file: ..\..\ONU\Common\D6S__SerDes\ATM\General\onu_general.csv, val_select:val
+########################################
+# cfg_class: merlin_stepper_accum_rd
+########################################
+# pre_order
+MOV @(0x80110650{0x1}<<8),pi_accum_get
+MOV @(0x80110670),lf_pi_step_accum
+MOV @(0x80110674),mtie_pi_step_accum
+MOV @(0x80110678),nco_pi_step_accum
+# unorder
+# post_order
+########################################
+# end of cfg_class: merlin_stepper_accum_rd
+########################################
+MOV pi_accum_get,pi_accum_get_int
+CMP pi_accum_get,1
+JNE _L_ifelse_0_end
+    # load atm file: ..\..\ONU\Common\D6S__SerDes\ATM\General\onu_general.csv, val_select:val
+    ########################################
+    # cfg_class: merlin_stepper_accum_get_clear
+    ########################################
+    # pre_order
+    MOV 0x100,@(0x80110650{0x1ff})
+    # unorder
+    # post_order
+    ########################################
+    # end of cfg_class: merlin_stepper_accum_get_clear
+    ########################################
+_L_ifelse_0_end:
+MOV 4,__RETC
+MOV pi_accum_get,__RV0
+MOV lf_pi_step_accum,__RV1
+MOV mtie_pi_step_accum,__RV2
+MOV nco_pi_step_accum,__RV3
+HALT 0
+########################################
+# end of call_msg: onu_merlin_pi_stepper_accum_rd
+########################################

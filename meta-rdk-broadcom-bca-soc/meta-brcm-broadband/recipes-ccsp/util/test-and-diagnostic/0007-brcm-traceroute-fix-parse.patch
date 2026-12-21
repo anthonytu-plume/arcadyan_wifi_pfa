@@ -1,0 +1,45 @@
+--- a/source/dmltad/diag_traceroute.c
++++ b/source/dmltad/diag_traceroute.c
+@@ -380,8 +380,42 @@ static diag_err_t tracert_start(diag_obj
+             /* 9  xxx.cisco.com (10.112.0.118)  40.469 ms  40.092 ms  40.528 ms */
+             rc = memset_s(&hops[nhop], sizeof(tracert_hop_t), 0, sizeof(tracert_hop_t));
+             ERR_CHK(rc);
++
++#if defined(_PLATFORM_BCM_BROADBAND_)
++            fprintf(stderr, "%s:%d: parse line: %s\n", __FUNCTION__, __LINE__, line);
++            /* Parse the traceroute line - check return value to handle timeout/malformed lines */
++            int matched = sscanf(line, "%d %s (%[^)]) %[^\n]",
++                    &idx, hops[nhop].host, hops[nhop].addr, hops[nhop].rtts);
++
++            if (matched < 4) {
++                /* Failed to parse complete line - could be timeout or malformed output
++                 * Examples: " 1  * * *" or " 1  * * * Request timed out"
++                 * Try to parse at least the hop number and first field */
++                int alt_matched = sscanf(line, "%d %s %[^\n]", &idx, hops[nhop].host, hops[nhop].rtts);
++                if (alt_matched >= 2) {
++                    /* Successfully parsed hop number and first field */
++                    if (strcmp(hops[nhop].host, "*") == 0) {
++                        /* This is a timeout line - clear addr and rtts */
++                        hops[nhop].addr[0] = '\0';
++                        hops[nhop].rtts[0] = '\0';
++                        fprintf(stderr, "%s: hop %d - timeout (no response)\n", __FUNCTION__, idx);
++                    } else {
++                        /* Hostname without IP address - unusual but handle it */
++                        hops[nhop].addr[0] = '\0';
++                        fprintf(stderr, "%s: hop %d - parsed host '%s' but no IP address\n",
++                                __FUNCTION__, idx, hops[nhop].host);
++                    }
++                } else {
++                    /* Complete parsing failure - skip this line */
++                    fprintf(stderr, "%s: failed to parse line: %s\n", __FUNCTION__, line);
++                    continue;
++                }
++            }
++#else
+             sscanf(line, "%d %s (%[^)]) %[^\n]",
+                     &idx, hops[nhop].host, hops[nhop].addr, hops[nhop].rtts);
++#endif
++
+             /* TR-181 doesn't like the format, let's convert it */
+ #if !defined(_PLATFORM_RASPBERRYPI_)
+             convert_rtts(hops[nhop].rtts, sizeof(hops[nhop].rtts), sum, counter, timeout);

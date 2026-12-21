@@ -1,0 +1,34 @@
+diff --git a/source/TR-181/board_sbapi/cosa_ethernet_apis.c b/source/TR-181/board_sbapi/cosa_ethernet_apis.c
+index ebda89c..0f445cd 100644
+--- a/source/TR-181/board_sbapi/cosa_ethernet_apis.c
++++ b/source/TR-181/board_sbapi/cosa_ethernet_apis.c
+@@ -4325,7 +4325,14 @@ ANSC_STATUS CosaDmlEthCreateEthLink(char *l2ifName, char *Path)
+     /*TODO:
+      *Need to be Reviewed,For More Info Refer US: RDKB-48040
+     */
++#if defined(_PLATFORM_BCM_BROADBAND_)
++    if (0 == strncmp("eth", l2ifName, 3))
++       iVLANInstance = 2;
++    else
++       iVLANInstance = 3;
++#else
+     iVLANInstance = 2;
++#endif
+ 
+     CcspTraceInfo(("%s %d VLAN Instance:%d\n", __FUNCTION__, __LINE__, iVLANInstance));
+ 
+@@ -4354,7 +4361,14 @@ ANSC_STATUS CosaDmlEthDeleteEthLink(char *ifName, char *Path)
+     /*TODO:
+     * Need to be Reviewed,For More Info Refer US: RDKB-48040
+     */
++#if defined(_PLATFORM_BCM_BROADBAND_)
++    if (0 == strncmp("eth", ifName, 3))
++       iVLANInstance = 2;
++    else
++       iVLANInstance = 3;
++#else
+     iVLANInstance = 2;
++#endif
+     
+     CcspTraceInfo(("%s %d VLANManager -> Device.Ethernet.Link Instance:%d\n", __FUNCTION__, __LINE__, iVLANInstance));
+ 

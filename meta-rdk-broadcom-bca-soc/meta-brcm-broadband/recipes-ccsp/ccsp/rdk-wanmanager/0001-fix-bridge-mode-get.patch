@@ -1,0 +1,53 @@
+diff --git a/source/WanManager/wanmgr_sysevents.c b/source/WanManager/wanmgr_sysevents.c
+index 810b8a6..7fef127 100644
+--- a/source/WanManager/wanmgr_sysevents.c
++++ b/source/WanManager/wanmgr_sysevents.c
+@@ -559,7 +559,11 @@ static void  WanMgr_BridgeModeChanged(int BridgeMode)
+                 for(int virIf_id=0; virIf_id< pWanIfaceData->NoOfVirtIfs; virIf_id++)
+                 {
+                     DML_VIRTUAL_IFACE* p_VirtIf = WanMgr_getVirtualIfaceById(pWanIfaceData->VirtIfList, virIf_id);
++#if defined(_PLATFORM_BCM_BROADBAND_)
++                    if (p_VirtIf->Status != WAN_IFACE_STATUS_DISABLED)
++#else
+                     if (p_VirtIf->Status == WAN_IFACE_STATUS_UP)
++#endif
+                     {
+                         CcspTraceInfo(("%s-%d: BridgeMode(%d) Changed, Active Virtual Interface Reset", __FUNCTION__, __LINE__, BridgeMode));
+                         p_VirtIf->Reset = TRUE;
+@@ -961,7 +965,11 @@ static void *WanManagerSyseventHandler(void *args)
+                 char output[4] = {0};
+                 int BridgeMode = 0;
+ 
++#if defined(_PLATFORM_BCM_BROADBAND_)
++                syscfg_get(NULL, SYSEVENT_BRIDGE_MODE, output, sizeof(output));
++#else
+                 sysevent_get(sysevent_fd, sysevent_token, SYSEVENT_BRIDGE_MODE, output, sizeof(output));
++#endif
+                 CcspTraceInfo(("%s-%d: Bridge Mode Changed to %s, %s=%s, Previous BridgeMode=%d\n",
+                                         __FUNCTION__, __LINE__, output, SYSEVENT_BRIDGE_STATUS, val, BridgeModePrev));
+ 
+@@ -974,13 +982,24 @@ static void *WanManagerSyseventHandler(void *args)
+                 {
+                     BridgeModeStatus = BRIDGE_MODE_STATUS_STOPPED;
+                 }
++#if defined(_PLATFORM_BCM_BROADBAND_)
++                if (BridgeMode != BridgeModePrev)
++                {
++                    BridgeModePrev = BridgeMode;
++                    WanMgr_BridgeModeChanged(BridgeMode);
++                }
++#endif
+             }
+             else if (strcmp(name, SYSEVENT_MULTINET1_STATUS) == 0)
+             {
+                 char output[4] = {0};
+                 int BridgeMode = 0;
+ 
++#if defined(_PLATFORM_BCM_BROADBAND_)
++                syscfg_get(NULL, SYSEVENT_BRIDGE_MODE, output, sizeof(output));
++#else
+                 sysevent_get(sysevent_fd, sysevent_token, SYSEVENT_BRIDGE_MODE, output, sizeof(output));
++#endif
+                 if (((BridgeModeStatus == BRIDGE_MODE_STATUS_STARTED) || 
+                      (BridgeModeStatus == BRIDGE_MODE_STATUS_STOPPED)) && 
+                      (strcmp(val, "ready") == 0))

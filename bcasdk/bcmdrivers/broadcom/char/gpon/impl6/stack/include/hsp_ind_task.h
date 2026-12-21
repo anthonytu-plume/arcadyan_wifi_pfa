@@ -1,0 +1,940 @@
+/*
+* <:copyright-BRCM:2024:proprietary:gpon
+* 
+*    Copyright (c) 2024 Broadcom 
+*    All Rights Reserved
+* 
+*  This program is the proprietary software of Broadcom and/or its
+*  licensors, and may only be used, duplicated, modified or distributed pursuant
+*  to the terms and conditions of a separate, written license agreement executed
+*  between you and Broadcom (an "Authorized License").  Except as set forth in
+*  an Authorized License, Broadcom grants no license (express or implied), right
+*  to use, or waiver of any kind with respect to the Software, and Broadcom
+*  expressly reserves all rights in and to the Software and all intellectual
+*  property rights therein.  IF YOU HAVE NO AUTHORIZED LICENSE, THEN YOU HAVE
+*  NO RIGHT TO USE THIS SOFTWARE IN ANY WAY, AND SHOULD IMMEDIATELY NOTIFY
+*  BROADCOM AND DISCONTINUE ALL USE OF THE SOFTWARE.
+* 
+*  Except as expressly set forth in the Authorized License,
+* 
+*  1. This program, including its structure, sequence and organization,
+*     constitutes the valuable trade secrets of Broadcom, and you shall use
+*     all reasonable efforts to protect the confidentiality thereof, and to
+*     use this information only in connection with your use of Broadcom
+*     integrated circuit products.
+* 
+*  2. TO THE MAXIMUM EXTENT PERMITTED BY LAW, THE SOFTWARE IS PROVIDED "AS IS"
+*     AND WITH ALL FAULTS AND BROADCOM MAKES NO PROMISES, REPRESENTATIONS OR
+*     WARRANTIES, EITHER EXPRESS, IMPLIED, STATUTORY, OR OTHERWISE, WITH
+*     RESPECT TO THE SOFTWARE.  BROADCOM SPECIFICALLY DISCLAIMS ANY AND
+*     ALL IMPLIED WARRANTIES OF TITLE, MERCHANTABILITY, NONINFRINGEMENT,
+*     FITNESS FOR A PARTICULAR PURPOSE, LACK OF VIRUSES, ACCURACY OR
+*     COMPLETENESS, QUIET ENJOYMENT, QUIET POSSESSION OR CORRESPONDENCE
+*     TO DESCRIPTION. YOU ASSUME THE ENTIRE RISK ARISING OUT OF USE OR
+*     PERFORMANCE OF THE SOFTWARE.
+* 
+*  3. TO THE MAXIMUM EXTENT PERMITTED BY LAW, IN NO EVENT SHALL BROADCOM OR
+*     ITS LICENSORS BE LIABLE FOR (i) CONSEQUENTIAL, INCIDENTAL, SPECIAL,
+*     INDIRECT, OR EXEMPLARY DAMAGES WHATSOEVER ARISING OUT OF OR IN ANY
+*     WAY RELATING TO YOUR USE OF OR INABILITY TO USE THE SOFTWARE EVEN
+*     IF BROADCOM HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGES;
+*     OR (ii) ANY AMOUNT IN EXCESS OF THE AMOUNT ACTUALLY PAID FOR THE
+*     SOFTWARE ITSELF OR U.S. $1, WHICHEVER IS GREATER. THESE LIMITATIONS
+*     SHALL APPLY NOTWITHSTANDING ANY FAILURE OF ESSENTIAL PURPOSE OF ANY
+*     LIMITED REMEDY.
+* :> 
+*/
+
+#ifndef __HSP_IND_TASK__
+#define __HSP_IND_TASK__
+
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
+#include "hsp_ploam.h"
+#include "hsp_general.h"
+
+/******************************************************************************/
+/*                                                                            */
+/* OAM alarm type                                                             */
+/*                                                                            */
+/******************************************************************************/
+#ifndef HSP_OAM_ALARMS_ID_DEFINED
+#define HSP_OAM_ALARMS_ID_DEFINED
+
+typedef uint32_t HSP_OAM_ALARM_ID_DTE ;
+
+/* LCDG alarm id */
+#define CE_OAM_ALARM_ID_LCDG   ( ( HSP_OAM_ALARM_ID_DTE ) 0x1 )
+
+/* LOF alarm id */
+#define CE_OAM_ALARM_ID_LOF    ( ( HSP_OAM_ALARM_ID_DTE ) 0x2 )
+
+/* PEE from OLT alarm */
+#define CE_OAM_ALARM_ID_PEE    ( ( HSP_OAM_ALARM_ID_DTE ) 0x3 )
+
+/* SUF alarm id */
+#define CE_OAM_ALARM_ID_SUF    ( ( HSP_OAM_ALARM_ID_DTE ) 0x4 )
+
+/* PLOAM synchronization loss */
+#define CE_OAM_ALARM_ID_OAML   ( ( HSP_OAM_ALARM_ID_DTE ) 0x5 )
+
+/* Frame loss */
+#define CE_OAM_ALARM_ID_FRML   ( ( HSP_OAM_ALARM_ID_DTE ) 0x6 )
+
+/* Cell delineation loss */
+#define CE_OAM_ALARM_ID_LCD    ( ( HSP_OAM_ALARM_ID_DTE ) 0x7 )
+
+/* BIP error */
+/* #define CE_OAM_ALARM_ID_ERR    ( ( HSP_OAM_ALARM_ID_DTE ) 0x8 ) */
+
+/* Downstream BER value exceed 10exp-5 */
+#define CE_OAM_ALARM_ID_SD     ( ( HSP_OAM_ALARM_ID_DTE ) 0x9 )
+
+/* Message error */
+#define CE_OAM_ALARM_ID_MEM    ( ( HSP_OAM_ALARM_ID_DTE ) 0xA )
+
+/* Deactivate message with match PON_Id */
+#define CE_OAM_ALARM_ID_DACT   ( ( HSP_OAM_ALARM_ID_DTE ) 0xB )
+
+/* Disable_Serial_Number message with match PON_Id */
+#define CE_OAM_ALARM_ID_DIS                    ( ( HSP_OAM_ALARM_ID_DTE ) 0xC )
+
+/* LOF received in operational state */
+#define CE_OAM_ALARM_ID_OPERATIONAL_LOF        ( ( HSP_OAM_ALARM_ID_DTE ) 0xD )
+
+#endif
+
+
+/******************************************************************************/
+/* This type defines the Alarm status struct                                  */
+/******************************************************************************/
+typedef struct
+{
+    /* Dis indication */
+    bdmf_boolean dis ;
+
+    /* Dact indication */
+    bdmf_boolean dact ;
+
+    /* Mem indication */
+    bdmf_boolean mem ;
+
+    /* Sd indication */
+    bdmf_boolean sd ;
+
+    /* Sf indication */
+    bdmf_boolean sf ;
+
+    /* Suf indication */
+    bdmf_boolean suf ;
+
+    /* Err indication */
+    bdmf_boolean err ;
+
+    /* Pee_Olt indication */
+    bdmf_boolean pee_olt ;
+
+    /* Tf indication */
+    bdmf_boolean tf ;
+
+    /* Lcd indication */
+    bdmf_boolean lcd ;
+
+    /* Oaml indication */
+    bdmf_boolean oaml ;
+
+    /* Los indication */
+    bdmf_boolean los ;
+
+    /* Onu state transition indication */
+    bdmf_boolean onu_state_transition ;
+
+    /* Bip Error indication */
+    bdmf_boolean bip_error ;
+
+    /* Keep alive indication */
+    bdmf_boolean keep_alive ;
+
+    /* Ranging Start indication */
+    bdmf_boolean ranging_start ;
+
+    /* Ranging Stop indication */
+    bdmf_boolean ranging_stop ;
+
+    /* Vendor Specific indication */
+    bdmf_boolean vendor_specific ;
+
+    /* Unknown Message indication */
+    bdmf_boolean unknown_message ;
+} HSP_ALARM_STATUS_DTE ;
+
+/******************************************************************************/
+/* HSP Vendor Specific message type                                          */
+/******************************************************************************/
+typedef uint32_t HSP_VENDOR_SPECIFIC_MESSAGE_TYPE_DTE ;
+
+/* vendor specific message type 0 */
+#define CE_VENDOR_SPECIFIC_MESSAGE_TYPE_0 ( ( HSP_VENDOR_SPECIFIC_MESSAGE_TYPE_DTE ) 0 )
+/* vendor specific message type 1 */
+#define CE_VENDOR_SPECIFIC_MESSAGE_TYPE_1 ( ( HSP_VENDOR_SPECIFIC_MESSAGE_TYPE_DTE ) 1 )
+/* vendor specific message type 2 */
+#define CE_VENDOR_SPECIFIC_MESSAGE_TYPE_2 ( ( HSP_VENDOR_SPECIFIC_MESSAGE_TYPE_DTE ) 2 )
+/* vendor specific message type 3 */
+#define CE_VENDOR_SPECIFIC_MESSAGE_TYPE_3 ( ( HSP_VENDOR_SPECIFIC_MESSAGE_TYPE_DTE ) 3 )
+/* vendor specific message type 4 */
+#define CE_VENDOR_SPECIFIC_MESSAGE_TYPE_4 ( ( HSP_VENDOR_SPECIFIC_MESSAGE_TYPE_DTE ) 4 )
+/* vendor specific message type 5 */
+#define CE_VENDOR_SPECIFIC_MESSAGE_TYPE_5 ( ( HSP_VENDOR_SPECIFIC_MESSAGE_TYPE_DTE ) 5 )
+/* vendor specific message type 6 */
+#define CE_VENDOR_SPECIFIC_MESSAGE_TYPE_6 ( ( HSP_VENDOR_SPECIFIC_MESSAGE_TYPE_DTE ) 6 )
+/* vendor specific message type 7 */
+#define CE_VENDOR_SPECIFIC_MESSAGE_TYPE_7 ( ( HSP_VENDOR_SPECIFIC_MESSAGE_TYPE_DTE ) 7 )
+/* vendor specific message mask */
+#define CE_VENDOR_SPECIFIC_MESSAGE_MASK   ( ( HSP_VENDOR_SPECIFIC_MESSAGE_TYPE_DTE ) 7 )
+
+
+/******************************************************************************/
+/* HSP Vendor Specific message payload                                       */
+/******************************************************************************/
+#define CE_VENDOER_SPECIFIC_PLOAM_MESSAGE_PAYLOAD_FIELD_SIZE ( 10 )
+typedef struct
+{
+    /* Vendoer Specific PLOAM message payload */
+    uint8_t message_payload [ CE_VENDOER_SPECIFIC_PLOAM_MESSAGE_PAYLOAD_FIELD_SIZE ] ;
+} HSP_VENDOR_SPECIFIC_MESSAGE_PAYLOAD_DTE ;
+       
+
+
+
+/******************************************************************************/
+/* This type defines the states of the HSP software                          */
+/******************************************************************************/
+typedef uint32_t HSP_SOFTWARE_STATUS_DTE ;
+
+/* The HSP stack is unbound */
+/* #define CE_HSP_STATE_UNBOUND       ( ( HSP_SOFTWARE_STATUS_DTE ) 0 ) */
+/* The HSP stack is being initialized */
+#define CE_HSP_STATE_INITIALIZED   ( ( HSP_SOFTWARE_STATUS_DTE ) 0 )
+/* The HSP stack is terminated */
+#define CE_HSP_STATE_TERMINATED    ( ( HSP_SOFTWARE_STATUS_DTE ) 1 )
+
+/******************************************************************************/
+/* This type defines the message conveys the Vendor_Specific downstream       */
+/* PLOAM message's parameters                                                 */
+/******************************************************************************/
+typedef struct
+{
+    /* Vendor Specifc Id */
+    HSP_VENDOR_SPECIFIC_MESSAGE_TYPE_DTE type ;
+
+    /* Vendor Specific payload */
+    HSP_VENDOR_SPECIFIC_MESSAGE_PAYLOAD_DTE payload ;
+} HSP_VENDOR_SPECIFIC_MSG_DTE ;
+
+/******************************************************************************/
+/* This type defines the Link specifier                                     */
+/******************************************************************************/
+typedef uint32_t HSP_LINK_DTE ;
+
+/* Dont care */
+#define CE_HSP_LINK_DONT_CARE ( ( HSP_LINK_DTE ) 0xFFFF )
+
+/*****************************************************************************************/
+/* This type define the enable/disable and configuration of filter indication parameters */
+/*****************************************************************************************/
+typedef struct
+{
+    /* Flow / filter id */
+    PON_FLOW_ID_DTE flow_id ;
+    
+    /* Enable / Disable filter */
+    bdmf_boolean enable_flag ;
+
+    /* port id */
+    HSP_XGEM_PORT_ID xgem_port_id ;
+
+    /* port mask id */
+    HSP_XGEM_PORT_ID xgem_port_mask_id ;
+
+    /* Flow priority - (Low/High/Omci) */
+    PON_FLOW_PRIORITY_DTE flow_priority ;
+
+    /* UNICAST_ONU_1 , UNICAST_ONU_2 , MULTICAST  , PLAIN TEXT  ,NONE */
+    HSP_ENCRYPTION_RING    encryption_ring ;
+    bdmf_boolean             crc_enable ;
+
+    bdmf_boolean             flow_configured ;
+
+    bdmf_boolean             encryption ;  /* True - encryption configured */
+} HSP_DS_XGEM_INDICATION_PARAMS ;
+
+
+/******************************************************************************/
+/* This type define the LCDG indication parameters                             */
+/******************************************************************************/
+typedef struct
+{
+    bdmf_boolean alarm ;
+} HSP_LCDG_INDICATION_PARAMS ;
+
+/******************************************************************************/
+/* This type define the LOF indication parameters                             */
+/******************************************************************************/
+typedef struct
+{
+    bdmf_boolean alarm ;
+} HSP_LOF_INDICATION_PARAMS ;
+
+/******************************************************************************/
+/* This type define the DIS indication parameters                             */
+/******************************************************************************/
+typedef struct
+{
+    bdmf_boolean alarm ;
+} HSP_DIS_INDICATION_PARAMS ;
+
+/******************************************************************************/
+/* This type define the Dact indication parameters                            */
+/******************************************************************************/
+typedef struct
+{
+    bdmf_boolean alarm ;
+} HSP_DACT_INDICATION_PARAMS ;
+
+
+/******************************************************************************/
+/* This type define the MEM indication parameters                             */
+/******************************************************************************/
+typedef struct
+{
+    bdmf_boolean alarm ;
+    HSP_DS_PLOAM unknown_msg ;
+} HSP_MEM_INDICATION_PARAMS ;
+
+/******************************************************************************/
+/* This type define the OAML indication parameters                           */
+/******************************************************************************/
+typedef struct
+{
+    HSP_ALARM_STATUS_DTE oaml_alarm_status ;
+} HSP_OAML_INDICATION_PARAMS ;
+
+
+/******************************************************************************/
+/* This type define the SD indication parameters                              */
+/******************************************************************************/
+typedef struct
+{
+    /* user bip rate */
+    uint32_t user_bip_rate ;
+    
+    bdmf_boolean alarm ;
+} HSP_SD_INDICATION_PARAMS ;
+
+/******************************************************************************/
+/* This type define the SF indication parameters                              */
+/******************************************************************************/
+typedef struct
+{
+    /* user bip rate */
+    uint32_t user_bip_rate ;
+    
+    bdmf_boolean alarm ;
+} HSP_SF_INDICATION_PARAMS ;
+
+/******************************************************************************/
+/* This type define the SUF  indication parameters                            */
+/******************************************************************************/
+typedef struct
+{
+    bdmf_boolean alarm ;
+} HSP_SUF_INDICATION_PARAMS ;
+
+/******************************************************************************/
+/* This type define the BER  indication parameters                            */
+/******************************************************************************/
+typedef struct
+{
+    bdmf_boolean alarm ;
+} HSP_BER_INDICATION_PARAMS ;
+
+/******************************************************************************/
+/* This type define the PEE_OLT  indication parameters                        */
+/******************************************************************************/
+typedef struct
+{
+    bdmf_boolean alarm ;
+} HSP_PEE_OLT_INDICATION_PARAMS ;
+
+/******************************************************************************/
+/* This type define the TF  indication parameters                             */
+/******************************************************************************/
+typedef struct
+{
+    bdmf_boolean alarm ;
+} HSP_TF_INDICATION_PARAMS ;
+
+/******************************************************************************/
+/* This type define the LCD  indication parameters                            */
+/******************************************************************************/
+typedef struct
+{
+    bdmf_boolean alarm ;
+} HSP_LCD_INDICATION_PARAMS ;
+
+/******************************************************************************/
+/* This type define the ONU state transition indication parameters            */
+/******************************************************************************/
+typedef struct
+{
+    /* ONU Old States */
+    LINK_SUB_STATE_DTE onu_old_sub_state ;
+
+    /* ONU New States */
+    LINK_SUB_STATE_DTE onu_new_sub_state ;
+} HSP_ONU_STATE_TRANSITION_INDICATION_PARAMS ;
+
+
+/******************************************************************************/
+/* This type define the ONU Link state transition indication parameters       */
+/******************************************************************************/
+typedef struct
+{
+    /* ONU Old States */
+    LINK_OPERATION_STATES_DTE onu_old_link_state ;
+
+    /* ONU New States */
+    LINK_OPERATION_STATES_DTE onu_new_link_state ;
+} HSP_ONU_LINK_STATE_TRANSITION_INDICATION_PARAMS ;
+
+/******************************************************************************/
+/* This type define the PST indication parameters                             */
+/******************************************************************************/
+typedef struct
+{
+    /* line_number */
+    bdmf_boolean line_number ;
+
+    /* k1 */
+    uint8_t k1 ;
+
+    /* k2 */
+    uint8_t k2 ;
+
+    /* PST message */
+    HSP_DS_PLOAM pst_msg ;
+} HSP_PST_INDICATION_PARAMS ;
+
+/******************************************************************************/
+/* This type define the AES indication parameters                             */
+/******************************************************************************/
+typedef struct
+{
+    /* Key switching time */
+    uint32_t current_superframe ;
+
+    /* Key switching time */
+    uint32_t key_switching_time ;
+
+    /* Error id */
+    uint32_t error_id ;
+} HSP_AES_INDICATION_PARAMS ;
+
+
+
+/******************************************************************************/
+/* This type define the bip error  indication parameters                      */
+/******************************************************************************/
+typedef struct
+{
+    /* Bip Error */
+    uint32_t bip_error ;
+    
+    /* Bod error alarm status */
+    bdmf_boolean alarm ;
+} HSP_ERROR_INDICATION_PARAMS ;
+
+/******************************************************************************/
+/* This type define the keep alive  indication parameters                     */
+/******************************************************************************/
+typedef struct
+{
+    uint32_t keepalive_time_value ;
+} HSP_KEEP_ALIVE_INDICATION_PARAMS ;
+
+
+
+/******************************************************************************/
+/* This type define the ranging start indication parameters                   */
+/******************************************************************************/
+typedef struct
+{
+} HSP_RANGING_START_INDICATION_PARAMS ;
+
+
+/*****************************************************************************************/
+/* This type define the Rogue ONU detection indication parameters                        */
+/*****************************************************************************************/
+typedef enum
+{
+    TX_MONITOR_ROGUE_MODE,
+    TX_FAULT_ROGUE_MODE,
+    TX_INVALID_ROGUE_MODE
+} HSP_ROGUE_ONU_MODE ;
+
+typedef struct
+{
+    /* In case rogue onu event */
+    bdmf_boolean rogue_state ;
+
+    HSP_ROGUE_ONU_MODE rogue_type ;
+} HSP_ROGUE_INDICATION_PARAMS ;
+
+/******************************************************************************/
+/* This type defines the reasons for ranging stop types                       */
+/******************************************************************************/
+typedef uint32_t HSP_RANGING_STOP_REASONS_INDICATIONS ;
+
+/* Device deactivate */
+#define CE_HSP_RANGING_STOP_REASON_LINK_DEACTIVATE   ( ( HSP_RANGING_STOP_REASONS_INDICATIONS ) 0 )
+/* Alarm On */
+#define CE_HSP_RANGING_STOP_REASON_ALARM_ON          ( ( HSP_RANGING_STOP_REASONS_INDICATIONS ) 1 )
+/* SN Unmatch */
+#define CE_HSP_RANGING_STOP_REASON_SN_UNMATCH        ( ( HSP_RANGING_STOP_REASONS_INDICATIONS ) 2 )
+/* Deactivate Pon Id */
+#define CE_HSP_RANGING_STOP_REASON_DEACTIVATE_PON_ID ( ( HSP_RANGING_STOP_REASONS_INDICATIONS ) 3 )
+/* Disable SN */
+#define CE_HSP_RANGING_STOP_REASON_DISABLE_SN        ( ( HSP_RANGING_STOP_REASONS_INDICATIONS ) 4 )
+/* Ranging End */
+#define CE_HSP_RANGING_STOP_REASON_RANGING_END       ( ( HSP_RANGING_STOP_REASONS_INDICATIONS ) 5 )
+/* Timeout Expired */
+#define CE_HSP_RANGING_STOP_REASON_TIMEOUT_EXPIRED   ( ( HSP_RANGING_STOP_REASONS_INDICATIONS ) 6 )
+/* Number of ranging stop reasos */
+#define CE_HSP_RANGING_STOP_REASONS_NUMBER            ( ( HSP_RANGING_STOP_REASONS_INDICATIONS ) 7 )
+
+/******************************************************************************/
+/* This type define the ranging stop  indication parameters                   */
+/******************************************************************************/
+typedef struct
+{
+    /* Ranging stop reason */
+    HSP_RANGING_STOP_REASONS_INDICATIONS ranging_stop_reason ;
+} HSP_RANGING_STOP_INDICATION_PARAMS ;
+
+
+
+
+/******************************************************************************/
+/* This type define the assign ONU id indication parameters                   */
+/******************************************************************************/
+typedef struct
+{
+    /* ONU id */
+    HSP_ONU_ID onu_id ;
+} HSP_ASSIGN_ONU_ID_INDICATION_PARAMS ;
+
+
+/******************************************************************************/
+/* This type define the configure OMCI port id indication parameters               */
+/******************************************************************************/
+typedef struct
+{
+    /* Activate/Deactivate port-id flag */
+    bdmf_boolean port_control ;
+ 
+    /* Downstream port id */
+    HSP_XGEM_PORT_ID   port_id ;
+} HSP_CONFIGURE_OMCI_PORT_ID_INDICATION_PARAMS ;
+
+
+
+
+/******************************************************************************/
+/* This type define the enable/disable filter indication parameters           */
+/******************************************************************************/
+typedef struct
+{
+    /* Flow / filter id */
+    PON_FLOW_ID_DTE flow_id ;
+    
+    /* Enable / Disable filter */
+    bdmf_boolean configure_flag ;
+} HSP_CONTROL_FILTER_INDICATION_PARAMS ;
+
+/********************************************************************/
+/* This type define the TDM control indication parameters           */
+/********************************************************************/
+typedef struct
+{
+    /* TDM Control */
+    bdmf_boolean control_flag ;
+} HSP_CONTROL_TDM_INDICATION_PARAMS ;
+
+/********************************************************************/
+/* This type define the TDM configuration indication parameters     */
+/********************************************************************/
+typedef struct
+{
+    /* Tcont queue id */
+    HSP_TCONT_QUEUE_ID tcont_queue_id ;
+
+    /* Port id */
+    HSP_XGEM_PORT_ID port_id ;
+} HSP_CONFIGURE_TDM_INDICATION_PARAMS ;
+
+/********************************************************************/
+/* This type define the OPERATIONAL LOF indication parameters       */
+/********************************************************************/
+typedef struct
+{
+} HSP_OPERATIONAL_LOF_INDICATION_PARAMS ;
+
+
+/******************************************************************************/
+/* This type define the parameters recieves by all indications                */
+/******************************************************************************/
+typedef union
+{
+    /* Lcdg indication */
+    HSP_LCDG_INDICATION_PARAMS lcdg ;
+
+    /* Lof indication */
+    HSP_LOF_INDICATION_PARAMS lof ;
+    
+    /* Dis indication */
+    HSP_DIS_INDICATION_PARAMS dis ;
+
+    /* Dact indication */
+    HSP_DACT_INDICATION_PARAMS dact ;
+
+    /* Mem indication */
+    HSP_MEM_INDICATION_PARAMS mem ;
+
+    /* Oaml indication */
+    HSP_OAML_INDICATION_PARAMS oaml ;
+
+    /* Sd indication */
+    HSP_SD_INDICATION_PARAMS sd ;
+
+    /* Sf indication */
+    HSP_SD_INDICATION_PARAMS sf ;
+   
+    /* Onu state transition indication */
+    HSP_ONU_STATE_TRANSITION_INDICATION_PARAMS onu_state_transition ;
+
+    /* Onu state transition indication */
+    HSP_ONU_LINK_STATE_TRANSITION_INDICATION_PARAMS onu_link_state_transition ;
+
+    /* Bip Error indication */
+    HSP_ERROR_INDICATION_PARAMS bip_error ;
+
+    /* SUF Error */
+    HSP_SUF_INDICATION_PARAMS suf ;
+
+    /* Keep alive indication */
+    HSP_KEEP_ALIVE_INDICATION_PARAMS keep_alive ;
+
+    /* Ranging Start indication */
+    HSP_RANGING_START_INDICATION_PARAMS ranging_start ;
+
+    /* Ranging Stop indication */
+    HSP_RANGING_STOP_INDICATION_PARAMS ranging_stop ;
+    
+    /* Assign Alloc Id indication */
+    HSP_ASSIGN_ALLOC_ID_INDICATION_PARAMS assign_alloc_id ;
+
+    /* Assign ONU ID indication */
+    HSP_ASSIGN_ONU_ID_INDICATION_PARAMS assign_onu_id ;
+
+    /* Control port indiction */
+    HSP_CONTROL_FILTER_INDICATION_PARAMS control_port ;
+
+    /* Configure port indication */
+    HSP_DS_XGEM_INDICATION_PARAMS configure_port ;
+
+    /* Configure OMCI port indication */
+    HSP_CONFIGURE_OMCI_PORT_ID_INDICATION_PARAMS configure_omci_port ;
+      
+    /* Pee message from OLT */
+    HSP_PEE_OLT_INDICATION_PARAMS pee_olt ;
+
+    /* PST message from OLT */
+    HSP_PST_INDICATION_PARAMS pst ;
+   
+    /* AES messages from OLT */
+    HSP_AES_INDICATION_PARAMS aes ;
+
+    /* OPERATIONAL LOF indication */
+    HSP_OPERATIONAL_LOF_INDICATION_PARAMS operational_lof ;
+
+    /* Rogue ONU parameters */
+    HSP_ROGUE_INDICATION_PARAMS rogue_onu;
+} HSP_INDICATIONS_PARAMETERS ;
+
+/******************************************************************************************/
+/*                                                                                        */
+/* structure of Timer control ( pee & ber ) : actins like start stop  + interval forber   */
+/*                                                                                        */
+/******************************************************************************************/
+typedef struct
+{
+    bdmf_boolean      command ;
+    uint32_t      interval ;
+}
+TIMER_CONTROL ;
+
+
+/******************************************************************************/
+/*                                                                            */
+/* Structure of device error stored in correspondent pon task message         */
+/*                                                                            */
+/******************************************************************************/
+
+typedef struct
+{
+    HSP_OAM_ALARM_ID_DTE oam_alarm_id  ;
+
+    bdmf_boolean oam_alarm_status  ;
+
+    union 
+    {
+      HSP_DS_PLOAM ploam_message ;
+    } oam_payload  ;
+} HSP_OAM ;
+
+typedef struct
+{
+    uint32_t indication_id ;
+    HSP_INDICATIONS_PARAMETERS indication_data ;
+} HSP_USER_INDICATION ;
+
+
+/******************************************************************************/
+/*  Power level parameters structure                                          */
+/******************************************************************************/
+
+
+typedef  uint8_t HSP_CHANGE_POWER_LEVEL_REASON ;
+
+
+/* Change power level ploam */
+#define HSP_CHANGE_POWER_LEVEL_REASON_CHANGE_POWER_LEVEL_PLOAM                ((HSP_CHANGE_POWER_LEVEL_REASON) 0)
+/* Serial number requests threshold crossed */
+#define HSP_CHANGE_POWER_LEVEL_REASON_SN_REQUEST_THRESHOLD                    ((HSP_CHANGE_POWER_LEVEL_REASON) 1)
+/* Upstream overhead ploam*/
+#define HSP_CHANGE_POWER_LEVEL_REASON_UPSTREAM_OVERHEAD_PLOAM                 ((HSP_CHANGE_POWER_LEVEL_REASON_DTE) 2)
+
+#define MS_INCREASE_POWER_LEVEL( m ) { ( m + 1 ) % CE_HSP_MAX_NUM_OF_POWER_LEVEL }
+#define MS_DECREASE_POWER_LEVEL( m ) { ( m + 2 ) % CE_HSP_MAX_NUM_OF_POWER_LEVEL }
+
+/******************************************************************************/
+/*                                                                            */
+/* structure of pon task message                                              */
+/*                                                                            */
+/******************************************************************************/
+typedef struct
+{
+    
+    PON_EVENTS_DTE  message_id ;
+
+    union
+    {
+        HSP_OAM                           oam ;
+        uint32_t                          fifo_block ;
+        uint32_t                          keepalive_timeout ;
+        HSP_DS_PLOAM                      ploam_message ;
+        PON_USER_INDICATION_DTE           user_indication;
+        TIMER_CONTROL                     timer_control ;
+        PON_CALLBACKS                   callback_routines ;
+        PON_POWER_LEVEL_PARAMETERS      power_level ;
+    } message_data ;
+} HSP_MESSAGE ;    
+
+
+
+/******************************************************************************/
+/* This type defines the alarm calls to the callback function                 */
+/******************************************************************************/
+typedef uint32_t ALARM_CALL_DTE ;
+
+
+/******************************************************************************/
+/* This type defines the information calls to the callback function           */
+/******************************************************************************/
+typedef uint32_t INFORMATION_CALL_DTE ;
+
+/* Asynchronous command completed */
+#define CE_INFORMATION_CALL_ASYNCHRONOUS_COMMAND_COMPLETED ( ( INFORMATION_CALL_DTE ) 0 )
+
+/* TBD */
+#define CE_INFORMATION_CALL_TBD                            ( ( INFORMATION_CALL_DTE ) 100 )
+
+
+/******************************************************************************/
+/* This type defines the information function callback                        */
+/******************************************************************************/
+/*typedef XGPON_ERROR_DTE ( * INFORMATION_CALLBACK_DTE ) ( INFORMATION_CALL_DTE xi_information, uint32_t xi_data ) ;*/
+
+
+
+/******************************************************************************/
+/* This type defines the packet available callback                            */
+/******************************************************************************/
+/*typedef XGPON_ERROR_DTE ( * PACKET_AVAILABLE_CALLBACK_DTE ) ( void  ) ;*/
+
+
+/*###############################################################################*/
+
+/* General counters */
+typedef struct 
+{   
+    uint16_t     success_activations_counter ;
+    uint32_t     rogue_onu_counter;
+} HSP_GEN_PM_COUNTERS;
+
+/* TX PON counters  */
+typedef struct
+{    
+    uint16_t      received_access [HSP_NUM_OF_CONFIGURABLE_COUNTERS];
+    uint16_t      requested_dbr_counter [HSP_NUM_OF_CONFIGURABLE_COUNTERS];
+    uint32_t      transmitted_packet_counter [HSP_NUM_OF_CONFIGURABLE_COUNTERS];
+    uint32_t      transmitted_xgem_frames_counter [HSP_NUM_OF_CONFIGURABLE_COUNTERS];
+    uint32_t      transmitted_xgem_idle_frames_counter [HSP_NUM_OF_CONFIGURABLE_COUNTERS];
+    uint32_t      requested_ploam_counter [HSP_PLOAM_TYPE_HIGH + 1];
+} HSP_TXPON_PM_COUNTERS;
+
+
+/* RX PON counters  */
+typedef struct
+{
+    uint16_t       lof_num_counter ;
+    uint16_t       bwmap_hec_err_counter ;
+    uint16_t       bwmap_invalid_burst_series_counter ;
+    uint16_t       hlend_hec_err_counter ;
+    uint32_t       lcdg_counter ;
+    uint16_t       sync_ponid_hec_err_counter ;
+    uint32_t       del_pass_pkt_counter ;
+    uint32_t       bwmap_correct_counter ;
+    uint16_t       bwmap_bursts_counter ;
+    uint32_t       pass_xgem_filter_pkt_counter ;
+    uint16_t       cipher_cant_allocate_counter ;
+    uint16_t       xgem_frame_invalid_key_idx_counter ;
+    uint16_t       valid_unicast_ploams_counter [ HSP_ONU_INDEX_UNICAST_ONU_ID_HIGH + 1 ] ;
+    uint16_t       valid_broadcast_ploams_counter ;
+    uint16_t       ploam_mic_err_counter ;
+    uint16_t       bwmap_hec_fix_counter ;
+    uint16_t       hlend_hec_fix_counter ;
+    uint16_t       xgem_header_hec_fix_counter ;
+    uint16_t       superframe_hec_fix_counter ;
+    uint16_t       pon_id_hec_fix_counter ;
+    uint16_t       xgem_overrun_counter ;
+    uint16_t       bwmap_discard_dis_tx_counter ;
+    uint32_t       corrected_fec_bits_counter ;
+    uint32_t       corrected_fec_symbols_counter ;
+    uint32_t       corrected_fec_words_counter ;
+    uint32_t       uncorrected_fec_words_counter ;
+    uint16_t       fs_bip_err_counter ;
+    uint16_t       bwmap_alloc_per_tcont_counter [ HSP_TRAFFIC_TCONT_ID_HIGH + 1] ;
+    uint32_t       total_bwmap_alloc_per_tcont_counter [ HSP_TRAFFIC_TCONT_ID_HIGH + 1] ;
+    uint32_t       xgem_frames_per_flow_counter [ HSP_XGEM_FLOW_ID_HIGH + 1 ] ;
+    uint32_t       received_bytes_per_xgem_flow_counter [ HSP_XGEM_FLOW_ID_HIGH + 1 ] ;
+} HSP_RXPON_PM_COUNTERS;
+
+
+typedef struct
+{
+/* HSP TX PLOAM counters  */    
+    uint32_t       tx_ploam_total;
+    uint32_t       tx_ploam_regist;
+    uint32_t       tx_ploam_ack;
+    uint32_t       tx_ploam_key_report;
+    uint32_t       tx_ploam_sleep_request;
+
+/* HSP RX PLOAM counters  */
+    uint32_t       rx_ploam_total;
+    uint32_t       rx_ploam_mic_error;
+    uint32_t       rx_ploam_profiles;
+    uint32_t       rx_ploam_ranging;
+    uint32_t       rx_ploam_ranging_in_o5;
+    uint32_t       rx_ploam_deactivate;
+    uint32_t       rx_ploam_disable_sn;
+    uint32_t       rx_ploam_req_registration;
+    uint32_t       rx_ploam_assign_alloc_id;
+    uint32_t       rx_ploam_key_control;
+    uint32_t       rx_ploam_sleep_allow;
+    uint32_t       rx_ploam_get_set_capabilities;
+} HSP_PLOAM_MSG_PM_COUNTERS;
+
+
+/* HSP tuning request counters  */
+typedef struct
+{
+    uint32_t       requests_for_rx_or_rxtx;
+    uint32_t       requests_for_tx_counter;
+    uint32_t       requests_failed_to4_exp;
+    uint32_t       requests_failed_to5_exp;
+} HSP_TUNING_REQ_PM_COUNTERS;
+
+
+/* HSP PLODS counters  */
+typedef struct
+{
+    uint32_t       total_lods_event_counter;
+    uint32_t       lods_restored_operation_twdm_counter;
+    uint32_t       lods_restored_protection_twdm_counter;
+    uint32_t       lods_handshake_fail_protection_counter;
+    uint32_t       lods_reactivations;
+} HSP_PLODS_PM_COUNTERS;
+
+bdmf_error_t send_message_to_pon_task ( PON_EVENTS_DTE xi_msg_opcode, ...);
+
+
+/******************************************************************************/
+/*                                                                            */
+/* Description:                                                               */
+/*                                                                            */
+/*   Get HSP Rx counters                                                    */
+/*                                                                            */
+/******************************************************************************/
+PON_ERROR_DTE hsp_get_all_rx_counters (HSP_RXPON_PM_COUNTERS * xi_pm_rx, bdmf_boolean include_tcont_bwmap);
+/******************************************************************************/
+/*                                                                            */
+/* Description:                                                               */
+/*                                                                            */
+/*   Get HSP Tx counters                                                    */
+/*                                                                            */
+/******************************************************************************/
+PON_ERROR_DTE hsp_get_all_tx_counters (HSP_TXPON_PM_COUNTERS * xi_pm_tx);
+/******************************************************************************/
+/*                                                                            */
+/* Description:                                                               */
+/*                                                                            */
+/*   Get Link State and Activation State Machine state                        */
+/*                                                                            */
+/******************************************************************************/
+PON_ERROR_DTE hsp_assign_user_callback   (EVENT_AND_ALARM_CALLBACK_DTE          xi_event_and_alarm_callback,
+                                         DBR_PROCESS_RUNNER_DATA_CALLBACK_DTE  xi_dbr_runner_data_callback,
+                                         SC_SC_RUNNER_DATA_CALLBACK_DTE        xi_sc_sc_runner_callback,
+                                         FLUSH_TCONT_CALLBACK_DTE              xi_flush_tcont_callback);
+void hsp_reset_user_callback(void);
+
+extern char *g_link_state_names[LINK_STATE_ACTIVE + 1];
+extern char *g_link_sub_state_names[CE_LINK_SUB_STATE_STOP + 1] ;
+/*y0el:check if we need it*/
+extern char *g_activation_state_names[OPERATION_HSP_STATES_NUMBER];
+extern char *g_activation_event_names[OPERATION_HSP_EVENTS_NUMBER];
+
+#ifdef USE_SHELL
+void hsp_stack_initialize_unit_test_shell ( SHELL_SESSION_DTE * xi_session_ptr, char * xi_base_folder ) ;
+#endif
+
+#ifdef __cplusplus
+}
+#endif
+
+
+#endif /* __HSP_IND_TASK__ */

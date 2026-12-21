@@ -1,0 +1,70 @@
+#include "96776SV.dtsi"
+
+&i2c0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&b_i2c_0_scl_pin_62 &b_i2c_0_sda_pin_63>;
+	status = "okay";
+};
+
+&i2c1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&a_i2c_1_scl_pin_4 &a_i2c_1_sda_pin_5>; // requires 3.3v rework
+	status = "okay";
+};
+
+/ {
+	sfp0: sfp0 {
+		compatible = "brcm,sfp";
+		pinctrl-names = "idle", "active", "rx-sd";
+		pinctrl-0 = <>;
+		pinctrl-1 = <&b_slan0_sd_rx_los_pin_17>;
+		pinctrl-2 = <&b_slan0_sd_rx_los_pin_17>;
+
+		i2c-bus = <&i2c0>;
+		mod-def0-gpio = <&gpioc 22 GPIO_ACTIVE_LOW>;
+		interrupt-parent = <&gpioc>;
+		interrupts = <22 IRQ_TYPE_EDGE_BOTH>;
+	};
+
+	sfp1: sfp1 {
+		compatible = "brcm,sfp";
+		pinctrl-names = "idle", "active", "rx-sd";
+		pinctrl-0 = <&b_slan1_sd_rx_los_pin_30>;
+		pinctrl-1 = <&b_slan1_sd_rx_los_pin_30>;
+		pinctrl-2 = <&b_slan1_sd_rx_los_pin_30>;
+
+		i2c-bus = <&i2c1>;
+		mod-def0-gpio = <&gpioc 24 GPIO_ACTIVE_LOW>;
+		interrupt-parent = <&gpioc>;
+		interrupts = <24 IRQ_TYPE_EDGE_BOTH>;
+	};
+};
+
+&mdio_bus {
+	/delete-property/ pinctrl-names;
+	/delete-property/ pinctrl-0;
+
+	/* Port PHY mapping:
+	    xport.0     (vp0) port_xphy <-------> phy_xphy
+	    xport.1     (vp1) port_sgmii0 <-----> phy_serdes0   - sfp0
+	    xport.2     (vp2) port_sgmii1 <-----> phy_serdes1   - sfp1
+	 */
+
+	phy_xphy:phy_xphy {
+		status = "okay";
+	};
+
+	/delete-node/ phy_cascade0;
+	/delete-node/ phy_cascade1;
+
+	phy_serdes0:phy_serdes0 {
+		trx = <&sfp0>;
+		/delete-property/ phy-handle;
+		status = "okay";
+	};
+	phy_serdes1:phy_serdes1 {
+		trx = <&sfp1>;
+		/delete-property/ phy-handle;
+		status = "okay";
+	};
+};

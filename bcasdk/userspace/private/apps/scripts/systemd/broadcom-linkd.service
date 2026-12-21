@@ -1,0 +1,27 @@
+###########################################################################
+## Copyright 2026 Broadcom
+##
+## bcm_linkd is a userspace background daemon designed to monitor Ethernet
+## link state changes and dynamically adjust traffic management configurations
+## based actual port link speed.
+##
+## This service depends on utopia.service because utopia_init.sh will 
+## configure the queues of the LAN ports.
+###########################################################################
+
+[Unit]
+Description=Broadcom Link Event Daemon
+Requires=broadcom-drivers.service
+After=broadcom-drivers.service utopia.service
+
+[Service]
+EnvironmentFile=/etc/broadcom_service_env.conf
+Type=simple
+ExecStartPre=/bin/sh -c '(/usr/ccsp/utopiaInitCheck.sh)'
+ExecStart=/bin/bcm_linkd
+Restart=always
+RestartSec=5
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target

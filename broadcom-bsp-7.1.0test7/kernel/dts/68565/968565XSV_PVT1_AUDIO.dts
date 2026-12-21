@@ -1,0 +1,81 @@
+#include "inc/68565XSV.dtsi"
+#include "../bcm_voice.dtsi"
+
+/ {
+    model = "968565XSV_PVT1";
+};
+
+&sfp_bus {
+    phy_sfp_slan0 {
+        pinctrl-names = "default";
+        pinctrl-0 = <&a_signal_detect0_pin_2 &a_mod_abs0_pin_3>;
+        i2c-bus = <&i2c0_mux1>;
+        mod-def0-gpio = <&gpioc 3 GPIO_ACTIVE_LOW>;
+        tx-power-gpio = <&gpioc 17 GPIO_ACTIVE_HIGH>;
+        tx-disable-gpio = <&gpioc 22 GPIO_ACTIVE_HIGH>;
+        trx = <&wan_sfp>;
+        status = "disabled";
+    };
+
+    phy_sfp_slan1 {
+        pinctrl-names = "default";
+        pinctrl-0 = <&a_signal_detect1_pin_39>;
+        i2c-bus = <&i2c0_mux4>;
+        tx-disable-gpio = <&gpioc 4 GPIO_ACTIVE_HIGH>;
+        trx = <&lan_sfp>;
+        status = "disabled";
+    };
+};
+
+&mdio_bus {
+    serdes0 {
+        phy-handle = <&phy_sfp_slan0>;
+        10000-Base-R;
+        5000-Base-R;
+        2500-Base-X;
+        1000-Base-X;
+        status = "disabled";
+    };
+    serdes1 {
+        phy-handle = <&phy_sfp_slan1>;
+        10000-Base-R;
+        5000-Base-R;
+        2500-Base-X;
+        1000-Base-X;
+        status = "disabled";
+    };
+};
+
+&bcm_voice{
+    sliclist = SLICSLAC_LIST_COMMON_NOFXO;
+};
+
+&hsspi {
+	status = "okay";
+	voice@0 {
+		pinctrl-0 = <&a_spim1_ss0_b_pin_40>;
+		pinctrl-names = "default";
+		compatible = "bcm-spi-voice";
+		reg = <0>; /* chip select 1 */
+		spi-max-frequency = <1024000>;
+		reset-gpio = <&gpioc 11 GPIO_ACTIVE_LOW>;
+		spi-index = <0>;
+	};
+};
+
+&i2s {
+    /* using a_i2s instead of default b_i2s */
+	pinctrl-0 = <&a_i2s_rx_lrck_pin_18 &a_i2s_rx_mclk_pin_41 &a_i2s_rx_sclk_pin_40 &a_i2s_sdata_in_pin_4 &a_i2s_sdata_out_pin_5 &a_i2s_tx_lrck_pin_3 &a_i2s_tx_mclk_pin_39 &a_i2s_tx_sclk_pin_2>;
+};
+
+&tod {
+    status = "disabled";
+};
+
+&lan_sfp {
+    status = "disabled";
+};
+
+&wan_sfp {
+    status = "disabled";
+};

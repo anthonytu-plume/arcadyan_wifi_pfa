@@ -1,0 +1,26 @@
+OBJS := bcmcli.o cli_cmdlaser.o
+
+LIBS := -lbcm_util -lsys_util -lgen_util 
+ifneq ($(strip $(BRCM_DRIVER_LASER)),)
+LIBS += -lcms_util -lm -lcrypt
+endif
+
+CFLAGS += -Wfatal-errors
+
+ifeq ($(BUILD_RDPA),y)
+LIBS += -lponsys
+endif
+
+$(EXE): $(OBJS)
+	$(CC) $(BCM_LD_FLAGS) -o $@ $(OBJS) $(CMS_RPATH_OPTION) $(CMS_LIB_PATH) $(LIBS)
+
+
+binaryonly_prepare:
+	-cp $(EXE) $(mdir)/$(SAVED)
+	-$(MAKE) -f $(name) clean
+	rm -f $(mdir)/*.c $(mdir)/*.h $(mdir)/Makefile.fullsrc
+
+
+# Generate and use dependencies.
+CFLAGS += -MD
+-include $(OBJS:.o=.d)

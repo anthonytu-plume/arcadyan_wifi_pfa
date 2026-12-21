@@ -1,0 +1,43 @@
+--- a/src/wifi_hal_nl80211.c
++++ b/src/wifi_hal_nl80211.c
+@@ -3015,6 +3015,7 @@
+     char ovs_brname[IFNAMSIZ];
+     bool is_hotspot_interface = false, is_lnf_psk_interface = false;
+     bool is_mdu_enabled = false;
++    bool is_hotspot_on_ovs_bridge = false;
+     wifi_vap_info_t *vap_cfg = NULL;
+ #if defined(VNTXER5_PORT) || defined(TARGET_GEMINI7_2)
+     int ap_index;
+@@ -3041,7 +3042,15 @@
+         br_name, if_name, is_hotspot_interface, is_lnf_psk_interface, is_mdu_enabled,
+         (vap_cfg != NULL)? vap_cfg->vap_name: "NULL");
+
+-    if (access(OVS_MODULE, F_OK) == 0 && !is_hotspot_interface && !(is_lnf_psk_interface && is_mdu_enabled)) {
++#if defined(RDKB_ONE_WIFI_PROD)
++    if (is_hotspot_interface && access(OVS_MODULE, F_OK) == 0 && ovs_br_exists(br_name) == 0) {
++        is_hotspot_on_ovs_bridge = true;
++    }
++#endif /* RDKB_ONE_WIFI_PROD */
++
++    if (access(OVS_MODULE, F_OK) == 0 &&
++        (!is_hotspot_interface || is_hotspot_on_ovs_bridge) &&
++        !(is_lnf_psk_interface && is_mdu_enabled)) {
+         if (ovs_if_get_br(ovs_brname, if_name) == 0) {
+             if (strcmp(br_name, ovs_brname) != 0) {
+                 wifi_hal_dbg_print("%s:%d mismatch\n",  __func__, __LINE__);
+@@ -7330,7 +7339,6 @@
+     free(interface);
+     return 0;
+ }
+-#endif /* CONFIG_WIFI_EMULATOR */
+ typedef struct {
+     const char *str;
+     uint32_t standard;
+@@ -7743,6 +7751,7 @@
+ 
+     return 0;
+ }
++#endif /* CONFIG_WIFI_EMULATOR */
+ #endif
+ 
+ #if defined(CONFIG_WIFI_EMULATOR) || defined(BANANA_PI_PORT)

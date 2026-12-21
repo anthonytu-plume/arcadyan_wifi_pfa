@@ -1,0 +1,2608 @@
+/*
+ * Indices for 802.11 a/b/g/n/ac 1-3 chain symmetric transmit rates
+ *
+ * Copyright (C) 2026, Broadcom. All Rights Reserved.
+ *
+ * Permission to use, copy, modify, and/or distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY
+ * SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION
+ * OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
+ * CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ *
+ *
+ * <<Broadcom-WL-IPTag/Open:>>
+ *
+ * $Id: bcmwifi_rates.h 876618 2026-07-28 19:15:49Z $
+ */
+
+#ifndef _bcmwifi_rates_h_
+#define _bcmwifi_rates_h_
+
+#include <typedefs.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif /* __cplusplus */
+
+#define WL_RATESET_SZ_DSSS		4
+#define WL_RATESET_SZ_OFDM		8
+#define WL_RATESET_SZ_VHT_MCS		10
+#define WL_RATESET_SZ_VHT_MCS_P		12	/* 10 VHT rates + 2 proprietary rates */
+#define WL_RATESET_SZ_HE_MCS		12	/* 12 HE rates (mcs 0-11) */
+#define WL_RATESET_SZ_EHT_MCS		14	/* 14 EHT rates (mcs 0-13) */
+#define WL_RATESET_SZ_UHR_MCS		18	/* 18 UHR rates (mcs 0-13, 17, 19, 20, 23) */
+#define WL_RATESET_SZ_ELR		2	/* 2 ELR rates */
+
+/* Designates support of RU996_2 rates */
+#define WL_RU996_2
+
+#define WL_RATESET_SZ_HT_MCS	8
+#define WL_RATESET_SZ_HT_IOCTL	8	/* MAC histogram, compatibility with wl utility */
+
+#define WL_TX_CHAINS_MAX		4
+
+#define WL_RATE_DISABLED		(-128) /* Power value corresponding to unsupported rate */
+#define WL_RATE_UNII6_SP_DISABLED	(-34)  /* Power to indicate UNII-6 SP is not supported */
+
+/* Transmit channel bandwidths */
+typedef enum wl_tx_bw {
+	WL_TX_BW_20,
+	WL_TX_BW_40,
+	WL_TX_BW_80,
+	WL_TX_BW_20IN40,
+	WL_TX_BW_20IN80,
+	WL_TX_BW_40IN80,
+	WL_TX_BW_160,
+	WL_TX_BW_20IN160,
+	WL_TX_BW_40IN160,
+	WL_TX_BW_80IN160,
+	WL_TX_BW_8080,
+	WL_TX_BW_8080CHAN2,
+	WL_TX_BW_20IN8080,
+	WL_TX_BW_40IN8080,
+	WL_TX_BW_80IN8080,
+	WL_TX_BW_320,
+	WL_TX_BW_20IN320,
+	WL_TX_BW_40IN320,
+	WL_TX_BW_80IN320,
+	WL_TX_BW_160IN320,
+	WL_TX_BW_60IN80,	/* EHT Punctured SU */
+	WL_TX_BW_60IN160,	/* EHT Punctured SU */
+	WL_TX_BW_120IN160,	/* EHT Punctured SU */
+	WL_TX_BW_140IN160,	/* EHT Punctured SU */
+	WL_TX_BW_60IN320,	/* EHT Punctured SU */
+	WL_TX_BW_120IN320,	/* EHT Punctured SU */
+	WL_TX_BW_140IN320,	/* EHT Punctured SU */
+	WL_TX_BW_200IN320,	/* EHT Punctured SU */
+	WL_TX_BW_240IN320,	/* EHT Punctured SU */
+	WL_TX_BW_280IN320,	/* EHT Punctured SU */
+	WL_TX_BW_ALL
+} wl_tx_bw_t;
+
+enum wl_bw_e {
+	BW_20MHZ = 1,  /* == (WL_RSPEC_BW_20MHZ >> WL_RSPEC_BW_SHIFT) */
+	BW_40MHZ = 2,  /* == (WL_RSPEC_BW_40MHZ >> WL_RSPEC_BW_SHIFT) */
+	BW_80MHZ = 3,  /* == (WL_RSPEC_BW_80MHZ >> WL_RSPEC_BW_SHIFT) */
+	BW_160MHZ = 4, /* == (WL_RSPEC_BW_160MHZ >> WL_RSPEC_BW_SHIFT) */
+	BW_320MHZ = 5  /* == (WL_RSPEC_BW_320MHZ >> WL_RSPEC_BW_SHIFT) */
+};
+
+#define CHSPEC2WL_BW(chanspec) \
+	((enum wl_bw_e)((CHSPEC_BW(chanspec) >> WL_CHANSPEC_BW_SHIFT) - 1))
+
+/*
+ * Transmit modes.
+ * Not all modes are listed here, only those required for disambiguation. e.g. SPEXP is not listed
+ */
+typedef enum wl_tx_mode {
+	WL_TX_MODE_NONE,
+	WL_TX_MODE_STBC,
+	WL_TX_MODE_CDD,
+	WL_TX_MODE_TXBF,
+	WL_NUM_TX_MODES
+} wl_tx_mode_t;
+
+/* Number of transmit chains */
+typedef enum wl_tx_chains {
+	WL_TX_CHAINS_1 = 1,
+	WL_TX_CHAINS_2,
+	WL_TX_CHAINS_3,
+	WL_TX_CHAINS_4
+} wl_tx_chains_t;
+
+/* Number of transmit streams */
+typedef enum wl_tx_nss {
+	WL_TX_NSS_1 = 1,
+	WL_TX_NSS_2,
+	WL_TX_NSS_3,
+	WL_TX_NSS_4
+} wl_tx_nss_t;
+
+/* 802.11ax rate types
+ * Multiple Resource Unit (MRU) was introduced in 11be.
+ * Considering compatibility, the prefix WL_HE_RT was still applied to MRU.
+ * wl_he_rate_type is used by ClmAPI, Access and Mobility use the same ClmAPI,
+ * wl_he_rate_type needs to be the same as trunk's.
+ *
+ * These enum rate types are used by both WL util and FW.
+ * Changing the values may break backwards compatibility for WL util.
+ */
+typedef enum wl_he_rate_type {
+	WL_HE_RT_SU = 0,
+	WL_HE_RT_RU26 = 1,
+	WL_HE_RT_RU52 = 2,
+	WL_HE_RT_RU106 = 3,
+	WL_HE_RT_UB = 4,
+	WL_HE_RT_LUB = 5,
+	WL_HE_RT_RU242 = 6,
+	WL_HE_RT_RU484 = 7,
+	WL_HE_RT_RU996 = 8,
+	WL_HE_RT_RU996_2 = 9,
+	WL_HE_RT_RU52_26 = 10,		/* MRU */
+	WL_HE_RT_RU106_26 = 11,		/* MRU */
+	WL_HE_RT_RU484_242 = 12,	/* MRU */
+	WL_HE_RT_RU996_484 = 13,	/* MRU */
+	WL_HE_RT_RU996_484_242 = 14,	/* MRU */
+	WL_HE_RT_RU996_2_484 = 15,	/* MRU */
+	WL_HE_RT_RU996_3 = 16,		/* MRU */
+	WL_HE_RT_RU996_3_484 = 17,	/* MRU */
+	WL_HE_RT_RU996_4 = 18
+} wl_he_rate_type_t;
+
+#define WL_NUM_HE_RT 19u
+
+#define FOREACH_HE_RU(ENUMDEF)		\
+	ENUMDEF(WL_HE_RT_RU26)		\
+	ENUMDEF(WL_HE_RT_RU52)		\
+	ENUMDEF(WL_HE_RT_RU106)		\
+	ENUMDEF(WL_HE_RT_RU242)		\
+	ENUMDEF(WL_HE_RT_RU484)		\
+	ENUMDEF(WL_HE_RT_RU996)		\
+	ENUMDEF(WL_HE_RT_RU996_2)	\
+
+/* 802.11be D1.1 rate types */
+typedef enum wl_eht_rate_type {
+	WL_EHT_RT_SU = 0,
+	WL_EHT_RT_RU26 = 1,
+	WL_EHT_RT_RU52 = 2,
+	WL_EHT_RT_RU106 = 3,
+	WL_EHT_RT_RU242 = 6,
+	WL_EHT_RT_RU484 = 7,
+	WL_EHT_RT_RU996 = 8,
+	WL_EHT_RT_RU996_2 = 9,
+	WL_EHT_RT_RU52_26 = 10,		/* MRU */
+	WL_EHT_RT_RU106_26 = 11,	/* MRU */
+	WL_EHT_RT_RU484_242 = 12,	/* MRU */
+	WL_EHT_RT_RU996_484 = 13,	/* MRU */
+	WL_EHT_RT_RU996_484_242 = 14,	/* MRU */
+	WL_EHT_RT_RU996_2_484 = 15,	/* MRU */
+	WL_EHT_RT_RU996_3 = 16,		/* MRU */
+	WL_EHT_RT_RU996_3_484 = 17,	/* MRU */
+	WL_EHT_RT_RU996_4 = 18
+} wl_eht_rate_type_t;
+
+#define FOREACH_EHT_RU(ENUMDEF)			\
+	ENUMDEF(WL_EHT_RT_RU26)			\
+	ENUMDEF(WL_EHT_RT_RU52)			\
+	ENUMDEF(WL_EHT_RT_RU106)		\
+	ENUMDEF(WL_EHT_RT_RU242)		\
+	ENUMDEF(WL_EHT_RT_RU484)		\
+	ENUMDEF(WL_EHT_RT_RU996)		\
+	ENUMDEF(WL_EHT_RT_RU996_2)		\
+	ENUMDEF(WL_EHT_RT_RU996_4)		\
+
+#define FOREACH_EHT_MRU(ENUMDEF)		\
+	ENUMDEF(WL_EHT_RT_RU52_26)		\
+	ENUMDEF(WL_EHT_RT_RU106_26)		\
+	ENUMDEF(WL_EHT_RT_RU484_242)		\
+	ENUMDEF(WL_EHT_RT_RU996_484)		\
+	ENUMDEF(WL_EHT_RT_RU996_484_242)	\
+	ENUMDEF(WL_EHT_RT_RU996_2_484)		\
+	ENUMDEF(WL_EHT_RT_RU996_3)		\
+	ENUMDEF(WL_EHT_RT_RU996_3_484)		\
+
+#define GENERATE_ARRAY(ELEMENT) ELEMENT,
+
+typedef enum wl_uhr_rate_type {
+	WL_UHR_RT_SU = 0,
+	WL_UHR_RT_RU26 = 1,
+	WL_UHR_RT_RU52 = 2,
+	WL_UHR_RT_RU106 = 3,
+	WL_UHR_RT_RU242 = 6,
+	WL_UHR_RT_RU484 = 7,
+	WL_UHR_RT_RU996 = 8,
+	WL_UHR_RT_RU996_2 = 9,
+	WL_UHR_RT_RU52_26 = 10,		/* MRU */
+	WL_UHR_RT_RU106_26 = 11,	/* MRU */
+	WL_UHR_RT_RU484_242 = 12,	/* MRU */
+	WL_UHR_RT_RU996_484 = 13,	/* MRU */
+	WL_UHR_RT_RU996_484_242 = 14,	/* MRU */
+	WL_UHR_RT_RU996_2_484 = 15,	/* MRU */
+	WL_UHR_RT_RU996_3 = 16,		/* MRU */
+	WL_UHR_RT_RU996_3_484 = 17,	/* MRU */
+	WL_UHR_RT_RU996_4 = 18
+} wl_uhr_rate_type_t;
+
+#define FOREACH_UHR_RU(ENUMDEF)			\
+	ENUMDEF(WL_UHR_RT_RU26)			\
+	ENUMDEF(WL_UHR_RT_RU52)			\
+	ENUMDEF(WL_UHR_RT_RU106)		\
+	ENUMDEF(WL_UHR_RT_RU242)		\
+	ENUMDEF(WL_UHR_RT_RU484)		\
+	ENUMDEF(WL_UHR_RT_RU996)		\
+	ENUMDEF(WL_UHR_RT_RU996_2)		\
+	ENUMDEF(WL_UHR_RT_RU996_4)		\
+
+#define FOREACH_UHR_MRU(ENUMDEF)		\
+	ENUMDEF(WL_UHR_RT_RU52_26)		\
+	ENUMDEF(WL_UHR_RT_RU106_26)		\
+	ENUMDEF(WL_UHR_RT_RU484_242)		\
+	ENUMDEF(WL_UHR_RT_RU996_484)		\
+	ENUMDEF(WL_UHR_RT_RU996_484_242)	\
+	ENUMDEF(WL_UHR_RT_RU996_2_484)		\
+	ENUMDEF(WL_UHR_RT_RU996_3)		\
+	ENUMDEF(WL_UHR_RT_RU996_3_484)		\
+
+/*
+ * in EHT and UHR we're not using MCS 14 and
+ * 15 at all.
+ * We won't be removing these rates for
+ * 1 stream. Reason being is clm_rates_t
+ * is shared with mobility and they're using rom
+ * based chip, so they can't just remove items in
+ * the middle of a struct. In the driver
+ * we're skipping over the 1 streams mcs 14 and 15
+ * rates to remedy this.
+ *
+ * ELR rates are added. They're not needed
+ * as we're only doing ELR rx.
+ * However, we need to keep clm_rates_t in sync
+ * with mobility.
+ *
+ * This enum maps each rate to a CLM index
+ * 802.11ax OFDMA (RU) rates and 802.11bn DRU rates are in separate enum
+ */
+
+typedef enum clm_rates {
+	/************
+	* 1 chain  *
+	************
+	*/
+
+	/* 1 Stream */
+	WL_RATE_1X1_DSSS_1            = 0,
+	WL_RATE_1X1_DSSS_2            = 1,
+	WL_RATE_1X1_DSSS_5_5          = 2,
+	WL_RATE_1X1_DSSS_11           = 3,
+
+	WL_RATE_1X1_OFDM_6            = 4,
+	WL_RATE_1X1_OFDM_9            = 5,
+	WL_RATE_1X1_OFDM_12           = 6,
+	WL_RATE_1X1_OFDM_18           = 7,
+	WL_RATE_1X1_OFDM_24           = 8,
+	WL_RATE_1X1_OFDM_36           = 9,
+	WL_RATE_1X1_OFDM_48           = 10,
+	WL_RATE_1X1_OFDM_54           = 11,
+
+	WL_RATE_1X1_MCS0              = 12,
+	WL_RATE_1X1_MCS1              = 13,
+	WL_RATE_1X1_MCS2              = 14,
+	WL_RATE_1X1_MCS3              = 15,
+	WL_RATE_1X1_MCS4              = 16,
+	WL_RATE_1X1_MCS5              = 17,
+	WL_RATE_1X1_MCS6              = 18,
+	WL_RATE_1X1_MCS7              = 19,
+
+	WL_RATE_1X1_VHT0SS1           = 12,
+	WL_RATE_1X1_VHT1SS1           = 13,
+	WL_RATE_1X1_VHT2SS1           = 14,
+	WL_RATE_1X1_VHT3SS1           = 15,
+	WL_RATE_1X1_VHT4SS1           = 16,
+	WL_RATE_1X1_VHT5SS1           = 17,
+	WL_RATE_1X1_VHT6SS1           = 18,
+	WL_RATE_1X1_VHT7SS1           = 19,
+	WL_RATE_1X1_VHT8SS1           = 20,
+	WL_RATE_1X1_VHT9SS1           = 21,
+	WL_RATE_P_1X1_VHT10SS1        = 22,
+	WL_RATE_P_1X1_VHT11SS1        = 23,
+
+	WL_RATE_1X1_HE0SS1            = 24,
+	WL_RATE_1X1_HE1SS1            = 25,
+	WL_RATE_1X1_HE2SS1            = 26,
+	WL_RATE_1X1_HE3SS1            = 27,
+	WL_RATE_1X1_HE4SS1            = 28,
+	WL_RATE_1X1_HE5SS1            = 29,
+	WL_RATE_1X1_HE6SS1            = 30,
+	WL_RATE_1X1_HE7SS1            = 31,
+	WL_RATE_1X1_HE8SS1            = 32,
+	WL_RATE_1X1_HE9SS1            = 33,
+	WL_RATE_1X1_HE10SS1           = 34,
+	WL_RATE_1X1_HE11SS1           = 35,
+
+	WL_RATE_1X1_EHT0SS1           = 24,
+	WL_RATE_1X1_EHT1SS1           = 25,
+	WL_RATE_1X1_EHT2SS1           = 26,
+	WL_RATE_1X1_EHT3SS1           = 27,
+	WL_RATE_1X1_EHT4SS1           = 28,
+	WL_RATE_1X1_EHT5SS1           = 29,
+	WL_RATE_1X1_EHT6SS1           = 30,
+	WL_RATE_1X1_EHT7SS1           = 31,
+	WL_RATE_1X1_EHT8SS1           = 32,
+	WL_RATE_1X1_EHT9SS1           = 33,
+	WL_RATE_1X1_EHT10SS1          = 34,
+	WL_RATE_1X1_EHT11SS1          = 35,
+	WL_RATE_1X1_EHT12SS1          = 36,
+	WL_RATE_1X1_EHT13SS1          = 37,
+	WL_RATE_1X1_EHT14SS1          = 38,
+	WL_RATE_1X1_EHT15SS1          = 39,
+
+	WL_RATE_1X1_UHR0SS1           = 24,
+	WL_RATE_1X1_UHR1SS1           = 25,
+	WL_RATE_1X1_UHR2SS1           = 26,
+	WL_RATE_1X1_UHR3SS1           = 27,
+	WL_RATE_1X1_UHR4SS1           = 28,
+	WL_RATE_1X1_UHR5SS1           = 29,
+	WL_RATE_1X1_UHR6SS1           = 30,
+	WL_RATE_1X1_UHR7SS1           = 31,
+	WL_RATE_1X1_UHR8SS1           = 32,
+	WL_RATE_1X1_UHR9SS1           = 33,
+	WL_RATE_1X1_UHR10SS1          = 34,
+	WL_RATE_1X1_UHR11SS1          = 35,
+	WL_RATE_1X1_UHR12SS1          = 36,
+	WL_RATE_1X1_UHR13SS1          = 37,
+	WL_RATE_1X1_UHR14SS1          = 38,
+	WL_RATE_1X1_UHR15SS1          = 39,
+	WL_RATE_1X1_UHR17SS1          = 40,
+	WL_RATE_1X1_UHR19SS1          = 41,
+	WL_RATE_1X1_UHR20SS1          = 42,
+	WL_RATE_1X1_UHR23SS1          = 43,
+
+	WL_RATE_1X1_ELR0SS1           = 44,
+	WL_RATE_1X1_ELR1SS1           = 45,
+
+	/************
+	* 2 chains *
+	************
+	*/
+
+	/* 1 Stream expanded + 1 */
+	WL_RATE_1X2_DSSS_1            = 46,
+	WL_RATE_1X2_DSSS_2            = 47,
+	WL_RATE_1X2_DSSS_5_5          = 48,
+	WL_RATE_1X2_DSSS_11           = 49,
+
+	WL_RATE_1X2_CDD_OFDM_6        = 50,
+	WL_RATE_1X2_CDD_OFDM_9        = 51,
+	WL_RATE_1X2_CDD_OFDM_12       = 52,
+	WL_RATE_1X2_CDD_OFDM_18       = 53,
+	WL_RATE_1X2_CDD_OFDM_24       = 54,
+	WL_RATE_1X2_CDD_OFDM_36       = 55,
+	WL_RATE_1X2_CDD_OFDM_48       = 56,
+	WL_RATE_1X2_CDD_OFDM_54       = 57,
+
+	WL_RATE_1X2_CDD_MCS0          = 58,
+	WL_RATE_1X2_CDD_MCS1          = 59,
+	WL_RATE_1X2_CDD_MCS2          = 60,
+	WL_RATE_1X2_CDD_MCS3          = 61,
+	WL_RATE_1X2_CDD_MCS4          = 62,
+	WL_RATE_1X2_CDD_MCS5          = 63,
+	WL_RATE_1X2_CDD_MCS6          = 64,
+	WL_RATE_1X2_CDD_MCS7          = 65,
+
+	WL_RATE_1X2_VHT0SS1           = 58,
+	WL_RATE_1X2_VHT1SS1           = 59,
+	WL_RATE_1X2_VHT2SS1           = 60,
+	WL_RATE_1X2_VHT3SS1           = 61,
+	WL_RATE_1X2_VHT4SS1           = 62,
+	WL_RATE_1X2_VHT5SS1           = 63,
+	WL_RATE_1X2_VHT6SS1           = 64,
+	WL_RATE_1X2_VHT7SS1           = 65,
+	WL_RATE_1X2_VHT8SS1           = 66,
+	WL_RATE_1X2_VHT9SS1           = 67,
+	WL_RATE_P_1X2_VHT10SS1        = 68,
+	WL_RATE_P_1X2_VHT11SS1        = 69,
+
+	WL_RATE_1X2_HE0SS1            = 70,
+	WL_RATE_1X2_HE1SS1            = 71,
+	WL_RATE_1X2_HE2SS1            = 72,
+	WL_RATE_1X2_HE3SS1            = 73,
+	WL_RATE_1X2_HE4SS1            = 74,
+	WL_RATE_1X2_HE5SS1            = 75,
+	WL_RATE_1X2_HE6SS1            = 76,
+	WL_RATE_1X2_HE7SS1            = 77,
+	WL_RATE_1X2_HE8SS1            = 78,
+	WL_RATE_1X2_HE9SS1            = 79,
+	WL_RATE_1X2_HE10SS1           = 80,
+	WL_RATE_1X2_HE11SS1           = 81,
+
+	WL_RATE_1X2_EHT0SS1           = 70,
+	WL_RATE_1X2_EHT1SS1           = 71,
+	WL_RATE_1X2_EHT2SS1           = 72,
+	WL_RATE_1X2_EHT3SS1           = 73,
+	WL_RATE_1X2_EHT4SS1           = 74,
+	WL_RATE_1X2_EHT5SS1           = 75,
+	WL_RATE_1X2_EHT6SS1           = 76,
+	WL_RATE_1X2_EHT7SS1           = 77,
+	WL_RATE_1X2_EHT8SS1           = 78,
+	WL_RATE_1X2_EHT9SS1           = 79,
+	WL_RATE_1X2_EHT10SS1          = 80,
+	WL_RATE_1X2_EHT11SS1          = 81,
+	WL_RATE_1X2_EHT12SS1          = 82,
+	WL_RATE_1X2_EHT13SS1          = 83,
+	WL_RATE_1X2_EHT14SS1          = 84,
+	WL_RATE_1X2_EHT15SS1          = 85,
+
+	WL_RATE_1X2_UHR0SS1           = 70,
+	WL_RATE_1X2_UHR1SS1           = 71,
+	WL_RATE_1X2_UHR2SS1           = 72,
+	WL_RATE_1X2_UHR3SS1           = 73,
+	WL_RATE_1X2_UHR4SS1           = 74,
+	WL_RATE_1X2_UHR5SS1           = 75,
+	WL_RATE_1X2_UHR6SS1           = 76,
+	WL_RATE_1X2_UHR7SS1           = 77,
+	WL_RATE_1X2_UHR8SS1           = 78,
+	WL_RATE_1X2_UHR9SS1           = 79,
+	WL_RATE_1X2_UHR10SS1          = 80,
+	WL_RATE_1X2_UHR11SS1          = 81,
+	WL_RATE_1X2_UHR12SS1          = 82,
+	WL_RATE_1X2_UHR13SS1          = 83,
+	WL_RATE_1X2_UHR14SS1          = 84,
+	WL_RATE_1X2_UHR15SS1          = 85,
+	WL_RATE_1X2_UHR17SS1          = 86,
+	WL_RATE_1X2_UHR19SS1          = 87,
+	WL_RATE_1X2_UHR20SS1          = 88,
+	WL_RATE_1X2_UHR23SS1          = 89,
+
+	WL_RATE_1X2_ELR0SS1           = 90,
+	WL_RATE_1X2_ELR1SS1           = 91,
+
+	/* 2 Streams */
+	WL_RATE_2X2_STBC_MCS0         = 92,
+	WL_RATE_2X2_STBC_MCS1         = 93,
+	WL_RATE_2X2_STBC_MCS2         = 94,
+	WL_RATE_2X2_STBC_MCS3         = 95,
+	WL_RATE_2X2_STBC_MCS4         = 96,
+	WL_RATE_2X2_STBC_MCS5         = 97,
+	WL_RATE_2X2_STBC_MCS6         = 98,
+	WL_RATE_2X2_STBC_MCS7         = 99,
+
+	WL_RATE_2X2_STBC_VHT0SS1      = 92,
+	WL_RATE_2X2_STBC_VHT1SS1      = 93,
+	WL_RATE_2X2_STBC_VHT2SS1      = 94,
+	WL_RATE_2X2_STBC_VHT3SS1      = 95,
+	WL_RATE_2X2_STBC_VHT4SS1      = 96,
+	WL_RATE_2X2_STBC_VHT5SS1      = 97,
+	WL_RATE_2X2_STBC_VHT6SS1      = 98,
+	WL_RATE_2X2_STBC_VHT7SS1      = 99,
+	WL_RATE_2X2_STBC_VHT8SS1      = 100,
+	WL_RATE_2X2_STBC_VHT9SS1      = 101,
+	WL_RATE_P_2X2_STBC_VHT10SS1   = 102,
+	WL_RATE_P_2X2_STBC_VHT11SS1   = 103,
+
+	WL_RATE_2X2_SDM_MCS8          = 104,
+	WL_RATE_2X2_SDM_MCS9          = 105,
+	WL_RATE_2X2_SDM_MCS10         = 106,
+	WL_RATE_2X2_SDM_MCS11         = 107,
+	WL_RATE_2X2_SDM_MCS12         = 108,
+	WL_RATE_2X2_SDM_MCS13         = 109,
+	WL_RATE_2X2_SDM_MCS14         = 110,
+	WL_RATE_2X2_SDM_MCS15         = 111,
+
+	WL_RATE_2X2_VHT0SS2           = 104,
+	WL_RATE_2X2_VHT1SS2           = 105,
+	WL_RATE_2X2_VHT2SS2           = 106,
+	WL_RATE_2X2_VHT3SS2           = 107,
+	WL_RATE_2X2_VHT4SS2           = 108,
+	WL_RATE_2X2_VHT5SS2           = 109,
+	WL_RATE_2X2_VHT6SS2           = 110,
+	WL_RATE_2X2_VHT7SS2           = 111,
+	WL_RATE_2X2_VHT8SS2           = 112,
+	WL_RATE_2X2_VHT9SS2           = 113,
+	WL_RATE_P_2X2_VHT10SS2        = 114,
+	WL_RATE_P_2X2_VHT11SS2        = 115,
+
+	WL_RATE_2X2_HE0SS2            = 116,
+	WL_RATE_2X2_HE1SS2            = 117,
+	WL_RATE_2X2_HE2SS2            = 118,
+	WL_RATE_2X2_HE3SS2            = 119,
+	WL_RATE_2X2_HE4SS2            = 120,
+	WL_RATE_2X2_HE5SS2            = 121,
+	WL_RATE_2X2_HE6SS2            = 122,
+	WL_RATE_2X2_HE7SS2            = 123,
+	WL_RATE_2X2_HE8SS2            = 124,
+	WL_RATE_2X2_HE9SS2            = 125,
+	WL_RATE_2X2_HE10SS2           = 126,
+	WL_RATE_2X2_HE11SS2           = 127,
+
+	WL_RATE_2X2_EHT0SS2            = 116,
+	WL_RATE_2X2_EHT1SS2            = 117,
+	WL_RATE_2X2_EHT2SS2            = 118,
+	WL_RATE_2X2_EHT3SS2            = 119,
+	WL_RATE_2X2_EHT4SS2            = 120,
+	WL_RATE_2X2_EHT5SS2            = 121,
+	WL_RATE_2X2_EHT6SS2            = 122,
+	WL_RATE_2X2_EHT7SS2            = 123,
+	WL_RATE_2X2_EHT8SS2            = 124,
+	WL_RATE_2X2_EHT9SS2            = 125,
+	WL_RATE_2X2_EHT10SS2           = 126,
+	WL_RATE_2X2_EHT11SS2           = 127,
+	WL_RATE_2X2_EHT12SS2           = 128,
+	WL_RATE_2X2_EHT13SS2           = 129,
+
+	WL_RATE_2X2_UHR0SS2            = 116,
+	WL_RATE_2X2_UHR1SS2            = 117,
+	WL_RATE_2X2_UHR2SS2            = 118,
+	WL_RATE_2X2_UHR3SS2            = 119,
+	WL_RATE_2X2_UHR4SS2            = 120,
+	WL_RATE_2X2_UHR5SS2            = 121,
+	WL_RATE_2X2_UHR6SS2            = 122,
+	WL_RATE_2X2_UHR7SS2            = 123,
+	WL_RATE_2X2_UHR8SS2            = 124,
+	WL_RATE_2X2_UHR9SS2            = 125,
+	WL_RATE_2X2_UHR10SS2           = 126,
+	WL_RATE_2X2_UHR11SS2           = 127,
+	WL_RATE_2X2_UHR12SS2           = 128,
+	WL_RATE_2X2_UHR13SS2           = 129,
+	WL_RATE_2X2_UHR17SS2           = 130,
+	WL_RATE_2X2_UHR19SS2           = 131,
+	WL_RATE_2X2_UHR20SS2           = 132,
+	WL_RATE_2X2_UHR23SS2           = 133,
+
+	/****************************
+	 * TX Beamforming, 2 chains *
+	 ****************************
+	 */
+
+	/* 1 Stream expanded + 1 */
+	WL_RATE_1X2_TXBF_OFDM_6       = 134,
+	WL_RATE_1X2_TXBF_OFDM_9       = 135,
+	WL_RATE_1X2_TXBF_OFDM_12      = 136,
+	WL_RATE_1X2_TXBF_OFDM_18      = 137,
+	WL_RATE_1X2_TXBF_OFDM_24      = 138,
+	WL_RATE_1X2_TXBF_OFDM_36      = 139,
+	WL_RATE_1X2_TXBF_OFDM_48      = 140,
+	WL_RATE_1X2_TXBF_OFDM_54      = 141,
+
+	WL_RATE_1X2_TXBF_MCS0         = 142,
+	WL_RATE_1X2_TXBF_MCS1         = 143,
+	WL_RATE_1X2_TXBF_MCS2         = 144,
+	WL_RATE_1X2_TXBF_MCS3         = 145,
+	WL_RATE_1X2_TXBF_MCS4         = 146,
+	WL_RATE_1X2_TXBF_MCS5         = 147,
+	WL_RATE_1X2_TXBF_MCS6         = 148,
+	WL_RATE_1X2_TXBF_MCS7         = 149,
+
+	WL_RATE_1X2_TXBF_VHT0SS1      = 142,
+	WL_RATE_1X2_TXBF_VHT1SS1      = 143,
+	WL_RATE_1X2_TXBF_VHT2SS1      = 144,
+	WL_RATE_1X2_TXBF_VHT3SS1      = 145,
+	WL_RATE_1X2_TXBF_VHT4SS1      = 146,
+	WL_RATE_1X2_TXBF_VHT5SS1      = 147,
+	WL_RATE_1X2_TXBF_VHT6SS1      = 148,
+	WL_RATE_1X2_TXBF_VHT7SS1      = 149,
+	WL_RATE_1X2_TXBF_VHT8SS1      = 150,
+	WL_RATE_1X2_TXBF_VHT9SS1      = 151,
+	WL_RATE_P_1X2_TXBF_VHT10SS1   = 152,
+	WL_RATE_P_1X2_TXBF_VHT11SS1   = 153,
+
+	WL_RATE_1X2_TXBF_HE0SS1       = 154,
+	WL_RATE_1X2_TXBF_HE1SS1       = 155,
+	WL_RATE_1X2_TXBF_HE2SS1       = 156,
+	WL_RATE_1X2_TXBF_HE3SS1       = 157,
+	WL_RATE_1X2_TXBF_HE4SS1       = 158,
+	WL_RATE_1X2_TXBF_HE5SS1       = 159,
+	WL_RATE_1X2_TXBF_HE6SS1       = 160,
+	WL_RATE_1X2_TXBF_HE7SS1       = 161,
+	WL_RATE_1X2_TXBF_HE8SS1       = 162,
+	WL_RATE_1X2_TXBF_HE9SS1       = 163,
+	WL_RATE_1X2_TXBF_HE10SS1      = 164,
+	WL_RATE_1X2_TXBF_HE11SS1      = 165,
+
+	WL_RATE_1X2_TXBF_EHT0SS1      = 154,
+	WL_RATE_1X2_TXBF_EHT1SS1      = 155,
+	WL_RATE_1X2_TXBF_EHT2SS1      = 156,
+	WL_RATE_1X2_TXBF_EHT3SS1      = 157,
+	WL_RATE_1X2_TXBF_EHT4SS1      = 158,
+	WL_RATE_1X2_TXBF_EHT5SS1      = 159,
+	WL_RATE_1X2_TXBF_EHT6SS1      = 160,
+	WL_RATE_1X2_TXBF_EHT7SS1      = 161,
+	WL_RATE_1X2_TXBF_EHT8SS1      = 162,
+	WL_RATE_1X2_TXBF_EHT9SS1      = 163,
+	WL_RATE_1X2_TXBF_EHT10SS1     = 164,
+	WL_RATE_1X2_TXBF_EHT11SS1     = 165,
+	WL_RATE_1X2_TXBF_EHT12SS1     = 166,
+	WL_RATE_1X2_TXBF_EHT13SS1     = 167,
+	WL_RATE_1X2_TXBF_EHT14SS1     = 168,
+	WL_RATE_1X2_TXBF_EHT15SS1     = 169,
+
+	WL_RATE_1X2_TXBF_UHR0SS1      = 154,
+	WL_RATE_1X2_TXBF_UHR1SS1      = 155,
+	WL_RATE_1X2_TXBF_UHR2SS1      = 156,
+	WL_RATE_1X2_TXBF_UHR3SS1      = 157,
+	WL_RATE_1X2_TXBF_UHR4SS1      = 158,
+	WL_RATE_1X2_TXBF_UHR5SS1      = 159,
+	WL_RATE_1X2_TXBF_UHR6SS1      = 160,
+	WL_RATE_1X2_TXBF_UHR7SS1      = 161,
+	WL_RATE_1X2_TXBF_UHR8SS1      = 162,
+	WL_RATE_1X2_TXBF_UHR9SS1      = 163,
+	WL_RATE_1X2_TXBF_UHR10SS1     = 164,
+	WL_RATE_1X2_TXBF_UHR11SS1     = 165,
+	WL_RATE_1X2_TXBF_UHR12SS1     = 166,
+	WL_RATE_1X2_TXBF_UHR13SS1     = 167,
+	WL_RATE_1X2_TXBF_UHR14SS1     = 168,
+	WL_RATE_1X2_TXBF_UHR15SS1     = 169,
+	WL_RATE_1X2_TXBF_UHR17SS1     = 170,
+	WL_RATE_1X2_TXBF_UHR19SS1     = 171,
+	WL_RATE_1X2_TXBF_UHR20SS1     = 172,
+	WL_RATE_1X2_TXBF_UHR23SS1     = 173,
+
+	WL_RATE_1X2_TXBF_ELR0SS1      = 174,
+	WL_RATE_1X2_TXBF_ELR1SS1      = 175,
+
+	/* 2 Streams */
+	WL_RATE_2X2_TXBF_SDM_MCS8     = 176,
+	WL_RATE_2X2_TXBF_SDM_MCS9     = 177,
+	WL_RATE_2X2_TXBF_SDM_MCS10    = 178,
+	WL_RATE_2X2_TXBF_SDM_MCS11    = 179,
+	WL_RATE_2X2_TXBF_SDM_MCS12    = 180,
+	WL_RATE_2X2_TXBF_SDM_MCS13    = 181,
+	WL_RATE_2X2_TXBF_SDM_MCS14    = 182,
+	WL_RATE_2X2_TXBF_SDM_MCS15    = 183,
+
+	WL_RATE_2X2_TXBF_VHT0SS2      = 176,
+	WL_RATE_2X2_TXBF_VHT1SS2      = 177,
+	WL_RATE_2X2_TXBF_VHT2SS2      = 178,
+	WL_RATE_2X2_TXBF_VHT3SS2      = 179,
+	WL_RATE_2X2_TXBF_VHT4SS2      = 180,
+	WL_RATE_2X2_TXBF_VHT5SS2      = 181,
+	WL_RATE_2X2_TXBF_VHT6SS2      = 182,
+	WL_RATE_2X2_TXBF_VHT7SS2      = 183,
+	WL_RATE_2X2_TXBF_VHT8SS2      = 184,
+	WL_RATE_2X2_TXBF_VHT9SS2      = 185,
+	WL_RATE_P_2X2_TXBF_VHT10SS2   = 186,
+	WL_RATE_P_2X2_TXBF_VHT11SS2   = 187,
+
+	WL_RATE_2X2_TXBF_HE0SS2       = 188,
+	WL_RATE_2X2_TXBF_HE1SS2       = 189,
+	WL_RATE_2X2_TXBF_HE2SS2       = 190,
+	WL_RATE_2X2_TXBF_HE3SS2       = 191,
+	WL_RATE_2X2_TXBF_HE4SS2       = 192,
+	WL_RATE_2X2_TXBF_HE5SS2       = 193,
+	WL_RATE_2X2_TXBF_HE6SS2       = 194,
+	WL_RATE_2X2_TXBF_HE7SS2       = 195,
+	WL_RATE_2X2_TXBF_HE8SS2       = 196,
+	WL_RATE_2X2_TXBF_HE9SS2       = 197,
+	WL_RATE_2X2_TXBF_HE10SS2      = 198,
+	WL_RATE_2X2_TXBF_HE11SS2      = 199,
+
+	WL_RATE_2X2_TXBF_EHT0SS2      = 188,
+	WL_RATE_2X2_TXBF_EHT1SS2      = 189,
+	WL_RATE_2X2_TXBF_EHT2SS2      = 190,
+	WL_RATE_2X2_TXBF_EHT3SS2      = 191,
+	WL_RATE_2X2_TXBF_EHT4SS2      = 192,
+	WL_RATE_2X2_TXBF_EHT5SS2      = 193,
+	WL_RATE_2X2_TXBF_EHT6SS2      = 194,
+	WL_RATE_2X2_TXBF_EHT7SS2      = 195,
+	WL_RATE_2X2_TXBF_EHT8SS2      = 196,
+	WL_RATE_2X2_TXBF_EHT9SS2      = 197,
+	WL_RATE_2X2_TXBF_EHT10SS2     = 198,
+	WL_RATE_2X2_TXBF_EHT11SS2     = 199,
+	WL_RATE_2X2_TXBF_EHT12SS2     = 200,
+	WL_RATE_2X2_TXBF_EHT13SS2     = 201,
+
+	WL_RATE_2X2_TXBF_UHR0SS2      = 188,
+	WL_RATE_2X2_TXBF_UHR1SS2      = 189,
+	WL_RATE_2X2_TXBF_UHR2SS2      = 190,
+	WL_RATE_2X2_TXBF_UHR3SS2      = 191,
+	WL_RATE_2X2_TXBF_UHR4SS2      = 192,
+	WL_RATE_2X2_TXBF_UHR5SS2      = 193,
+	WL_RATE_2X2_TXBF_UHR6SS2      = 194,
+	WL_RATE_2X2_TXBF_UHR7SS2      = 195,
+	WL_RATE_2X2_TXBF_UHR8SS2      = 196,
+	WL_RATE_2X2_TXBF_UHR9SS2      = 197,
+	WL_RATE_2X2_TXBF_UHR10SS2     = 198,
+	WL_RATE_2X2_TXBF_UHR11SS2     = 199,
+	WL_RATE_2X2_TXBF_UHR12SS2     = 200,
+	WL_RATE_2X2_TXBF_UHR13SS2     = 201,
+	WL_RATE_2X2_TXBF_UHR17SS2     = 202,
+	WL_RATE_2X2_TXBF_UHR19SS2     = 203,
+	WL_RATE_2X2_TXBF_UHR20SS2     = 204,
+	WL_RATE_2X2_TXBF_UHR23SS2     = 205,
+
+	/************
+	* 3 chains *
+	************
+	*/
+
+	/* 1 Stream expanded + 2 */
+	WL_RATE_1X3_DSSS_1            = 206,
+	WL_RATE_1X3_DSSS_2            = 207,
+	WL_RATE_1X3_DSSS_5_5          = 208,
+	WL_RATE_1X3_DSSS_11           = 209,
+
+	WL_RATE_1X3_CDD_OFDM_6        = 210,
+	WL_RATE_1X3_CDD_OFDM_9        = 211,
+	WL_RATE_1X3_CDD_OFDM_12       = 212,
+	WL_RATE_1X3_CDD_OFDM_18       = 213,
+	WL_RATE_1X3_CDD_OFDM_24       = 214,
+	WL_RATE_1X3_CDD_OFDM_36       = 215,
+	WL_RATE_1X3_CDD_OFDM_48       = 216,
+	WL_RATE_1X3_CDD_OFDM_54       = 217,
+
+	WL_RATE_1X3_CDD_MCS0          = 218,
+	WL_RATE_1X3_CDD_MCS1          = 219,
+	WL_RATE_1X3_CDD_MCS2          = 220,
+	WL_RATE_1X3_CDD_MCS3          = 221,
+	WL_RATE_1X3_CDD_MCS4          = 222,
+	WL_RATE_1X3_CDD_MCS5          = 223,
+	WL_RATE_1X3_CDD_MCS6          = 224,
+	WL_RATE_1X3_CDD_MCS7          = 225,
+
+	WL_RATE_1X3_VHT0SS1           = 218,
+	WL_RATE_1X3_VHT1SS1           = 219,
+	WL_RATE_1X3_VHT2SS1           = 220,
+	WL_RATE_1X3_VHT3SS1           = 221,
+	WL_RATE_1X3_VHT4SS1           = 222,
+	WL_RATE_1X3_VHT5SS1           = 223,
+	WL_RATE_1X3_VHT6SS1           = 224,
+	WL_RATE_1X3_VHT7SS1           = 225,
+	WL_RATE_1X3_VHT8SS1           = 226,
+	WL_RATE_1X3_VHT9SS1           = 227,
+	WL_RATE_P_1X3_VHT10SS1        = 228,
+	WL_RATE_P_1X3_VHT11SS1        = 229,
+
+	WL_RATE_1X3_HE0SS1            = 230,
+	WL_RATE_1X3_HE1SS1            = 231,
+	WL_RATE_1X3_HE2SS1            = 232,
+	WL_RATE_1X3_HE3SS1            = 233,
+	WL_RATE_1X3_HE4SS1            = 234,
+	WL_RATE_1X3_HE5SS1            = 235,
+	WL_RATE_1X3_HE6SS1            = 236,
+	WL_RATE_1X3_HE7SS1            = 237,
+	WL_RATE_1X3_HE8SS1            = 238,
+	WL_RATE_1X3_HE9SS1            = 239,
+	WL_RATE_1X3_HE10SS1           = 240,
+	WL_RATE_1X3_HE11SS1           = 241,
+
+	WL_RATE_1X3_EHT0SS1           = 230,
+	WL_RATE_1X3_EHT1SS1           = 231,
+	WL_RATE_1X3_EHT2SS1           = 232,
+	WL_RATE_1X3_EHT3SS1           = 233,
+	WL_RATE_1X3_EHT4SS1           = 234,
+	WL_RATE_1X3_EHT5SS1           = 235,
+	WL_RATE_1X3_EHT6SS1           = 236,
+	WL_RATE_1X3_EHT7SS1           = 237,
+	WL_RATE_1X3_EHT8SS1           = 238,
+	WL_RATE_1X3_EHT9SS1           = 239,
+	WL_RATE_1X3_EHT10SS1          = 240,
+	WL_RATE_1X3_EHT11SS1          = 241,
+	WL_RATE_1X3_EHT12SS1          = 242,
+	WL_RATE_1X3_EHT13SS1          = 243,
+	WL_RATE_1X3_EHT14SS1          = 244,
+	WL_RATE_1X3_EHT15SS1          = 245,
+
+	WL_RATE_1X3_UHR0SS1           = 230,
+	WL_RATE_1X3_UHR1SS1           = 231,
+	WL_RATE_1X3_UHR2SS1           = 232,
+	WL_RATE_1X3_UHR3SS1           = 233,
+	WL_RATE_1X3_UHR4SS1           = 234,
+	WL_RATE_1X3_UHR5SS1           = 235,
+	WL_RATE_1X3_UHR6SS1           = 236,
+	WL_RATE_1X3_UHR7SS1           = 237,
+	WL_RATE_1X3_UHR8SS1           = 238,
+	WL_RATE_1X3_UHR9SS1           = 239,
+	WL_RATE_1X3_UHR10SS1          = 240,
+	WL_RATE_1X3_UHR11SS1          = 241,
+	WL_RATE_1X3_UHR12SS1          = 242,
+	WL_RATE_1X3_UHR13SS1          = 243,
+	WL_RATE_1X3_UHR14SS1          = 244,
+	WL_RATE_1X3_UHR15SS1          = 245,
+	WL_RATE_1X3_UHR17SS1          = 246,
+	WL_RATE_1X3_UHR19SS1          = 247,
+	WL_RATE_1X3_UHR20SS1          = 248,
+	WL_RATE_1X3_UHR23SS1          = 249,
+
+	WL_RATE_1X3_ELR0SS1           = 250,
+	WL_RATE_1X3_ELR1SS1           = 251,
+
+	/* 2 Streams expanded + 1 */
+	WL_RATE_2X3_STBC_MCS0         = 252,
+	WL_RATE_2X3_STBC_MCS1         = 253,
+	WL_RATE_2X3_STBC_MCS2         = 254,
+	WL_RATE_2X3_STBC_MCS3         = 255,
+	WL_RATE_2X3_STBC_MCS4         = 256,
+	WL_RATE_2X3_STBC_MCS5         = 257,
+	WL_RATE_2X3_STBC_MCS6         = 258,
+	WL_RATE_2X3_STBC_MCS7         = 259,
+
+	WL_RATE_2X3_STBC_VHT0SS1      = 252,
+	WL_RATE_2X3_STBC_VHT1SS1      = 253,
+	WL_RATE_2X3_STBC_VHT2SS1      = 254,
+	WL_RATE_2X3_STBC_VHT3SS1      = 255,
+	WL_RATE_2X3_STBC_VHT4SS1      = 256,
+	WL_RATE_2X3_STBC_VHT5SS1      = 257,
+	WL_RATE_2X3_STBC_VHT6SS1      = 258,
+	WL_RATE_2X3_STBC_VHT7SS1      = 259,
+	WL_RATE_2X3_STBC_VHT8SS1      = 260,
+	WL_RATE_2X3_STBC_VHT9SS1      = 261,
+	WL_RATE_P_2X3_STBC_VHT10SS1   = 262,
+	WL_RATE_P_2X3_STBC_VHT11SS1   = 263,
+
+	WL_RATE_2X3_SDM_MCS8          = 264,
+	WL_RATE_2X3_SDM_MCS9          = 265,
+	WL_RATE_2X3_SDM_MCS10         = 266,
+	WL_RATE_2X3_SDM_MCS11         = 267,
+	WL_RATE_2X3_SDM_MCS12         = 268,
+	WL_RATE_2X3_SDM_MCS13         = 269,
+	WL_RATE_2X3_SDM_MCS14         = 270,
+	WL_RATE_2X3_SDM_MCS15         = 271,
+
+	WL_RATE_2X3_VHT0SS2           = 264,
+	WL_RATE_2X3_VHT1SS2           = 265,
+	WL_RATE_2X3_VHT2SS2           = 266,
+	WL_RATE_2X3_VHT3SS2           = 267,
+	WL_RATE_2X3_VHT4SS2           = 268,
+	WL_RATE_2X3_VHT5SS2           = 269,
+	WL_RATE_2X3_VHT6SS2           = 270,
+	WL_RATE_2X3_VHT7SS2           = 271,
+	WL_RATE_2X3_VHT8SS2           = 272,
+	WL_RATE_2X3_VHT9SS2           = 273,
+	WL_RATE_P_2X3_VHT10SS2        = 274,
+	WL_RATE_P_2X3_VHT11SS2        = 275,
+
+	WL_RATE_2X3_HE0SS2            = 276,
+	WL_RATE_2X3_HE1SS2            = 277,
+	WL_RATE_2X3_HE2SS2            = 278,
+	WL_RATE_2X3_HE3SS2            = 279,
+	WL_RATE_2X3_HE4SS2            = 280,
+	WL_RATE_2X3_HE5SS2            = 281,
+	WL_RATE_2X3_HE6SS2            = 282,
+	WL_RATE_2X3_HE7SS2            = 283,
+	WL_RATE_2X3_HE8SS2            = 284,
+	WL_RATE_2X3_HE9SS2            = 285,
+	WL_RATE_2X3_HE10SS2           = 286,
+	WL_RATE_2X3_HE11SS2           = 287,
+
+	WL_RATE_2X3_EHT0SS2           = 276,
+	WL_RATE_2X3_EHT1SS2           = 277,
+	WL_RATE_2X3_EHT2SS2           = 278,
+	WL_RATE_2X3_EHT3SS2           = 279,
+	WL_RATE_2X3_EHT4SS2           = 280,
+	WL_RATE_2X3_EHT5SS2           = 281,
+	WL_RATE_2X3_EHT6SS2           = 282,
+	WL_RATE_2X3_EHT7SS2           = 283,
+	WL_RATE_2X3_EHT8SS2           = 284,
+	WL_RATE_2X3_EHT9SS2           = 285,
+	WL_RATE_2X3_EHT10SS2          = 286,
+	WL_RATE_2X3_EHT11SS2          = 287,
+	WL_RATE_2X3_EHT12SS2          = 288,
+	WL_RATE_2X3_EHT13SS2          = 289,
+
+	WL_RATE_2X3_UHR0SS2           = 276,
+	WL_RATE_2X3_UHR1SS2           = 277,
+	WL_RATE_2X3_UHR2SS2           = 278,
+	WL_RATE_2X3_UHR3SS2           = 279,
+	WL_RATE_2X3_UHR4SS2           = 280,
+	WL_RATE_2X3_UHR5SS2           = 281,
+	WL_RATE_2X3_UHR6SS2           = 282,
+	WL_RATE_2X3_UHR7SS2           = 283,
+	WL_RATE_2X3_UHR8SS2           = 284,
+	WL_RATE_2X3_UHR9SS2           = 285,
+	WL_RATE_2X3_UHR10SS2          = 286,
+	WL_RATE_2X3_UHR11SS2          = 287,
+	WL_RATE_2X3_UHR12SS2          = 288,
+	WL_RATE_2X3_UHR13SS2          = 289,
+	WL_RATE_2X3_UHR17SS2          = 290,
+	WL_RATE_2X3_UHR19SS2          = 291,
+	WL_RATE_2X3_UHR20SS2          = 292,
+	WL_RATE_2X3_UHR23SS2          = 293,
+
+	/* 3 Streams */
+	WL_RATE_3X3_SDM_MCS16         = 294,
+	WL_RATE_3X3_SDM_MCS17         = 295,
+	WL_RATE_3X3_SDM_MCS18         = 296,
+	WL_RATE_3X3_SDM_MCS19         = 297,
+	WL_RATE_3X3_SDM_MCS20         = 298,
+	WL_RATE_3X3_SDM_MCS21         = 299,
+	WL_RATE_3X3_SDM_MCS22         = 300,
+	WL_RATE_3X3_SDM_MCS23         = 301,
+	WL_RATE_P_3X3_SDM_MCS101      = 302,
+	WL_RATE_P_3X3_SDM_MCS102      = 303,
+
+	WL_RATE_3X3_VHT0SS3           = 294,
+	WL_RATE_3X3_VHT1SS3           = 295,
+	WL_RATE_3X3_VHT2SS3           = 296,
+	WL_RATE_3X3_VHT3SS3           = 297,
+	WL_RATE_3X3_VHT4SS3           = 298,
+	WL_RATE_3X3_VHT5SS3           = 299,
+	WL_RATE_3X3_VHT6SS3           = 300,
+	WL_RATE_3X3_VHT7SS3           = 301,
+	WL_RATE_3X3_VHT8SS3           = 302,
+	WL_RATE_3X3_VHT9SS3           = 303,
+	WL_RATE_P_3X3_VHT10SS3        = 304,
+	WL_RATE_P_3X3_VHT11SS3        = 305,
+
+	WL_RATE_3X3_HE0SS3            = 306,
+	WL_RATE_3X3_HE1SS3            = 307,
+	WL_RATE_3X3_HE2SS3            = 308,
+	WL_RATE_3X3_HE3SS3            = 309,
+	WL_RATE_3X3_HE4SS3            = 310,
+	WL_RATE_3X3_HE5SS3            = 311,
+	WL_RATE_3X3_HE6SS3            = 312,
+	WL_RATE_3X3_HE7SS3            = 313,
+	WL_RATE_3X3_HE8SS3            = 314,
+	WL_RATE_3X3_HE9SS3            = 315,
+	WL_RATE_3X3_HE10SS3           = 316,
+	WL_RATE_3X3_HE11SS3           = 317,
+
+	WL_RATE_3X3_EHT0SS3           = 306,
+	WL_RATE_3X3_EHT1SS3           = 307,
+	WL_RATE_3X3_EHT2SS3           = 308,
+	WL_RATE_3X3_EHT3SS3           = 309,
+	WL_RATE_3X3_EHT4SS3           = 310,
+	WL_RATE_3X3_EHT5SS3           = 311,
+	WL_RATE_3X3_EHT6SS3           = 312,
+	WL_RATE_3X3_EHT7SS3           = 313,
+	WL_RATE_3X3_EHT8SS3           = 314,
+	WL_RATE_3X3_EHT9SS3           = 315,
+	WL_RATE_3X3_EHT10SS3          = 316,
+	WL_RATE_3X3_EHT11SS3          = 317,
+	WL_RATE_3X3_EHT12SS3          = 318,
+	WL_RATE_3X3_EHT13SS3          = 319,
+
+	WL_RATE_3X3_UHR0SS3           = 306,
+	WL_RATE_3X3_UHR1SS3           = 307,
+	WL_RATE_3X3_UHR2SS3           = 308,
+	WL_RATE_3X3_UHR3SS3           = 309,
+	WL_RATE_3X3_UHR4SS3           = 310,
+	WL_RATE_3X3_UHR5SS3           = 311,
+	WL_RATE_3X3_UHR6SS3           = 312,
+	WL_RATE_3X3_UHR7SS3           = 313,
+	WL_RATE_3X3_UHR8SS3           = 314,
+	WL_RATE_3X3_UHR9SS3           = 315,
+	WL_RATE_3X3_UHR10SS3          = 316,
+	WL_RATE_3X3_UHR11SS3          = 317,
+	WL_RATE_3X3_UHR12SS3          = 318,
+	WL_RATE_3X3_UHR13SS3          = 319,
+	WL_RATE_3X3_UHR17SS3          = 320,
+	WL_RATE_3X3_UHR19SS3          = 321,
+	WL_RATE_3X3_UHR20SS3          = 322,
+	WL_RATE_3X3_UHR23SS3          = 323,
+
+	/****************************
+	 * TX Beamforming, 3 chains *
+	 ****************************
+	 */
+
+	/* 1 Stream expanded + 2 */
+	WL_RATE_1X3_TXBF_OFDM_6       = 324,
+	WL_RATE_1X3_TXBF_OFDM_9       = 325,
+	WL_RATE_1X3_TXBF_OFDM_12      = 326,
+	WL_RATE_1X3_TXBF_OFDM_18      = 327,
+	WL_RATE_1X3_TXBF_OFDM_24      = 328,
+	WL_RATE_1X3_TXBF_OFDM_36      = 329,
+	WL_RATE_1X3_TXBF_OFDM_48      = 330,
+	WL_RATE_1X3_TXBF_OFDM_54      = 331,
+
+	WL_RATE_1X3_TXBF_MCS0         = 332,
+	WL_RATE_1X3_TXBF_MCS1         = 333,
+	WL_RATE_1X3_TXBF_MCS2         = 334,
+	WL_RATE_1X3_TXBF_MCS3         = 335,
+	WL_RATE_1X3_TXBF_MCS4         = 336,
+	WL_RATE_1X3_TXBF_MCS5         = 337,
+	WL_RATE_1X3_TXBF_MCS6         = 338,
+	WL_RATE_1X3_TXBF_MCS7         = 339,
+
+	WL_RATE_1X3_TXBF_VHT0SS1      = 332,
+	WL_RATE_1X3_TXBF_VHT1SS1      = 333,
+	WL_RATE_1X3_TXBF_VHT2SS1      = 334,
+	WL_RATE_1X3_TXBF_VHT3SS1      = 335,
+	WL_RATE_1X3_TXBF_VHT4SS1      = 336,
+	WL_RATE_1X3_TXBF_VHT5SS1      = 337,
+	WL_RATE_1X3_TXBF_VHT6SS1      = 338,
+	WL_RATE_1X3_TXBF_VHT7SS1      = 339,
+	WL_RATE_1X3_TXBF_VHT8SS1      = 340,
+	WL_RATE_1X3_TXBF_VHT9SS1      = 341,
+	WL_RATE_P_1X3_TXBF_VHT10SS1   = 342,
+	WL_RATE_P_1X3_TXBF_VHT11SS1   = 343,
+
+	WL_RATE_1X3_TXBF_HE0SS1       = 344,
+	WL_RATE_1X3_TXBF_HE1SS1       = 345,
+	WL_RATE_1X3_TXBF_HE2SS1       = 346,
+	WL_RATE_1X3_TXBF_HE3SS1       = 347,
+	WL_RATE_1X3_TXBF_HE4SS1       = 348,
+	WL_RATE_1X3_TXBF_HE5SS1       = 349,
+	WL_RATE_1X3_TXBF_HE6SS1       = 350,
+	WL_RATE_1X3_TXBF_HE7SS1       = 351,
+	WL_RATE_1X3_TXBF_HE8SS1       = 352,
+	WL_RATE_1X3_TXBF_HE9SS1       = 353,
+	WL_RATE_1X3_TXBF_HE10SS1      = 354,
+	WL_RATE_1X3_TXBF_HE11SS1      = 355,
+
+	WL_RATE_1X3_TXBF_EHT0SS1      = 344,
+	WL_RATE_1X3_TXBF_EHT1SS1      = 345,
+	WL_RATE_1X3_TXBF_EHT2SS1      = 346,
+	WL_RATE_1X3_TXBF_EHT3SS1      = 347,
+	WL_RATE_1X3_TXBF_EHT4SS1      = 348,
+	WL_RATE_1X3_TXBF_EHT5SS1      = 349,
+	WL_RATE_1X3_TXBF_EHT6SS1      = 350,
+	WL_RATE_1X3_TXBF_EHT7SS1      = 351,
+	WL_RATE_1X3_TXBF_EHT8SS1      = 352,
+	WL_RATE_1X3_TXBF_EHT9SS1      = 353,
+	WL_RATE_1X3_TXBF_EHT10SS1     = 354,
+	WL_RATE_1X3_TXBF_EHT11SS1     = 355,
+	WL_RATE_1X3_TXBF_EHT12SS1     = 356,
+	WL_RATE_1X3_TXBF_EHT13SS1     = 357,
+	WL_RATE_1X3_TXBF_EHT14SS1     = 358,
+	WL_RATE_1X3_TXBF_EHT15SS1     = 359,
+
+	WL_RATE_1X3_TXBF_UHR0SS1      = 344,
+	WL_RATE_1X3_TXBF_UHR1SS1      = 345,
+	WL_RATE_1X3_TXBF_UHR2SS1      = 346,
+	WL_RATE_1X3_TXBF_UHR3SS1      = 347,
+	WL_RATE_1X3_TXBF_UHR4SS1      = 348,
+	WL_RATE_1X3_TXBF_UHR5SS1      = 349,
+	WL_RATE_1X3_TXBF_UHR6SS1      = 350,
+	WL_RATE_1X3_TXBF_UHR7SS1      = 351,
+	WL_RATE_1X3_TXBF_UHR8SS1      = 352,
+	WL_RATE_1X3_TXBF_UHR9SS1      = 353,
+	WL_RATE_1X3_TXBF_UHR10SS1     = 354,
+	WL_RATE_1X3_TXBF_UHR11SS1     = 355,
+	WL_RATE_1X3_TXBF_UHR12SS1     = 356,
+	WL_RATE_1X3_TXBF_UHR13SS1     = 357,
+	WL_RATE_1X3_TXBF_UHR14SS1     = 358,
+	WL_RATE_1X3_TXBF_UHR15SS1     = 359,
+	WL_RATE_1X3_TXBF_UHR17SS1     = 360,
+	WL_RATE_1X3_TXBF_UHR19SS1     = 361,
+	WL_RATE_1X3_TXBF_UHR20SS1     = 362,
+	WL_RATE_1X3_TXBF_UHR23SS1     = 363,
+
+	WL_RATE_1X3_TXBF_ELR0SS1      = 364,
+	WL_RATE_1X3_TXBF_ELR1SS1      = 365,
+
+	/* 2 Streams expanded + 1 */
+	WL_RATE_2X3_TXBF_SDM_MCS8     = 366,
+	WL_RATE_2X3_TXBF_SDM_MCS9     = 367,
+	WL_RATE_2X3_TXBF_SDM_MCS10    = 368,
+	WL_RATE_2X3_TXBF_SDM_MCS11    = 369,
+	WL_RATE_2X3_TXBF_SDM_MCS12    = 370,
+	WL_RATE_2X3_TXBF_SDM_MCS13    = 371,
+	WL_RATE_2X3_TXBF_SDM_MCS14    = 372,
+	WL_RATE_2X3_TXBF_SDM_MCS15    = 373,
+
+	WL_RATE_2X3_TXBF_VHT0SS2      = 366,
+	WL_RATE_2X3_TXBF_VHT1SS2      = 367,
+	WL_RATE_2X3_TXBF_VHT2SS2      = 368,
+	WL_RATE_2X3_TXBF_VHT3SS2      = 369,
+	WL_RATE_2X3_TXBF_VHT4SS2      = 370,
+	WL_RATE_2X3_TXBF_VHT5SS2      = 371,
+	WL_RATE_2X3_TXBF_VHT6SS2      = 372,
+	WL_RATE_2X3_TXBF_VHT7SS2      = 373,
+	WL_RATE_2X3_TXBF_VHT8SS2      = 374,
+	WL_RATE_2X3_TXBF_VHT9SS2      = 375,
+	WL_RATE_P_2X3_TXBF_VHT10SS2   = 376,
+	WL_RATE_P_2X3_TXBF_VHT11SS2   = 377,
+
+	WL_RATE_2X3_TXBF_HE0SS2       = 378,
+	WL_RATE_2X3_TXBF_HE1SS2       = 379,
+	WL_RATE_2X3_TXBF_HE2SS2       = 380,
+	WL_RATE_2X3_TXBF_HE3SS2       = 381,
+	WL_RATE_2X3_TXBF_HE4SS2       = 382,
+	WL_RATE_2X3_TXBF_HE5SS2       = 383,
+	WL_RATE_2X3_TXBF_HE6SS2       = 384,
+	WL_RATE_2X3_TXBF_HE7SS2       = 385,
+	WL_RATE_2X3_TXBF_HE8SS2       = 386,
+	WL_RATE_2X3_TXBF_HE9SS2       = 387,
+	WL_RATE_2X3_TXBF_HE10SS2      = 388,
+	WL_RATE_2X3_TXBF_HE11SS2      = 389,
+
+	WL_RATE_2X3_TXBF_EHT0SS2      = 378,
+	WL_RATE_2X3_TXBF_EHT1SS2      = 379,
+	WL_RATE_2X3_TXBF_EHT2SS2      = 380,
+	WL_RATE_2X3_TXBF_EHT3SS2      = 381,
+	WL_RATE_2X3_TXBF_EHT4SS2      = 382,
+	WL_RATE_2X3_TXBF_EHT5SS2      = 383,
+	WL_RATE_2X3_TXBF_EHT6SS2      = 384,
+	WL_RATE_2X3_TXBF_EHT7SS2      = 385,
+	WL_RATE_2X3_TXBF_EHT8SS2      = 386,
+	WL_RATE_2X3_TXBF_EHT9SS2      = 387,
+	WL_RATE_2X3_TXBF_EHT10SS2     = 388,
+	WL_RATE_2X3_TXBF_EHT11SS2     = 389,
+	WL_RATE_2X3_TXBF_EHT12SS2     = 390,
+	WL_RATE_2X3_TXBF_EHT13SS2     = 391,
+
+	WL_RATE_2X3_TXBF_UHR0SS2      = 378,
+	WL_RATE_2X3_TXBF_UHR1SS2      = 379,
+	WL_RATE_2X3_TXBF_UHR2SS2      = 380,
+	WL_RATE_2X3_TXBF_UHR3SS2      = 381,
+	WL_RATE_2X3_TXBF_UHR4SS2      = 382,
+	WL_RATE_2X3_TXBF_UHR5SS2      = 383,
+	WL_RATE_2X3_TXBF_UHR6SS2      = 384,
+	WL_RATE_2X3_TXBF_UHR7SS2      = 385,
+	WL_RATE_2X3_TXBF_UHR8SS2      = 386,
+	WL_RATE_2X3_TXBF_UHR9SS2      = 387,
+	WL_RATE_2X3_TXBF_UHR10SS2     = 388,
+	WL_RATE_2X3_TXBF_UHR11SS2     = 389,
+	WL_RATE_2X3_TXBF_UHR12SS2     = 390,
+	WL_RATE_2X3_TXBF_UHR13SS2     = 391,
+	WL_RATE_2X3_TXBF_UHR17SS2     = 392,
+	WL_RATE_2X3_TXBF_UHR19SS2     = 393,
+	WL_RATE_2X3_TXBF_UHR20SS2     = 394,
+	WL_RATE_2X3_TXBF_UHR23SS2     = 395,
+
+	/* 3 Streams */
+	WL_RATE_3X3_TXBF_SDM_MCS16    = 396,
+	WL_RATE_3X3_TXBF_SDM_MCS17    = 397,
+	WL_RATE_3X3_TXBF_SDM_MCS18    = 398,
+	WL_RATE_3X3_TXBF_SDM_MCS19    = 399,
+	WL_RATE_3X3_TXBF_SDM_MCS20    = 400,
+	WL_RATE_3X3_TXBF_SDM_MCS21    = 401,
+	WL_RATE_3X3_TXBF_SDM_MCS22    = 402,
+	WL_RATE_3X3_TXBF_SDM_MCS23    = 403,
+	WL_RATE_P_3X3_TXBF_SDM_MCS101 = 404,
+	WL_RATE_P_3X3_TXBF_SDM_MCS102 = 405,
+
+	WL_RATE_3X3_TXBF_VHT0SS3      = 396,
+	WL_RATE_3X3_TXBF_VHT1SS3      = 397,
+	WL_RATE_3X3_TXBF_VHT2SS3      = 398,
+	WL_RATE_3X3_TXBF_VHT3SS3      = 399,
+	WL_RATE_3X3_TXBF_VHT4SS3      = 400,
+	WL_RATE_3X3_TXBF_VHT5SS3      = 401,
+	WL_RATE_3X3_TXBF_VHT6SS3      = 402,
+	WL_RATE_3X3_TXBF_VHT7SS3      = 403,
+	WL_RATE_3X3_TXBF_VHT8SS3      = 404,
+	WL_RATE_3X3_TXBF_VHT9SS3      = 405,
+	WL_RATE_P_3X3_TXBF_VHT10SS3   = 406,
+	WL_RATE_P_3X3_TXBF_VHT11SS3   = 407,
+
+	WL_RATE_3X3_TXBF_HE0SS3       = 408,
+	WL_RATE_3X3_TXBF_HE1SS3       = 409,
+	WL_RATE_3X3_TXBF_HE2SS3       = 410,
+	WL_RATE_3X3_TXBF_HE3SS3       = 411,
+	WL_RATE_3X3_TXBF_HE4SS3       = 412,
+	WL_RATE_3X3_TXBF_HE5SS3       = 413,
+	WL_RATE_3X3_TXBF_HE6SS3       = 414,
+	WL_RATE_3X3_TXBF_HE7SS3       = 415,
+	WL_RATE_3X3_TXBF_HE8SS3       = 416,
+	WL_RATE_3X3_TXBF_HE9SS3       = 417,
+	WL_RATE_3X3_TXBF_HE10SS3      = 418,
+	WL_RATE_3X3_TXBF_HE11SS3      = 419,
+
+	WL_RATE_3X3_TXBF_EHT0SS3      = 408,
+	WL_RATE_3X3_TXBF_EHT1SS3      = 409,
+	WL_RATE_3X3_TXBF_EHT2SS3      = 410,
+	WL_RATE_3X3_TXBF_EHT3SS3      = 411,
+	WL_RATE_3X3_TXBF_EHT4SS3      = 412,
+	WL_RATE_3X3_TXBF_EHT5SS3      = 413,
+	WL_RATE_3X3_TXBF_EHT6SS3      = 414,
+	WL_RATE_3X3_TXBF_EHT7SS3      = 415,
+	WL_RATE_3X3_TXBF_EHT8SS3      = 416,
+	WL_RATE_3X3_TXBF_EHT9SS3      = 417,
+	WL_RATE_3X3_TXBF_EHT10SS3     = 418,
+	WL_RATE_3X3_TXBF_EHT11SS3     = 419,
+	WL_RATE_3X3_TXBF_EHT12SS3     = 420,
+	WL_RATE_3X3_TXBF_EHT13SS3     = 421,
+
+	WL_RATE_3X3_TXBF_UHR0SS3      = 408,
+	WL_RATE_3X3_TXBF_UHR1SS3      = 409,
+	WL_RATE_3X3_TXBF_UHR2SS3      = 410,
+	WL_RATE_3X3_TXBF_UHR3SS3      = 411,
+	WL_RATE_3X3_TXBF_UHR4SS3      = 412,
+	WL_RATE_3X3_TXBF_UHR5SS3      = 413,
+	WL_RATE_3X3_TXBF_UHR6SS3      = 414,
+	WL_RATE_3X3_TXBF_UHR7SS3      = 415,
+	WL_RATE_3X3_TXBF_UHR8SS3      = 416,
+	WL_RATE_3X3_TXBF_UHR9SS3      = 417,
+	WL_RATE_3X3_TXBF_UHR10SS3     = 418,
+	WL_RATE_3X3_TXBF_UHR11SS3     = 419,
+	WL_RATE_3X3_TXBF_UHR12SS3     = 420,
+	WL_RATE_3X3_TXBF_UHR13SS3     = 421,
+	WL_RATE_3X3_TXBF_UHR17SS3     = 422,
+	WL_RATE_3X3_TXBF_UHR19SS3     = 423,
+	WL_RATE_3X3_TXBF_UHR20SS3     = 424,
+	WL_RATE_3X3_TXBF_UHR23SS3     = 425,
+
+	/************
+	* 4 chains *
+	************
+	*/
+
+	/* 1 Stream expanded + 3 */
+	WL_RATE_1X4_DSSS_1            = 426,
+	WL_RATE_1X4_DSSS_2            = 427,
+	WL_RATE_1X4_DSSS_5_5          = 428,
+	WL_RATE_1X4_DSSS_11           = 429,
+
+	WL_RATE_1X4_CDD_OFDM_6        = 430,
+	WL_RATE_1X4_CDD_OFDM_9        = 431,
+	WL_RATE_1X4_CDD_OFDM_12       = 432,
+	WL_RATE_1X4_CDD_OFDM_18       = 433,
+	WL_RATE_1X4_CDD_OFDM_24       = 434,
+	WL_RATE_1X4_CDD_OFDM_36       = 435,
+	WL_RATE_1X4_CDD_OFDM_48       = 436,
+	WL_RATE_1X4_CDD_OFDM_54       = 437,
+
+	WL_RATE_1X4_CDD_MCS0          = 438,
+	WL_RATE_1X4_CDD_MCS1          = 439,
+	WL_RATE_1X4_CDD_MCS2          = 440,
+	WL_RATE_1X4_CDD_MCS3          = 441,
+	WL_RATE_1X4_CDD_MCS4          = 442,
+	WL_RATE_1X4_CDD_MCS5          = 443,
+	WL_RATE_1X4_CDD_MCS6          = 444,
+	WL_RATE_1X4_CDD_MCS7          = 445,
+
+	WL_RATE_1X4_VHT0SS1           = 438,
+	WL_RATE_1X4_VHT1SS1           = 439,
+	WL_RATE_1X4_VHT2SS1           = 440,
+	WL_RATE_1X4_VHT3SS1           = 441,
+	WL_RATE_1X4_VHT4SS1           = 442,
+	WL_RATE_1X4_VHT5SS1           = 443,
+	WL_RATE_1X4_VHT6SS1           = 444,
+	WL_RATE_1X4_VHT7SS1           = 445,
+	WL_RATE_1X4_VHT8SS1           = 446,
+	WL_RATE_1X4_VHT9SS1           = 447,
+	WL_RATE_P_1X4_VHT10SS1        = 448,
+	WL_RATE_P_1X4_VHT11SS1        = 449,
+
+	WL_RATE_1X4_HE0SS1            = 450,
+	WL_RATE_1X4_HE1SS1            = 451,
+	WL_RATE_1X4_HE2SS1            = 452,
+	WL_RATE_1X4_HE3SS1            = 453,
+	WL_RATE_1X4_HE4SS1            = 454,
+	WL_RATE_1X4_HE5SS1            = 455,
+	WL_RATE_1X4_HE6SS1            = 456,
+	WL_RATE_1X4_HE7SS1            = 457,
+	WL_RATE_1X4_HE8SS1            = 458,
+	WL_RATE_1X4_HE9SS1            = 459,
+	WL_RATE_1X4_HE10SS1           = 460,
+	WL_RATE_1X4_HE11SS1           = 461,
+
+	WL_RATE_1X4_EHT0SS1           = 450,
+	WL_RATE_1X4_EHT1SS1           = 451,
+	WL_RATE_1X4_EHT2SS1           = 452,
+	WL_RATE_1X4_EHT3SS1           = 453,
+	WL_RATE_1X4_EHT4SS1           = 454,
+	WL_RATE_1X4_EHT5SS1           = 455,
+	WL_RATE_1X4_EHT6SS1           = 456,
+	WL_RATE_1X4_EHT7SS1           = 457,
+	WL_RATE_1X4_EHT8SS1           = 458,
+	WL_RATE_1X4_EHT9SS1           = 459,
+	WL_RATE_1X4_EHT10SS1          = 460,
+	WL_RATE_1X4_EHT11SS1          = 461,
+	WL_RATE_1X4_EHT12SS1          = 462,
+	WL_RATE_1X4_EHT13SS1          = 463,
+	WL_RATE_1X4_EHT14SS1          = 464,
+	WL_RATE_1X4_EHT15SS1          = 465,
+
+	WL_RATE_1X4_UHR0SS1           = 450,
+	WL_RATE_1X4_UHR1SS1           = 451,
+	WL_RATE_1X4_UHR2SS1           = 452,
+	WL_RATE_1X4_UHR3SS1           = 453,
+	WL_RATE_1X4_UHR4SS1           = 454,
+	WL_RATE_1X4_UHR5SS1           = 455,
+	WL_RATE_1X4_UHR6SS1           = 456,
+	WL_RATE_1X4_UHR7SS1           = 457,
+	WL_RATE_1X4_UHR8SS1           = 458,
+	WL_RATE_1X4_UHR9SS1           = 459,
+	WL_RATE_1X4_UHR10SS1          = 460,
+	WL_RATE_1X4_UHR11SS1          = 461,
+	WL_RATE_1X4_UHR12SS1          = 462,
+	WL_RATE_1X4_UHR13SS1          = 463,
+	WL_RATE_1X4_UHR14SS1          = 464,
+	WL_RATE_1X4_UHR15SS1          = 465,
+	WL_RATE_1X4_UHR17SS1          = 466,
+	WL_RATE_1X4_UHR19SS1          = 467,
+	WL_RATE_1X4_UHR20SS1          = 468,
+	WL_RATE_1X4_UHR23SS1          = 469,
+
+	WL_RATE_1X4_ELR0SS1           = 470,
+	WL_RATE_1X4_ELR1SS1           = 471,
+
+	/* 2 Streams expanded + 2 */
+	WL_RATE_2X4_STBC_MCS0         = 472,
+	WL_RATE_2X4_STBC_MCS1         = 473,
+	WL_RATE_2X4_STBC_MCS2         = 474,
+	WL_RATE_2X4_STBC_MCS3         = 475,
+	WL_RATE_2X4_STBC_MCS4         = 476,
+	WL_RATE_2X4_STBC_MCS5         = 477,
+	WL_RATE_2X4_STBC_MCS6         = 478,
+	WL_RATE_2X4_STBC_MCS7         = 479,
+
+	WL_RATE_2X4_STBC_VHT0SS1      = 472,
+	WL_RATE_2X4_STBC_VHT1SS1      = 473,
+	WL_RATE_2X4_STBC_VHT2SS1      = 474,
+	WL_RATE_2X4_STBC_VHT3SS1      = 475,
+	WL_RATE_2X4_STBC_VHT4SS1      = 476,
+	WL_RATE_2X4_STBC_VHT5SS1      = 477,
+	WL_RATE_2X4_STBC_VHT6SS1      = 478,
+	WL_RATE_2X4_STBC_VHT7SS1      = 479,
+	WL_RATE_2X4_STBC_VHT8SS1      = 480,
+	WL_RATE_2X4_STBC_VHT9SS1      = 481,
+	WL_RATE_P_2X4_STBC_VHT10SS1   = 482,
+	WL_RATE_P_2X4_STBC_VHT11SS1   = 483,
+
+	WL_RATE_2X4_SDM_MCS8          = 484,
+	WL_RATE_2X4_SDM_MCS9          = 485,
+	WL_RATE_2X4_SDM_MCS10         = 486,
+	WL_RATE_2X4_SDM_MCS11         = 487,
+	WL_RATE_2X4_SDM_MCS12         = 488,
+	WL_RATE_2X4_SDM_MCS13         = 489,
+	WL_RATE_2X4_SDM_MCS14         = 490,
+	WL_RATE_2X4_SDM_MCS15         = 491,
+
+	WL_RATE_2X4_VHT0SS2           = 484,
+	WL_RATE_2X4_VHT1SS2           = 485,
+	WL_RATE_2X4_VHT2SS2           = 486,
+	WL_RATE_2X4_VHT3SS2           = 487,
+	WL_RATE_2X4_VHT4SS2           = 488,
+	WL_RATE_2X4_VHT5SS2           = 489,
+	WL_RATE_2X4_VHT6SS2           = 490,
+	WL_RATE_2X4_VHT7SS2           = 491,
+	WL_RATE_2X4_VHT8SS2           = 492,
+	WL_RATE_2X4_VHT9SS2           = 493,
+	WL_RATE_P_2X4_VHT10SS2        = 494,
+	WL_RATE_P_2X4_VHT11SS2        = 495,
+
+	WL_RATE_2X4_HE0SS2            = 496,
+	WL_RATE_2X4_HE1SS2            = 497,
+	WL_RATE_2X4_HE2SS2            = 498,
+	WL_RATE_2X4_HE3SS2            = 499,
+	WL_RATE_2X4_HE4SS2            = 500,
+	WL_RATE_2X4_HE5SS2            = 501,
+	WL_RATE_2X4_HE6SS2            = 502,
+	WL_RATE_2X4_HE7SS2            = 503,
+	WL_RATE_2X4_HE8SS2            = 504,
+	WL_RATE_2X4_HE9SS2            = 505,
+	WL_RATE_2X4_HE10SS2           = 506,
+	WL_RATE_2X4_HE11SS2           = 507,
+
+	WL_RATE_2X4_EHT0SS2           = 496,
+	WL_RATE_2X4_EHT1SS2           = 497,
+	WL_RATE_2X4_EHT2SS2           = 498,
+	WL_RATE_2X4_EHT3SS2           = 499,
+	WL_RATE_2X4_EHT4SS2           = 500,
+	WL_RATE_2X4_EHT5SS2           = 501,
+	WL_RATE_2X4_EHT6SS2           = 502,
+	WL_RATE_2X4_EHT7SS2           = 503,
+	WL_RATE_2X4_EHT8SS2           = 504,
+	WL_RATE_2X4_EHT9SS2           = 505,
+	WL_RATE_2X4_EHT10SS2          = 506,
+	WL_RATE_2X4_EHT11SS2          = 507,
+	WL_RATE_2X4_EHT12SS2          = 508,
+	WL_RATE_2X4_EHT13SS2          = 509,
+
+	WL_RATE_2X4_UHR0SS2           = 496,
+	WL_RATE_2X4_UHR1SS2           = 497,
+	WL_RATE_2X4_UHR2SS2           = 498,
+	WL_RATE_2X4_UHR3SS2           = 499,
+	WL_RATE_2X4_UHR4SS2           = 500,
+	WL_RATE_2X4_UHR5SS2           = 501,
+	WL_RATE_2X4_UHR6SS2           = 502,
+	WL_RATE_2X4_UHR7SS2           = 503,
+	WL_RATE_2X4_UHR8SS2           = 504,
+	WL_RATE_2X4_UHR9SS2           = 505,
+	WL_RATE_2X4_UHR10SS2          = 506,
+	WL_RATE_2X4_UHR11SS2          = 507,
+	WL_RATE_2X4_UHR12SS2          = 508,
+	WL_RATE_2X4_UHR13SS2          = 509,
+	WL_RATE_2X4_UHR17SS2          = 510,
+	WL_RATE_2X4_UHR19SS2          = 511,
+	WL_RATE_2X4_UHR20SS2          = 512,
+	WL_RATE_2X4_UHR23SS2          = 513,
+
+	/* 3 Streams expanded + 1 */
+	WL_RATE_3X4_SDM_MCS16         = 514,
+	WL_RATE_3X4_SDM_MCS17         = 515,
+	WL_RATE_3X4_SDM_MCS18         = 516,
+	WL_RATE_3X4_SDM_MCS19         = 517,
+	WL_RATE_3X4_SDM_MCS20         = 518,
+	WL_RATE_3X4_SDM_MCS21         = 519,
+	WL_RATE_3X4_SDM_MCS22         = 520,
+	WL_RATE_3X4_SDM_MCS23         = 521,
+	WL_RATE_P_3X4_SDM_MCS101      = 522,
+	WL_RATE_P_3X4_SDM_MCS102      = 523,
+
+	WL_RATE_3X4_VHT0SS3           = 514,
+	WL_RATE_3X4_VHT1SS3           = 515,
+	WL_RATE_3X4_VHT2SS3           = 516,
+	WL_RATE_3X4_VHT3SS3           = 517,
+	WL_RATE_3X4_VHT4SS3           = 518,
+	WL_RATE_3X4_VHT5SS3           = 519,
+	WL_RATE_3X4_VHT6SS3           = 520,
+	WL_RATE_3X4_VHT7SS3           = 521,
+	WL_RATE_3X4_VHT8SS3           = 522,
+	WL_RATE_3X4_VHT9SS3           = 523,
+	WL_RATE_P_3X4_VHT10SS3        = 524,
+	WL_RATE_P_3X4_VHT11SS3        = 525,
+
+	WL_RATE_3X4_HE0SS3            = 526,
+	WL_RATE_3X4_HE1SS3            = 527,
+	WL_RATE_3X4_HE2SS3            = 528,
+	WL_RATE_3X4_HE3SS3            = 529,
+	WL_RATE_3X4_HE4SS3            = 530,
+	WL_RATE_3X4_HE5SS3            = 531,
+	WL_RATE_3X4_HE6SS3            = 532,
+	WL_RATE_3X4_HE7SS3            = 533,
+	WL_RATE_3X4_HE8SS3            = 534,
+	WL_RATE_3X4_HE9SS3            = 535,
+	WL_RATE_3X4_HE10SS3           = 536,
+	WL_RATE_3X4_HE11SS3           = 537,
+
+	WL_RATE_3X4_EHT0SS3           = 526,
+	WL_RATE_3X4_EHT1SS3           = 527,
+	WL_RATE_3X4_EHT2SS3           = 528,
+	WL_RATE_3X4_EHT3SS3           = 529,
+	WL_RATE_3X4_EHT4SS3           = 530,
+	WL_RATE_3X4_EHT5SS3           = 531,
+	WL_RATE_3X4_EHT6SS3           = 532,
+	WL_RATE_3X4_EHT7SS3           = 533,
+	WL_RATE_3X4_EHT8SS3           = 534,
+	WL_RATE_3X4_EHT9SS3           = 535,
+	WL_RATE_3X4_EHT10SS3          = 536,
+	WL_RATE_3X4_EHT11SS3          = 537,
+	WL_RATE_3X4_EHT12SS3          = 538,
+	WL_RATE_3X4_EHT13SS3          = 539,
+
+	WL_RATE_3X4_UHR0SS3           = 526,
+	WL_RATE_3X4_UHR1SS3           = 527,
+	WL_RATE_3X4_UHR2SS3           = 528,
+	WL_RATE_3X4_UHR3SS3           = 529,
+	WL_RATE_3X4_UHR4SS3           = 530,
+	WL_RATE_3X4_UHR5SS3           = 531,
+	WL_RATE_3X4_UHR6SS3           = 532,
+	WL_RATE_3X4_UHR7SS3           = 533,
+	WL_RATE_3X4_UHR8SS3           = 534,
+	WL_RATE_3X4_UHR9SS3           = 535,
+	WL_RATE_3X4_UHR10SS3          = 536,
+	WL_RATE_3X4_UHR11SS3          = 537,
+	WL_RATE_3X4_UHR12SS3          = 538,
+	WL_RATE_3X4_UHR13SS3          = 539,
+	WL_RATE_3X4_UHR17SS3          = 540,
+	WL_RATE_3X4_UHR19SS3          = 541,
+	WL_RATE_3X4_UHR20SS3          = 542,
+	WL_RATE_3X4_UHR23SS3          = 543,
+
+	/* 4 Streams */
+	WL_RATE_4X4_SDM_MCS24         = 544,
+	WL_RATE_4X4_SDM_MCS25         = 545,
+	WL_RATE_4X4_SDM_MCS26         = 546,
+	WL_RATE_4X4_SDM_MCS27         = 547,
+	WL_RATE_4X4_SDM_MCS28         = 548,
+	WL_RATE_4X4_SDM_MCS29         = 549,
+	WL_RATE_4X4_SDM_MCS30         = 550,
+	WL_RATE_4X4_SDM_MCS31         = 551,
+	WL_RATE_P_4X4_SDM_MCS103      = 552,
+	WL_RATE_P_4X4_SDM_MCS104      = 553,
+
+	WL_RATE_4X4_VHT0SS4           = 544,
+	WL_RATE_4X4_VHT1SS4           = 545,
+	WL_RATE_4X4_VHT2SS4           = 546,
+	WL_RATE_4X4_VHT3SS4           = 547,
+	WL_RATE_4X4_VHT4SS4           = 548,
+	WL_RATE_4X4_VHT5SS4           = 549,
+	WL_RATE_4X4_VHT6SS4           = 550,
+	WL_RATE_4X4_VHT7SS4           = 551,
+	WL_RATE_4X4_VHT8SS4           = 552,
+	WL_RATE_4X4_VHT9SS4           = 553,
+	WL_RATE_P_4X4_VHT10SS4        = 554,
+	WL_RATE_P_4X4_VHT11SS4        = 555,
+
+	WL_RATE_4X4_HE0SS4            = 556,
+	WL_RATE_4X4_HE1SS4            = 557,
+	WL_RATE_4X4_HE2SS4            = 558,
+	WL_RATE_4X4_HE3SS4            = 559,
+	WL_RATE_4X4_HE4SS4            = 560,
+	WL_RATE_4X4_HE5SS4            = 561,
+	WL_RATE_4X4_HE6SS4            = 562,
+	WL_RATE_4X4_HE7SS4            = 563,
+	WL_RATE_4X4_HE8SS4            = 564,
+	WL_RATE_4X4_HE9SS4            = 565,
+	WL_RATE_4X4_HE10SS4           = 566,
+	WL_RATE_4X4_HE11SS4           = 567,
+
+	WL_RATE_4X4_EHT0SS4           = 556,
+	WL_RATE_4X4_EHT1SS4           = 557,
+	WL_RATE_4X4_EHT2SS4           = 558,
+	WL_RATE_4X4_EHT3SS4           = 559,
+	WL_RATE_4X4_EHT4SS4           = 560,
+	WL_RATE_4X4_EHT5SS4           = 561,
+	WL_RATE_4X4_EHT6SS4           = 562,
+	WL_RATE_4X4_EHT7SS4           = 563,
+	WL_RATE_4X4_EHT8SS4           = 564,
+	WL_RATE_4X4_EHT9SS4           = 565,
+	WL_RATE_4X4_EHT10SS4          = 566,
+	WL_RATE_4X4_EHT11SS4          = 567,
+	WL_RATE_4X4_EHT12SS4          = 568,
+	WL_RATE_4X4_EHT13SS4          = 569,
+
+	WL_RATE_4X4_UHR0SS4           = 556,
+	WL_RATE_4X4_UHR1SS4           = 557,
+	WL_RATE_4X4_UHR2SS4           = 558,
+	WL_RATE_4X4_UHR3SS4           = 559,
+	WL_RATE_4X4_UHR4SS4           = 560,
+	WL_RATE_4X4_UHR5SS4           = 561,
+	WL_RATE_4X4_UHR6SS4           = 562,
+	WL_RATE_4X4_UHR7SS4           = 563,
+	WL_RATE_4X4_UHR8SS4           = 564,
+	WL_RATE_4X4_UHR9SS4           = 565,
+	WL_RATE_4X4_UHR10SS4          = 566,
+	WL_RATE_4X4_UHR11SS4          = 567,
+	WL_RATE_4X4_UHR12SS4          = 568,
+	WL_RATE_4X4_UHR13SS4          = 569,
+	WL_RATE_4X4_UHR17SS4          = 570,
+	WL_RATE_4X4_UHR19SS4          = 571,
+	WL_RATE_4X4_UHR20SS4          = 572,
+	WL_RATE_4X4_UHR23SS4          = 573,
+
+	/****************************
+	 * TX Beamforming, 4 chains *
+	 ****************************
+	 */
+
+	/* 1 Stream expanded + 3 */
+	WL_RATE_1X4_TXBF_OFDM_6       = 574,
+	WL_RATE_1X4_TXBF_OFDM_9       = 575,
+	WL_RATE_1X4_TXBF_OFDM_12      = 576,
+	WL_RATE_1X4_TXBF_OFDM_18      = 577,
+	WL_RATE_1X4_TXBF_OFDM_24      = 578,
+	WL_RATE_1X4_TXBF_OFDM_36      = 579,
+	WL_RATE_1X4_TXBF_OFDM_48      = 580,
+	WL_RATE_1X4_TXBF_OFDM_54      = 581,
+
+	WL_RATE_1X4_TXBF_MCS0         = 582,
+	WL_RATE_1X4_TXBF_MCS1         = 583,
+	WL_RATE_1X4_TXBF_MCS2         = 584,
+	WL_RATE_1X4_TXBF_MCS3         = 585,
+	WL_RATE_1X4_TXBF_MCS4         = 586,
+	WL_RATE_1X4_TXBF_MCS5         = 587,
+	WL_RATE_1X4_TXBF_MCS6         = 588,
+	WL_RATE_1X4_TXBF_MCS7         = 589,
+
+	WL_RATE_1X4_TXBF_VHT0SS1      = 582,
+	WL_RATE_1X4_TXBF_VHT1SS1      = 583,
+	WL_RATE_1X4_TXBF_VHT2SS1      = 584,
+	WL_RATE_1X4_TXBF_VHT3SS1      = 585,
+	WL_RATE_1X4_TXBF_VHT4SS1      = 586,
+	WL_RATE_1X4_TXBF_VHT5SS1      = 587,
+	WL_RATE_1X4_TXBF_VHT6SS1      = 588,
+	WL_RATE_1X4_TXBF_VHT7SS1      = 589,
+	WL_RATE_1X4_TXBF_VHT8SS1      = 590,
+	WL_RATE_1X4_TXBF_VHT9SS1      = 591,
+	WL_RATE_P_1X4_TXBF_VHT10SS1   = 592,
+	WL_RATE_P_1X4_TXBF_VHT11SS1   = 593,
+
+	WL_RATE_1X4_TXBF_HE0SS1       = 594,
+	WL_RATE_1X4_TXBF_HE1SS1       = 595,
+	WL_RATE_1X4_TXBF_HE2SS1       = 596,
+	WL_RATE_1X4_TXBF_HE3SS1       = 597,
+	WL_RATE_1X4_TXBF_HE4SS1       = 598,
+	WL_RATE_1X4_TXBF_HE5SS1       = 599,
+	WL_RATE_1X4_TXBF_HE6SS1       = 600,
+	WL_RATE_1X4_TXBF_HE7SS1       = 601,
+	WL_RATE_1X4_TXBF_HE8SS1       = 602,
+	WL_RATE_1X4_TXBF_HE9SS1       = 603,
+	WL_RATE_1X4_TXBF_HE10SS1      = 604,
+	WL_RATE_1X4_TXBF_HE11SS1      = 605,
+
+	WL_RATE_1X4_TXBF_EHT0SS1      = 594,
+	WL_RATE_1X4_TXBF_EHT1SS1      = 595,
+	WL_RATE_1X4_TXBF_EHT2SS1      = 596,
+	WL_RATE_1X4_TXBF_EHT3SS1      = 597,
+	WL_RATE_1X4_TXBF_EHT4SS1      = 598,
+	WL_RATE_1X4_TXBF_EHT5SS1      = 599,
+	WL_RATE_1X4_TXBF_EHT6SS1      = 600,
+	WL_RATE_1X4_TXBF_EHT7SS1      = 601,
+	WL_RATE_1X4_TXBF_EHT8SS1      = 602,
+	WL_RATE_1X4_TXBF_EHT9SS1      = 603,
+	WL_RATE_1X4_TXBF_EHT10SS1     = 604,
+	WL_RATE_1X4_TXBF_EHT11SS1     = 605,
+	WL_RATE_1X4_TXBF_EHT12SS1     = 606,
+	WL_RATE_1X4_TXBF_EHT13SS1     = 607,
+	WL_RATE_1X4_TXBF_EHT14SS1     = 608,
+	WL_RATE_1X4_TXBF_EHT15SS1     = 609,
+
+	WL_RATE_1X4_TXBF_UHR0SS1      = 594,
+	WL_RATE_1X4_TXBF_UHR1SS1      = 595,
+	WL_RATE_1X4_TXBF_UHR2SS1      = 596,
+	WL_RATE_1X4_TXBF_UHR3SS1      = 597,
+	WL_RATE_1X4_TXBF_UHR4SS1      = 598,
+	WL_RATE_1X4_TXBF_UHR5SS1      = 599,
+	WL_RATE_1X4_TXBF_UHR6SS1      = 600,
+	WL_RATE_1X4_TXBF_UHR7SS1      = 601,
+	WL_RATE_1X4_TXBF_UHR8SS1      = 602,
+	WL_RATE_1X4_TXBF_UHR9SS1      = 603,
+	WL_RATE_1X4_TXBF_UHR10SS1     = 604,
+	WL_RATE_1X4_TXBF_UHR11SS1     = 605,
+	WL_RATE_1X4_TXBF_UHR12SS1     = 606,
+	WL_RATE_1X4_TXBF_UHR13SS1     = 607,
+	WL_RATE_1X4_TXBF_UHR14SS1     = 608,
+	WL_RATE_1X4_TXBF_UHR15SS1     = 609,
+	WL_RATE_1X4_TXBF_UHR17SS1     = 610,
+	WL_RATE_1X4_TXBF_UHR19SS1     = 611,
+	WL_RATE_1X4_TXBF_UHR20SS1     = 612,
+	WL_RATE_1X4_TXBF_UHR23SS1     = 613,
+
+	WL_RATE_1X4_TXBF_ELR0SS1      = 614,
+	WL_RATE_1X4_TXBF_ELR1SS1      = 615,
+
+	/* 2 Streams expanded + 2 */
+	WL_RATE_2X4_TXBF_SDM_MCS8     = 616,
+	WL_RATE_2X4_TXBF_SDM_MCS9     = 617,
+	WL_RATE_2X4_TXBF_SDM_MCS10    = 618,
+	WL_RATE_2X4_TXBF_SDM_MCS11    = 619,
+	WL_RATE_2X4_TXBF_SDM_MCS12    = 620,
+	WL_RATE_2X4_TXBF_SDM_MCS13    = 621,
+	WL_RATE_2X4_TXBF_SDM_MCS14    = 622,
+	WL_RATE_2X4_TXBF_SDM_MCS15    = 623,
+
+	WL_RATE_2X4_TXBF_VHT0SS2      = 616,
+	WL_RATE_2X4_TXBF_VHT1SS2      = 617,
+	WL_RATE_2X4_TXBF_VHT2SS2      = 618,
+	WL_RATE_2X4_TXBF_VHT3SS2      = 619,
+	WL_RATE_2X4_TXBF_VHT4SS2      = 620,
+	WL_RATE_2X4_TXBF_VHT5SS2      = 621,
+	WL_RATE_2X4_TXBF_VHT6SS2      = 622,
+	WL_RATE_2X4_TXBF_VHT7SS2      = 623,
+	WL_RATE_2X4_TXBF_VHT8SS2      = 624,
+	WL_RATE_2X4_TXBF_VHT9SS2      = 625,
+	WL_RATE_P_2X4_TXBF_VHT10SS2   = 626,
+	WL_RATE_P_2X4_TXBF_VHT11SS2   = 627,
+
+	WL_RATE_2X4_TXBF_HE0SS2       = 628,
+	WL_RATE_2X4_TXBF_HE1SS2       = 629,
+	WL_RATE_2X4_TXBF_HE2SS2       = 630,
+	WL_RATE_2X4_TXBF_HE3SS2       = 631,
+	WL_RATE_2X4_TXBF_HE4SS2       = 632,
+	WL_RATE_2X4_TXBF_HE5SS2       = 633,
+	WL_RATE_2X4_TXBF_HE6SS2       = 634,
+	WL_RATE_2X4_TXBF_HE7SS2       = 635,
+	WL_RATE_2X4_TXBF_HE8SS2       = 636,
+	WL_RATE_2X4_TXBF_HE9SS2       = 637,
+	WL_RATE_2X4_TXBF_HE10SS2      = 638,
+	WL_RATE_2X4_TXBF_HE11SS2      = 639,
+
+	WL_RATE_2X4_TXBF_EHT0SS2      = 628,
+	WL_RATE_2X4_TXBF_EHT1SS2      = 629,
+	WL_RATE_2X4_TXBF_EHT2SS2      = 630,
+	WL_RATE_2X4_TXBF_EHT3SS2      = 631,
+	WL_RATE_2X4_TXBF_EHT4SS2      = 632,
+	WL_RATE_2X4_TXBF_EHT5SS2      = 633,
+	WL_RATE_2X4_TXBF_EHT6SS2      = 634,
+	WL_RATE_2X4_TXBF_EHT7SS2      = 635,
+	WL_RATE_2X4_TXBF_EHT8SS2      = 636,
+	WL_RATE_2X4_TXBF_EHT9SS2      = 637,
+	WL_RATE_2X4_TXBF_EHT10SS2     = 638,
+	WL_RATE_2X4_TXBF_EHT11SS2     = 639,
+	WL_RATE_2X4_TXBF_EHT12SS2     = 640,
+	WL_RATE_2X4_TXBF_EHT13SS2     = 641,
+
+	WL_RATE_2X4_TXBF_UHR0SS2      = 628,
+	WL_RATE_2X4_TXBF_UHR1SS2      = 629,
+	WL_RATE_2X4_TXBF_UHR2SS2      = 630,
+	WL_RATE_2X4_TXBF_UHR3SS2      = 631,
+	WL_RATE_2X4_TXBF_UHR4SS2      = 632,
+	WL_RATE_2X4_TXBF_UHR5SS2      = 633,
+	WL_RATE_2X4_TXBF_UHR6SS2      = 634,
+	WL_RATE_2X4_TXBF_UHR7SS2      = 635,
+	WL_RATE_2X4_TXBF_UHR8SS2      = 636,
+	WL_RATE_2X4_TXBF_UHR9SS2      = 637,
+	WL_RATE_2X4_TXBF_UHR10SS2     = 638,
+	WL_RATE_2X4_TXBF_UHR11SS2     = 639,
+	WL_RATE_2X4_TXBF_UHR12SS2     = 640,
+	WL_RATE_2X4_TXBF_UHR13SS2     = 641,
+	WL_RATE_2X4_TXBF_UHR17SS2     = 642,
+	WL_RATE_2X4_TXBF_UHR19SS2     = 643,
+	WL_RATE_2X4_TXBF_UHR20SS2     = 644,
+	WL_RATE_2X4_TXBF_UHR23SS2     = 645,
+
+	/* 3 Streams expanded + 1 */
+	WL_RATE_3X4_TXBF_SDM_MCS16    = 646,
+	WL_RATE_3X4_TXBF_SDM_MCS17    = 647,
+	WL_RATE_3X4_TXBF_SDM_MCS18    = 648,
+	WL_RATE_3X4_TXBF_SDM_MCS19    = 649,
+	WL_RATE_3X4_TXBF_SDM_MCS20    = 650,
+	WL_RATE_3X4_TXBF_SDM_MCS21    = 651,
+	WL_RATE_3X4_TXBF_SDM_MCS22    = 652,
+	WL_RATE_3X4_TXBF_SDM_MCS23    = 653,
+	WL_RATE_P_3X4_TXBF_SDM_MCS101 = 654,
+	WL_RATE_P_3X4_TXBF_SDM_MCS102 = 655,
+
+	WL_RATE_3X4_TXBF_VHT0SS3      = 646,
+	WL_RATE_3X4_TXBF_VHT1SS3      = 647,
+	WL_RATE_3X4_TXBF_VHT2SS3      = 648,
+	WL_RATE_3X4_TXBF_VHT3SS3      = 649,
+	WL_RATE_3X4_TXBF_VHT4SS3      = 650,
+	WL_RATE_3X4_TXBF_VHT5SS3      = 651,
+	WL_RATE_3X4_TXBF_VHT6SS3      = 652,
+	WL_RATE_3X4_TXBF_VHT7SS3      = 653,
+	WL_RATE_P_3X4_TXBF_VHT8SS3    = 654,
+	WL_RATE_P_3X4_TXBF_VHT9SS3    = 655,
+	WL_RATE_P_3X4_TXBF_VHT10SS3   = 656,
+	WL_RATE_P_3X4_TXBF_VHT11SS3   = 657,
+
+	WL_RATE_3X4_TXBF_HE0SS3       = 658,
+	WL_RATE_3X4_TXBF_HE1SS3       = 659,
+	WL_RATE_3X4_TXBF_HE2SS3       = 660,
+	WL_RATE_3X4_TXBF_HE3SS3       = 661,
+	WL_RATE_3X4_TXBF_HE4SS3       = 662,
+	WL_RATE_3X4_TXBF_HE5SS3       = 663,
+	WL_RATE_3X4_TXBF_HE6SS3       = 664,
+	WL_RATE_3X4_TXBF_HE7SS3       = 665,
+	WL_RATE_3X4_TXBF_HE8SS3       = 666,
+	WL_RATE_3X4_TXBF_HE9SS3       = 667,
+	WL_RATE_3X4_TXBF_HE10SS3      = 668,
+	WL_RATE_3X4_TXBF_HE11SS3      = 669,
+
+	WL_RATE_3X4_TXBF_EHT0SS3      = 658,
+	WL_RATE_3X4_TXBF_EHT1SS3      = 659,
+	WL_RATE_3X4_TXBF_EHT2SS3      = 660,
+	WL_RATE_3X4_TXBF_EHT3SS3      = 661,
+	WL_RATE_3X4_TXBF_EHT4SS3      = 662,
+	WL_RATE_3X4_TXBF_EHT5SS3      = 663,
+	WL_RATE_3X4_TXBF_EHT6SS3      = 664,
+	WL_RATE_3X4_TXBF_EHT7SS3      = 665,
+	WL_RATE_3X4_TXBF_EHT8SS3      = 666,
+	WL_RATE_3X4_TXBF_EHT9SS3      = 667,
+	WL_RATE_3X4_TXBF_EHT10SS3     = 668,
+	WL_RATE_3X4_TXBF_EHT11SS3     = 669,
+	WL_RATE_3X4_TXBF_EHT12SS3     = 670,
+	WL_RATE_3X4_TXBF_EHT13SS3     = 671,
+
+	WL_RATE_3X4_TXBF_UHR0SS3      = 658,
+	WL_RATE_3X4_TXBF_UHR1SS3      = 659,
+	WL_RATE_3X4_TXBF_UHR2SS3      = 660,
+	WL_RATE_3X4_TXBF_UHR3SS3      = 661,
+	WL_RATE_3X4_TXBF_UHR4SS3      = 662,
+	WL_RATE_3X4_TXBF_UHR5SS3      = 663,
+	WL_RATE_3X4_TXBF_UHR6SS3      = 664,
+	WL_RATE_3X4_TXBF_UHR7SS3      = 665,
+	WL_RATE_3X4_TXBF_UHR8SS3      = 666,
+	WL_RATE_3X4_TXBF_UHR9SS3      = 667,
+	WL_RATE_3X4_TXBF_UHR10SS3     = 668,
+	WL_RATE_3X4_TXBF_UHR11SS3     = 669,
+	WL_RATE_3X4_TXBF_UHR12SS3     = 670,
+	WL_RATE_3X4_TXBF_UHR13SS3     = 671,
+	WL_RATE_3X4_TXBF_UHR17SS3     = 672,
+	WL_RATE_3X4_TXBF_UHR19SS3     = 673,
+	WL_RATE_3X4_TXBF_UHR20SS3     = 674,
+	WL_RATE_3X4_TXBF_UHR23SS3     = 675,
+
+	/* 4 Streams */
+	WL_RATE_4X4_TXBF_SDM_MCS24    = 676,
+	WL_RATE_4X4_TXBF_SDM_MCS25    = 677,
+	WL_RATE_4X4_TXBF_SDM_MCS26    = 678,
+	WL_RATE_4X4_TXBF_SDM_MCS27    = 679,
+	WL_RATE_4X4_TXBF_SDM_MCS28    = 680,
+	WL_RATE_4X4_TXBF_SDM_MCS29    = 681,
+	WL_RATE_4X4_TXBF_SDM_MCS30    = 682,
+	WL_RATE_4X4_TXBF_SDM_MCS31    = 683,
+	WL_RATE_P_4X4_TXBF_SDM_MCS103 = 684,
+	WL_RATE_P_4X4_TXBF_SDM_MCS104 = 685,
+
+	WL_RATE_4X4_TXBF_VHT0SS4      = 676,
+	WL_RATE_4X4_TXBF_VHT1SS4      = 677,
+	WL_RATE_4X4_TXBF_VHT2SS4      = 678,
+	WL_RATE_4X4_TXBF_VHT3SS4      = 679,
+	WL_RATE_4X4_TXBF_VHT4SS4      = 680,
+	WL_RATE_4X4_TXBF_VHT5SS4      = 681,
+	WL_RATE_4X4_TXBF_VHT6SS4      = 682,
+	WL_RATE_4X4_TXBF_VHT7SS4      = 683,
+	WL_RATE_P_4X4_TXBF_VHT8SS4    = 684,
+	WL_RATE_P_4X4_TXBF_VHT9SS4    = 685,
+	WL_RATE_P_4X4_TXBF_VHT10SS4   = 686,
+	WL_RATE_P_4X4_TXBF_VHT11SS4   = 687,
+
+	WL_RATE_4X4_TXBF_HE0SS4       = 688,
+	WL_RATE_4X4_TXBF_HE1SS4       = 689,
+	WL_RATE_4X4_TXBF_HE2SS4       = 690,
+	WL_RATE_4X4_TXBF_HE3SS4       = 691,
+	WL_RATE_4X4_TXBF_HE4SS4       = 692,
+	WL_RATE_4X4_TXBF_HE5SS4       = 693,
+	WL_RATE_4X4_TXBF_HE6SS4       = 694,
+	WL_RATE_4X4_TXBF_HE7SS4       = 695,
+	WL_RATE_4X4_TXBF_HE8SS4       = 696,
+	WL_RATE_4X4_TXBF_HE9SS4       = 697,
+	WL_RATE_4X4_TXBF_HE10SS4      = 698,
+	WL_RATE_4X4_TXBF_HE11SS4      = 699,
+
+	WL_RATE_4X4_TXBF_EHT0SS4      = 688,
+	WL_RATE_4X4_TXBF_EHT1SS4      = 689,
+	WL_RATE_4X4_TXBF_EHT2SS4      = 690,
+	WL_RATE_4X4_TXBF_EHT3SS4      = 691,
+	WL_RATE_4X4_TXBF_EHT4SS4      = 692,
+	WL_RATE_4X4_TXBF_EHT5SS4      = 693,
+	WL_RATE_4X4_TXBF_EHT6SS4      = 694,
+	WL_RATE_4X4_TXBF_EHT7SS4      = 695,
+	WL_RATE_4X4_TXBF_EHT8SS4      = 696,
+	WL_RATE_4X4_TXBF_EHT9SS4      = 697,
+	WL_RATE_4X4_TXBF_EHT10SS4     = 698,
+	WL_RATE_4X4_TXBF_EHT11SS4     = 699,
+	WL_RATE_4X4_TXBF_EHT12SS4     = 700,
+	WL_RATE_4X4_TXBF_EHT13SS4     = 701,
+
+	WL_RATE_4X4_TXBF_UHR0SS4      = 688,
+	WL_RATE_4X4_TXBF_UHR1SS4      = 689,
+	WL_RATE_4X4_TXBF_UHR2SS4      = 690,
+	WL_RATE_4X4_TXBF_UHR3SS4      = 691,
+	WL_RATE_4X4_TXBF_UHR4SS4      = 692,
+	WL_RATE_4X4_TXBF_UHR5SS4      = 693,
+	WL_RATE_4X4_TXBF_UHR6SS4      = 694,
+	WL_RATE_4X4_TXBF_UHR7SS4      = 695,
+	WL_RATE_4X4_TXBF_UHR8SS4      = 696,
+	WL_RATE_4X4_TXBF_UHR9SS4      = 697,
+	WL_RATE_4X4_TXBF_UHR10SS4     = 698,
+	WL_RATE_4X4_TXBF_UHR11SS4     = 699,
+	WL_RATE_4X4_TXBF_UHR12SS4     = 700,
+	WL_RATE_4X4_TXBF_UHR13SS4     = 701,
+	WL_RATE_4X4_TXBF_UHR17SS4     = 702,
+	WL_RATE_4X4_TXBF_UHR19SS4     = 703,
+	WL_RATE_4X4_TXBF_UHR20SS4     = 704,
+	WL_RATE_4X4_TXBF_UHR23SS4     = 705
+} clm_rates_t;
+
+/* Number of rate codes */
+#define WL_NUMRATES 706
+
+/* This enum maps 802.11ax OFDMA (RU) 'rates' to a CLM index */
+
+typedef enum clm_ru_rates {
+	/* RU26 OFDMA UL rates */
+	WL_RU_RATE_1X1_26SS1               = 0,
+	WL_RU_RATE_1X2_26SS1               = 1,
+	WL_RU_RATE_2X2_26SS2               = 2,
+	WL_RU_RATE_1X2_TXBF_26SS1          = 3,
+	WL_RU_RATE_2X2_TXBF_26SS2          = 4,
+	WL_RU_RATE_1X3_26SS1               = 5,
+	WL_RU_RATE_2X3_26SS2               = 6,
+	WL_RU_RATE_3X3_26SS3               = 7,
+	WL_RU_RATE_1X3_TXBF_26SS1          = 8,
+	WL_RU_RATE_2X3_TXBF_26SS2          = 9,
+	WL_RU_RATE_3X3_TXBF_26SS3          = 10,
+	WL_RU_RATE_1X4_26SS1               = 11,
+	WL_RU_RATE_2X4_26SS2               = 12,
+	WL_RU_RATE_3X4_26SS3               = 13,
+	WL_RU_RATE_4X4_26SS4               = 14,
+	WL_RU_RATE_1X4_TXBF_26SS1          = 15,
+	WL_RU_RATE_2X4_TXBF_26SS2          = 16,
+	WL_RU_RATE_3X4_TXBF_26SS3          = 17,
+	WL_RU_RATE_4X4_TXBF_26SS4          = 18,
+
+	/* RU52 OFDMA UL rates */
+	WL_RU_RATE_1X1_52SS1               = 19,
+	WL_RU_RATE_1X2_52SS1               = 20,
+	WL_RU_RATE_2X2_52SS2               = 21,
+	WL_RU_RATE_1X2_TXBF_52SS1          = 22,
+	WL_RU_RATE_2X2_TXBF_52SS2          = 23,
+	WL_RU_RATE_1X3_52SS1               = 24,
+	WL_RU_RATE_2X3_52SS2               = 25,
+	WL_RU_RATE_3X3_52SS3               = 26,
+	WL_RU_RATE_1X3_TXBF_52SS1          = 27,
+	WL_RU_RATE_2X3_TXBF_52SS2          = 28,
+	WL_RU_RATE_3X3_TXBF_52SS3          = 29,
+	WL_RU_RATE_1X4_52SS1               = 30,
+	WL_RU_RATE_2X4_52SS2               = 31,
+	WL_RU_RATE_3X4_52SS3               = 32,
+	WL_RU_RATE_4X4_52SS4               = 33,
+	WL_RU_RATE_1X4_TXBF_52SS1          = 34,
+	WL_RU_RATE_2X4_TXBF_52SS2          = 35,
+	WL_RU_RATE_3X4_TXBF_52SS3          = 36,
+	WL_RU_RATE_4X4_TXBF_52SS4          = 37,
+
+	/* RU106 OFDMA UL rates */
+	WL_RU_RATE_1X1_106SS1              = 38,
+	WL_RU_RATE_1X2_106SS1              = 39,
+	WL_RU_RATE_2X2_106SS2              = 40,
+	WL_RU_RATE_1X2_TXBF_106SS1         = 41,
+	WL_RU_RATE_2X2_TXBF_106SS2         = 42,
+	WL_RU_RATE_1X3_106SS1              = 43,
+	WL_RU_RATE_2X3_106SS2              = 44,
+	WL_RU_RATE_3X3_106SS3              = 45,
+	WL_RU_RATE_1X3_TXBF_106SS1         = 46,
+	WL_RU_RATE_2X3_TXBF_106SS2         = 47,
+	WL_RU_RATE_3X3_TXBF_106SS3         = 48,
+	WL_RU_RATE_1X4_106SS1              = 49,
+	WL_RU_RATE_2X4_106SS2              = 50,
+	WL_RU_RATE_3X4_106SS3              = 51,
+	WL_RU_RATE_4X4_106SS4              = 52,
+	WL_RU_RATE_1X4_TXBF_106SS1         = 53,
+	WL_RU_RATE_2X4_TXBF_106SS2         = 54,
+	WL_RU_RATE_3X4_TXBF_106SS3         = 55,
+	WL_RU_RATE_4X4_TXBF_106SS4         = 56,
+
+	/* Upper Bound OFDMA DL 'rates' */
+	WL_RU_RATE_1X1_UBSS1               = 57,
+	WL_RU_RATE_1X2_UBSS1               = 58,
+	WL_RU_RATE_2X2_UBSS2               = 59,
+	WL_RU_RATE_1X2_TXBF_UBSS1          = 60,
+	WL_RU_RATE_2X2_TXBF_UBSS2          = 61,
+	WL_RU_RATE_1X3_UBSS1               = 62,
+	WL_RU_RATE_2X3_UBSS2               = 63,
+	WL_RU_RATE_3X3_UBSS3               = 64,
+	WL_RU_RATE_1X3_TXBF_UBSS1          = 65,
+	WL_RU_RATE_2X3_TXBF_UBSS2          = 66,
+	WL_RU_RATE_3X3_TXBF_UBSS3          = 67,
+	WL_RU_RATE_1X4_UBSS1               = 68,
+	WL_RU_RATE_2X4_UBSS2               = 69,
+	WL_RU_RATE_3X4_UBSS3               = 70,
+	WL_RU_RATE_4X4_UBSS4               = 71,
+	WL_RU_RATE_1X4_TXBF_UBSS1          = 72,
+	WL_RU_RATE_2X4_TXBF_UBSS2          = 73,
+	WL_RU_RATE_3X4_TXBF_UBSS3          = 74,
+	WL_RU_RATE_4X4_TXBF_UBSS4          = 75,
+
+	/* Less Upper Bound OFDMA DL 'rates' */
+	WL_RU_RATE_1X1_LUBSS1              = 76,
+	WL_RU_RATE_1X2_LUBSS1              = 77,
+	WL_RU_RATE_2X2_LUBSS2              = 78,
+	WL_RU_RATE_1X2_TXBF_LUBSS1         = 79,
+	WL_RU_RATE_2X2_TXBF_LUBSS2         = 80,
+	WL_RU_RATE_1X3_LUBSS1              = 81,
+	WL_RU_RATE_2X3_LUBSS2              = 82,
+	WL_RU_RATE_3X3_LUBSS3              = 83,
+	WL_RU_RATE_1X3_TXBF_LUBSS1         = 84,
+	WL_RU_RATE_2X3_TXBF_LUBSS2         = 85,
+	WL_RU_RATE_3X3_TXBF_LUBSS3         = 86,
+	WL_RU_RATE_1X4_LUBSS1              = 87,
+	WL_RU_RATE_2X4_LUBSS2              = 88,
+	WL_RU_RATE_3X4_LUBSS3              = 89,
+	WL_RU_RATE_4X4_LUBSS4              = 90,
+	WL_RU_RATE_1X4_TXBF_LUBSS1         = 91,
+	WL_RU_RATE_2X4_TXBF_LUBSS2         = 92,
+	WL_RU_RATE_3X4_TXBF_LUBSS3         = 93,
+	WL_RU_RATE_4X4_TXBF_LUBSS4         = 94,
+
+	/* RU242 OFDMA UL rates */
+	WL_RU_RATE_1X1_242SS1              = 95,
+	WL_RU_RATE_1X2_242SS1              = 96,
+	WL_RU_RATE_2X2_242SS2              = 97,
+	WL_RU_RATE_1X2_TXBF_242SS1         = 98,
+	WL_RU_RATE_2X2_TXBF_242SS2         = 99,
+	WL_RU_RATE_1X3_242SS1              = 100,
+	WL_RU_RATE_2X3_242SS2              = 101,
+	WL_RU_RATE_3X3_242SS3              = 102,
+	WL_RU_RATE_1X3_TXBF_242SS1         = 103,
+	WL_RU_RATE_2X3_TXBF_242SS2         = 104,
+	WL_RU_RATE_3X3_TXBF_242SS3         = 105,
+	WL_RU_RATE_1X4_242SS1              = 106,
+	WL_RU_RATE_2X4_242SS2              = 107,
+	WL_RU_RATE_3X4_242SS3              = 108,
+	WL_RU_RATE_4X4_242SS4              = 109,
+	WL_RU_RATE_1X4_TXBF_242SS1         = 110,
+	WL_RU_RATE_2X4_TXBF_242SS2         = 111,
+	WL_RU_RATE_3X4_TXBF_242SS3         = 112,
+	WL_RU_RATE_4X4_TXBF_242SS4         = 113,
+
+	/* RU484 OFDMA UL rates */
+	WL_RU_RATE_1X1_484SS1              = 114,
+	WL_RU_RATE_1X2_484SS1              = 115,
+	WL_RU_RATE_2X2_484SS2              = 116,
+	WL_RU_RATE_1X2_TXBF_484SS1         = 117,
+	WL_RU_RATE_2X2_TXBF_484SS2         = 118,
+	WL_RU_RATE_1X3_484SS1              = 119,
+	WL_RU_RATE_2X3_484SS2              = 120,
+	WL_RU_RATE_3X3_484SS3              = 121,
+	WL_RU_RATE_1X3_TXBF_484SS1         = 122,
+	WL_RU_RATE_2X3_TXBF_484SS2         = 123,
+	WL_RU_RATE_3X3_TXBF_484SS3         = 124,
+	WL_RU_RATE_1X4_484SS1              = 125,
+	WL_RU_RATE_2X4_484SS2              = 126,
+	WL_RU_RATE_3X4_484SS3              = 127,
+	WL_RU_RATE_4X4_484SS4              = 128,
+	WL_RU_RATE_1X4_TXBF_484SS1         = 129,
+	WL_RU_RATE_2X4_TXBF_484SS2         = 130,
+	WL_RU_RATE_3X4_TXBF_484SS3         = 131,
+	WL_RU_RATE_4X4_TXBF_484SS4         = 132,
+
+	/* RU996 OFDMA UL rates */
+	WL_RU_RATE_1X1_996SS1              = 133,
+	WL_RU_RATE_1X2_996SS1              = 134,
+	WL_RU_RATE_2X2_996SS2              = 135,
+	WL_RU_RATE_1X2_TXBF_996SS1         = 136,
+	WL_RU_RATE_2X2_TXBF_996SS2         = 137,
+	WL_RU_RATE_1X3_996SS1              = 138,
+	WL_RU_RATE_2X3_996SS2              = 139,
+	WL_RU_RATE_3X3_996SS3              = 140,
+	WL_RU_RATE_1X3_TXBF_996SS1         = 141,
+	WL_RU_RATE_2X3_TXBF_996SS2         = 142,
+	WL_RU_RATE_3X3_TXBF_996SS3         = 143,
+	WL_RU_RATE_1X4_996SS1              = 144,
+	WL_RU_RATE_2X4_996SS2              = 145,
+	WL_RU_RATE_3X4_996SS3              = 146,
+	WL_RU_RATE_4X4_996SS4              = 147,
+	WL_RU_RATE_1X4_TXBF_996SS1         = 148,
+	WL_RU_RATE_2X4_TXBF_996SS2         = 149,
+	WL_RU_RATE_3X4_TXBF_996SS3         = 150,
+	WL_RU_RATE_4X4_TXBF_996SS4         = 151,
+
+	/* RU996x2 OFDMA UL rates */
+	WL_RU_RATE_1X1_996_2SS1            = 152,
+	WL_RU_RATE_1X2_996_2SS1            = 153,
+	WL_RU_RATE_2X2_996_2SS2            = 154,
+	WL_RU_RATE_1X2_TXBF_996_2SS1       = 155,
+	WL_RU_RATE_2X2_TXBF_996_2SS2       = 156,
+	WL_RU_RATE_1X3_996_2SS1            = 157,
+	WL_RU_RATE_2X3_996_2SS2            = 158,
+	WL_RU_RATE_3X3_996_2SS3            = 159,
+	WL_RU_RATE_1X3_TXBF_996_2SS1       = 160,
+	WL_RU_RATE_2X3_TXBF_996_2SS2       = 161,
+	WL_RU_RATE_3X3_TXBF_996_2SS3       = 162,
+	WL_RU_RATE_1X4_996_2SS1            = 163,
+	WL_RU_RATE_2X4_996_2SS2            = 164,
+	WL_RU_RATE_3X4_996_2SS3            = 165,
+	WL_RU_RATE_4X4_996_2SS4            = 166,
+	WL_RU_RATE_1X4_TXBF_996_2SS1       = 167,
+	WL_RU_RATE_2X4_TXBF_996_2SS2       = 168,
+	WL_RU_RATE_3X4_TXBF_996_2SS3       = 169,
+	WL_RU_RATE_4X4_TXBF_996_2SS4       = 170,
+
+	/* RU52+26 OFDMA UL rates */
+	WL_RU_RATE_1X1_52_26SS1            = 171,
+	WL_RU_RATE_1X2_52_26SS1            = 172,
+	WL_RU_RATE_2X2_52_26SS2            = 173,
+	WL_RU_RATE_1X2_TXBF_52_26SS1       = 174,
+	WL_RU_RATE_2X2_TXBF_52_26SS2       = 175,
+	WL_RU_RATE_1X3_52_26SS1            = 176,
+	WL_RU_RATE_2X3_52_26SS2            = 177,
+	WL_RU_RATE_3X3_52_26SS3            = 178,
+	WL_RU_RATE_1X3_TXBF_52_26SS1       = 179,
+	WL_RU_RATE_2X3_TXBF_52_26SS2       = 180,
+	WL_RU_RATE_3X3_TXBF_52_26SS3       = 181,
+	WL_RU_RATE_1X4_52_26SS1            = 182,
+	WL_RU_RATE_2X4_52_26SS2            = 183,
+	WL_RU_RATE_3X4_52_26SS3            = 184,
+	WL_RU_RATE_4X4_52_26SS4            = 185,
+	WL_RU_RATE_1X4_TXBF_52_26SS1       = 186,
+	WL_RU_RATE_2X4_TXBF_52_26SS2       = 187,
+	WL_RU_RATE_3X4_TXBF_52_26SS3       = 188,
+	WL_RU_RATE_4X4_TXBF_52_26SS4       = 189,
+
+	/* RU106+26 OFDMA UL rates */
+	WL_RU_RATE_1X1_106_26SS1           = 190,
+	WL_RU_RATE_1X2_106_26SS1           = 191,
+	WL_RU_RATE_2X2_106_26SS2           = 192,
+	WL_RU_RATE_1X2_TXBF_106_26SS1      = 193,
+	WL_RU_RATE_2X2_TXBF_106_26SS2      = 194,
+	WL_RU_RATE_1X3_106_26SS1           = 195,
+	WL_RU_RATE_2X3_106_26SS2           = 196,
+	WL_RU_RATE_3X3_106_26SS3           = 197,
+	WL_RU_RATE_1X3_TXBF_106_26SS1      = 198,
+	WL_RU_RATE_2X3_TXBF_106_26SS2      = 199,
+	WL_RU_RATE_3X3_TXBF_106_26SS3      = 200,
+	WL_RU_RATE_1X4_106_26SS1           = 201,
+	WL_RU_RATE_2X4_106_26SS2           = 202,
+	WL_RU_RATE_3X4_106_26SS3           = 203,
+	WL_RU_RATE_4X4_106_26SS4           = 204,
+	WL_RU_RATE_1X4_TXBF_106_26SS1      = 205,
+	WL_RU_RATE_2X4_TXBF_106_26SS2      = 206,
+	WL_RU_RATE_3X4_TXBF_106_26SS3      = 207,
+	WL_RU_RATE_4X4_TXBF_106_26SS4      = 208,
+
+	/* RU484+242 OFDMA UL rates */
+	WL_RU_RATE_1X1_484_242SS1          = 209,
+	WL_RU_RATE_1X2_484_242SS1          = 210,
+	WL_RU_RATE_2X2_484_242SS2          = 211,
+	WL_RU_RATE_1X2_TXBF_484_242SS1     = 212,
+	WL_RU_RATE_2X2_TXBF_484_242SS2     = 213,
+	WL_RU_RATE_1X3_484_242SS1          = 214,
+	WL_RU_RATE_2X3_484_242SS2          = 215,
+	WL_RU_RATE_3X3_484_242SS3          = 216,
+	WL_RU_RATE_1X3_TXBF_484_242SS1     = 217,
+	WL_RU_RATE_2X3_TXBF_484_242SS2     = 218,
+	WL_RU_RATE_3X3_TXBF_484_242SS3     = 219,
+	WL_RU_RATE_1X4_484_242SS1          = 220,
+	WL_RU_RATE_2X4_484_242SS2          = 221,
+	WL_RU_RATE_3X4_484_242SS3          = 222,
+	WL_RU_RATE_4X4_484_242SS4          = 223,
+	WL_RU_RATE_1X4_TXBF_484_242SS1     = 224,
+	WL_RU_RATE_2X4_TXBF_484_242SS2     = 225,
+	WL_RU_RATE_3X4_TXBF_484_242SS3     = 226,
+	WL_RU_RATE_4X4_TXBF_484_242SS4     = 227,
+
+	/* RU996+484 OFDMA UL rates */
+	WL_RU_RATE_1X1_996_484SS1          = 228,
+	WL_RU_RATE_1X2_996_484SS1          = 229,
+	WL_RU_RATE_2X2_996_484SS2          = 230,
+	WL_RU_RATE_1X2_TXBF_996_484SS1     = 231,
+	WL_RU_RATE_2X2_TXBF_996_484SS2     = 232,
+	WL_RU_RATE_1X3_996_484SS1          = 233,
+	WL_RU_RATE_2X3_996_484SS2          = 234,
+	WL_RU_RATE_3X3_996_484SS3          = 235,
+	WL_RU_RATE_1X3_TXBF_996_484SS1     = 236,
+	WL_RU_RATE_2X3_TXBF_996_484SS2     = 237,
+	WL_RU_RATE_3X3_TXBF_996_484SS3     = 238,
+	WL_RU_RATE_1X4_996_484SS1          = 239,
+	WL_RU_RATE_2X4_996_484SS2          = 240,
+	WL_RU_RATE_3X4_996_484SS3          = 241,
+	WL_RU_RATE_4X4_996_484SS4          = 242,
+	WL_RU_RATE_1X4_TXBF_996_484SS1     = 243,
+	WL_RU_RATE_2X4_TXBF_996_484SS2     = 244,
+	WL_RU_RATE_3X4_TXBF_996_484SS3     = 245,
+	WL_RU_RATE_4X4_TXBF_996_484SS4     = 246,
+
+	/* RU996+484+242 OFDMA UL rates */
+	WL_RU_RATE_1X1_996_484_242SS1      = 247,
+	WL_RU_RATE_1X2_996_484_242SS1      = 248,
+	WL_RU_RATE_2X2_996_484_242SS2      = 249,
+	WL_RU_RATE_1X2_TXBF_996_484_242SS1 = 250,
+	WL_RU_RATE_2X2_TXBF_996_484_242SS2 = 251,
+	WL_RU_RATE_1X3_996_484_242SS1      = 252,
+	WL_RU_RATE_2X3_996_484_242SS2      = 253,
+	WL_RU_RATE_3X3_996_484_242SS3      = 254,
+	WL_RU_RATE_1X3_TXBF_996_484_242SS1 = 255,
+	WL_RU_RATE_2X3_TXBF_996_484_242SS2 = 256,
+	WL_RU_RATE_3X3_TXBF_996_484_242SS3 = 257,
+	WL_RU_RATE_1X4_996_484_242SS1      = 258,
+	WL_RU_RATE_2X4_996_484_242SS2      = 259,
+	WL_RU_RATE_3X4_996_484_242SS3      = 260,
+	WL_RU_RATE_4X4_996_484_242SS4      = 261,
+	WL_RU_RATE_1X4_TXBF_996_484_242SS1 = 262,
+	WL_RU_RATE_2X4_TXBF_996_484_242SS2 = 263,
+	WL_RU_RATE_3X4_TXBF_996_484_242SS3 = 264,
+	WL_RU_RATE_4X4_TXBF_996_484_242SS4 = 265,
+
+	/* RU996x2+484 OFDMA UL rates */
+	WL_RU_RATE_1X1_996_2_484SS1        = 266,
+	WL_RU_RATE_1X2_996_2_484SS1        = 267,
+	WL_RU_RATE_2X2_996_2_484SS2        = 268,
+	WL_RU_RATE_1X2_TXBF_996_2_484SS1   = 269,
+	WL_RU_RATE_2X2_TXBF_996_2_484SS2   = 270,
+	WL_RU_RATE_1X3_996_2_484SS1        = 271,
+	WL_RU_RATE_2X3_996_2_484SS2        = 272,
+	WL_RU_RATE_3X3_996_2_484SS3        = 273,
+	WL_RU_RATE_1X3_TXBF_996_2_484SS1   = 274,
+	WL_RU_RATE_2X3_TXBF_996_2_484SS2   = 275,
+	WL_RU_RATE_3X3_TXBF_996_2_484SS3   = 276,
+	WL_RU_RATE_1X4_996_2_484SS1        = 277,
+	WL_RU_RATE_2X4_996_2_484SS2        = 278,
+	WL_RU_RATE_3X4_996_2_484SS3        = 279,
+	WL_RU_RATE_4X4_996_2_484SS4        = 280,
+	WL_RU_RATE_1X4_TXBF_996_2_484SS1   = 281,
+	WL_RU_RATE_2X4_TXBF_996_2_484SS2   = 282,
+	WL_RU_RATE_3X4_TXBF_996_2_484SS3   = 283,
+	WL_RU_RATE_4X4_TXBF_996_2_484SS4   = 284,
+
+	/* RU996x3 OFDMA UL rates */
+	WL_RU_RATE_1X1_996_3SS1            = 285,
+	WL_RU_RATE_1X2_996_3SS1            = 286,
+	WL_RU_RATE_2X2_996_3SS2            = 287,
+	WL_RU_RATE_1X2_TXBF_996_3SS1       = 288,
+	WL_RU_RATE_2X2_TXBF_996_3SS2       = 289,
+	WL_RU_RATE_1X3_996_3SS1            = 290,
+	WL_RU_RATE_2X3_996_3SS2            = 291,
+	WL_RU_RATE_3X3_996_3SS3            = 292,
+	WL_RU_RATE_1X3_TXBF_996_3SS1       = 293,
+	WL_RU_RATE_2X3_TXBF_996_3SS2       = 294,
+	WL_RU_RATE_3X3_TXBF_996_3SS3       = 295,
+	WL_RU_RATE_1X4_996_3SS1            = 296,
+	WL_RU_RATE_2X4_996_3SS2            = 297,
+	WL_RU_RATE_3X4_996_3SS3            = 298,
+	WL_RU_RATE_4X4_996_3SS4            = 299,
+	WL_RU_RATE_1X4_TXBF_996_3SS1       = 300,
+	WL_RU_RATE_2X4_TXBF_996_3SS2       = 301,
+	WL_RU_RATE_3X4_TXBF_996_3SS3       = 302,
+	WL_RU_RATE_4X4_TXBF_996_3SS4       = 303,
+
+	/* RU996x3+484 OFDMA UL rates */
+	WL_RU_RATE_1X1_996_3_484SS1        = 304,
+	WL_RU_RATE_1X2_996_3_484SS1        = 305,
+	WL_RU_RATE_2X2_996_3_484SS2        = 306,
+	WL_RU_RATE_1X2_TXBF_996_3_484SS1   = 307,
+	WL_RU_RATE_2X2_TXBF_996_3_484SS2   = 308,
+	WL_RU_RATE_1X3_996_3_484SS1        = 309,
+	WL_RU_RATE_2X3_996_3_484SS2        = 310,
+	WL_RU_RATE_3X3_996_3_484SS3        = 311,
+	WL_RU_RATE_1X3_TXBF_996_3_484SS1   = 312,
+	WL_RU_RATE_2X3_TXBF_996_3_484SS2   = 313,
+	WL_RU_RATE_3X3_TXBF_996_3_484SS3   = 314,
+	WL_RU_RATE_1X4_996_3_484SS1        = 315,
+	WL_RU_RATE_2X4_996_3_484SS2        = 316,
+	WL_RU_RATE_3X4_996_3_484SS3        = 317,
+	WL_RU_RATE_4X4_996_3_484SS4        = 318,
+	WL_RU_RATE_1X4_TXBF_996_3_484SS1   = 319,
+	WL_RU_RATE_2X4_TXBF_996_3_484SS2   = 320,
+	WL_RU_RATE_3X4_TXBF_996_3_484SS3   = 321,
+	WL_RU_RATE_4X4_TXBF_996_3_484SS4   = 322,
+
+	/* RU996x4 OFDMA UL rates */
+	WL_RU_RATE_1X1_996_4SS1            = 323,
+	WL_RU_RATE_1X2_996_4SS1            = 324,
+	WL_RU_RATE_2X2_996_4SS2            = 325,
+	WL_RU_RATE_1X2_TXBF_996_4SS1       = 326,
+	WL_RU_RATE_2X2_TXBF_996_4SS2       = 327,
+	WL_RU_RATE_1X3_996_4SS1            = 328,
+	WL_RU_RATE_2X3_996_4SS2            = 329,
+	WL_RU_RATE_3X3_996_4SS3            = 330,
+	WL_RU_RATE_1X3_TXBF_996_4SS1       = 331,
+	WL_RU_RATE_2X3_TXBF_996_4SS2       = 332,
+	WL_RU_RATE_3X3_TXBF_996_4SS3       = 333,
+	WL_RU_RATE_1X4_996_4SS1            = 334,
+	WL_RU_RATE_2X4_996_4SS2            = 335,
+	WL_RU_RATE_3X4_996_4SS3            = 336,
+	WL_RU_RATE_4X4_996_4SS4            = 337,
+	WL_RU_RATE_1X4_TXBF_996_4SS1       = 338,
+	WL_RU_RATE_2X4_TXBF_996_4SS2       = 339,
+	WL_RU_RATE_3X4_TXBF_996_4SS3       = 340,
+	WL_RU_RATE_4X4_TXBF_996_4SS4       = 341
+} clm_ru_rates_t;
+
+/* Number of OFDMA rate codes */
+#define WL_RU_NUMRATES 342
+
+/* Number of RU Tx modes */
+/* ex. WL_RU_RATE_1X1_26SS1 to WL_RU_RATE_4X4_TXBF_26SS4 */
+#define WL_RU_NUM_MODE 19
+
+/**
+ * HE rate capabilities, per tx/rx and per bw category. This typedef is *not* defined by the IEEE
+ * standard.
+ */
+typedef struct wlc_he_rateset {
+	uint16 bw80_tx_mcs_nss;         /* one mcs map, encoded in 8*2 bits (nss*mcs) */
+	uint16 bw80_rx_mcs_nss;
+	uint16 bw80p80_tx_mcs_nss;
+	uint16 bw80p80_rx_mcs_nss;
+	uint16 bw160_tx_mcs_nss;
+	uint16 bw160_rx_mcs_nss;
+} wlc_he_rateset_t;
+
+/*
+ * The .11be standard defines the EHT MCS Map format different than it was for HE. A consequence is
+ * that the .11be standard does not define values for EHT MCS codes. Still, it is handy in our
+ * source code to be able to refer to a range of EHT MCS'es. The enum below is *not* defined by the
+ * .11be standard. It represents the (nibble number +1) of the corresponding MCS_CODE in a
+ * "EHT-MCS Map (20 MHz-Only STA) subfield"
+ */
+enum wlc_eht_mcs_code_e {
+	EHT_MCS_CODE_NONE = 0,
+	EHT_MCS_CODE_0_7,	/**< Means: mcs'es [0..7]. Only used for 20MHz only STA */
+	EHT_MCS_CODE_0_9,	/**< Only used for !(20MHz only STA) */
+	EHT_MCS_CODE_0_11,
+	EHT_MCS_CODE_0_13
+};
+
+enum ueqm_pattern_e {
+	EQM = -1,
+	PATTERN0 = 0,
+	PATTERN1,
+	PATTERN2,
+	PATTERN3
+};
+
+#define WLC_EHT_RS_RX_MCS_0_7_IDX	0u	/**< 1st nibble */
+#define WLC_EHT_RS_TX_MCS_0_7_IDX	4u	/**< 2nd nibble */
+#define WLC_EHT_RS_RX_MCS_8_9_IDX	8u
+#define WLC_EHT_RS_TX_MCS_8_9_IDX	12u
+#define WLC_EHT_RS_RX_MCS_10_11_IDX	16u
+#define WLC_EHT_RS_TX_MCS_10_11_IDX	20u
+#define WLC_EHT_RS_RX_MCS_12_13_IDX	24u
+#define WLC_EHT_RS_TX_MCS_12_13_IDX	28u
+
+#define WLC_EHT_MCS_MAP_NSS_SZ		4u	/**< 4 bits per nss nibble */
+#define WLC_EHT_MCS_MAP_NSS_MASK	0xF	/** mask for those 4 Nss bits */
+
+/**
+ * macro returning the bit offset of a nibble within the mcs_map members of struct wlc_eht_rateset
+ *
+ * @param[in] tx        TRUE for transmit
+ * @param[in] mcs_code  See enum wlc_eht_mcs_code_e
+ * @return              Starting bit at which the respective Nss nibble is located
+ */
+#define WLC_EHT_RS_GET_NSS_IDX(tx, mcs_code) (((2 * mcs_code - 2) + tx) * WLC_EHT_MCS_MAP_NSS_SZ)
+
+/**
+ * macro used to operate on the nibbles within the mcs_map members of struct wlc_eht_rateset
+ *
+ * @param[in] mcs_map   An mcs_map in EHT BW20ONLYSTA format, used even for e.g. BW160.
+ * @param[in] tx        TRUE for transmit
+ * @param[in] mcs_code  See enum wlc_eht_mcs_code_e
+ *
+ * @return              Max_nss value for the respective (tx, mcs_code) combination,
+ *                      eg 1: one spatial stream.
+ */
+#define WLC_EHT_RS_GET_NSS(mcs_map, tx, mcs_code) \
+	(((mcs_map) >> WLC_EHT_RS_GET_NSS_IDX((tx), (mcs_code))) & WLC_EHT_MCS_MAP_NSS_MASK)
+
+#define WLC_EHT_RS_SET_NSS(mcs_map, tx, mcs_code, nss) \
+	do { \
+		ASSERT(mcs_code != EHT_MCS_CODE_NONE); \
+		(mcs_map) &= ~(WLC_EHT_MCS_MAP_NSS_MASK << \
+			WLC_EHT_RS_GET_NSS_IDX((tx), (mcs_code))); \
+		(mcs_map) |= (((nss) & WLC_EHT_MCS_MAP_NSS_MASK) << \
+			WLC_EHT_RS_GET_NSS_IDX((tx), (mcs_code))); \
+	} while (0)
+
+/** defines an EHT mcs map indicating support for none MCS, for nss=[1..4], both for rx and tx */
+#define WLC_EHT_MCS_MAP_MCS_NONE		0x00000000
+/** defines an EHT mcs map indicating support for mcs 0.. 13, for nss=[1..2], both for rx and tx */
+#define WLC_EHT_MCS_MAP_MCS_0_13_NSS2		0x22222222
+/** defines an EHT mcs map indicating support for mcs 0.. 13, for nss=[1..3], both for rx and tx */
+#define WLC_EHT_MCS_MAP_MCS_0_13_NSS3           0x33333333
+/** defines an EHT mcs map indicating support for mcs 0.. 13, for nss=[1..4], both for rx and tx */
+#define WLC_EHT_MCS_MAP_MCS_0_13_NSS4		0x44444444
+/** WLC_EHT_MCS_MAP_TPUT_CAPPED_* definitions: used in case of PCIe tput limitation */
+#define WLC_EHT_MCS_MAP_TPUT_CAPPED_BW320	0x22224444 /* (nss,maxmcs)=(4..3,9),(2..1,13) */
+
+/** the even nibbles in a 20MhzOnlySta mcs map are rx related */
+#define WLC_EHT_MCS_MAP_RXMASK			0x0F0F0F0F
+/** the odd nibbles in a 20MhzOnlySta mcs map are tx related */
+#define WLC_EHT_MCS_MAP_TXMASK			0xF0F0F0F0
+/** swaps tx and rx fields in an mcs map by swapping odd and even nibbles (for remote<->local) */
+#define WLC_EHT_MCS_MAP_SWAP_RXTX(mcs_map) \
+	((((mcs_map) & WLC_EHT_MCS_MAP_RXMASK) << 4) | (((mcs_map) & WLC_EHT_MCS_MAP_TXMASK) >> 4))
+
+/* WLC_EHT_RS_FLAGS_* : bitmasks to be used for wlc_eht_rateset::flags */
+#define WLC_EHT_RS_FLAGS_STA20ONLY	0x01 /**< 20MhzOnlySTA */
+#define WLC_EHT_RS_FLAGS_MCS14		0x02 /**< DCM + DUP */
+#define WLC_EHT_RS_FLAGS_MCS15		0x04 /**< DCM */
+
+/**
+ * EHT rate capabilities, per tx/rx and per bw category. This typedef is *not* defined by the IEEE
+ * standard. Contains information on if an MCS is supported and if so, up to how many spatial
+ * streams.
+ */
+typedef struct wlc_eht_rateset {
+	uint8 flags;			/**< bitmask, see WLC_EHT_RS_FLAGS_* macro's */
+	uint32 mcs_map_bwle80;		/**< defined as an EHT BTW20ONLYSTA mcs map */
+	uint32 mcs_map_bw160;		/**< defined as an EHT BTW20ONLYSTA mcs map */
+	uint32 mcs_map_bw320;		/**< defined as an EHT BTW20ONLYSTA mcs map */
+} wlc_eht_rateset_t;
+
+/* MCS rates */
+#define WLC_MAX_VHT_MCS		11	/**< Std VHT MCS 0-9 plus prop VHT MCS 10-11 */
+#define WLC_MAX_HE_MCS		11	/**< Std HE MCS 0-11 */
+#define WLC_MAX_EHT_MCS		13	/**< Std EHT MCS 0-13 */
+#define WLC_MAX_UHR_MCS		23	/**< Std UHR MCS 0-15, 17, 19, 20, 23 */
+#define WLC_HIGHEST_TPUT_UHR_MCS 13
+
+/* NSS number of spatial streams */
+#define WLC_MIN_NSS		1
+#define WLC_MAX_VHT_NSS		8
+#define WLC_MAX_HE_NSS		8
+#define WLC_MAX_EHT_NSS		16	/**< wave-1 supports 8 NSS, wave-2 16 NSS */
+#define WLC_MAX_UHR_NSS		4	/**< std allows more, but only products do up to 4 NSS */
+
+/* Convert encoded rate value in plcp header to numerical rates in 500 KHz increments */
+#define OFDM_PHY2MAC_RATE(rlpt)         plcp_ofdm_rate_tbl[(rlpt) & 0x7]
+#define CCK_PHY2MAC_RATE(signal)	((signal)/5)
+
+#define HIGHEST_SINGLE_STREAM_MCS	7 /* MCS values greater than this enable multiple streams */
+
+#define GET_11N_MCS_NSS(mcs) ((mcs) < 32 ? (1 + ((mcs) / 8)) : 1 /* mcs32 */)
+
+/* Macros for HE LTF and GI */
+#define HE_IS_1X_LTF(gi)	((gi) == WL_RSPEC_HE_1x_LTF_GI_0_8us)
+#define HE_IS_2X_LTF(gi)	(((gi) == WL_RSPEC_HE_2x_LTF_GI_0_8us) || \
+				((gi) == WL_RSPEC_HE_2x_LTF_GI_1_6us))
+#define HE_IS_4X_LTF(gi)	((gi) == WL_RSPEC_HE_4x_LTF_GI_3_2us)
+
+#define HE_IS_GI_0_8us(gi)	(((gi) == WL_RSPEC_HE_1x_LTF_GI_0_8us) || \
+				((gi) == WL_RSPEC_HE_2x_LTF_GI_0_8us))
+#define HE_IS_GI_1_6us(gi)	((gi) == WL_RSPEC_HE_2x_LTF_GI_1_6us)
+#define HE_IS_GI_3_2us(gi)	((gi) == WL_RSPEC_HE_4x_LTF_GI_3_2us)
+
+/* Macros for EHT LTF and GI */
+#define EHT_IS_2X_LTF(gi)	(((gi) == WL_RSPEC_EHT_2x_LTF_GI_0_8us) || \
+				((gi) == WL_RSPEC_EHT_2x_LTF_GI_1_6us))
+#define EHT_IS_4X_LTF(gi)	(((gi) == WL_RSPEC_EHT_4x_LTF_GI_0_8us) || \
+				((gi) == WL_RSPEC_EHT_4x_LTF_GI_3_2us))
+
+#define EHT_IS_GI_0_8us(gi)	(((gi) == WL_RSPEC_EHT_2x_LTF_GI_0_8us) || \
+				((gi) == WL_RSPEC_EHT_4x_LTF_GI_0_8us))
+#define EHT_IS_GI_1_6us(gi)	((gi) == WL_RSPEC_EHT_2x_LTF_GI_1_6us)
+#define EHT_IS_GI_3_2us(gi)	((gi) == WL_RSPEC_EHT_4x_LTF_GI_3_2us)
+
+#define HE_CAP_MAX_MCS_NSS_GET_SS_IDX(nss) HE_MCS_MAP_GET_SS_IDX(nss)
+#define HE_CAP_MAX_MCS_NSS_GET_MCS(nss, mcs_nss_map) HE_MCS_MAP_GET_MCS((nss), (mcs_nss_map))
+
+#define UHR_N_NEW_MCS 4                           /** being: mcs 17,19,20 and 23 */
+#define WLC_UHR_MCS_MAP_MCS_17_23_NSS0 0x00000000 /** nss=0 for both rx and tx, for 4 new mcs'es */
+#define WLC_UHR_MCS_MAP_MCS_17_23_NSS3 0x33333333 /** nss=3 for both rx and tx, for 4 new mcs'es */
+#define WLC_UHR_MCS_MAP_MCS_17_23_NSS4 0x44444444 /** nss=4 for both rx and tx, for 4 new mcs'es */
+#define WLC_UHR_MCS_MAP_NSS_MASK       0xF        /**< 4 bits per nss nibble */
+
+extern const uint8 g_mcs_17_23_array[UHR_N_NEW_MCS];
+
+#ifdef WL11BN
+extern const uint8 g_uhr_mcs_array_robustness_ordered[WL_RATESET_SZ_UHR_MCS];
+extern const int8 g_uhr_mcs_robustness_index[WLC_MAX_UHR_MCS+1];
+
+/**
+ * @param[in]  mcs1  A single stream mcs
+ * @param[in]  mcs2  A single stream mcs
+ * @return     TRUE if mcs1 is more robust than mcs2
+ */
+#define IS_MCS_MORE_ROBUST_THAN(mcs1, mcs2) ({						\
+	int8 _mcs1_robustness = g_uhr_mcs_robustness_index[(mcs1)];			\
+	int8 _mcs2_robustness = g_uhr_mcs_robustness_index[(mcs2)];			\
+	ASSERT(_mcs1_robustness >= 0 && _mcs1_robustness < WL_RATESET_SZ_UHR_MCS);	\
+	ASSERT(_mcs2_robustness >= 0 && _mcs2_robustness < WL_RATESET_SZ_UHR_MCS);	\
+	_mcs1_robustness < _mcs2_robustness;						\
+	})
+#else /* WL11BN */
+/**
+ * @param[in]  mcs1  A single stream mcs
+ * @param[in]  mcs2  A single stream mcs
+ * @return     TRUE if mcs1 is more robust than mcs2
+ */
+#define IS_MCS_MORE_ROBUST_THAN(mcs1, mcs2) ({						\
+	(mcs1) < 14 && (mcs2) < 14 ? (mcs1) < (mcs2) :					\
+	(mcs1) >= 14 && (mcs2) >= 14 ? (mcs1) < (mcs2) :				\
+	(mcs1) >= 14 && (mcs2) < 14 ? TRUE :						\
+	 FALSE;})
+#endif /* WL11BN */
+
+/**
+ * @param[in]  mcs1  A single stream mcs
+ * @param[in]  mcs2  A single stream mcs
+ * @return     TRUE if mcs1 is less robust than mcs2
+ */
+#define IS_MCS_LESS_ROBUST_THAN(mcs1, mcs2) ({\
+	(mcs1) == (mcs2) ? FALSE : !IS_MCS_MORE_ROBUST_THAN((mcs1), (mcs2));})
+
+/**
+ * Function to map UHR MCS 17..23 to an index. Used to store information about an MCS in an array or
+ * bitfield.
+ */
+static INLINE uint8
+WLC_UHR_RS_GET_MCS17_23_IDX(uint8 mcs)
+{
+	switch (mcs) {
+	case 17:
+		return 0;
+	case 19:
+		return 1;
+	case 20:
+		return 2;
+	case 23:
+		return 3;
+	}
+#ifdef ASSERT
+	ASSERT(0);
+#endif
+	return 0;
+}
+
+/** the inverse of function WLC_UHR_RS_GET_MCS17_23_IDX(). Returns an MCS. */
+static INLINE uint8
+WLC_UHR_RS_GET_MCS17_23_MCS(uint8 idx)
+{
+	switch (idx) {
+	case 0:
+		return 17;
+	case 1:
+		return 19;
+	case 2:
+		return 20;
+	case 3:
+		return 23;
+	}
+#ifdef ASSERT
+	ASSERT(0);
+#endif
+	return 17;
+}
+
+/**
+ * returns the bit offset of a nibble within the uint32 mcs_map members of struct mcs_17_19_20_23_t
+ *
+ * @param[in] tx        TRUE for transmit
+ * @param[in] mcs       Either 17, 19, 20 or 23
+ * @return              Starting bit at which the respective Nss nibble is located
+ */
+static INLINE uint8
+WLC_UHR_RS_GET_NSS_IDX(bool tx, uint8 mcs)
+{
+	int idx = WLC_UHR_RS_GET_MCS17_23_IDX(mcs);
+
+	return (2 * idx + (tx ? 1: 0)) * UHR_N_NEW_MCS;
+}
+
+/**
+ * Function used to operate on the nibbles within the uint32 mcs_map members of
+ * struct mcs_17_19_20_23_t.
+ *
+ * @param[in] mcs_map   An mcs_map as defined in each mcs_17_19_20_23_t struct member
+ * @param[in] tx        TRUE for transmit
+ * @param[in] mcs       Either 17, 19, 20 or 23
+ *
+ * @return              Max_nss value for the respective (tx, mcs_code) combination,
+ *                      eg 1: one spatial stream.
+ */
+static INLINE uint8
+WLC_UHR_RS_GET_NSS(uint32 mcs_map, bool tx, uint8 mcs)
+{
+	int idx = WLC_UHR_RS_GET_NSS_IDX(tx, mcs);
+
+	return (mcs_map >> idx) & WLC_UHR_MCS_MAP_NSS_MASK;
+}
+
+/**
+ * function used to operate on the nibbles within the uint32 mcs_map members of struct
+ * mcs_17_19_20_23_t.
+ *
+ * @param[in] mcs_map   An mcs_map as defined in each mcs_17_19_20_23_t struct member
+ * @param[in] tx        TRUE for transmit
+ * @param[in] mcs       Either 17, 19, 20 or 23
+ * @param[in] nss       nss=0 means disabled
+ */
+static INLINE void
+WLC_UHR_RS_SET_NSS(uint32 *mcs_map, bool tx, uint8 mcs, uint8 nss)
+{
+	uint i_bit = WLC_UHR_RS_GET_NSS_IDX(tx, mcs);
+
+	*mcs_map &= ~(WLC_UHR_MCS_MAP_NSS_MASK << i_bit);
+	*mcs_map |= (((nss) & WLC_UHR_MCS_MAP_NSS_MASK) << i_bit);
+}
+
+/**
+ * UHR/802.11bn rate capabilities, per tx/rx and per bw category. This typedef is *not* defined by
+ * the IEEE standard.
+ */
+typedef struct wlc_uhr_rateset {
+	wlc_eht_rateset_t eht_rateset; /* TODO:WL11BN change when D1.0 standard arrives */
+	/* UHR mandatory adds support for MCS 17, 19, MCS 20, 23 */
+	struct mcs_17_19_20_23_s {
+		uint32 mcs_map_bwle80;	/**< one mcs map, encoded as nss*tx*mcs (4*2*4 bits) */
+		uint32 mcs_map_bw160;	/**< one mcs map, encoded as nss*tx*mcs (4*2*4 bits) */
+		uint32 mcs_map_bw320;	/**< one mcs map, encoded as nss*tx*mcs (4*2*4 bits) */
+	} mcs_17_19_20_23;
+} wlc_uhr_rateset_t;
+
+extern const uint8 plcp_ofdm_rate_tbl[];
+
+uint8 wf_vht_plcp_to_rspec_rate(uint8 *plcp);
+#ifdef BCMDRIVER
+uint8 wf_he_plcp_to_rspec_rate(uint8 *plcp, uint8 hefmt);
+uint8 wf_eht_rx_plcp_to_rspec_rate(uint8 *plcp, uint8 ehtfmt);
+#ifdef WL11BN
+uint8 wf_uhr_rx_plcp_to_rspec_rate(uint8 *plcp, uint8 uhrfmt);
+#endif /* WL11BN */
+#endif /* BCMDRIVER */
+
+#define wf_mcs_to_rate		wf_ht_vht_mcs_to_kbps
+#define wf_mcs_to_kbps		wf_ht_vht_mcs_to_kbps
+#define wf_he_mcs_nsd_to_rate	wf_he_mcs_nsd_to_kbps
+#define wf_he_mcs_to_rate	wf_he_mcs_to_kbps
+#define wf_mcs_to_Ndbps		wf_ht_vht_mcs_to_Ndbps /**< obsolete function name */
+
+enum wl_rspec_bw_e; /* forward declaration */
+enum wl_rspec_he_gi_e;
+enum wl_rspec_eht_gi_e;
+
+uint wf_ht_vht_mcs_to_kbps(uint mcs, uint nss, enum wl_rspec_bw_e bw, int sgi);
+uint wf_he_mcs_nsd_to_kbps(uint mcs, uint nss, uint nsd, enum wl_rspec_he_gi_e gi, bool dcm);
+uint wf_he_mcs_to_kbps(uint mcs, uint nss, enum wl_bw_e bw, enum wl_rspec_he_gi_e gi, bool dcm);
+uint wf_ht_vht_mcs_to_Ndbps(uint mcs, uint nss, enum wl_rspec_bw_e bw);
+uint wf_he_mcs_to_Ndbps(uint mcs, uint nss, enum wl_rspec_bw_e, bool dcm);
+uint wf_eht_mcs_to_Ndbps(uint mcs, uint nss, enum wl_rspec_bw_e bw);
+uint wf_uhr_mcs_to_Ndbps(uint mcs, uint nss, enum wl_rspec_bw_e bw, enum ueqm_pattern_e ueqm,
+	bool elr);
+void compute_mcs_list(int8 * mcs_list, uint8 mcs, uint8 nss, enum ueqm_pattern_e ueqm);
+
+/** converts from enum wlc_eht_mcs_code_e to an MCS index */
+#define EHT_MCS_CODE_TO_INDEX(mcs_code) \
+	((mcs_code == EHT_MCS_CODE_0_13) ? 13 : \
+	((mcs_code == EHT_MCS_CODE_0_11) ? 11 : \
+	((mcs_code == EHT_MCS_CODE_0_9) ? 9 : \
+	((mcs_code == EHT_MCS_CODE_0_7) ? 7 : 0))))
+
+uint wf_ge_eht_mcs_nsd_to_kbps(uint mcs, uint nss, uint nsd, enum wl_rspec_eht_gi_e gi);
+uint wf_eht_mcs_to_kbps(uint mcs, uint nss, enum wl_bw_e bw, enum wl_rspec_eht_gi_e gi);
+uint wf_uhr_mcs_to_kbps(uint mcs, uint nss, enum wl_bw_e bw, enum wl_rspec_eht_gi_e gi,
+	enum ueqm_pattern_e ueqm, bool elr);
+
+enum wlc_eht_mcs_code_e wf_eht_mcs_map_get_max_mcs_code(uint32 mcs_map, uint nss, bool tx);
+uint wf_uhr_mcs_map_get_max_mcs(uint32 mcs_map, uint nss, bool tx);
+bool wf_uhr_mcs_map_check_present(uint32 mcs_map, uint nss, bool tx, uint mcs);
+
+#ifdef __cplusplus
+}
+#endif /* __cplusplus */
+
+#endif /* _bcmwifi_rates_h_ */

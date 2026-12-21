@@ -1,0 +1,61 @@
+diff --git a/platform/broadcom/platform.c b/platform/broadcom/platform.c
+index 37f9e88..448491f 100644
+--- a/platform/broadcom/platform.c
++++ b/platform/broadcom/platform.c
+@@ -41,8 +41,12 @@
+ #if defined(SCXER10_PORT)
+ #include <wifi-include/wlioctl.h>
+ #else
++#if defined(BCA_CPEROUTER_RDK)
++#include <wlioctl.h>
++#else
+ #include <wifi/wlioctl.h>
+ #endif
++#endif
+ #endif // TCXB7_PORT || TCXB8_PORT || XB10_PORT || SCXER10_PORT || RDKB_ONE_WIFI_PROD
+ 
+ #if defined(SCXER10_PORT) && defined(CONFIG_IEEE80211BE)
+diff --git a/src/wifi_hal_nl80211.c b/src/wifi_hal_nl80211.c
+index 2e6d606..a5a4893 100644
+--- a/src/wifi_hal_nl80211.c
++++ b/src/wifi_hal_nl80211.c
+@@ -5265,12 +5265,6 @@ int init_nl80211()
+     }
+     init_interface_map();
+ 
+-    #ifdef RDKB_ONE_WIFI_PROD
+-    /* Remap the interfaces depending on the Wiphy enumeration
+-    * in the kernel */
+-    remap_wifi_interface_name_index_map();
+-    #endif /* RDKB_ONE_WIFI_PROD */
+-
+ #if !defined(VNTXER5_PORT) && !defined(TCXB7_PORT) && !defined(TCXB8_PORT) && \
+     !defined(XB10_PORT) && !defined(SCXER10_PORT)
+     msg = nl80211_drv_cmd_msg(g_wifi_hal.nl80211_id, NULL, NLM_F_DUMP, NL80211_CMD_GET_WIPHY);
+diff --git a/src/wifi_hal_nl80211_utils.c b/src/wifi_hal_nl80211_utils.c
+index 4d808e7..5fac20b 100644
+--- a/src/wifi_hal_nl80211_utils.c
++++ b/src/wifi_hal_nl80211_utils.c
+@@ -2074,7 +2074,7 @@ static bool parse_wiphy_band_mapping(FILE *fp, int *pcie_index) {
+                     --band_num; /* The iw tool prints nl_band->nla_type + 1 */
+                     if (curr_phy_idx < NUM_RADIOS &&
+                         ((band_num < NUM_NL80211_BANDS) && (band_num >= 0)))
+-                        pcie_index[curr_phy_idx] = ((band_num == NL80211_BAND_6GHZ) ? 2 : band_num);
++                        pcie_index[((band_num == NL80211_BAND_6GHZ) ? 2 : band_num)] = curr_phy_idx;
+                     else {
+                         wifi_hal_error_print("%s:%d: Recieved phy_index:%d Num Radios:%d \
+                             band_num:%d NUM_NL80211_BANDS:%d\n", __func__, __LINE__, \
+@@ -4104,6 +4104,13 @@ void init_interface_map(void)
+ 
+     wifi_hal_info_print("%s:%d: Interface Index Map(%u):\n", __func__, __LINE__,
+         interface_index_map_size);
++
++    #ifdef RDKB_ONE_WIFI_PROD
++    /* Remap the interfaces depending on the Wiphy enumeration
++    * in the kernel */
++    remap_wifi_interface_name_index_map();
++    #endif /* RDKB_ONE_WIFI_PROD */
++
+     for (i = 0; i < interface_index_map_size; i++) {
+         wifi_hal_info_print("\t[%u]={phy_index:%u, rdk_radio_index:%u, interface_name:%s, "
+                             "bridge_name:%s, vlan_id:%d, index:%u, vap_name:%s}\n",

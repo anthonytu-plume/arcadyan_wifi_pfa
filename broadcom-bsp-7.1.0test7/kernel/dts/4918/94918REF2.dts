@@ -1,0 +1,376 @@
+#include "4918.dtsi"
+
+&memory_controller {
+	memcfg = <(BP1_DDR_MCBSEL_FORMAT_VER1 | \
+		BP1_DDR_TYPE_LPDDR5           | \
+		BP1_DDR_SPEED_2750_50_50_50   | \
+		BP1_DDR_TOTAL_SIZE_32Gb       | \
+		BP1_DDR_WIDTH_32BIT           | \
+		BP1_DDR_4918_DEFAULT          | \
+		BP1_DDR_CONFIG_DEBUG)>;
+};
+
+/ {
+	buttons {
+		compatible = "brcm,buttons";
+		reset_button {
+			ext_irq-gpio = <&gpioc 14 GPIO_ACTIVE_LOW>;
+			interrupt-parent = <&gpioc>;
+			interrupts = <14 IRQ_TYPE_EDGE_FALLING>;
+			press {
+				print = "Button Press -- Hold for 5s to do restore to default";
+			};
+			hold {
+				rst_to_dflt = <5>;
+			};
+			release {
+				reset = <0>;
+			};  
+		};
+		ses_button {
+			ext_irq-gpio = <&gpioc 30 GPIO_ACTIVE_LOW>;
+			interrupt-parent = <&gpioc>;
+			interrupts = <30 IRQ_TYPE_EDGE_FALLING>;
+			release {
+				ses_short_period = <0>;
+				ses_long_period = <3>;
+			};
+		};
+	};
+};
+
+&i2c2 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&b_i2c_2_scl_pin_79 &b_i2c_2_sda_pin_80>;
+	status = "okay";
+};
+
+&hs_uart0 {
+	pinctrl-0 = <&a_uart1_sin_pin_32 &a_uart1_sout_pin_2>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&uart0 {
+    pinctrl-names = "default";
+    pinctrl-0 = <&uart0_sdin_pin_64 &uart0_sdout_pin_65>;
+    status = "okay";
+};
+
+&usb_ctrl {
+	pinctrl-names="default";
+	pinctrl-0 = <&usb0_pwr_pins &usb1_pwr_pins>;
+	status = "okay";
+	xhci-enable;
+	pwron-bias-pull-up;
+};
+
+&usb0_xhci {
+	status = "okay";
+};
+
+&led_ctrl {
+	pinctrl-names = "default";
+	pinctrl-0 = <&b_ser_led_clk_pin_15 &b_ser_led_data_pin_5 &b_ser_led_mask_pin_16>;
+	serial-shifters-installed = <2>;
+	serial-data-polarity-high;
+
+	led15: serial-port_4-led_2 { // source serial LED bit 18, 10Gb merlin0-spdlnk-led-2_serial
+		active_high;
+		crossbar-output = <20>; // ETHS0_SPD_LED2 -> ETHS0_SPD2
+		link = <(LED_SPEED_10G)>;
+		activity = <(LED_SPEED_10G)>;
+		status = "okay";
+	};
+
+	led14: serial-port_4-led_1 { // source serial LED bit 17, 10Gb merlin0-spdlnk-led-1_serial
+		active_high;
+		crossbar-output = <19>; // ETHS0_SPD_LED1 -> ETHS0_SPD1
+		link = <(LED_SPEED_1G | LED_SPEED_2500 | LED_SPEED_10G)>;
+		activity = <(LED_SPEED_1G | LED_SPEED_2500 | LED_SPEED_10G)>;
+		status = "okay";
+	};
+
+	led13: serial-port_4-led_0 { // source serial LED bit 16, 10Gb merlin0-spdlnk-led-0_serial
+		active_high;
+		crossbar-output = <18>; // ETHS0_SPD_LED0 -> ETHS0_SPD0
+		link = <(LED_SPEED_100 | LED_SPEED_2500 | LED_SPEED_10G)>;
+		activity = <(LED_SPEED_100 | LED_SPEED_2500 | LED_SPEED_10G)>;
+		status = "okay";
+	};
+
+	led12: serial-port_6-led_2 { // source serial LED bit 22, 10Gb merlin1-spdlnk-led-2_serial
+		active_high;
+		crossbar-output = <17>; // ETHS1_SPD_LED2 -> ETHS1_SPD2
+		link = <(LED_SPEED_10G)>;
+		activity = <(LED_SPEED_10G)>;
+		status = "okay";
+	};
+
+	led11: serial-port_6-led_1 { // source serial LED bit 21, 10Gb merlin1-spdlnk-led-1_serial
+		active_high;
+		crossbar-output = <16>; // ETHS1_SPD_LED1 -> ETHS1_SPD1
+		link = <(LED_SPEED_1G | LED_SPEED_2500 | LED_SPEED_10G)>;
+		activity = <(LED_SPEED_1G | LED_SPEED_2500 | LED_SPEED_10G)>;
+		status = "okay";
+	};
+
+	led10: serial-port_6-led_0 { // source serial LED bit 20, 10Gb merlin1-spdlnk-led-0_serial
+		active_high;
+		crossbar-output = <15>; // ETHS1_SPD_LED0 -> ETHS1_SPD0
+		link = <(LED_SPEED_100 | LED_SPEED_2500 | LED_SPEED_10G)>;
+		activity = <(LED_SPEED_100 | LED_SPEED_2500 | LED_SPEED_10G)>;
+		status = "okay";
+	};
+
+	led09: serial-port_1-led_1 { // source serial LED bit 4, 2.5Gb P0 mgphy0-spdlnk-led-1_serial
+		active_high;
+		crossbar-output = <14>; // P0_2P5G_SPD_LED1 -> 2.5G_P0_SPD1
+		link = <(LED_SPEED_1G | LED_SPEED_2500)>;
+		activity = <(LED_SPEED_1G | LED_SPEED_2500)>;
+		status = "okay";
+	};
+
+	led08: serial-port_1-led_0 { // source serial LED bit 5, 2.5Gb P0 mgphy0-spdlnk-led-0_serial
+		active_high;
+		crossbar-output = <13>; // P0_2P5G_SPD_LED0 -> 2.5G_P0_SPD0
+		link = <(LED_SPEED_100 | LED_SPEED_2500)>;
+		activity = <(LED_SPEED_100 | LED_SPEED_2500)>;
+		status = "okay";
+	};
+
+	led07: serial-port_3-led_1 { // source serial LED bit 12, 2.5Gb P1 mgphy1-spdlnk-led-1_serial
+		active_high;
+		crossbar-output = <12>; // P1_2P5G_SPD_LED1 -> 2.5G_P1_SPD1
+		link = <(LED_SPEED_1G | LED_SPEED_2500)>;
+		activity = <(LED_SPEED_1G | LED_SPEED_2500)>;
+		status = "okay";
+	};
+
+	led06: serial-port_3-led_0 { // source serial LED bit 13, 2.5Gb P1 mgphy1-spdlnk-led-0_serial
+		active_high;
+		crossbar-output = <11>; // P1_2P5G_SPD_LED0 -> 2.5G_P1_SPD0
+		link = <(LED_SPEED_100 | LED_SPEED_2500)>;
+		activity = <(LED_SPEED_100 | LED_SPEED_2500)>;
+		status = "okay";
+	};
+
+	led05: serial-port_0-led_2 { // source serial LED bit 2, 10Gb P0 xphy0-spdlnk-led-2_serial
+		active_high;
+		crossbar-output = <10>; // P0_10G_SPD_LED2 -> 10G_P0_SPD2
+		link = <(LED_SPEED_10G)>;
+		activity = <(LED_SPEED_10G)>;
+		status = "okay";
+	};
+
+	led04: serial-port_0-led_1 { // source serial LED bit 1, 10Gb P0 xphy0-spdlnk-led-1_serial
+		active_high;
+		crossbar-output = <9>; // P0_10G_SPD_LED1 -> 10G_P0_SPD1
+		link = <(LED_SPEED_1G | LED_SPEED_2500 | LED_SPEED_10G)>;
+		activity = <(LED_SPEED_1G | LED_SPEED_2500 | LED_SPEED_10G)>;
+		status = "okay";
+	};
+
+	led03: serial-port_0-led_0 { // source serial LED bit 0, 10Gb P0 xphy0-spdlnk-led-0_serial
+		active_high;
+		crossbar-output = <8>; // P0_10G_SPD_LED0 -> 10G_P0_SPD0
+		link = <(LED_SPEED_100 | LED_SPEED_2500 | LED_SPEED_10G)>;
+		activity = <(LED_SPEED_100 | LED_SPEED_2500 | LED_SPEED_10G)>;
+		status = "okay";
+	};
+
+	led02: serial-port_2-led_2 { // source serial LED bit 10, 10Gb P1 xphy1-spdlnk-led-2_serial
+		active_high;
+		crossbar-output = <2>; // P1_10G_SPD_LED2 -> 10G_P1_SPD2
+		link = <(LED_SPEED_10G)>;
+		activity = <(LED_SPEED_10G)>;
+		status = "okay";
+	};
+
+	led01: serial-port_2-led_1 { // source serial LED bit 9, 10Gb P1 xphy1-spdlnk-led-1_serial
+		active_high;
+		crossbar-output = <1>; // P1_10G_SPD_LED1 -> 10G_P1_SPD1
+		link = <(LED_SPEED_1G | LED_SPEED_2500 | LED_SPEED_10G)>;
+		activity = <(LED_SPEED_1G | LED_SPEED_2500 | LED_SPEED_10G)>;
+		status = "okay";
+	};
+
+	led00: serial-port_2-led_0 { // source serial LED bit 8, 10Gb P1 xphy1-spdlnk-led-0_serial
+		active_high;
+		crossbar-output = <0>; // P1_10G_SPD_LED0 -> 10G_P1_SPD0
+		link = <(LED_SPEED_100 | LED_SPEED_2500 | LED_SPEED_10G)>;
+		activity = <(LED_SPEED_100 | LED_SPEED_2500 | LED_SPEED_10G)>;
+		status = "okay";
+	};
+
+	led16: sw_parallel_led_5 { // source parallel LED bit 5
+		active_high; 
+		pinctrl-0 = <&b_per_led_05_pin_38>;
+		brightness = <255>;
+		flash_rate = <0>;
+		status = "okay";
+		label = "INET";
+	};
+
+	led17: sw_parallel_led_6 { // source parallel LED bit 6
+		active_high; 
+		brightness = <255>;
+		flash_rate = <0>;
+		pinctrl-0 = <&b_per_led_06_pin_39>;
+		status = "okay";
+		label = "WPS";
+	};
+};
+
+&legacy_leds {
+	wan-data-led = <&led16>;
+	wl-sess-led = <&led17>;
+};
+
+#if defined(CONFIG_BCM_PCIE_HCD) || defined (CONFIG_BCM_PCIE_HCD_MODULE)
+/**********************************************************************/
+/* GPIO: Add one define per GPIO (individual) regulator     */
+/*       - Skip if no GPIO regulators in use                          */
+/**********************************************************************/
+#define PCIE0_REG_GPIO_EN0       24    /* DSPS_PCIE0_EN0 vreg_pcie0_en0 node */
+#define PCIE0_REG_POLARITY_EN0   GPIO_ACTIVE_HIGH
+#define PCIE0_REG_GPIO_EN1       26    /* DSPS_PCIE0_EN0 vreg_pcie0_en1 node */
+#define PCIE0_REG_POLARITY_EN1   GPIO_ACTIVE_HIGH
+
+#define PCIE1_REG_GPIO_EN0       11    /* DSPS_PCIE1_EN0 vreg_pcie1_en0 node */
+#define PCIE1_REG_POLARITY_EN0   GPIO_ACTIVE_HIGH
+#define PCIE1_REG_GPIO_EN1       6     /* DSPS_PCIE1_EN0 vreg_pcie1_en1 node */
+#define PCIE1_REG_POLARITY_EN1   GPIO_ACTIVE_HIGH
+
+#define PCIE2_REG_GPIO_EN0       28    /* DSPS_PCIE2_EN0 vreg_pcie2_en0 node */
+#define PCIE2_REG_POLARITY_EN0   GPIO_ACTIVE_HIGH
+#define PCIE2_REG_GPIO_EN1       13    /* DSPS_PCIE2_EN0 vreg_pcie2_en1 node */
+#define PCIE2_REG_POLARITY_EN1   GPIO_ACTIVE_HIGH
+
+#define PCIE3_REG_GPIO_EN0       37     /* DSPS_PCIE3_EN0 vreg_pcie3_en0 node */
+#define PCIE3_REG_POLARITY_EN0   GPIO_ACTIVE_HIGH
+
+#include "../bcm_pcie_regulator.dtsi"
+
+/**********************************************************************/
+/* PCIe: Add status = "okay" for each PCIe slots of this boiard       */
+/*       - Skip if this is a derivative board (already done in base)  */
+/**********************************************************************/
+&pcie {
+	/* !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! */
+	/* !!!!!!!!!! BROADCOM REFERENCE BOARDS ONLY !!!!!!!!!!!! */
+	/* !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! */
+	/* Auto reassign regulators on dual module XMC slot cores */
+	brcm,vreg-auto-reassign-xmcdm = <0x20>;
+};
+&pcie0 {
+	status = "okay";
+};
+
+&pcie1 {
+	status = "okay";
+};
+
+&pcie2 {
+	status = "okay";
+};
+
+&pcie3 {
+	status = "okay";
+};
+#endif
+
+&mdio_bus {
+
+	pinctrl-names = "default";
+	pinctrl-0 = <&a_eth_mdc_pin_62 &a_eth_mdio_pin_63>;
+
+	/* Port PHY mapping:
+	 *  xport0.0    port_xphy0 <-----> phy_xphy0
+	 *  xport0.1    port_2g5phy0 <---> phy_2g5phy0
+	 *  xport0.2    port_xphy1 <-----> phy_xphy1
+	 *  xport0.3    port_2g5phy1 <---> phy_2g5phy1
+	 *  xport1.0    port_sgmii0 <----> phy_serdes0   - phy_cascade0
+	 *  xport1.2    port_sgmii1 <----> phy_serdes1   - phy_cascade1
+	 */
+
+	phy_xphy0:phy_xphy0 {
+		enet-phy-lane-swap;
+		status = "okay";
+	};
+
+	phy_xphy1:phy_xphy1 {
+		enet-phy-lane-swap;
+		status = "okay";
+	};
+
+	phy_2g5phy0:phy_2g5phy0 {
+		enet-phy-lane-swap;
+		status = "okay";
+	};
+
+	phy_2g5phy1:phy_2g5phy1 {
+		status = "okay";
+	};
+
+	phy_cascade0:phy_cascade0 {
+		shared-ref-clk-mhz = <50>;
+		enet-phy-lane-swap;
+		status = "okay";
+	};
+	phy_cascade1:phy_cascade1 {
+		shared-ref-clk-mhz = <50>;
+		enet-phy-lane-swap;
+		status = "okay";
+	};
+	phy_serdes0:phy_serdes0 {
+		phy-handle = <&phy_cascade0>;
+		phy-xfi-tx-polarity-inverse;
+		status = "okay";
+	};
+	phy_serdes1:phy_serdes1 {
+		phy-handle = <&phy_cascade1>;
+		phy-xfi-tx-polarity-inverse;
+		status = "okay";
+	};
+};
+
+&switch0 {
+	ports {
+		port_xphy0 {        /* P0_10G_* */
+			phy-handle = <&phy_xphy0>;
+			network-leds=<&led03 &led04 &led05>;
+			status = "okay";
+		};
+
+		port_2g5phy0 {      /* P0_2P5G_* */
+			phy-handle = <&phy_2g5phy0>;
+			network-leds=<&led08 &led09>;
+			status = "okay";
+		};
+
+		port_xphy1 {        /* P1_10G_* */
+			phy-handle = <&phy_xphy1>;
+			network-leds=<&led00 &led01 &led02>;
+			status = "okay";
+		};
+
+		port_2g5phy1 {      /* P1_2P5G_* */
+			phy-handle = <&phy_2g5phy1>;
+			network-leds=<&led06 &led07>;
+			status = "okay";
+		};
+
+		port_sgmii0 {       /* ETHS0_* */
+			phy-handle = <&phy_serdes0>;
+			network-leds=<&led13 &led14 &led15>;
+			status = "okay";
+		};
+
+		port_sgmii1 {       /* ETHS1_* */
+			phy-handle = <&phy_serdes1>;
+			network-leds=<&led10 &led11 &led12>;
+			status = "okay";
+		};
+	};
+};

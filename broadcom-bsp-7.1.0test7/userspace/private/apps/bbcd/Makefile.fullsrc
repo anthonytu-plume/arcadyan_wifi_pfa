@@ -1,0 +1,97 @@
+FULL_SOURCE_OBJS = bbc_main.o targets.o list.o log.o util.o dbus.o
+BINARY_ONLY_OBJS = client.o server.o protocol.o notify.o
+
+HAVESRC := $(wildcard ../protocol.c)
+
+LIBS = -lgio-2.0 -lglib-2.0 -lgobject-2.0 -lgmodule-2.0 -lffi -lz -lwebsockets -ljson-c -lpthread -lpcre2-8
+
+# additional libs from bbcd2. Are they required?
+LIBS += -ldbus-1 -lgthread-2.0 -lexpat -lrt
+
+ifeq ($(BUILD_OPEN_PLATFORM),y)
+FULL_SOURCE_OBJS += beep.o container.o beep_demo.o openplat_core.o airiq.o \
+					airiq_core.o speedtest.o dbus_intf.o md5.o zbus_strproto.o
+
+LIBS += -lbcm_zbus_intf -lbcm_dbus_intf -lcms_util -lcms_msg -lbcm_flashutil -lbcm_boardctl -lbcm_util -lsys_util -lgen_util -lcurl
+LIBS += -lbeeputil -luuid
+CFLAGS += -DSUPPORT_OPEN_PLATFORM
+endif
+
+ifneq ($(findstring uclibc, $(TOOLCHAIN_PREFIX)),)
+LIBS += -lintl
+endif
+
+ifeq ($(strip $(BUILD_LIBCURL_WITH_HTTP2)),y)
+LIBS += -lnghttp2
+endif
+
+# donot support runner until all libraries can be built
+# successfully for DSL and PON
+#ifeq ($(BUILD_RDPA),y)
+#BINARY_ONLY_OBJS += runner.o
+#LIBS += -ltmctl -lrdpactl -lbdmf -lethswctl
+#ifneq ($(strip $(BUILD_DSL)),)
+#LIBS += -latmctl
+#endif
+#endif
+
+# Set flags if user wants to link with OpenSSL
+ifneq ($(strip $(DO_BUILD_OPENSSL)),)
+CFLAGS += -DUSE_SSL -DORIGINAL_OPENSSL
+LIBS += -lssl -lcrypto
+endif
+
+OBJS = $(FULL_SOURCE_OBJS) $(BINARY_ONLY_OBJS)
+
+# treat all warnings as errors
+CFLAGS += -Werror -Wfatal-errors
+
+
+#
+# Implicit rule will make the .c into a .o
+# Implicit rule is $(CC) -c $(CPPFLAGS) $(CFLAGS)
+# See Section 10.2 of Gnu Make manual
+# 
+$(EXE): $(OBJS)
+	$(CC) $(BCM_LD_FLAGS) -o $@ $(OBJS) $(CMS_RPATH_OPTION) $(CMS_LIB_PATH) $(LIBS)
+
+
+binaryonly_prepare:
+	-cp $(EXE) $(mdir)/$(SAVED)
+	-$(MAKE) -f $(name) clean
+	rm -f $(mdir)/*.c $(mdir)/*.h $(mdir)/*.o.*.save $(mdir)/Makefile.fullsrc
+
+#
+# Include the rule for making dependency files.
+# The '-' in front of the second include suppresses
+# error messages when make cannot find the .d files.
+# It will just regenerate them.
+# See Section 4.14 of Gnu Make.
+#
+
+#include $(BUILD_DIR)/make.deprules
+
+ifeq ($(strip $(HAVESRC)),)
+
+client.o: client.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+server.o: server.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+protocol.o: protocol.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+notify.o: notify.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+
+# donot support runner until all libraries can be built
+# successfully for DSL and PON
+#ifeq ($(BUILD_RDPA),y)
+#runner.o: runner.o.$(PROFILE_ARCH_PREBUILT).save
+#	cat $< > $@
+#endif
+
+
+-include $(FULL_SOURCE_OBJS:.o=.d)
+
+else
+-include $(OBJS:.o=.d)
+endif

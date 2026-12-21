@@ -1,0 +1,126 @@
+diff -ruN ksmbd-tools-3.5.7.orig/addshare/Makefile.in ksmbd-tools-3.5.7/addshare/Makefile.in
+--- ksmbd-tools-3.5.7.orig/addshare/Makefile.in	2026-08-16 10:35:03.233327623 +0800
++++ ksmbd-tools-3.5.7/addshare/Makefile.in	2026-09-18 15:40:07.142378076 +0800
+@@ -707,7 +707,7 @@
+ 	  $(LN_S) $(libexecdir)/ksmbd.tools ksmbd.addshare )
+ 
+ uninstall-hook:
+-	-rm $(DESTDIR)$(sbindir)/ksmbd.addshare
++	-rm -f $(DESTDIR)$(sbindir)/ksmbd.addshare
+ 
+ # Tell versions [3.59,3.63) of GNU make to not export all variables.
+ # Otherwise a system limit (for SysV at least) may be exceeded.
+diff -ruN ksmbd-tools-3.5.7.orig/adduser/Makefile.in ksmbd-tools-3.5.7/adduser/Makefile.in
+--- ksmbd-tools-3.5.7.orig/adduser/Makefile.in	2026-08-16 10:35:03.260028656 +0800
++++ ksmbd-tools-3.5.7/adduser/Makefile.in	2026-09-18 15:40:07.142827246 +0800
+@@ -711,7 +711,7 @@
+ 	  $(LN_S) $(libexecdir)/ksmbd.tools ksmbd.adduser )
+ 
+ uninstall-hook:
+-	-rm $(DESTDIR)$(sbindir)/ksmbd.adduser
++	-rm -f $(DESTDIR)$(sbindir)/ksmbd.adduser
+ 
+ # Tell versions [3.59,3.63) of GNU make to not export all variables.
+ # Otherwise a system limit (for SysV at least) may be exceeded.
+diff -ruN ksmbd-tools-3.5.7.orig/control/Makefile.in ksmbd-tools-3.5.7/control/Makefile.in
+--- ksmbd-tools-3.5.7.orig/control/Makefile.in	2026-08-16 10:35:03.286426811 +0800
++++ ksmbd-tools-3.5.7/control/Makefile.in	2026-09-18 15:40:07.143020175 +0800
+@@ -703,7 +703,7 @@
+ 	  $(LN_S) $(libexecdir)/ksmbd.tools ksmbd.control )
+ 
+ uninstall-hook:
+-	-rm $(DESTDIR)$(sbindir)/ksmbd.control
++	-rm -f $(DESTDIR)$(sbindir)/ksmbd.control
+ 
+ # Tell versions [3.59,3.63) of GNU make to not export all variables.
+ # Otherwise a system limit (for SysV at least) may be exceeded.
+diff -ruN ksmbd-tools-3.5.7.orig/Makefile.in ksmbd-tools-3.5.7/Makefile.in
+--- ksmbd-tools-3.5.7.orig/Makefile.in	2026-08-16 10:35:03.196115919 +0800
++++ ksmbd-tools-3.5.7/Makefile.in	2026-09-18 15:40:07.143208757 +0800
+@@ -899,7 +899,7 @@
+ 
+ info-am:
+ 
+-install-data-am: install-dist_pkgsysconfDATA install-man \
++install-data-am: install-man \
+ 	install-systemdsystemunitDATA
+ 	@$(NORMAL_INSTALL)
+ 	$(MAKE) $(AM_MAKEFLAGS) install-data-hook
+@@ -982,13 +982,6 @@
+ 
+ # Create runtime and configuration directories, and install default config if missing.
+ install-data-hook:
+-	$(MKDIR_P) $(DESTDIR)$(runstatedir)
+-	chmod 755 $(DESTDIR)$(runstatedir)
+-	$(MKDIR_P) $(DESTDIR)$(sysconfdir)/ksmbd
+-	@if test ! -f $(DESTDIR)$(sysconfdir)/ksmbd/ksmbd.conf; then \
+-		echo "Installing default ksmbd.conf to $(sysconfdir)/ksmbd/"; \
+-		$(INSTALL_DATA) $(srcdir)/ksmbd.conf.example $(DESTDIR)$(sysconfdir)/ksmbd/ksmbd.conf; \
+-	fi
+ 
+ # Remove installed configuration file during uninstall to pass distcheck.
+ uninstall-hook:
+diff -ruN ksmbd-tools-3.5.7.orig/mountd/ipc.c ksmbd-tools-3.5.7/mountd/ipc.c
+--- ksmbd-tools-3.5.7.orig/mountd/ipc.c	2026-08-16 10:31:46.998225191 +0800
++++ ksmbd-tools-3.5.7/mountd/ipc.c	2026-09-18 15:40:24.338870150 +0800
+@@ -495,7 +495,7 @@
+ 	sk = nl_socket_alloc();
+ 	if (!sk) {
+ 		pr_err("Can't allocate netlink socket\n");
+-		abort();
++		exit(EXIT_FAILURE);
+ 	}
+ 
+ 	nl_socket_disable_seq_check(sk);
+@@ -503,30 +503,34 @@
+ 
+ 	if (nl_connect(sk, NETLINK_GENERIC)) {
+ 		pr_err("Can't connect to generic netlink\n");
+-		abort();
++		exit(EXIT_FAILURE);
+ 	}
+ 
+ 	ret = nl_socket_set_buffer_size(sk, KSMBD_IPC_SO_RCVBUF_SIZE, 0);
+ 	if (ret) {
+ 		pr_err("Can't set netlink socket buffer size: %s\n",
+ 		       nl_geterror(ret));
+-		abort();
++		exit(EXIT_FAILURE);
+ 	}
+ 
+ 	if (genl_register_family(&ksmbd_family_ops)) {
+ 		pr_err("Can't register netlink family\n");
+-		abort();
++		exit(EXIT_FAILURE);
+ 	}
+ 
+ 	ret = genl_ops_resolve(sk, &ksmbd_family_ops);
+ 	if (ret) {
++		system("modprobe ksmbd 2>/dev/null");
++		ret = genl_ops_resolve(sk, &ksmbd_family_ops);
++	}
++	if (ret) {
+ 		pr_err("Can't resolve netlink family\n");
+-		abort();
++		exit(EXIT_FAILURE);
+ 	}
+ 
+ 	if (ipc_ksmbd_starting_up()) {
+ 		pr_err("Can't send startup event\n");
+-		abort();
++		exit(EXIT_FAILURE);
+ 	}
+ 
+ 	ksmbd_health_status = KSMBD_HEALTH_RUNNING;
+diff -ruN ksmbd-tools-3.5.7.orig/mountd/Makefile.in ksmbd-tools-3.5.7/mountd/Makefile.in
+--- ksmbd-tools-3.5.7.orig/mountd/Makefile.in	2026-08-16 10:35:03.313516843 +0800
++++ ksmbd-tools-3.5.7/mountd/Makefile.in	2026-09-18 15:40:07.143396463 +0800
+@@ -735,7 +735,7 @@
+ 	  $(LN_S) $(libexecdir)/ksmbd.tools ksmbd.mountd )
+ 
+ uninstall-hook:
+-	-rm $(DESTDIR)$(sbindir)/ksmbd.mountd
++	-rm -f $(DESTDIR)$(sbindir)/ksmbd.mountd
+ 
+ # Tell versions [3.59,3.63) of GNU make to not export all variables.
+ # Otherwise a system limit (for SysV at least) may be exceeded.

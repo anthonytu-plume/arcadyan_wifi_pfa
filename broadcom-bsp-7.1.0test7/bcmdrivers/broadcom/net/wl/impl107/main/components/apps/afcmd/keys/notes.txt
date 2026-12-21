@@ -1,0 +1,31 @@
+$ Copyright Broadcom $
+
+
+<<Broadcom-WL-IPTag/Proprietary:>>
+
+Example server cert/key pair issued by the example root CA has been genereted
+basing on instructions from: https://www.baeldung.com/openssl-self-signed-cert.
+
+$ openssl req -newkey rsa:2048 -nodes -keyout afcm_server_key.pem -out afcm_server.csr
+$ openssl req -x509 -sha256 -days 1825 -newkey rsa:2048 -nodes -keyout afcm_root_CA_key.pem -out afcm_root_CA_cert.pem
+
+$ openssl x509 -req -CA afcm_root_CA_cert.pem -CAkey afcm_root_CA_key.pem -in afcm_server.csr -out afcm_server_cert.pem -days 365 -CAcreateserial -extfile afcm_server.ext
+
+where afcm_server.ext is:
+
+$ cat afcm_server.ext
+authorityKeyIdentifier=keyid,issuer
+basicConstraints=CA:FALSE
+subjectAltName = @alt_names
+[alt_names]
+DNS.1 = afcm.net
+
+chain can be checked with:
+
+$ openssl x509 -text -noout -in afcm_server_cert.pem
+
+files:
+
+afcm_root_CA_cert.pem - root CA cert
+afcm_server_cert.pem  - server cert signed with root CA
+afcm_server_key.pem   - server key

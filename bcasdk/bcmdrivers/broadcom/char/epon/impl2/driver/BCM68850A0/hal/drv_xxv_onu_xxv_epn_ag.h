@@ -1,0 +1,431 @@
+/*
+   Copyright (c) 2026 Broadcom Corporation
+   All Rights Reserved
+
+    <:label-BRCM:2026:DUAL/GPL:standard
+
+    Unless you and Broadcom execute a separate written software license
+    agreement governing use of this software, this software is licensed
+    to you under the terms of the GNU General Public License version 2
+    (the "GPL"), available at http://www.broadcom.com/licenses/GPLv2.php,
+    with the following added to such license:
+
+       As a special exception, the copyright holders of this software give
+       you permission to link this software with independent modules, and
+       to copy and distribute the resulting executable under terms of your
+       choice, provided that you also meet, for each linked independent
+       module, the terms and conditions of the license of that module.
+       An independent module is a module which is not derived from this
+       software.  The special exception does not apply to any modifications
+       of the software.
+
+    Not withstanding the above, under no circumstances may you combine
+    this software in any way with any other Broadcom software provided
+    under a license other than the GPL, without Broadcom's express prior
+    written consent.
+
+:>
+*/
+
+#ifndef _DRV_XXV_ONU_XXV_EPN_AG_H_
+#define _DRV_XXV_ONU_XXV_EPN_AG_H_
+
+#include "access_macros.h"
+#if !defined(_CFE_)
+#include "bdmf_interface.h"
+#else
+#include "bdmf_data_types.h"
+#include "bdmf_errno.h"
+#endif
+#ifdef USE_BDMF_SHELL
+#include "bdmf_shell.h"
+#endif
+typedef struct
+{
+    bdmf_boolean int_bbh_req_ready_err;
+    bdmf_boolean int_bad_bbh_tx_llid;
+    bdmf_boolean int_bbh_tx_ram_full;
+    bdmf_boolean int_bad_bbh_tx_data_seq;
+    bdmf_boolean dns_iwf_over_flow;
+    bdmf_boolean intdportrdy;
+    bdmf_boolean intl2sfifooverrun;
+    bdmf_boolean int_new_sync_pattern_hash;
+    bdmf_boolean int_upstream_paused;
+    bdmf_boolean int_plid_gate_processed;
+    bdmf_boolean int_mpcp_time_offset_alarm;
+    bdmf_boolean int_xif_dns_undefined_transfer;
+    bdmf_boolean int_xif_dns_abort_transfer;
+    bdmf_boolean int_cgf_ram_sec_flag;
+    bdmf_boolean drx_time_stamp_in_sync;
+    bdmf_boolean drx_time_stamp_out_of_sync;
+} xxv_epn_xxv_epn_block_int;
+
+typedef struct
+{
+    bdmf_boolean int_bbh_req_ready_err_mask;
+    bdmf_boolean int_bad_bbh_tx_llid_mask;
+    bdmf_boolean int_bbh_tx_ram_full_mask;
+    bdmf_boolean int_bad_bbh_tx_data_seq_mask;
+    bdmf_boolean dns_iwf_over_flow_mask;
+    bdmf_boolean intdportrdymask;
+    bdmf_boolean intl2sfifooverrunmask;
+    bdmf_boolean int_new_sync_pattern_hash_int_mask;
+    bdmf_boolean int_upstream_paused_int_mask;
+    bdmf_boolean int_plid_gate_processed_int_mask;
+    bdmf_boolean int_mpcp_time_offset_alarm_int_mask;
+    bdmf_boolean int_xif_dns_undefined_transfer_int_mask;
+    bdmf_boolean int_xif_dns_abort_transfer_int_mask;
+    bdmf_boolean int_cgf_ram_sec_flag_int_mask;
+    bdmf_boolean drx_time_stamp_in_sync_mask;
+    bdmf_boolean drx_time_stamp_out_of_sync_mask;
+} xxv_epn_xxv_epn_block_int_mask;
+
+typedef struct
+{
+    bdmf_boolean cfgengntscale;
+    uint8_t cfggntreduction;
+    bdmf_boolean cfgengt7querpt;
+    bdmf_boolean cfgenaqmsup;
+    uint8_t modipgpreamblebytes;
+    bdmf_boolean cfgutxen;
+    bdmf_boolean cfg_dns_iwf_en;
+    bdmf_boolean cfg_dns_iwf_promiscuous_en;
+    bdmf_boolean cfg_en_tx_fcs_append;
+    bdmf_boolean cfg_coex_class_gen;
+    bdmf_boolean cfg_coex_class_xen;
+    bdmf_boolean cfg_match_sync_pattern_en;
+    bdmf_boolean cfg_upstream_min_packet_fragmentation_en;
+    bdmf_boolean cfg_upstream_fragmentation_off;
+    bdmf_boolean cfg_dv_discovery_mode_en;
+    bdmf_boolean cfg_disable_local_mpcp_time_check;
+    bdmf_boolean cfg_discovery_25g_ups_en;
+    bdmf_boolean cfg_discovery_10g_ups_en;
+    bdmf_boolean cfg_en_1588_ts;
+    bdmf_boolean cfg_epn_point_to_point_enable;
+} xxv_epn_xxv_epn_config;
+
+typedef struct
+{
+    bdmf_boolean cfg_tx_pause_force_on;
+    bdmf_boolean cfg_tx_pause_refresh_en;
+    bdmf_boolean cfg_rx_pass_pause_en;
+    bdmf_boolean cfg_rx_pause_en;
+    bdmf_boolean cfg_tx_pause_en_ext;
+} xxv_epn_xxv_epn_cfg_pause_frame_processing;
+
+typedef struct
+{
+    bdmf_boolean cfg_rx_pfc_force_xon;
+    bdmf_boolean cfg_tx_pfc_refresh_en;
+    bdmf_boolean cfg_rx_pass_pfc_en;
+    bdmf_boolean cfg_rx_pfc_en;
+    bdmf_boolean cfg_tx_pfc_en;
+} xxv_epn_xxv_epn_cfg_pfc_frame_processing;
+
+typedef struct
+{
+    bdmf_boolean ups_snf_queue_not_empty_0;
+    bdmf_boolean ups_snf_queue_empty_0;
+    bdmf_boolean chrono_gnt_out_of_order_0;
+    bdmf_boolean chrono_gnt_too_far_abort_0;
+    bdmf_boolean chrono_gnt_time_out_0;
+    bdmf_boolean chrono_gnt_full_abort_0;
+    bdmf_boolean gnt_missed_slot_0;
+} xxv_epn_xxv_epn_ups_interrupt;
+
+typedef struct
+{
+    bdmf_boolean ups_snf_queue_not_empty_mask_0;
+    bdmf_boolean ups_snf_queue_empty_mask_0;
+    bdmf_boolean chrono_gnt_out_of_order_int_mask_0;
+    bdmf_boolean chrono_gnt_too_far_abort_int_mask_0;
+    bdmf_boolean chrono_gnt_time_out_int_mask_0;
+    bdmf_boolean chrono_gnt_full_abort_int_mask_0;
+    bdmf_boolean gnt_missed_slot_int_mask_0;
+} xxv_epn_xxv_epn_ups_interrupt_mask;
+
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_spare_set(uint32_t cfg_xxv_epn_spare_regs);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_spare_get(uint32_t *cfg_xxv_epn_spare_regs);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_block_int_set(const xxv_epn_xxv_epn_block_int *xxv_epn_block_int);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_block_int_get(xxv_epn_xxv_epn_block_int *xxv_epn_block_int);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_block_int_mask_set(const xxv_epn_xxv_epn_block_int_mask *xxv_epn_block_int_mask);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_block_int_mask_get(xxv_epn_xxv_epn_block_int_mask *xxv_epn_block_int_mask);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ram_ecc_int_set(uint32_t epn_ram_ecc_int);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ram_ecc_int_get(uint32_t *epn_ram_ecc_int);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ram_ecc_int_mask_set(uint8_t epn_ram_ecc_int_mask);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ram_ecc_int_mask_get(uint8_t *epn_ram_ecc_int_mask);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_config_set(const xxv_epn_xxv_epn_config *xxv_epn_config);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_config_get(xxv_epn_xxv_epn_config *xxv_epn_config);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_config_set(bdmf_boolean cfg_dns_chrono_grant_fifo_en, bdmf_boolean cfg_dns_drop_unmapped_llid, bdmf_boolean cfg_dns_drop_scb, bdmf_boolean cfg_dns_disable);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_config_get(bdmf_boolean *cfg_dns_chrono_grant_fifo_en, bdmf_boolean *cfg_dns_drop_unmapped_llid, bdmf_boolean *cfg_dns_drop_scb, bdmf_boolean *cfg_dns_disable);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_mpcp_time_out_set(uint32_t cfg_dns_mpcp_time_out);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_mpcp_time_out_get(uint32_t *cfg_dns_mpcp_time_out);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_plid_value_set(bdmf_boolean cfg_ups_plid_mpcp_update_en, uint16_t cfg_ups_plid_value);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_plid_value_get(bdmf_boolean *cfg_ups_plid_mpcp_update_en, uint16_t *cfg_ups_plid_value);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_mlid_value_set(bdmf_boolean cfg_ups_mlid_mpcp_update_en, uint16_t cfg_ups_mlid_value);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_mlid_value_get(bdmf_boolean *cfg_ups_mlid_mpcp_update_en, uint16_t *cfg_ups_mlid_value);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_broadcast_llid_value_set(bdmf_boolean cfg_broadcast_llid_mpcp_update_en, uint16_t cfg_broadcast_llid_value);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_broadcast_llid_value_get(bdmf_boolean *cfg_broadcast_llid_mpcp_update_en, uint16_t *cfg_broadcast_llid_value);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_broadcast_mlid_value_set(bdmf_boolean cfg_broadcast_mlid_mpcp_update_en, uint16_t cfg_broadcast_mlid_value);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_broadcast_mlid_value_get(bdmf_boolean *cfg_broadcast_mlid_mpcp_update_en, uint16_t *cfg_broadcast_mlid_value);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_broadcast_plid_value_set(bdmf_boolean cfg_broadcast_plid_mpcp_update_en, uint16_t cfg_broadcast_plid_value);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_broadcast_plid_value_get(bdmf_boolean *cfg_broadcast_plid_mpcp_update_en, uint16_t *cfg_broadcast_plid_value);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_report_time_out_set(uint32_t cfg_ups_report_time_out);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_report_time_out_get(uint32_t *cfg_ups_report_time_out);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_gnt_start_margin_set(uint16_t cfg_gnt_gnt_start_margin_2, uint16_t cfg_gnt_gnt_start_margin);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_gnt_start_margin_get(uint16_t *cfg_gnt_gnt_start_margin_2, uint16_t *cfg_gnt_gnt_start_margin);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_min_gnt_start_margin_set(uint16_t cfg_gnt_min_gnt_start_margin);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_min_gnt_start_margin_get(uint16_t *cfg_gnt_min_gnt_start_margin);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_discovery_offset_set(uint32_t cfg_discovery_grant_offset);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_discovery_offset_get(uint32_t *cfg_discovery_grant_offset);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_discovery_queue_set(uint8_t cfg_discovery_queue);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_discovery_queue_get(uint8_t *cfg_discovery_queue);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_discovery_size_set(uint8_t cfg_discovery_grant_size);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_discovery_size_get(uint8_t *cfg_discovery_grant_size);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_discovery_rssi_value_set(uint16_t cfg_discovery_rssi_value);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_discovery_rssi_value_get(uint16_t *cfg_discovery_rssi_value);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_plid_gate_mpcp_rx_time_set(uint32_t drx_plid_gate_mpcp_rx_time);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_plid_gate_mpcp_rx_time_get(uint32_t *drx_plid_gate_mpcp_rx_time);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_plid_gate_mpcp_correction_set(uint32_t drx_plid_gate_mpcp_correction);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_plid_gate_mpcp_correction_get(uint32_t *drx_plid_gate_mpcp_correction);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_plid_gate_mpcp_time_set(uint32_t drx_plid_gate_mpcp_time);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_plid_gate_mpcp_time_get(uint32_t *drx_plid_gate_mpcp_time);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dn_ts_offset_lo_set(uint32_t cfg_down_ts_offset_lo);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dn_ts_offset_lo_get(uint32_t *cfg_down_ts_offset_lo);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dn_ts_offset_hi_set(uint16_t cfg_down_ts_offset_hi);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dn_ts_offset_hi_get(uint16_t *cfg_down_ts_offset_hi);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dn_1588_timestamp_lo_get(uint32_t *dn_1588_ts_lo);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dn_1588_timestamp_hi_get(uint16_t *dn_1588_ts_hi);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_rpt_da_lo_set(uint32_t cfg_epn_rpt_da_lo);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_rpt_da_lo_get(uint32_t *cfg_epn_rpt_da_lo);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_rpt_da_hi_set(uint16_t cfg_epn_rpt_da_hi);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_rpt_da_hi_get(uint16_t *cfg_epn_rpt_da_hi);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_rpt_sa_lo_set(uint32_t cfg_epn_rpt_sa_lo);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_rpt_sa_lo_get(uint32_t *cfg_epn_rpt_sa_lo);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_rpt_sa_hi_set(uint16_t cfg_epn_rpt_sa_hi);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_rpt_sa_hi_get(uint16_t *cfg_epn_rpt_sa_hi);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_discovery_gates_processed_set(uint32_t cnt_epn_discovery_gates_processed);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_discovery_gates_processed_get(uint32_t *cnt_epn_discovery_gates_processed);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_bytes_lower_set(uint32_t cnt_epn_dns_unmapped_bytes_lo);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_bytes_lower_get(uint32_t *cnt_epn_dns_unmapped_bytes_lo);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_bytes_shadow_set(uint16_t cnt_epn_dns_unmapped_bytes_shadow);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_bytes_shadow_get(uint16_t *cnt_epn_dns_unmapped_bytes_shadow);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_bytes_upper_get(uint16_t *cnt_epn_dns_unmapped_bytes_hi);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_packets_set(uint32_t cnt_epn_dns_unmapped_packets);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_packets_get(uint32_t *cnt_epn_dns_unmapped_packets);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_fcs_errors_set(uint32_t cnt_epn_dns_unmapped_fcs_errors);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_fcs_errors_get(uint32_t *cnt_epn_dns_unmapped_fcs_errors);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_gates_set(uint32_t cnt_epn_dns_unmapped_gates);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_gates_get(uint32_t *cnt_epn_dns_unmapped_gates);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_oversize_set(uint32_t cnt_epn_dns_unmapped_oversize);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_oversize_get(uint32_t *cnt_epn_dns_unmapped_oversize);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_runts_set(uint32_t cnt_epn_dns_unmapped_runts);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_runts_get(uint32_t *cnt_epn_dns_unmapped_runts);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_oam_set(uint32_t cnt_epn_dns_unmapped_oam);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_oam_get(uint32_t *cnt_epn_dns_unmapped_oam);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_64_set(uint32_t cnt_epn_dns_unmapped_64);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_64_get(uint32_t *cnt_epn_dns_unmapped_64);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_65_127_set(uint32_t cnt_epn_dns_unmapped_65_127);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_65_127_get(uint32_t *cnt_epn_dns_unmapped_65_127);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_128_255_set(uint32_t cnt_epn_dns_unmapped_128_255);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_128_255_get(uint32_t *cnt_epn_dns_unmapped_128_255);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_256_511_set(uint32_t cnt_epn_dns_unmapped_256_511);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_256_511_get(uint32_t *cnt_epn_dns_unmapped_256_511);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_512_1023_set(uint32_t cnt_epn_dns_unmapped_512_1023);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_512_1023_get(uint32_t *cnt_epn_dns_unmapped_512_1023);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_1024_2047_set(uint32_t cnt_epn_dns_unmapped_1024_2047);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_1024_2047_get(uint32_t *cnt_epn_dns_unmapped_1024_2047);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_2048_4095_set(uint32_t cnt_epn_dns_unmapped_2048_4095);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_2048_4095_get(uint32_t *cnt_epn_dns_unmapped_2048_4095);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_4096_8191_set(uint32_t cnt_epn_dns_unmapped_4096_8191);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_4096_8191_get(uint32_t *cnt_epn_dns_unmapped_4096_8191);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_above_8191_set(uint32_t cnt_epn_dns_unmapped_above_8191);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_dns_unmapped_above_8191_get(uint32_t *cnt_epn_dns_unmapped_above_8191);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_ups_bursts_set(uint32_t cnt_epn_ups_bursts);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_ups_bursts_get(uint32_t *cnt_epn_ups_bursts);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_ups_reports_set(uint32_t cnt_epn_ups_reports);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_ups_reports_get(uint32_t *cnt_epn_ups_reports);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_ups_oam_set(uint32_t cnt_epn_ups_oam);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cnt_ups_oam_get(uint32_t *cnt_epn_ups_oam);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_xxvif_events_int_set(uint32_t epn_xxvif_events);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_xxvif_events_int_get(uint32_t *epn_xxvif_events);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_xxvif_events_int_mask_set(uint32_t epn_xxvif_events_int_mask);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_xxvif_events_int_mask_get(uint32_t *epn_xxvif_events_int_mask);
+bdmf_error_t ag_drv_xxv_epn_xxv_xxvif_epn_events_int_set(uint32_t xxvif_epn_events);
+bdmf_error_t ag_drv_xxv_epn_xxv_xxvif_epn_events_int_get(uint32_t *xxvif_epn_events);
+bdmf_error_t ag_drv_xxv_epn_xxv_xxvif_epn_events_int_mask_set(uint32_t xxvif_epn_events_int_mask);
+bdmf_error_t ag_drv_xxv_epn_xxv_xxvif_epn_events_int_mask_get(uint32_t *xxvif_epn_events_int_mask);
+bdmf_error_t ag_drv_xxv_epn_xxv_drx_gnt_states_int_set(uint8_t drx_gnt_states);
+bdmf_error_t ag_drv_xxv_epn_xxv_drx_gnt_states_int_get(uint8_t *drx_gnt_states);
+bdmf_error_t ag_drv_xxv_epn_xxv_drx_gnt_states_int_mask_set(uint8_t drx_gnt_states_int_mask);
+bdmf_error_t ag_drv_xxv_epn_xxv_drx_gnt_states_int_mask_get(uint8_t *drx_gnt_states_int_mask);
+bdmf_error_t ag_drv_xxv_epn_xxv_drx_states_int_set(uint16_t drx_states);
+bdmf_error_t ag_drv_xxv_epn_xxv_drx_states_int_get(uint16_t *drx_states);
+bdmf_error_t ag_drv_xxv_epn_xxv_drx_states_int_mask_set(uint16_t drx_states_int_mask);
+bdmf_error_t ag_drv_xxv_epn_xxv_drx_states_int_mask_get(uint16_t *drx_states_int_mask);
+bdmf_error_t ag_drv_xxv_epn_xxv_utx_states_int_set(uint32_t utx_states);
+bdmf_error_t ag_drv_xxv_epn_xxv_utx_states_int_get(uint32_t *utx_states);
+bdmf_error_t ag_drv_xxv_epn_xxv_utx_states_int_mask_set(uint32_t utx_states_int_mask);
+bdmf_error_t ag_drv_xxv_epn_xxv_utx_states_int_mask_get(uint32_t *utx_states_int_mask);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cfg_mpcp_time_stamp_corrections_set(bdmf_boolean cfg_ts_corr_disable, bdmf_boolean cfg_inc_ts_corr_disable, uint16_t cfg_max_time_stamp_delta);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cfg_mpcp_time_stamp_corrections_get(bdmf_boolean *cfg_ts_corr_disable, bdmf_boolean *cfg_inc_ts_corr_disable, uint16_t *cfg_max_time_stamp_delta);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cfg_mpcp_time_offset_alarm_threshold_set(uint16_t cfg_time_stamp_offset_alarm_threshold);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cfg_mpcp_time_offset_alarm_threshold_get(uint16_t *cfg_time_stamp_offset_alarm_threshold);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cfg_upstream_per_packet_overhead_set(uint8_t cfg_upstream_per_packet_overhead);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cfg_upstream_per_packet_overhead_get(uint8_t *cfg_upstream_per_packet_overhead);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cfg_pause_frame_processing_set(const xxv_epn_xxv_epn_cfg_pause_frame_processing *xxv_epn_cfg_pause_frame_processing);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cfg_pause_frame_processing_get(xxv_epn_xxv_epn_cfg_pause_frame_processing *xxv_epn_cfg_pause_frame_processing);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cfg_tx_pause_time_set(uint16_t cfg_tx_pause_time);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cfg_tx_pause_time_get(uint16_t *cfg_tx_pause_time);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cfg_tx_pause_refresh_time_set(uint32_t cfg_tx_pause_refresh_time);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cfg_tx_pause_refresh_time_get(uint32_t *cfg_tx_pause_refresh_time);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cfg_pfc_frame_processing_set(const xxv_epn_xxv_epn_cfg_pfc_frame_processing *xxv_epn_cfg_pfc_frame_processing);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cfg_pfc_frame_processing_get(xxv_epn_xxv_epn_cfg_pfc_frame_processing *xxv_epn_cfg_pfc_frame_processing);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cfg_tx_pfc_xoff_time_set(uint16_t cfg_tx_pfc_xoff_time);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cfg_tx_pfc_xoff_time_get(uint16_t *cfg_tx_pfc_xoff_time);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cfg_tx_pfc_refresh_time_set(uint32_t cfg_tx_pfc_refresh_time);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_cfg_tx_pfc_refresh_time_get(uint32_t *cfg_tx_pfc_refresh_time);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_rx_mac_ctl_sa_lo_set(uint32_t cfg_rx_mac_ctl_sa_lo);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_rx_mac_ctl_sa_lo_get(uint32_t *cfg_rx_mac_ctl_sa_lo);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_rx_mac_ctl_sa_hi_set(uint16_t cfg_rx_mac_ctl_sa_hi);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_rx_mac_ctl_sa_hi_get(uint16_t *cfg_rx_mac_ctl_sa_hi);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_pfc_xoff_int_set(uint8_t epn_pfc_xoff_int);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_pfc_xoff_int_get(uint8_t *epn_pfc_xoff_int);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_pfc_xoff__mask_set(uint8_t epn_pfc_xoff_int_mask);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_pfc_xoff__mask_get(uint8_t *epn_pfc_xoff_int_mask);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_frag_min_pkt_len_set(uint16_t cfg_frag_min_pkt_len);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_frag_min_pkt_len_get(uint16_t *cfg_frag_min_pkt_len);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_glid_que_en_0_set(uint32_t cfg_glid_que_en_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_glid_que_en_0_get(uint32_t *cfg_glid_que_en_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_glid_que_en_1_set(uint32_t cfg_glid_que_en_1);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_glid_que_en_1_get(uint32_t *cfg_glid_que_en_1);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_glid_link_id_0_set(uint16_t cfg_glid_link_id_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_glid_link_id_0_get(uint16_t *cfg_glid_link_id_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_glid_link_id_1_set(uint16_t cfg_glid_link_id_1);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_glid_link_id_1_get(uint16_t *cfg_glid_link_id_1);
+bdmf_error_t ag_drv_xxv_epn_xxv_utx_states_hi_int_set(uint32_t utx_states_hi);
+bdmf_error_t ag_drv_xxv_epn_xxv_utx_states_hi_int_get(uint32_t *utx_states_hi);
+bdmf_error_t ag_drv_xxv_epn_xxv_utx_states_int_hi_mask_set(uint32_t utx_states_hi_int_mask);
+bdmf_error_t ag_drv_xxv_epn_xxv_utx_states_int_hi_mask_get(uint32_t *utx_states_hi_int_mask);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_calculated_sync_pattern_hash_set(uint32_t drx_calc_sync_pattern_hash);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_calculated_sync_pattern_hash_get(uint32_t *drx_calc_sync_pattern_hash);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_sync_pattern_hash_set(uint32_t cfg_sync_pattern_hash);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_sync_pattern_hash_get(uint32_t *cfg_sync_pattern_hash);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_drx_channel_map_set(uint8_t cfg_channel_map);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_drx_channel_map_get(uint8_t *cfg_channel_map);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_tx_l2s_que_empty_get(uint32_t *l2squeempty);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_tx_l2s_que_full_get(uint32_t *l2squefull);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_l1_sva_overflow_get(uint32_t *l1ssvaoverflow);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_l1_uva_overflow_get(uint32_t *l1suvaoverflow);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_l1_sva_bytes_get(uint32_t *l1ssvasize);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_l1_uva_bytes_get(uint32_t *l1suvasize);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_tx_l1s_shp_dqu_empty_get(uint32_t *l1sdququeempty);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_tx_l1s_unshaped_empty_get(uint32_t *l1sunshapedqueempty);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_tx_l2s_que_stopped_get(uint32_t *l2sstoppedqueues);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_debug_l2s_ptr_sel_set(uint8_t cfgl2sdebugptrsel, uint16_t l2sdebugptrstate);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_debug_l2s_ptr_sel_get(uint8_t *cfgl2sdebugptrsel, uint16_t *l2sdebugptrstate);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_bbh_status_fifo_overflow_get(uint32_t *utxbbhstatusfifooverflow);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_reset_l1_accumulator_set(uint32_t cfgl1sclracum);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_reset_l1_accumulator_get(uint32_t *cfgl1sclracum);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_l1_accumulator_sel_set(uint8_t cfgl1suvasizesel, uint8_t cfgl1ssvasizesel);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_l1_accumulator_sel_get(uint8_t *cfgl1suvasizesel, uint8_t *cfgl1ssvasizesel);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_l2s_flush_config_set(bdmf_boolean cfgflushl2sen, bdmf_boolean flushl2sdone, uint8_t cfgflushl2ssel);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_l2s_flush_config_get(bdmf_boolean *cfgflushl2sen, bdmf_boolean *flushl2sdone, uint8_t *cfgflushl2ssel);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_reset_l2_rpt_fifo_set(uint32_t cfgl2sclrque);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_reset_l2_rpt_fifo_get(uint32_t *cfgl2sclrque);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_data_port_command_set(bdmf_boolean dportbusy, uint8_t dportselect, bdmf_boolean dportcontrol);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_data_port_command_get(bdmf_boolean *dportbusy, uint8_t *dportselect, bdmf_boolean *dportcontrol);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_data_port_address_set(uint16_t dportaddr);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_data_port_address_get(uint16_t *dportaddr);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_data_port_data_0_set(uint32_t dportdata0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_data_port_data_0_get(uint32_t *dportdata0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_pass_gates_set(uint32_t cfgpassmpcp);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_pass_gates_get(uint32_t *cfgpassmpcp);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_frag_resisual_sync_set(bdmf_boolean cfgenfragresidualsync, uint16_t cfgfragresidualsynctime);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_frag_resisual_sync_get(bdmf_boolean *cfgenfragresidualsync, uint16_t *cfgfragresidualsynctime);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_snf_max_size_set(uint16_t cfgsnfmaxsize);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_snf_max_size_get(uint16_t *cfgsnfmaxsize);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_config_llid_set(uint8_t llid_idx, bdmf_boolean cfg_dns_grant_en_0, bdmf_boolean cfg_dns_fcs_check_disable_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_config_llid_get(uint8_t llid_idx, bdmf_boolean *cfg_dns_grant_en_0, bdmf_boolean *cfg_dns_fcs_check_disable_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_llid_value_set(uint8_t llid_idx, uint16_t cfg_dns_llid_value_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_llid_value_get(uint8_t llid_idx, uint16_t *cfg_dns_llid_value_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_config_llid_set(uint8_t llid_idx, bdmf_boolean cfg_ups_aes_mode_0, bdmf_boolean cfg_ups_aes_en_0, bdmf_boolean cfg_ups_icf_en_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_config_llid_get(uint8_t llid_idx, bdmf_boolean *cfg_ups_aes_mode_0, bdmf_boolean *cfg_ups_aes_en_0, bdmf_boolean *cfg_ups_icf_en_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_interrupt_set(uint8_t llid_idx, const xxv_epn_xxv_epn_ups_interrupt *xxv_epn_ups_interrupt);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_interrupt_get(uint8_t llid_idx, xxv_epn_xxv_epn_ups_interrupt *xxv_epn_ups_interrupt);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_interrupt_mask_set(uint8_t llid_idx, const xxv_epn_xxv_epn_ups_interrupt_mask *xxv_epn_ups_interrupt_mask);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_interrupt_mask_get(uint8_t llid_idx, xxv_epn_xxv_epn_ups_interrupt_mask *xxv_epn_ups_interrupt_mask);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_frame_rx_index_set(uint8_t llid_idx, uint32_t cnt_epn_dns_frame_rx_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_frame_rx_index_get(uint8_t llid_idx, uint32_t *cnt_epn_dns_frame_rx_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_fcs_error_index_set(uint8_t llid_idx, uint32_t cnt_epn_dns_fcs_errors_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_fcs_error_index_get(uint8_t llid_idx, uint32_t *cnt_epn_dns_fcs_errors_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_gates_index_set(uint8_t llid_idx, uint32_t cnt_epn_dns_gates_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_gates_index_get(uint8_t llid_idx, uint32_t *cnt_epn_dns_gates_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_oversize_index_set(uint8_t llid_idx, uint32_t cnt_epn_dns_oversize_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_oversize_index_get(uint8_t llid_idx, uint32_t *cnt_epn_dns_oversize_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_oam_index_set(uint8_t llid_idx, uint32_t cnt_epn_dns_oam_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_oam_index_get(uint8_t llid_idx, uint32_t *cnt_epn_dns_oam_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_runts_index_set(uint8_t llid_idx, uint32_t cnt_epn_dns_runts_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_runts_index_get(uint8_t llid_idx, uint32_t *cnt_epn_dns_runts_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_pkt_64_index_set(uint8_t llid_idx, uint32_t cnt_epn_dns_pkt_64_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_pkt_64_index_get(uint8_t llid_idx, uint32_t *cnt_epn_dns_pkt_64_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_pkt_65_127_index_set(uint8_t llid_idx, uint32_t cnt_epn_dns_pkt_65_127_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_pkt_65_127_index_get(uint8_t llid_idx, uint32_t *cnt_epn_dns_pkt_65_127_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_pkt_256_511_index_set(uint8_t llid_idx, uint32_t cnt_epn_dns_pkt_256_511_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_pkt_256_511_index_get(uint8_t llid_idx, uint32_t *cnt_epn_dns_pkt_256_511_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_pkt_512_1023_index_set(uint8_t llid_idx, uint32_t cnt_epn_dns_pkt_512_1023_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_pkt_512_1023_index_get(uint8_t llid_idx, uint32_t *cnt_epn_dns_pkt_512_1023_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_pkt_1024_2047_index_set(uint8_t llid_idx, uint32_t cnt_epn_dns_pkt_1024_2047_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_pkt_1024_2047_index_get(uint8_t llid_idx, uint32_t *cnt_epn_dns_pkt_1024_2047_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_pkt_2048_4095_index_set(uint8_t llid_idx, uint32_t cnt_epn_dns_pkt_2048_4095_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_pkt_2048_4095_index_get(uint8_t llid_idx, uint32_t *cnt_epn_dns_pkt_2048_4095_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_pkt_4096_8191_index_set(uint8_t llid_idx, uint32_t cnt_epn_dns_pkt_4096_8191_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_pkt_4096_8191_index_get(uint8_t llid_idx, uint32_t *cnt_epn_dns_pkt_4096_8191_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_pkt_above_8191_index_set(uint8_t llid_idx, uint32_t cnt_epn_dns_pkt_above_8191_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_dns_pkt_above_8191_index_get(uint8_t llid_idx, uint32_t *cnt_epn_dns_pkt_above_8191_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_broadcast_index_set(uint8_t llid_idx, uint32_t cnt_epn_ups_broadcast_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_broadcast_index_get(uint8_t llid_idx, uint32_t *cnt_epn_ups_broadcast_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_multicast_index_set(uint8_t llid_idx, uint32_t cnt_epn_ups_multicast_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_multicast_index_get(uint8_t llid_idx, uint32_t *cnt_epn_ups_multicast_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_envelope_index_set(uint8_t llid_idx, uint32_t cnt_epn_ups_envelopes_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_envelope_index_get(uint8_t llid_idx, uint32_t *cnt_epn_ups_envelopes_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_packets_index_set(uint8_t llid_idx, uint32_t cnt_epn_ups_packets_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_packets_index_get(uint8_t llid_idx, uint32_t *cnt_epn_ups_packets_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_pkt_64_index_set(uint8_t llid_idx, uint32_t cnt_epn_ups_pkt_64_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_pkt_64_index_get(uint8_t llid_idx, uint32_t *cnt_epn_ups_pkt_64_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_pkt_65_127_index_set(uint8_t llid_idx, uint32_t cnt_epn_ups_pkt_65_127_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_pkt_65_127_index_get(uint8_t llid_idx, uint32_t *cnt_epn_ups_pkt_65_127_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_pkt_128_255_index_set(uint8_t llid_idx, uint32_t cnt_epn_ups_pkt_128_255_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_pkt_128_255_index_get(uint8_t llid_idx, uint32_t *cnt_epn_ups_pkt_128_255_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_pkt_256_511_index_set(uint8_t llid_idx, uint32_t cnt_epn_ups_pkt_256_511_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_pkt_256_511_index_get(uint8_t llid_idx, uint32_t *cnt_epn_ups_pkt_256_511_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_pkt_512_1023_index_set(uint8_t llid_idx, uint32_t cnt_epn_ups_pkt_512_1023_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_pkt_512_1023_index_get(uint8_t llid_idx, uint32_t *cnt_epn_ups_pkt_512_1023_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_pkt_1024_2047_index_set(uint8_t llid_idx, uint32_t cnt_epn_ups_pkt_1024_2047_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_pkt_1024_2047_index_get(uint8_t llid_idx, uint32_t *cnt_epn_ups_pkt_1024_2047_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_pkt_2048_4095_index_set(uint8_t llid_idx, uint32_t cnt_epn_ups_pkt_2048_4095_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_pkt_2048_4095_index_get(uint8_t llid_idx, uint32_t *cnt_epn_ups_pkt_2048_4095_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_pkt_4096_8191_index_set(uint8_t llid_idx, uint32_t cnt_epn_ups_pkt_4096_8191_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_pkt_4096_8191_index_get(uint8_t llid_idx, uint32_t *cnt_epn_ups_pkt_4096_8191_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_pkt_above_8191_index_set(uint8_t llid_idx, uint32_t cnt_epn_ups_pkt_above_8191_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_pkt_above_8191_index_get(uint8_t llid_idx, uint32_t *cnt_epn_ups_pkt_above_8191_index_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_glid_burst_limit_set(uint8_t llid_idx, uint32_t cfg_glid_burst_limit_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_glid_burst_limit_get(uint8_t llid_idx, uint32_t *cfg_glid_burst_limit_0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_l1s_shp_config_set(uint8_t shaper_idx, uint32_t cfgshprate0, uint8_t cfgshpbstsize0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_l1s_shp_config_get(uint8_t shaper_idx, uint32_t *cfgshprate0, uint8_t *cfgshpbstsize0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_l1s_shp_que_en_set(uint8_t shaper_idx, uint32_t cfgshpen0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_l1s_shp_que_en_get(uint8_t shaper_idx, uint32_t *cfgshpen0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_l1s_shp_que_mask_set(uint8_t shaper_idx, uint32_t cfgshpmask0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_l1s_shp_que_mask_get(uint8_t shaper_idx, uint32_t *cfgshpmask0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_l2s_que_config_set(uint8_t queue_idx, uint16_t cfgl2squeend0, uint16_t cfgl2squestart0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_ups_l2s_que_config_get(uint8_t queue_idx, uint16_t *cfgl2squeend0, uint16_t *cfgl2squestart0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_queue_llid_map_set(uint8_t queue_idx, uint8_t cfgquellidmap0);
+bdmf_error_t ag_drv_xxv_epn_xxv_epn_queue_llid_map_get(uint8_t queue_idx, uint8_t *cfgquellidmap0);
+
+#ifdef USE_BDMF_SHELL
+bdmfmon_handle_t ag_drv_xxv_epn_cli_init(bdmfmon_handle_t driver_dir);
+#endif
+
+
+#endif
+

@@ -1,0 +1,13 @@
+--- git.orig/source/scripts/init/service.d/lan_handler.sh
++++ git/source/scripts/init/service.d/lan_handler.sh
+@@ -205,8 +205,8 @@ case "$1" in
+ 
+             sysevent set current_lan_ipaddr `sysevent get ipv4_${INST}-ipv4addr`
+ 
+-            if [ "$RG_MODE" = "2" -a x"ready" != x`sysevent get start-misc` ]; then
+-				echo_t "LAN HANDLER : Triggering DHCP server using LAN status based on RG_MODE:2"
++            if [ "$RG_MODE" != "0" -a x"ready" != x`sysevent get start-misc` ]; then
++				echo_t "LAN HANDLER : Triggering DHCP server using LAN status based on RG_MODE:$RG_MODE"
+                 sysevent set lan-status started
+                 firewall
+                 if [ ! -f "$POSTD_START_FILE" ];

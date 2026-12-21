@@ -1,0 +1,195 @@
+%define {
+    select QoS.Classification {
+        on action del-inst call class_action_del_inst;
+        on action destroy call class_action_destroy;
+
+        %persistent bool Enable {
+            default false;
+        }
+
+        %read-only string Status {
+            default "Disabled";
+        }
+
+        %persistent %unique %key string Alias {
+            on action validate call check_maximum_length 64;
+        }
+
+        %persistent int32 Order {
+            default 0;
+        }
+
+        %persistent string Interface {
+            default "";
+            on action validate call check_maximum_length 256;
+        }
+
+        %persistent int32 EtherType {
+            default -1;
+        }
+
+        %persistent bool EtherTypeExclude {
+            default false;
+        }
+
+        %persistent string DestIP {
+            default "";
+            on action validate call check_maximum_length 45;
+        }
+
+        %persistent string DestMask {
+            default "";
+            on action validate call check_maximum_length 49;
+        }
+
+        %persistent bool DestIPExclude {
+            default false;
+        }
+
+        %persistent string SourceIP {
+            default "";
+            on action validate call check_maximum_length 45;
+        }
+
+        %persistent string SourceMask {
+            default "";
+            on action validate call check_maximum_length 49;
+        }
+
+        %persistent bool SourceIPExclude {
+            default false;
+        }
+
+        %persistent int32 Protocol {
+            default -1;
+        }
+
+        %persistent bool ProtocolExclude {
+            default false;
+        }
+
+        %persistent int32 ICMPv6Type {
+            default -1;
+        }
+
+        %persistent int32 ICMPv6Code {
+            default -1;
+        }
+
+        %persistent bool ICMPv6TypeCodeExclude {
+            default false;
+        }
+
+        %persistent int32 DestPort {
+            default -1;
+        }
+
+        %persistent int32 DestPortRangeMax {
+            default -1;
+        }
+
+        %persistent bool DestPortExclude {
+            default false;
+        }
+
+        %persistent int32 SourcePort {
+            default -1;
+        }
+
+        %persistent int32 SourcePortRangeMax {
+            default -1;
+        }
+
+        %persistent bool SourcePortExclude {
+            default false;
+        }
+
+        %persistent string SourceMACAddress {
+            default "";
+            on action validate call check_maximum_length 17;
+        }
+
+        %persistent string SourceMACMask {
+            default "";
+            on action validate call check_maximum_length 17;
+        }
+
+        %persistent bool SourceMACExclude {
+            default false;
+        }
+
+        %persistent string DestMACAddress {
+            default "";
+            on action validate call check_maximum_length 17;
+        }
+
+        %persistent string DestMACMask {
+            default "";
+            on action validate call check_maximum_length 17;
+        }
+
+        %persistent bool DestMACExclude {
+            default false;
+        }
+
+        %persistent int32 DSCPCheck {
+            default -1;
+        }
+
+        %persistent bool DSCPExclude {
+            default false;
+        }
+
+        %persistent int32 DSCPMark {
+            default -1;
+        }
+
+        %persistent int32 EthernetPriorityCheck {
+            default -1;
+        }
+
+        %persistent bool EthernetPriorityExclude {
+            default false;
+        }
+
+        %persistent int32 EthernetPriorityMark {
+            default -1;
+        }
+
+        %persistent string Policer {
+            default "";
+            on action validate call check_maximum_length 256;
+        }
+
+
+        %persistent uint32 X_BROADCOM_COM_ClassKey {
+            default 0;
+        }
+
+        %persistent string X_BROADCOM_COM_ClassQueue {
+            default "";
+            on action validate call check_maximum_length 256;
+        }
+
+        %persistent string X_BROADCOM_COM_EgressInterface {
+            default "";
+            on action validate call check_maximum_length 256;
+        }
+
+        %persistent int32 X_BROADCOM_COM_VlanIdTag {
+            default -1;
+        }
+
+        %persistent int32 X_BROADCOM_COM_ClassRate {
+            default -1;
+        }
+    }
+}
+
+%populate {
+    on event "dm:instance-added" call class_evt_instance_added
+        filter 'object == "QoS.Classification."';
+
+    on event "dm:object-changed" call class_evt_instance_changed
+        filter 'path matches "QoS\\.Classification\\.[0-9]+\\.$"';
+}

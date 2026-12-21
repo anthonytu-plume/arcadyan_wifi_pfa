@@ -1,0 +1,314 @@
+TOP_LEVEL_OBJS = management.o \
+                   phl.o object.o odl.o \
+                   locks.o robj.o remote.o phl_merge.o \
+                   securitylog.o \
+                   mdm_config.o mdm_configin.o \
+                   mdm_binaryHelper.o mdm_dataModelHelper.o \
+                   mdm_fullpathHelper.o \
+                   mdm_init.o \
+                   mdm_initdsl.o mdm_initlan.o mdm_initvpn.o \
+                   mdm_initstorageservice.o \
+                   mdm_initponwan.o mdm_initepon.o mdm_initoptical.o \
+                   mdm_initbmu.o \
+                   mdm2_init.o \
+                   mdm2_initqos.o \
+                   mdm2_initusb.o
+
+ifeq ($(strip $(BRCM_MULTIPLE_TR69C_SUPPORT)),2)
+TOP_LEVEL_OBJS += phl_ene.o
+endif
+
+TOP_LEVEL_OBJS += mdm_initwlan.o
+
+ifneq ($(strip $(BUILD_DM_TR104_V2)),)
+    TOP_LEVEL_OBJS += mdm2_initvoice.o
+else
+    TOP_LEVEL_OBJS += mdm_initvoice.o
+endif
+
+
+# files in the linux sub-directory
+LINUX_OBJS = linux/rcl_main.o linux/rcl_lan.o linux/rcl_system.o \
+       linux/rcl_route.o linux/rcl_porttriggering.o \
+       linux/rcl_virtualserver.o linux/rcl_parentalcntrl.o linux/rcl_qos.o linux/rcl_pmap.o \
+       linux/rcl_cert.o linux/rcl_pmirror.o linux/rcl_ethswitch.o linux/rcl_ddns.o \
+       linux/rcl_network.o linux/rcl_urlfilter.o \
+       linux/rcl_diag.o linux/rcl_ipp.o linux/rcl_dlna.o linux/rcl_time.o \
+       linux/rcl_ipfilter.o linux/rcl_macfilter.o \
+       linux/rcl_tr69c.o linux/stl_tr69c.o \
+       linux/rcl_wan.o linux/rcl_dsl.o linux/rcl_xtmlinkcfg.o  linux/rcl_ipsec.o \
+       linux/rcl_lan6.o linux/rcl_iptunnel.o \
+       linux/stl_main.o linux/stl_diag.o linux/stl_dlna.o linux/stl_lan.o \
+       linux/stl_wan.o linux/stl_dsl.o linux/stl_xtmlinkcfg.o \
+       linux/rcl_storageservice.o linux/stl_storageservice.o linux/rut_storageservice.o \
+       linux/rut_lan.o linux/rut_system.o linux/rut_util.o \
+       linux/rut_ebtables.o linux/rut_dnsproxy.o \
+       linux/rut_qosDefaultClassifications.o linux/rut_qos.o linux/rut_qos_class.o \
+       linux/rut_qos_queue.o linux/rut_qos_policer.o linux/rut_qos_ratelimit.o linux/rut_qos_batch.o \
+       linux/rut_iptables.o linux/rut_nftables.o linux/rut_upnp.o \
+       linux/rut_cert.o linux/rut_ethswitch.o linux/rut_ddns.o linux/rut_rip.o linux/rut_network.o \
+       linux/rut_diag.o linux/rut_time.o linux/rut_policyrouting.o linux/rut_route.o \
+       linux/rut_wan.o linux/rut_ethintf.o \
+       linux/rut_dsl.o linux/rut_atm.o linux/rut_ptm.o linux/rut_xtmlinkcfg.o \
+       linux/rut_pppconcfg.o linux/rut_pppconcfg6.o\
+       linux/rut_ipconcfg.o linux/rut_ipconcfg6.o \
+       linux/rut_wan6.o  linux/rut_lan6.o linux/rut_iptunnel.o \
+       linux/rcl_snmp.o linux/rut_snmp.o linux/rut_ipsec.o \
+       linux/rcl_pwrmngt.o linux/rut_pwrmngt.o linux/rut_wanlayer2.o \
+       linux/rut_pmirror.o \
+       linux/rut_beepiptables.o \
+       linux/stl_bmu.o linux/rcl_bmu.o \
+       linux/rcl_multicast.o linux/rut_multicast.o linux/rut_multicast6.o \
+       linux/rcl_l2tpac.o linux/rut_l2tpac.o \
+       linux/rcl_pptpac.o linux/rut_pptpac.o \
+       linux/rcl_ponwan.o linux/rcl_gponwan.o linux/rut_gponwan.o \
+       linux/rcl_eponwan.o linux/rut_eponwan.o \
+       linux/rut_dns.o linux/rut_dns6.o \
+       linux/rcl_epon.o linux/stl_epon.o \
+       linux/stl_selt.o linux/rcl_selt.o \
+       linux/rut_tmctl_wrap.o \
+       linux/rut_dhcp.o linux/rut_dhcp6.o \
+       linux/rcl_bbcd.o linux/stl_bbcd.o \
+       linux/rcl_bcmmsgd.o linux/stl_bcmmsgd.o \
+       linux/rcl_rpsrfs.o linux/stl_rpsrfs.o linux/rut_rpsrfs.o\
+       linux/rut_json.o \
+       linux/rut_omci.o \
+       linux/rut_timezone.o \
+       linux/rut_validstrings.o \
+       linux/oal_config.o linux/oal_mdm.o linux/oal_locks.o
+
+LINUX_OBJS += linux/rut_pmap.o
+
+ifneq ($(strip $(BUILD_BRCM_UNFWLCFG)),)
+LINUX_OBJS += linux/rcl_unfwireless.o linux/stl_unfwlan.o linux/rut_unfwlan.o
+endif
+
+ifneq ($(strip $(BUILD_EPON_SDK_VOICE_OAM)),)
+LINUX_OBJS += linux/stl_epon_oam.o linux/rcl_epon_oam.o linux/rut_epon_oam.o
+endif
+
+ifneq ($(strip $(BUILD_TR69_PERIODIC_STATISTICS)),)
+LINUX_OBJS += linux/rcl_periodicstats.o linux/stl_periodicstats.o linux/rut_periodicstats.o
+endif
+
+ifneq ($(strip $(BUILD_DBUSREMOTE_TCP)),)
+LINUX_OBJS += linux/rcl_dbus.o linux/stl_dbus.o
+endif
+
+ifneq ($(strip $(BUILD_OPENVSWITCH)),)
+LINUX_OBJS += linux/rcl_openvswitch.o linux/stl_openvswitch.o linux/rut_openvswitch.o
+endif
+
+ifneq ($(strip $(BRCM_PKTCBL_SUPPORT)),)
+LINUX_OBJS += linux/rcl_snmpPktcbl.o linux/stl_snmpPktcbl.o linux/rut_snmpPktcbl.o
+endif
+
+ifneq ($(strip $(BUILD_DM_TR104_V2)),)
+LINUX_OBJS += linux/rcl2_voice.o linux/stl2_voice.o linux/rut2_voice.o linux/rut_pon_voice.o
+else
+LINUX_OBJS += linux/rcl_voice.o linux/stl_voice.o linux/rut_voice.o linux/rut_pon_voice.o
+endif
+
+
+# files in the linux/device2 sub-directory
+DEVICE2_OBJS = linux/device2/rcl2_device.o linux/device2/stl2_device.o \
+             linux/device2/rcl2_ip.o linux/device2/stl2_ip.o linux/device2/rut2_ip.o \
+             linux/device2/rut2_ip6.o \
+             linux/device2/rut2_ipservicecfg.o linux/device2/rut2_ipservicecfg6.o \
+             linux/device2/rcl2_bridging.o linux/device2/stl2_bridging.o linux/device2/rut2_bridging.o \
+             linux/device2/rcl2_ppp.o linux/device2/stl2_ppp.o linux/device2/rut2_ppp.o \
+             linux/device2/rcl2_interfacestack.o linux/device2/stl2_interfacestack.o \
+             linux/device2/rut2_lan.o linux/device2/rcl2_hosts.o linux/device2/stl2_hosts.o \
+             linux/device2/rcl2_ethernet.o linux/device2/stl2_ethernet.o linux/device2/rut2_ethernet.o \
+             linux/device2/rcl2_ethernetlink.o linux/device2/stl2_ethernetlink.o \
+             linux/device2/rcl2_ethernetvlantermination.o linux/device2/stl2_ethernetvlantermination.o linux/device2/rut2_ethernetvlantermination.o \
+             linux/device2/rut2_nat.o linux/device2/rut2_rip.o \
+             linux/device2/rcl2_dhcpv4.o linux/device2/stl2_dhcpv4.o linux/device2/rut2_dhcpv4.o \
+             linux/device2/rcl2_qos.o linux/device2/stl2_qos.o linux/device2/rut2_qos_queue_stats.o \
+             linux/device2/rut2_qos_class.o linux/device2/rut2_qos_queue.o linux/device2/rut2_qos_policer.o \
+             linux/device2/rcl2_route.o linux/device2/stl2_route.o linux/device2/rut2_route.o linux/device2/rut2_route6.o \
+             linux/device2/rcl2_neighbordiscovery.o linux/device2/stl2_neighbordiscovery.o linux/device2/rut2_neighbordiscovery.o \
+             linux/device2/rcl2_routeradvertisement.o linux/device2/stl2_routeradvertisement.o \
+             linux/device2/rcl2_lanConfigSecurity.o linux/device2/stl2_lanConfigSecurity.o \
+             linux/device2/rcl2_dns.o linux/device2/stl2_dns.o linux/device2/rut2_dns.o linux/device2/rut2_dns6.o \
+             linux/device2/rcl2_dnssd.o linux/device2/stl2_dnssd.o linux/device2/rut2_dnssd.o \
+             linux/device2/rcl2_dslite.o linux/device2/stl2_dslite.o \
+             linux/device2/rcl2_ipv6rd.o linux/device2/stl2_ipv6rd.o linux/device2/rut2_iptunnel.o\
+             linux/device2/rcl2_dhcpv6.o linux/device2/stl2_dhcpv6.o linux/device2/rut2_dhcpv6.o \
+             linux/device2/rcl2_dhcpv6client.o linux/device2/stl2_dhcpv6client.o \
+             linux/device2/rcl2_dhcpv6server.o linux/device2/stl2_dhcpv6server.o\
+             linux/device2/rut2_dslbonding.o \
+             linux/device2/rut2_util.o \
+             linux/device2/rcl2_cert.o linux/device2/stl2_cert.o linux/device2/rut2_cert.o \
+             linux/device2/rut2_wan.o linux/device2/rut2_wan6.o \
+             linux/device2/rcl2_nat.o linux/device2/stl2_nat.o \
+             linux/device2/rut2_iptables.o \
+             linux/device2/rcl2_firewall.o linux/device2/stl2_firewall.o \
+             linux/device2/rut2_configfile.o \
+             linux/device2/rut2_multicast.o \
+             linux/device2/rut2_firmware.o \
+             linux/device2/rut2_routeradvertisement.o \
+             linux/device2/rcl2_macfilter.o linux/device2/stl2_macfilter.o \
+             linux/device2/rcl2_ipsec.o linux/device2/stl2_ipsec.o linux/device2/rut2_ipsec.o \
+             linux/device2/rcl2_wireguard.o linux/device2/stl2_wireguard.o linux/device2/rut2_wireguard.o \
+             linux/device2/rcl2_ethcablediag.o linux/device2/stl2_ethcablediag.o linux/device2/rut2_ethcablediag.o \
+             linux/device2/rcl2_ethlag.o linux/device2/stl2_ethlag.o linux/device2/rut2_ethlag.o \
+             linux/device2/rcl2_vxlan.o linux/device2/stl2_vxlan.o linux/device2/rut2_vxlan.o \
+             linux/device2/rcl2_gre.o linux/device2/stl2_gre.o linux/device2/rut2_gre.o \
+             linux/device2/rcl2_afc.o linux/device2/stl2_afc.o
+
+
+DEVICE2_OBJS += linux/device2/rcl2_map.o linux/device2/stl2_map.o linux/device2/rut2_map.o
+DEVICE2_OBJS += linux/device2/rcl2_optical.o linux/device2/stl2_optical.o
+DEVICE2_OBJS += linux/device2/rcl2_time.o linux/device2/stl2_time.o linux/device2/rut2_time.o
+DEVICE2_OBJS += linux/device2/rcl2_l2tpac.o linux/device2/stl2_l2tpac.o linux/device2/rut2_l2tpac.o
+DEVICE2_OBJS += linux/device2/rcl2_l2tpns.o linux/device2/stl2_l2tpns.o linux/device2/rut2_l2tpns.o
+DEVICE2_OBJS += linux/device2/rcl2_pptpac.o linux/device2/stl2_pptpac.o linux/device2/rut2_pptpac.o
+DEVICE2_OBJS += linux/device2/rcl2_pptpns.o linux/device2/stl2_pptpns.o linux/device2/rut2_pptpns.o
+
+# BRCM_KERNEL_TEAM and BRCM_KERNEL_BONDING are mutually exclusive.  See config.in
+ifneq ($(strip $(BRCM_KERNEL_TEAM)),)
+DEVICE2_OBJS += linux/device2/rut2_ethlagteam.o
+else
+DEVICE2_OBJS += linux/device2/rut2_ethlagbond.o
+endif
+
+
+
+GENERATED_OBJS = build_timestamp.o
+
+OBJS = $(TOP_LEVEL_OBJS) $(LINUX_OBJS) $(DEVICE2_OBJS) $(GENERATED_OBJS)
+
+
+ifneq ($(strip $(BUILD_TC)),)
+CFLAGS += -DCMS_CORE_TC_INGRESS_CONFIG
+endif
+
+CFLAGS += -Werror -Wfatal-errors
+# WCC compiles with strict prototypes, but that generates too many warnings in our code.
+# CFLAGS += -Wstrict-prototypes
+
+
+# These are public API headers needed by other apps which want to call this lib.
+# Private/internal headers should not be listed here.
+HEADERS := cms_core.h cms_obj.h cms_phl.h cms_mdm.h cms_mgm.h cms_lck.h
+
+
+# The various mdm_cbk_xyz and mdm2_xyz dirs need these headers from cms_core,
+# so install them to BCM_FSBUILD_DIR/private/include/cms_core
+CORE_HEADERS := mdm.h mdm_types.h mdm_private.h oal.h odl.h \
+                mdm_initdsl.h mdm_initwlan.h \
+                linux/rut_atm.h \
+                linux/rut_lan.h linux/rut_multicast.h linux/rut_network.h \
+                linux/rut_iptables.h linux/rut_ebtables.h \
+                linux/rut_ipconcfg.h \
+                linux/rut_iptunnel.h \
+                linux/rut_dhcp.h linux/rut_dhcp6.h linux/rut_diag.h \
+                linux/rut_dns6.h \
+                linux/rut_dnsproxy.h \
+                linux/rut_dsl.h \
+                linux/rut_epon_oam.h linux/rut_eponwan.h \
+                linux/rut_gponwan.h \
+                linux/rut_l2tpac.h \
+                linux/rut_nftables.h \
+                linux/rut_omci.h \
+                linux/rut_openvswitch.h \
+                linux/rut_periodicstats.h \
+                linux/rut_pmirror.h linux/rut_pppconcfg.h \
+                linux/rut_pon_voice.h \
+                linux/rut_ptm.h linux/rut_pwrmngt.h \
+                linux/rut_xtmlinkcfg.h \
+                linux/rut_route.h linux/rut_qos.h linux/rut_qos_batch.h \
+                linux/rut_tmctl_wrap.h \
+                linux/rut_system.h \
+                linux/rut_upnp.h \
+                linux/rut_util.h \
+                linux/rut_wan.h linux/rut_wan6.h linux/rut_wanlayer2.h \
+                linux/rut2_voice.h linux/rut_voice.h \
+                linux/device2/rut2_bridging.h \
+                linux/device2/rut2_configfile.h \
+                linux/device2/rut2_dns.h \
+                linux/device2/rut2_dnssd.h \
+                linux/device2/rut2_ethcablediag.h \
+                linux/device2/rut2_ethlag.h \
+                linux/device2/rut2_firmware.h \
+                linux/device2/rut2_gre.h \
+                linux/device2/rut2_ipv6.h \
+                linux/device2/rut2_l2tpns.h \
+                linux/device2/rut2_map.h \
+                linux/device2/rut2_pptpac.h \
+                linux/device2/rut2_pptpns.h \
+                linux/device2/rut2_ptm.h \
+                linux/device2/rut2_ra.h linux/device2/rut2_route.h \
+                linux/device2/rut2_util.h \
+                linux/device2/rut2_vxlan.h \
+                linux/device2/rut2_wireguard.h
+
+# This header is needed unconditionally by mdm_cbk_customer even though
+# the .c files are conditionally compiled
+CORE_HEADERS += linux/rut_pmap.h
+
+ifneq ($(strip $(BUILD_BRCM_UNFWLCFG)),)
+CORE_HEADERS += linux/rut_unfwlan.h
+endif
+
+CORE_HEADER_INSTALL_DIR := $(BCM_FSBUILD_DIR)/private/include/cms_core
+
+
+$(LIB): $(OBJS)
+	$(CC) -shared $(BCM_LD_FLAGS) -Wl,--whole-archive,-soname,$(notdir $@) -o $@ $(OBJS) \
+          -Wl,--no-whole-archive -ldl -lpthread
+
+all: $(LIB)
+	mkdir -p $(HEADER_INSTALL_DIR)
+	install -p -m 444 -t $(HEADER_INSTALL_DIR) $(addprefix $(mdir)/,$(HEADERS))
+	mkdir -p $(CORE_HEADER_INSTALL_DIR)
+	install -p -m 444 -t $(CORE_HEADER_INSTALL_DIR) $(addprefix $(mdir)/,$(CORE_HEADERS))
+
+
+#
+# Generate a timestamp file that is used by stl_main.c only.
+# Make v3.80 does not like autogenerating .h file, so we autogenerate a .c file
+# Make v3.80 on Fedora Core 3 does not like generating dependencies for the
+# autogenerated .c file, so list that separately under GENERATED_OBJS
+#
+.FORCE:
+
+BUILD_TIMESTAMP := $(shell date +%y%m%d_%H%M)
+BUILD_DATE_SEC := $(shell date +%s)
+build_timestamp.c: .FORCE
+	@echo const char *build_timestamp=\"$(BUILD_TIMESTAMP)\"\; > build_timestamp.c
+	@echo const long build_date_sec=$(BUILD_DATE_SEC)\; >> build_timestamp.c
+
+
+# When we install these headers, linux/rut_util.h is installed as rut_util.h
+# so when we delete, we have to strip off the linux/ prefix.
+# And we cannot just do a rm -rf of the private/include/cms_core dir because
+# the data model also installs header files there.
+CORE_HEADERS_SINGLE := $(patsubst linux/%,%,$(CORE_HEADERS))
+CORE_HEADERS_SINGLE := $(patsubst device2/%,%,$(CORE_HEADERS_SINGLE))
+
+clean:
+	rm -f build_timestamp.c
+	rm -f *.o *.d $(LIB)
+	rm -f linux/*.o linux/*.d
+	rm -f linux/device2/*.o linux/device2/*.d
+	rm -f $(LIB_INSTALL_DIR)/$(LIB)
+	rm -f $(addprefix $(HEADER_INSTALL_DIR)/,$(HEADERS))
+	rm -f $(addprefix $(CORE_HEADER_INSTALL_DIR)/,$(CORE_HEADERS_SINGLE))
+
+
+# save binary from build subdir (supports multi-arch)
+save_binaries:
+	-cp $(LIB) $(mdir)/$(SAVED)
+	-$(MAKE) -f $(name) clean
+
+# delete source files from source dir (does not know about multi-arch or mdir)
+delete_source:
+	rm -f *.c *.h Makefile.fullsrc
+	rm -rf linux device2
+
+
+# Generate and use dependencies.
+CFLAGS += -MD
+-include $(OBJS:%.o=%.d)

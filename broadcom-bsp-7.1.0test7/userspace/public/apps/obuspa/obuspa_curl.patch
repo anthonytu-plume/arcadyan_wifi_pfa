@@ -1,0 +1,31 @@
+--- obuspa/src/core/bdc_exec.c.orig	2026-07-21 10:22:24.736007935 -0700
++++ obuspa/src/core/bdc_exec.c	2026-07-21 10:22:24.737007949 -0700
+@@ -506,7 +506,7 @@ int StartSendingReport(bdc_connection_t
+ 
+     // Set options for PUT or POST
+     curl_easy_setopt(curl_ctx, CURLOPT_POSTFIELDS, (char *)bc->report);
+-    curl_easy_setopt(curl_ctx, CURLOPT_POSTFIELDSIZE, bc->report_len);
++    curl_easy_setopt(curl_ctx, CURLOPT_POSTFIELDSIZE, (long)bc->report_len);
+     if (bc->flags & BDC_FLAG_PUT)
+     {
+         // Curl defaults to POST, set to PUT here
+@@ -538,14 +538,14 @@ int StartSendingReport(bdc_connection_t
+     }
+ 
+     // Setup SSL options
+-    curl_easy_setopt(curl_ctx, CURLOPT_SSL_VERIFYPEER, true);
+-    curl_easy_setopt(curl_ctx, CURLOPT_SSL_VERIFYHOST, 2);
++    curl_easy_setopt(curl_ctx, CURLOPT_SSL_VERIFYPEER, (long)true);
++    curl_easy_setopt(curl_ctx, CURLOPT_SSL_VERIFYHOST, 2L);
+     curl_easy_setopt(curl_ctx, CURLOPT_CAINFO, NULL);
+     curl_easy_setopt(curl_ctx, CURLOPT_CAPATH, NULL);
+     curl_easy_setopt(curl_ctx, CURLOPT_SSL_CTX_FUNCTION, *LoadBulkDataTrustStore);
+-    curl_easy_setopt(curl_ctx, CURLOPT_CONNECTTIMEOUT, BULKDATA_CONNECT_TIMEOUT);
+-    curl_easy_setopt(curl_ctx, CURLOPT_TIMEOUT, BULKDATA_TOTAL_TIMEOUT);
+-    curl_easy_setopt(curl_ctx, CURLOPT_FORBID_REUSE, 1);
++    curl_easy_setopt(curl_ctx, CURLOPT_CONNECTTIMEOUT, (long)BULKDATA_CONNECT_TIMEOUT);
++    curl_easy_setopt(curl_ctx, CURLOPT_TIMEOUT, (long)BULKDATA_TOTAL_TIMEOUT);
++    curl_easy_setopt(curl_ctx, CURLOPT_FORBID_REUSE, 1L);
+ 
+     // Set the list of headers
+     bc->headers = NULL;

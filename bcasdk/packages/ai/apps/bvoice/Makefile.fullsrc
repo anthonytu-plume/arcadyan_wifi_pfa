@@ -1,0 +1,17 @@
+all install:
+ifneq ($(realpath $(RELEASE_FILE)),)
+ifeq ($(wildcard $(BUILD_BVOICE_DIR)),)
+	mkdir -p $(BUILD_BVOICE_DIR)
+	tar -xzf $(RELEASE_FILE) -C $(BUILD_BVOICE_DIR)
+endif
+	$(MAKE) -C $(BUILD_BVOICE_DIR) install
+else
+	@echo "skipping BVoice ($(RELEASE_FILE) does not exist)"
+	@# TODO: $(MAKE) -f make.remote <target>
+endif
+
+save_binaries:
+
+delete_source:
+	rm -f Makefile.fullsrc make.remote
+	rm -rf $(BUILD_BVOICE_DIR)

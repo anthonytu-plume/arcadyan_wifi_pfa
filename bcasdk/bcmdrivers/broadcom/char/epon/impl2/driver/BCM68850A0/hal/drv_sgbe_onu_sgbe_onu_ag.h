@@ -1,0 +1,576 @@
+/*
+   Copyright (c) 2026 Broadcom Corporation
+   All Rights Reserved
+
+    <:label-BRCM:2026:DUAL/GPL:standard
+
+    Unless you and Broadcom execute a separate written software license
+    agreement governing use of this software, this software is licensed
+    to you under the terms of the GNU General Public License version 2
+    (the "GPL"), available at http://www.broadcom.com/licenses/GPLv2.php,
+    with the following added to such license:
+
+       As a special exception, the copyright holders of this software give
+       you permission to link this software with independent modules, and
+       to copy and distribute the resulting executable under terms of your
+       choice, provided that you also meet, for each linked independent
+       module, the terms and conditions of the license of that module.
+       An independent module is a module which is not derived from this
+       software.  The special exception does not apply to any modifications
+       of the software.
+
+    Not withstanding the above, under no circumstances may you combine
+    this software in any way with any other Broadcom software provided
+    under a license other than the GPL, without Broadcom's express prior
+    written consent.
+
+:>
+*/
+
+#ifndef _DRV_SGBE_ONU_SGBE_ONU_AG_H_
+#define _DRV_SGBE_ONU_SGBE_ONU_AG_H_
+
+#include "access_macros.h"
+#if !defined(_CFE_)
+#include "bdmf_interface.h"
+#else
+#include "bdmf_data_types.h"
+#include "bdmf_errno.h"
+#endif
+#ifdef USE_BDMF_SHELL
+#include "bdmf_shell.h"
+#endif
+typedef struct
+{
+    bdmf_boolean sgbe_gbox_epon_ca_tx_fifo_ptr_col_int;
+    bdmf_boolean sgbe_gbox_epon_ca_rx1_fifo_overflow_int;
+    bdmf_boolean sgbe_gbox_epon_ca_rx0_fifo_overflow_int;
+    bdmf_boolean sgbe_gbox_epon_av1_tx_fifo_ptr_col_int;
+    bdmf_boolean sgbe_gbox_epon_av1_rx_fifo_overflow_int;
+    bdmf_boolean sgbe_gbox_epon_av0_tx_fifo_ptr_col_int;
+    bdmf_boolean sgbe_gbox_epon_av0_rx_fifo_overflow_int;
+    bdmf_boolean sgbe_gbox_epon_ah1_tx_fifo_ptr_col_int;
+    bdmf_boolean sgbe_gbox_epon_ah1_rx_fifo_ptr_col_int;
+    bdmf_boolean sgbe_gbox_epon_ah0_tx_fifo_ptr_col_int;
+    bdmf_boolean sgbe_gbox_epon_ah0_rx_fifo_ptr_col_int;
+} sgbe_onu_sgbe_onu_gbox_epon_int;
+
+typedef struct
+{
+    bdmf_boolean sgbe_gbox_epon_ca_tx_fifo_ptr_col_int_en;
+    bdmf_boolean sgbe_gbox_epon_ca_rx1_fifo_overflow_int_en;
+    bdmf_boolean sgbe_gbox_epon_ca_rx0_fifo_overflow_int_en;
+    bdmf_boolean sgbe_gbox_epon_av1_tx_fifo_ptr_col_int_en;
+    bdmf_boolean sgbe_gbox_epon_av1_rx_fifo_overflow_int_en;
+    bdmf_boolean sgbe_gbox_epon_av0_tx_fifo_ptr_col_int_en;
+    bdmf_boolean sgbe_gbox_epon_av0_rx_fifo_overflow_int_en;
+    bdmf_boolean sgbe_gbox_epon_ah1_tx_fifo_ptr_col_int_en;
+    bdmf_boolean sgbe_gbox_epon_ah1_rx_fifo_ptr_col_int_en;
+    bdmf_boolean sgbe_gbox_epon_ah0_tx_fifo_ptr_col_int_en;
+    bdmf_boolean sgbe_gbox_epon_ah0_rx_fifo_ptr_col_int_en;
+} sgbe_onu_sgbe_onu_gbox_epon_int_en;
+
+typedef struct
+{
+    bdmf_boolean sgbe_gbox_ieee_ae3_tx_fifo_ptr_col_int;
+    bdmf_boolean sgbe_gbox_ieee_ae3_rx_fifo_ptr_col_int;
+    bdmf_boolean sgbe_gbox_ieee_ae2_tx_fifo_ptr_col_int;
+    bdmf_boolean sgbe_gbox_ieee_ae2_rx_fifo_ptr_col_int;
+    bdmf_boolean sgbe_gbox_ieee_ae1_tx_fifo_ptr_col_int;
+    bdmf_boolean sgbe_gbox_ieee_ae1_rx_fifo_ptr_col_int;
+    bdmf_boolean sgbe_gbox_ieee_ae0_tx_fifo_ptr_col_int;
+    bdmf_boolean sgbe_gbox_ieee_ae0_rx_fifo_ptr_col_int;
+} sgbe_onu_sgbe_onu_gbox_ieee_int;
+
+typedef struct
+{
+    bdmf_boolean sgbe_gbox_ieee_ae3_tx_fifo_ptr_col_int_en;
+    bdmf_boolean sgbe_gbox_ieee_ae3_rx_fifo_ptr_col_int_en;
+    bdmf_boolean sgbe_gbox_ieee_ae2_tx_fifo_ptr_col_int_en;
+    bdmf_boolean sgbe_gbox_ieee_ae2_rx_fifo_ptr_col_int_en;
+    bdmf_boolean sgbe_gbox_ieee_ae1_tx_fifo_ptr_col_int_en;
+    bdmf_boolean sgbe_gbox_ieee_ae1_rx_fifo_ptr_col_int_en;
+    bdmf_boolean sgbe_gbox_ieee_ae0_tx_fifo_ptr_col_int_en;
+    bdmf_boolean sgbe_gbox_ieee_ae0_rx_fifo_ptr_col_int_en;
+} sgbe_onu_sgbe_onu_gbox_ieee_int_en;
+
+typedef struct
+{
+    bdmf_boolean cfg_sgbe_gbox_epon_ah0_ca_onu_mode;
+    uint8_t cfg_sgbe_gbox_epon_ah0_rx_tdmr_restart_en;
+    bdmf_boolean cfg_sgbe_gbox_epon_ah0_rx_mux_selected;
+    bdmf_boolean cfg_sgbe_gbox_epon_ah0_rx_use_mux_selected;
+    bdmf_boolean cfg_sgbe_gbox_epon_ah0_rx_use_burst_en;
+    bdmf_boolean cfg_sgbe_gbox_epon_ah0_rx_2p5g_ae_en;
+    bdmf_boolean cfg_sgbe_gbox_epon_ah0_tx_2p5g_ae_en;
+    bdmf_boolean cfg_sgbe_gbox_epon_ah0_tx_2g_en;
+    bdmf_boolean cfg_sgbe_gbox_epon_ah0_strobe_en;
+    bdmf_boolean cfg_sgbe_gbox_epon_ah0_tx_en;
+    bdmf_boolean cfg_sgbe_gbox_epon_ah0_rx_en;
+} sgbe_onu_sgbe_onu_epon_ah0_en;
+
+typedef struct
+{
+    bdmf_boolean cfg_sgbe_gbox_epon_ah1_ca_onu_mode;
+    uint8_t cfg_sgbe_gbox_epon_ah1_rx_tdmr_restart_en;
+    bdmf_boolean cfg_sgbe_gbox_epon_ah1_rx_mux_selected;
+    bdmf_boolean cfg_sgbe_gbox_epon_ah1_rx_use_mux_selected;
+    bdmf_boolean cfg_sgbe_gbox_epon_ah1_rx_use_burst_en;
+    bdmf_boolean cfg_sgbe_gbox_epon_ah1_rx_2p5g_ae_en;
+    bdmf_boolean cfg_sgbe_gbox_epon_ah1_tx_2p5g_ae_en;
+    bdmf_boolean cfg_sgbe_gbox_epon_ah1_tx_2g_en;
+    bdmf_boolean cfg_sgbe_gbox_epon_ah1_strobe_en;
+    bdmf_boolean cfg_sgbe_gbox_epon_ah1_tx_en;
+    bdmf_boolean cfg_sgbe_gbox_epon_ah1_rx_en;
+} sgbe_onu_sgbe_onu_epon_ah1_en;
+
+typedef struct
+{
+    bdmf_boolean cfg_sgbe_gbox_epon_av0_rx_tdmr_restart_en;
+    bdmf_boolean cfg_sgbe_gbox_epon_av0_rx_mux_selected;
+    bdmf_boolean cfg_sgbe_gbox_epon_av0_rx_use_mux_selected;
+    bdmf_boolean cfg_sgbe_gbox_epon_av0_rx_use_burst_en;
+    bdmf_boolean cfg_sgbe_gbox_epon_av0_strobe_en;
+    bdmf_boolean cfg_sgbe_gbox_epon_av0_tx_en;
+    bdmf_boolean cfg_sgbe_gbox_epon_av0_rx_en;
+} sgbe_onu_sgbe_onu_epon_av0_en;
+
+typedef struct
+{
+    bdmf_boolean cfg_sgbe_gbox_epon_av0_cken_mac_clk;
+    bdmf_boolean cfg_sgbe_gbox_epon_av0_cken_rx_clk1;
+    bdmf_boolean cfg_sgbe_gbox_epon_av0_cken_tx_clk1;
+    bdmf_boolean cfg_sgbe_gbox_epon_av0_clk644_sel;
+    bdmf_boolean cfg_sgbe_gbox_epon_av0_div4_rstn;
+} sgbe_onu_sgbe_onu_epon_av0_clk_ctl;
+
+typedef struct
+{
+    bdmf_boolean cfg_sgbe_gbox_epon_av1_rx_tdmr_restart_en;
+    bdmf_boolean cfg_sgbe_gbox_epon_av1_rx_mux_selected;
+    bdmf_boolean cfg_sgbe_gbox_epon_av1_rx_use_mux_selected;
+    bdmf_boolean cfg_sgbe_gbox_epon_av1_rx_use_burst_en;
+    bdmf_boolean cfg_sgbe_gbox_epon_av1_strobe_en;
+    bdmf_boolean cfg_sgbe_gbox_epon_av1_tx_en;
+    bdmf_boolean cfg_sgbe_gbox_epon_av1_rx_en;
+} sgbe_onu_sgbe_onu_epon_av1_en;
+
+typedef struct
+{
+    bdmf_boolean cfg_sgbe_gbox_epon_av1_cken_mac_clk;
+    bdmf_boolean cfg_sgbe_gbox_epon_av1_cken_rx_clk1;
+    bdmf_boolean cfg_sgbe_gbox_epon_av1_cken_tx_clk1;
+    bdmf_boolean cfg_sgbe_gbox_epon_av1_clk644_sel;
+    bdmf_boolean cfg_sgbe_gbox_epon_av1_div4_rstn;
+} sgbe_onu_sgbe_onu_epon_av1_clk_ctl;
+
+typedef struct
+{
+    bdmf_boolean cfg_sgbe_gbox_epon_ca_rx1_mask_fifo_overflow_en;
+    bdmf_boolean cfg_sgbe_gbox_epon_ca_rx0_mask_fifo_overflow_en;
+    bdmf_boolean cfg_sgbe_gbox_epon_ca_rx1_mask_fifo_we_for_flush;
+    bdmf_boolean cfg_sgbe_gbox_epon_ca_rx0_mask_fifo_we_for_flush;
+    bdmf_boolean cfg_sgbe_gbox_epon_ca_rx1_rate_force_val;
+    bdmf_boolean cfg_sgbe_gbox_epon_ca_rx1_rate_force_en;
+    bdmf_boolean cfg_sgbe_gbox_epon_ca_rx0_rate_force_val;
+    bdmf_boolean cfg_sgbe_gbox_epon_ca_rx0_rate_force_en;
+    bdmf_boolean cfg_sgbe_gbox_epon_ca_rx1_mux_selected;
+    bdmf_boolean cfg_sgbe_gbox_epon_ca_rx1_use_mux_selected;
+    bdmf_boolean cfg_sgbe_gbox_epon_ca_rx1_use_burst_en;
+    bdmf_boolean cfg_sgbe_gbox_epon_ca_rx0_mux_selected;
+    bdmf_boolean cfg_sgbe_gbox_epon_ca_rx0_use_mux_selected;
+    bdmf_boolean cfg_sgbe_gbox_epon_ca_rx0_use_burst_en;
+    bdmf_boolean cfg_sgbe_gbox_epon_ca_rx_force_select_val;
+    bdmf_boolean cfg_sgbe_gbox_epon_ca_rx_force_select_en;
+    bdmf_boolean cfg_sgbe_gbox_epon_ca_tx2rx_loop_en;
+    uint8_t cfg_sgbe_gbox_epon_ca_valid_wait;
+} sgbe_onu_sgbe_onu_epon_ca_rx_fifo_ctl;
+
+typedef struct
+{
+    uint8_t cfg_sgbe_gbox_epon_ca_25g_gbid;
+    uint8_t cfg_sgbe_gbox_epon_ca_10g_gbid;
+    bdmf_boolean cfg_sgbe_gbox_epon_ca_gbid_force_sel;
+    bdmf_boolean cfg_sgbe_gbox_epon_ca_gbid_force;
+    bdmf_boolean cfg_sgbe_gbox_epon_ca_gbid_en;
+} sgbe_onu_sgbe_onu_epon_ca_gbid_force;
+
+typedef struct
+{
+    uint8_t cfg_sgbe_gbox_ieee_ae0_tx_os_mode;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae0_tx_16b40b;
+    uint8_t cfg_sgbe_gbox_ieee_ae0_rx_mode;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae0_tx2rx_loop;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae0_strobe_en;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae0_tx_en;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae0_rx_en;
+} sgbe_onu_sgbe_onu_ieee_ae0_en;
+
+typedef struct
+{
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae0_rx_fifo_rd_ptr_adv;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae0_rx_fifo_rd_ptr_rtd;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae0_rx_fifo_wr_ptr_adv;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae0_rx_fifo_wr_ptr_rtd;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae0_rx_fifo_wr_gear_adv;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae0_rx_fifo_wr_gear_rtd;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae0_rx_fifo_off_ld;
+    uint8_t cfg_sgbe_gbox_ieee_ae0_rx_fifo_off;
+} sgbe_onu_sgbe_onu_ieee_ae0_rx_fifo_ctl;
+
+typedef struct
+{
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae0_tx_fifo_rd_ptr_adv;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae0_tx_fifo_rd_ptr_rtd;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae0_tx_fifo_rd_gear_adv;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae0_tx_fifo_rd_gear_rtd;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae0_tx_fifo_wr_ptr_adv;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae0_tx_fifo_wr_ptr_rtd;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae0_tx_fifo_off_ld;
+    uint8_t cfg_sgbe_gbox_ieee_ae0_tx_fifo_off;
+} sgbe_onu_sgbe_onu_ieee_ae0_tx_fifo_ctl;
+
+typedef struct
+{
+    uint8_t cfg_sgbe_gbox_ieee_ae0_onu_id;
+    uint8_t cfg_sgbe_gbox_ieee_ae0_gbid;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae0_rate;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae0_unassign;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae0_cdr;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae0_rssi;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae0_stat;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae0_ranging;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae0_burst_en;
+} sgbe_onu_sgbe_onu_ieee_ae0_strobe_regs;
+
+typedef struct
+{
+    uint8_t cfg_sgbe_gbox_ieee_ae1_tx_os_mode;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae1_tx_16b40b;
+    uint8_t cfg_sgbe_gbox_ieee_ae1_rx_mode;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae1_tx2rx_loop;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae1_strobe_en;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae1_tx_en;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae1_rx_en;
+} sgbe_onu_sgbe_onu_ieee_ae1_en;
+
+typedef struct
+{
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae1_rx_fifo_rd_ptr_adv;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae1_rx_fifo_rd_ptr_rtd;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae1_rx_fifo_wr_ptr_adv;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae1_rx_fifo_wr_ptr_rtd;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae1_rx_fifo_wr_gear_adv;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae1_rx_fifo_wr_gear_rtd;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae1_rx_fifo_off_ld;
+    uint8_t cfg_sgbe_gbox_ieee_ae1_rx_fifo_off;
+} sgbe_onu_sgbe_onu_ieee_ae1_rx_fifo_ctl;
+
+typedef struct
+{
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae1_tx_fifo_rd_ptr_adv;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae1_tx_fifo_rd_ptr_rtd;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae1_tx_fifo_rd_gear_adv;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae1_tx_fifo_rd_gear_rtd;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae1_tx_fifo_wr_ptr_adv;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae1_tx_fifo_wr_ptr_rtd;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae1_tx_fifo_off_ld;
+    uint8_t cfg_sgbe_gbox_ieee_ae1_tx_fifo_off;
+} sgbe_onu_sgbe_onu_ieee_ae1_tx_fifo_ctl;
+
+typedef struct
+{
+    uint8_t cfg_sgbe_gbox_ieee_ae1_onu_id;
+    uint8_t cfg_sgbe_gbox_ieee_ae1_gbid;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae1_rate;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae1_unassign;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae1_cdr;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae1_rssi;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae1_stat;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae1_ranging;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae1_burst_en;
+} sgbe_onu_sgbe_onu_ieee_ae1_strobe_regs;
+
+typedef struct
+{
+    uint8_t cfg_sgbe_gbox_ieee_ae2_tx_os_mode;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae2_tx_16b40b;
+    uint8_t cfg_sgbe_gbox_ieee_ae2_rx_mode;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae2_tx2rx_loop;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae2_strobe_en;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae2_tx_en;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae2_rx_en;
+} sgbe_onu_sgbe_onu_ieee_ae2_en;
+
+typedef struct
+{
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae2_rx_fifo_rd_ptr_adv;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae2_rx_fifo_rd_ptr_rtd;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae2_rx_fifo_wr_ptr_adv;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae2_rx_fifo_wr_ptr_rtd;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae2_rx_fifo_wr_gear_adv;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae2_rx_fifo_wr_gear_rtd;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae2_rx_fifo_off_ld;
+    uint8_t cfg_sgbe_gbox_ieee_ae2_rx_fifo_off;
+} sgbe_onu_sgbe_onu_ieee_ae2_rx_fifo_ctl;
+
+typedef struct
+{
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae2_tx_fifo_rd_ptr_adv;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae2_tx_fifo_rd_ptr_rtd;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae2_tx_fifo_rd_gear_adv;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae2_tx_fifo_rd_gear_rtd;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae2_tx_fifo_wr_ptr_adv;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae2_tx_fifo_wr_ptr_rtd;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae2_tx_fifo_off_ld;
+    uint8_t cfg_sgbe_gbox_ieee_ae2_tx_fifo_off;
+} sgbe_onu_sgbe_onu_ieee_ae2_tx_fifo_ctl;
+
+typedef struct
+{
+    uint8_t cfg_sgbe_gbox_ieee_ae2_onu_id;
+    uint8_t cfg_sgbe_gbox_ieee_ae2_gbid;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae2_rate;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae2_unassign;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae2_cdr;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae2_rssi;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae2_stat;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae2_ranging;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae2_burst_en;
+} sgbe_onu_sgbe_onu_ieee_ae2_strobe_regs;
+
+typedef struct
+{
+    uint8_t cfg_sgbe_gbox_ieee_ae3_tx_os_mode;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae3_tx_16b40b;
+    uint8_t cfg_sgbe_gbox_ieee_ae3_rx_mode;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae3_tx2rx_loop;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae3_strobe_en;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae3_tx_en;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae3_rx_en;
+} sgbe_onu_sgbe_onu_ieee_ae3_en;
+
+typedef struct
+{
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae3_rx_fifo_rd_ptr_adv;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae3_rx_fifo_rd_ptr_rtd;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae3_rx_fifo_wr_ptr_adv;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae3_rx_fifo_wr_ptr_rtd;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae3_rx_fifo_wr_gear_adv;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae3_rx_fifo_wr_gear_rtd;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae3_rx_fifo_off_ld;
+    uint8_t cfg_sgbe_gbox_ieee_ae3_rx_fifo_off;
+} sgbe_onu_sgbe_onu_ieee_ae3_rx_fifo_ctl;
+
+typedef struct
+{
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae3_tx_fifo_rd_ptr_adv;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae3_tx_fifo_rd_ptr_rtd;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae3_tx_fifo_rd_gear_adv;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae3_tx_fifo_rd_gear_rtd;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae3_tx_fifo_wr_ptr_adv;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae3_tx_fifo_wr_ptr_rtd;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae3_tx_fifo_off_ld;
+    uint8_t cfg_sgbe_gbox_ieee_ae3_tx_fifo_off;
+} sgbe_onu_sgbe_onu_ieee_ae3_tx_fifo_ctl;
+
+typedef struct
+{
+    uint8_t cfg_sgbe_gbox_ieee_ae3_onu_id;
+    uint8_t cfg_sgbe_gbox_ieee_ae3_gbid;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae3_rate;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae3_unassign;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae3_cdr;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae3_rssi;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae3_stat;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae3_ranging;
+    bdmf_boolean cfg_sgbe_gbox_ieee_ae3_burst_en;
+} sgbe_onu_sgbe_onu_ieee_ae3_strobe_regs;
+
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_spare_set(uint32_t cfg_sgbe_top_spare_regs);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_spare_get(uint32_t *cfg_sgbe_top_spare_regs);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_sub_rstn_set(bdmf_boolean cfg_sgbe_switch_regs_rstn);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_sub_rstn_get(bdmf_boolean *cfg_sgbe_switch_regs_rstn);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_sw_int_en_set(bdmf_boolean cfg_sgbe_top_sw_int);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_sw_int_en_get(bdmf_boolean *cfg_sgbe_top_sw_int);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_int_set(bdmf_boolean sgbe_switch_int, bdmf_boolean sgbe_top_ack_timeout_int, bdmf_boolean sgbe_top_regs_err_int, bdmf_boolean sgbe_top_sw_int);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_int_get(bdmf_boolean *sgbe_switch_int, bdmf_boolean *sgbe_top_ack_timeout_int, bdmf_boolean *sgbe_top_regs_err_int, bdmf_boolean *sgbe_top_sw_int);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_int_en_set(bdmf_boolean sgbe_switch_int_en, bdmf_boolean sgbe_top_ack_timeout_int_en, bdmf_boolean sgbe_top_regs_err_int_en, bdmf_boolean sgbe_top_sw_int_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_int_en_get(bdmf_boolean *sgbe_switch_int_en, bdmf_boolean *sgbe_top_ack_timeout_int_en, bdmf_boolean *sgbe_top_regs_err_int_en, bdmf_boolean *sgbe_top_sw_int_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_gbox_epon_int_set(const sgbe_onu_sgbe_onu_gbox_epon_int *sgbe_onu_gbox_epon_int);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_gbox_epon_int_get(sgbe_onu_sgbe_onu_gbox_epon_int *sgbe_onu_gbox_epon_int);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_gbox_epon_int_en_set(const sgbe_onu_sgbe_onu_gbox_epon_int_en *sgbe_onu_gbox_epon_int_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_gbox_epon_int_en_get(sgbe_onu_sgbe_onu_gbox_epon_int_en *sgbe_onu_gbox_epon_int_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_gbox_ieee_int_set(const sgbe_onu_sgbe_onu_gbox_ieee_int *sgbe_onu_gbox_ieee_int);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_gbox_ieee_int_get(sgbe_onu_sgbe_onu_gbox_ieee_int *sgbe_onu_gbox_ieee_int);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_gbox_ieee_int_en_set(const sgbe_onu_sgbe_onu_gbox_ieee_int_en *sgbe_onu_gbox_ieee_int_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_gbox_ieee_int_en_get(sgbe_onu_sgbe_onu_gbox_ieee_int_en *sgbe_onu_gbox_ieee_int_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah0_rst_set(bdmf_boolean cfg_sgbe_gbox_epon_ah0_rstn);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah0_rst_get(bdmf_boolean *cfg_sgbe_gbox_epon_ah0_rstn);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah0_en_set(const sgbe_onu_sgbe_onu_epon_ah0_en *sgbe_onu_epon_ah0_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah0_en_get(sgbe_onu_sgbe_onu_epon_ah0_en *sgbe_onu_epon_ah0_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah0_clk_ctl_set(bdmf_boolean cfg_sgbe_gbox_epon_ah0_cken_mac_clk);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah0_clk_ctl_get(bdmf_boolean *cfg_sgbe_gbox_epon_ah0_cken_mac_clk);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah0_rx_fifo_ctl_set(bdmf_boolean cfg_sgbe_gbox_epon_ah0_rx_fifo_off_ld, uint8_t cfg_sgbe_gbox_epon_ah0_rx_fifo_off);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah0_rx_fifo_ctl_get(bdmf_boolean *cfg_sgbe_gbox_epon_ah0_rx_fifo_off_ld, uint8_t *cfg_sgbe_gbox_epon_ah0_rx_fifo_off);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah0_rx_fifo_delta_get(uint8_t *sgbe_gbox_epon_ah0_rx_fifo_ptr_delta);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah0_tx_fifo_ctl_set(bdmf_boolean cfg_sgbe_gbox_epon_ah0_tx_fifo_off_ld, uint8_t cfg_sgbe_gbox_epon_ah0_tx_fifo_off);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah0_tx_fifo_ctl_get(bdmf_boolean *cfg_sgbe_gbox_epon_ah0_tx_fifo_off_ld, uint8_t *cfg_sgbe_gbox_epon_ah0_tx_fifo_off);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah0_tx_fifo_delta_get(uint8_t *sgbe_gbox_epon_ah0_tx_fifo_ptr_delta);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah0_gbid_force_set(uint8_t cfg_sgbe_gbox_epon_ah0_gbid, bdmf_boolean cfg_sgbe_gbox_epon_ah0_gbid_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah0_gbid_force_get(uint8_t *cfg_sgbe_gbox_epon_ah0_gbid, bdmf_boolean *cfg_sgbe_gbox_epon_ah0_gbid_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah0_wordmode_set(uint8_t cfg_sgbe_gbox_epon_ah0_rx_wordmode);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah0_wordmode_get(uint8_t *cfg_sgbe_gbox_epon_ah0_rx_wordmode);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah0_rx_be_win_set(uint16_t cfg_sgbe_gbox_epon_ah0_rx_be_win_siz, uint16_t cfg_sgbe_gbox_epon_ah0_rx_be_win_del);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah0_rx_be_win_get(uint16_t *cfg_sgbe_gbox_epon_ah0_rx_be_win_siz, uint16_t *cfg_sgbe_gbox_epon_ah0_rx_be_win_del);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah1_rst_set(bdmf_boolean cfg_sgbe_gbox_epon_ah1_rstn);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah1_rst_get(bdmf_boolean *cfg_sgbe_gbox_epon_ah1_rstn);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah1_en_set(const sgbe_onu_sgbe_onu_epon_ah1_en *sgbe_onu_epon_ah1_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah1_en_get(sgbe_onu_sgbe_onu_epon_ah1_en *sgbe_onu_epon_ah1_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah1_clk_ctl_set(bdmf_boolean cfg_sgbe_gbox_epon_ah1_cken_mac_clk);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah1_clk_ctl_get(bdmf_boolean *cfg_sgbe_gbox_epon_ah1_cken_mac_clk);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah1_rx_fifo_ctl_set(bdmf_boolean cfg_sgbe_gbox_epon_ah1_rx_fifo_off_ld, uint8_t cfg_sgbe_gbox_epon_ah1_rx_fifo_off);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah1_rx_fifo_ctl_get(bdmf_boolean *cfg_sgbe_gbox_epon_ah1_rx_fifo_off_ld, uint8_t *cfg_sgbe_gbox_epon_ah1_rx_fifo_off);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah1_rx_fifo_delta_get(uint8_t *sgbe_gbox_epon_ah1_rx_fifo_ptr_delta);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah1_tx_fifo_ctl_set(bdmf_boolean cfg_sgbe_gbox_epon_ah1_tx_fifo_off_ld, uint8_t cfg_sgbe_gbox_epon_ah1_tx_fifo_off);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah1_tx_fifo_ctl_get(bdmf_boolean *cfg_sgbe_gbox_epon_ah1_tx_fifo_off_ld, uint8_t *cfg_sgbe_gbox_epon_ah1_tx_fifo_off);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah1_tx_fifo_delta_get(uint8_t *sgbe_gbox_epon_ah1_tx_fifo_ptr_delta);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah1_gbid_force_set(uint8_t cfg_sgbe_gbox_epon_ah1_gbid, bdmf_boolean cfg_sgbe_gbox_epon_ah1_gbid_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah1_gbid_force_get(uint8_t *cfg_sgbe_gbox_epon_ah1_gbid, bdmf_boolean *cfg_sgbe_gbox_epon_ah1_gbid_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah1_wordmode_set(uint8_t cfg_sgbe_gbox_epon_ah1_rx_wordmode);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah1_wordmode_get(uint8_t *cfg_sgbe_gbox_epon_ah1_rx_wordmode);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah1_rx_be_win_set(uint16_t cfg_sgbe_gbox_epon_ah1_rx_be_win_siz, uint16_t cfg_sgbe_gbox_epon_ah1_rx_be_win_del);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ah1_rx_be_win_get(uint16_t *cfg_sgbe_gbox_epon_ah1_rx_be_win_siz, uint16_t *cfg_sgbe_gbox_epon_ah1_rx_be_win_del);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av0_rst_set(bdmf_boolean cfg_sgbe_gbox_epon_av0_rstn);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av0_rst_get(bdmf_boolean *cfg_sgbe_gbox_epon_av0_rstn);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av0_en_set(const sgbe_onu_sgbe_onu_epon_av0_en *sgbe_onu_epon_av0_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av0_en_get(sgbe_onu_sgbe_onu_epon_av0_en *sgbe_onu_epon_av0_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av0_clk_ctl_set(const sgbe_onu_sgbe_onu_epon_av0_clk_ctl *sgbe_onu_epon_av0_clk_ctl);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av0_clk_ctl_get(sgbe_onu_sgbe_onu_epon_av0_clk_ctl *sgbe_onu_epon_av0_clk_ctl);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av0_rx_fifo_ctl_set(bdmf_boolean cfg_sgbe_gbox_epon_av0_tx2rx_loop_en, uint8_t cfg_sgbe_gbox_epon_av0_valid_wait);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av0_rx_fifo_ctl_get(bdmf_boolean *cfg_sgbe_gbox_epon_av0_tx2rx_loop_en, uint8_t *cfg_sgbe_gbox_epon_av0_valid_wait);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av0_rx_fifo_delta_get(uint8_t *sgbe_gbox_epon_av0_rx_fifo_ptr_delta);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av0_tx_fifo_ctl_set(bdmf_boolean cfg_sgbe_gbox_epon_av0_tx_fifo_off_ld, uint8_t cfg_sgbe_gbox_epon_av0_tx_fifo_off);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av0_tx_fifo_ctl_get(bdmf_boolean *cfg_sgbe_gbox_epon_av0_tx_fifo_off_ld, uint8_t *cfg_sgbe_gbox_epon_av0_tx_fifo_off);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av0_tx_fifo_delta_get(uint8_t *sgbe_gbox_epon_av0_tx_fifo_ptr_delta);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av0_gbid_force_set(uint8_t cfg_sgbe_gbox_epon_av0_gbid, bdmf_boolean cfg_sgbe_gbox_epon_av0_gbid_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av0_gbid_force_get(uint8_t *cfg_sgbe_gbox_epon_av0_gbid, bdmf_boolean *cfg_sgbe_gbox_epon_av0_gbid_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av0_rx_wordmode_set(uint8_t cfg_sgbe_gbox_epon_av0_rx_wordmode);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av0_rx_wordmode_get(uint8_t *cfg_sgbe_gbox_epon_av0_rx_wordmode);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av0_rx_be_win_set(uint16_t cfg_sgbe_gbox_epon_av0_rx_be_win_siz, uint16_t cfg_sgbe_gbox_epon_av0_rx_be_win_del);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av0_rx_be_win_get(uint16_t *cfg_sgbe_gbox_epon_av0_rx_be_win_siz, uint16_t *cfg_sgbe_gbox_epon_av0_rx_be_win_del);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av1_rst_set(bdmf_boolean cfg_sgbe_gbox_epon_av1_rstn);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av1_rst_get(bdmf_boolean *cfg_sgbe_gbox_epon_av1_rstn);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av1_en_set(const sgbe_onu_sgbe_onu_epon_av1_en *sgbe_onu_epon_av1_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av1_en_get(sgbe_onu_sgbe_onu_epon_av1_en *sgbe_onu_epon_av1_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av1_clk_ctl_set(const sgbe_onu_sgbe_onu_epon_av1_clk_ctl *sgbe_onu_epon_av1_clk_ctl);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av1_clk_ctl_get(sgbe_onu_sgbe_onu_epon_av1_clk_ctl *sgbe_onu_epon_av1_clk_ctl);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av1_rx_fifo_ctl_set(bdmf_boolean cfg_sgbe_gbox_epon_av1_tx2rx_loop_en, uint8_t cfg_sgbe_gbox_epon_av1_valid_wait);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av1_rx_fifo_ctl_get(bdmf_boolean *cfg_sgbe_gbox_epon_av1_tx2rx_loop_en, uint8_t *cfg_sgbe_gbox_epon_av1_valid_wait);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av1_rx_fifo_delta_get(uint8_t *sgbe_gbox_epon_av1_rx_fifo_ptr_delta);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av1_tx_fifo_ctl_set(bdmf_boolean cfg_sgbe_gbox_epon_av1_tx_fifo_off_ld, uint8_t cfg_sgbe_gbox_epon_av1_tx_fifo_off);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av1_tx_fifo_ctl_get(bdmf_boolean *cfg_sgbe_gbox_epon_av1_tx_fifo_off_ld, uint8_t *cfg_sgbe_gbox_epon_av1_tx_fifo_off);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av1_tx_fifo_delta_get(uint8_t *sgbe_gbox_epon_av1_tx_fifo_ptr_delta);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av1_gbid_force_set(uint8_t cfg_sgbe_gbox_epon_av1_gbid, bdmf_boolean cfg_sgbe_gbox_epon_av1_gbid_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av1_gbid_force_get(uint8_t *cfg_sgbe_gbox_epon_av1_gbid, bdmf_boolean *cfg_sgbe_gbox_epon_av1_gbid_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av1_rx_wordmode_set(uint8_t cfg_sgbe_gbox_epon_av1_rx_wordmode);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av1_rx_wordmode_get(uint8_t *cfg_sgbe_gbox_epon_av1_rx_wordmode);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av1_rx_be_win_set(uint16_t cfg_sgbe_gbox_epon_av1_rx_be_win_siz, uint16_t cfg_sgbe_gbox_epon_av1_rx_be_win_del);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_av1_rx_be_win_get(uint16_t *cfg_sgbe_gbox_epon_av1_rx_be_win_siz, uint16_t *cfg_sgbe_gbox_epon_av1_rx_be_win_del);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ca_rst_set(bdmf_boolean cfg_sgbe_gbox_epon_ca_rstn);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ca_rst_get(bdmf_boolean *cfg_sgbe_gbox_epon_ca_rstn);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ca_en_set(bdmf_boolean cfg_sgbe_gbox_epon_ca_strobe_en, bdmf_boolean cfg_sgbe_gbox_epon_ca_tx_en, uint8_t cfg_sgbe_gbox_epon_ca_rx_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ca_en_get(bdmf_boolean *cfg_sgbe_gbox_epon_ca_strobe_en, bdmf_boolean *cfg_sgbe_gbox_epon_ca_tx_en, uint8_t *cfg_sgbe_gbox_epon_ca_rx_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ca_clk_ctl_set(bdmf_boolean cfg_sgbe_gbox_epon_ca_cken_mac_clk);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ca_clk_ctl_get(bdmf_boolean *cfg_sgbe_gbox_epon_ca_cken_mac_clk);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ca_rx_fifo_ctl_set(const sgbe_onu_sgbe_onu_epon_ca_rx_fifo_ctl *sgbe_onu_epon_ca_rx_fifo_ctl);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ca_rx_fifo_ctl_get(sgbe_onu_sgbe_onu_epon_ca_rx_fifo_ctl *sgbe_onu_epon_ca_rx_fifo_ctl);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ca_rx0_fifo_delta_get(uint8_t *sgbe_gbox_epon_ca_rx0_fifo_ptr_delta);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ca_rx1_fifo_delta_get(uint8_t *sgbe_gbox_epon_ca_rx1_fifo_ptr_delta);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ca_tx_fifo_ctl_set(bdmf_boolean cfg_sgbe_gbox_epon_ca_tx_fifo_force_vld_on, bdmf_boolean cfg_sgbe_gbox_epon_ca_tx_fifo_off_ld, uint8_t cfg_sgbe_gbox_epon_ca_tx_fifo_off);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ca_tx_fifo_ctl_get(bdmf_boolean *cfg_sgbe_gbox_epon_ca_tx_fifo_force_vld_on, bdmf_boolean *cfg_sgbe_gbox_epon_ca_tx_fifo_off_ld, uint8_t *cfg_sgbe_gbox_epon_ca_tx_fifo_off);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ca_tx_fifo_delta_get(uint8_t *sgbe_gbox_epon_ca_tx_fifo_ptr_delta);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ca_gbid_force_set(const sgbe_onu_sgbe_onu_epon_ca_gbid_force *sgbe_onu_epon_ca_gbid_force);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ca_gbid_force_get(sgbe_onu_sgbe_onu_epon_ca_gbid_force *sgbe_onu_epon_ca_gbid_force);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ca_rx_wordmode_set(bdmf_boolean cfg_sgbe_gbox_epon_ca_rx_wordmode_force_sel, bdmf_boolean cfg_sgbe_gbox_epon_ca_rx_wordmode_force, uint8_t cfg_sgbe_gbox_epon_ca_25g_rx_wordmode, uint8_t cfg_sgbe_gbox_epon_ca_10g_rx_wordmode);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ca_rx_wordmode_get(bdmf_boolean *cfg_sgbe_gbox_epon_ca_rx_wordmode_force_sel, bdmf_boolean *cfg_sgbe_gbox_epon_ca_rx_wordmode_force, uint8_t *cfg_sgbe_gbox_epon_ca_25g_rx_wordmode, uint8_t *cfg_sgbe_gbox_epon_ca_10g_rx_wordmode);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ca_rx0_be_win_set(uint16_t cfg_sgbe_gbox_epon_ca_rx0_be_win_siz, uint16_t cfg_sgbe_gbox_epon_ca_rx0_be_win_del);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ca_rx0_be_win_get(uint16_t *cfg_sgbe_gbox_epon_ca_rx0_be_win_siz, uint16_t *cfg_sgbe_gbox_epon_ca_rx0_be_win_del);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ca_rx1_be_win_set(uint16_t cfg_sgbe_gbox_epon_ca_rx1_be_win_siz, uint16_t cfg_sgbe_gbox_epon_ca_rx1_be_win_del);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ca_rx1_be_win_get(uint16_t *cfg_sgbe_gbox_epon_ca_rx1_be_win_siz, uint16_t *cfg_sgbe_gbox_epon_ca_rx1_be_win_del);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ca_rx_rd_ptr_start_set(uint8_t cfg_sgbe_gbox_epon_ca_rd_ptr_start_25g, uint8_t cfg_sgbe_gbox_epon_ca_rd_ptr_start_10g);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_epon_ca_rx_rd_ptr_start_get(uint8_t *cfg_sgbe_gbox_epon_ca_rd_ptr_start_25g, uint8_t *cfg_sgbe_gbox_epon_ca_rd_ptr_start_10g);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae0_rst_set(bdmf_boolean cfg_sgbe_gbox_ieee_ae0_rstn);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae0_rst_get(bdmf_boolean *cfg_sgbe_gbox_ieee_ae0_rstn);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae0_en_set(const sgbe_onu_sgbe_onu_ieee_ae0_en *sgbe_onu_ieee_ae0_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae0_en_get(sgbe_onu_sgbe_onu_ieee_ae0_en *sgbe_onu_ieee_ae0_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae0_clk_ctl_set(uint8_t cfg_sgbe_gbox_ieee_ae0_tx_clk_div_sel, uint8_t cfg_sgbe_gbox_ieee_ae0_rx_clk_div_sel, bdmf_boolean cfg_sgbe_gbox_ieee_ae0_mac_rx_clk_sel, bdmf_boolean cfg_sgbe_gbox_ieee_ae0_cken_mac_clk);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae0_clk_ctl_get(uint8_t *cfg_sgbe_gbox_ieee_ae0_tx_clk_div_sel, uint8_t *cfg_sgbe_gbox_ieee_ae0_rx_clk_div_sel, bdmf_boolean *cfg_sgbe_gbox_ieee_ae0_mac_rx_clk_sel, bdmf_boolean *cfg_sgbe_gbox_ieee_ae0_cken_mac_clk);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae0_rx_fifo_ctl_set(const sgbe_onu_sgbe_onu_ieee_ae0_rx_fifo_ctl *sgbe_onu_ieee_ae0_rx_fifo_ctl);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae0_rx_fifo_ctl_get(sgbe_onu_sgbe_onu_ieee_ae0_rx_fifo_ctl *sgbe_onu_ieee_ae0_rx_fifo_ctl);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae0_rx_fifo_delta_get(uint8_t *sgbe_gbox_ieee_ae0_rx_fifo_ptr_delta);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae0_tx_fifo_ctl_set(const sgbe_onu_sgbe_onu_ieee_ae0_tx_fifo_ctl *sgbe_onu_ieee_ae0_tx_fifo_ctl);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae0_tx_fifo_ctl_get(sgbe_onu_sgbe_onu_ieee_ae0_tx_fifo_ctl *sgbe_onu_ieee_ae0_tx_fifo_ctl);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae0_tx_fifo_delta_get(uint8_t *sgbe_gbox_ieee_ae0_tx_fifo_ptr_delta);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae0_strobe_regs_set(const sgbe_onu_sgbe_onu_ieee_ae0_strobe_regs *sgbe_onu_ieee_ae0_strobe_regs);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae0_strobe_regs_get(sgbe_onu_sgbe_onu_ieee_ae0_strobe_regs *sgbe_onu_ieee_ae0_strobe_regs);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae0_wordmode_set(uint8_t cfg_sgbe_gbox_ieee_ae0_rx_wordmode);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae0_wordmode_get(uint8_t *cfg_sgbe_gbox_ieee_ae0_rx_wordmode);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae1_rst_set(bdmf_boolean cfg_sgbe_gbox_ieee_ae1_rstn);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae1_rst_get(bdmf_boolean *cfg_sgbe_gbox_ieee_ae1_rstn);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae1_en_set(const sgbe_onu_sgbe_onu_ieee_ae1_en *sgbe_onu_ieee_ae1_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae1_en_get(sgbe_onu_sgbe_onu_ieee_ae1_en *sgbe_onu_ieee_ae1_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae1_clk_ctl_set(uint8_t cfg_sgbe_gbox_ieee_ae1_tx_clk_div_sel, uint8_t cfg_sgbe_gbox_ieee_ae1_rx_clk_div_sel, bdmf_boolean cfg_sgbe_gbox_ieee_ae1_mac_rx_clk_sel, bdmf_boolean cfg_sgbe_gbox_ieee_ae1_cken_mac_clk);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae1_clk_ctl_get(uint8_t *cfg_sgbe_gbox_ieee_ae1_tx_clk_div_sel, uint8_t *cfg_sgbe_gbox_ieee_ae1_rx_clk_div_sel, bdmf_boolean *cfg_sgbe_gbox_ieee_ae1_mac_rx_clk_sel, bdmf_boolean *cfg_sgbe_gbox_ieee_ae1_cken_mac_clk);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae1_rx_fifo_ctl_set(const sgbe_onu_sgbe_onu_ieee_ae1_rx_fifo_ctl *sgbe_onu_ieee_ae1_rx_fifo_ctl);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae1_rx_fifo_ctl_get(sgbe_onu_sgbe_onu_ieee_ae1_rx_fifo_ctl *sgbe_onu_ieee_ae1_rx_fifo_ctl);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae1_rx_fifo_delta_get(uint8_t *sgbe_gbox_ieee_ae1_rx_fifo_ptr_delta);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae1_tx_fifo_ctl_set(const sgbe_onu_sgbe_onu_ieee_ae1_tx_fifo_ctl *sgbe_onu_ieee_ae1_tx_fifo_ctl);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae1_tx_fifo_ctl_get(sgbe_onu_sgbe_onu_ieee_ae1_tx_fifo_ctl *sgbe_onu_ieee_ae1_tx_fifo_ctl);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae1_tx_fifo_delta_get(uint8_t *sgbe_gbox_ieee_ae1_tx_fifo_ptr_delta);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae1_strobe_regs_set(const sgbe_onu_sgbe_onu_ieee_ae1_strobe_regs *sgbe_onu_ieee_ae1_strobe_regs);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae1_strobe_regs_get(sgbe_onu_sgbe_onu_ieee_ae1_strobe_regs *sgbe_onu_ieee_ae1_strobe_regs);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae1_wordmode_set(uint8_t cfg_sgbe_gbox_ieee_ae1_rx_wordmode);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae1_wordmode_get(uint8_t *cfg_sgbe_gbox_ieee_ae1_rx_wordmode);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae2_rst_set(bdmf_boolean cfg_sgbe_gbox_ieee_ae2_rstn);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae2_rst_get(bdmf_boolean *cfg_sgbe_gbox_ieee_ae2_rstn);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae2_en_set(const sgbe_onu_sgbe_onu_ieee_ae2_en *sgbe_onu_ieee_ae2_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae2_en_get(sgbe_onu_sgbe_onu_ieee_ae2_en *sgbe_onu_ieee_ae2_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae2_clk_ctl_set(uint8_t cfg_sgbe_gbox_ieee_ae2_tx_clk_div_sel, uint8_t cfg_sgbe_gbox_ieee_ae2_rx_clk_div_sel, bdmf_boolean cfg_sgbe_gbox_ieee_ae2_mac_rx_clk_sel, bdmf_boolean cfg_sgbe_gbox_ieee_ae2_cken_mac_clk);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae2_clk_ctl_get(uint8_t *cfg_sgbe_gbox_ieee_ae2_tx_clk_div_sel, uint8_t *cfg_sgbe_gbox_ieee_ae2_rx_clk_div_sel, bdmf_boolean *cfg_sgbe_gbox_ieee_ae2_mac_rx_clk_sel, bdmf_boolean *cfg_sgbe_gbox_ieee_ae2_cken_mac_clk);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae2_rx_fifo_ctl_set(const sgbe_onu_sgbe_onu_ieee_ae2_rx_fifo_ctl *sgbe_onu_ieee_ae2_rx_fifo_ctl);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae2_rx_fifo_ctl_get(sgbe_onu_sgbe_onu_ieee_ae2_rx_fifo_ctl *sgbe_onu_ieee_ae2_rx_fifo_ctl);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae2_rx_fifo_delta_get(uint8_t *sgbe_gbox_ieee_ae2_rx_fifo_ptr_delta);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae2_tx_fifo_ctl_set(const sgbe_onu_sgbe_onu_ieee_ae2_tx_fifo_ctl *sgbe_onu_ieee_ae2_tx_fifo_ctl);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae2_tx_fifo_ctl_get(sgbe_onu_sgbe_onu_ieee_ae2_tx_fifo_ctl *sgbe_onu_ieee_ae2_tx_fifo_ctl);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae2_tx_fifo_delta_get(uint8_t *sgbe_gbox_ieee_ae2_tx_fifo_ptr_delta);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae2_strobe_regs_set(const sgbe_onu_sgbe_onu_ieee_ae2_strobe_regs *sgbe_onu_ieee_ae2_strobe_regs);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae2_strobe_regs_get(sgbe_onu_sgbe_onu_ieee_ae2_strobe_regs *sgbe_onu_ieee_ae2_strobe_regs);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae2_wordmode_set(uint8_t cfg_sgbe_gbox_ieee_ae2_rx_wordmode);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae2_wordmode_get(uint8_t *cfg_sgbe_gbox_ieee_ae2_rx_wordmode);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae3_rst_set(bdmf_boolean cfg_sgbe_gbox_ieee_ae3_rstn);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae3_rst_get(bdmf_boolean *cfg_sgbe_gbox_ieee_ae3_rstn);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae3_en_set(const sgbe_onu_sgbe_onu_ieee_ae3_en *sgbe_onu_ieee_ae3_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae3_en_get(sgbe_onu_sgbe_onu_ieee_ae3_en *sgbe_onu_ieee_ae3_en);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae3_clk_ctl_set(uint8_t cfg_sgbe_gbox_ieee_ae3_tx_clk_div_sel, uint8_t cfg_sgbe_gbox_ieee_ae3_rx_clk_div_sel, bdmf_boolean cfg_sgbe_gbox_ieee_ae3_mac_rx_clk_sel, bdmf_boolean cfg_sgbe_gbox_ieee_ae3_cken_mac_clk);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae3_clk_ctl_get(uint8_t *cfg_sgbe_gbox_ieee_ae3_tx_clk_div_sel, uint8_t *cfg_sgbe_gbox_ieee_ae3_rx_clk_div_sel, bdmf_boolean *cfg_sgbe_gbox_ieee_ae3_mac_rx_clk_sel, bdmf_boolean *cfg_sgbe_gbox_ieee_ae3_cken_mac_clk);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae3_rx_fifo_ctl_set(const sgbe_onu_sgbe_onu_ieee_ae3_rx_fifo_ctl *sgbe_onu_ieee_ae3_rx_fifo_ctl);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae3_rx_fifo_ctl_get(sgbe_onu_sgbe_onu_ieee_ae3_rx_fifo_ctl *sgbe_onu_ieee_ae3_rx_fifo_ctl);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae3_rx_fifo_delta_get(uint8_t *sgbe_gbox_ieee_ae3_rx_fifo_ptr_delta);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae3_tx_fifo_ctl_set(const sgbe_onu_sgbe_onu_ieee_ae3_tx_fifo_ctl *sgbe_onu_ieee_ae3_tx_fifo_ctl);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae3_tx_fifo_ctl_get(sgbe_onu_sgbe_onu_ieee_ae3_tx_fifo_ctl *sgbe_onu_ieee_ae3_tx_fifo_ctl);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae3_tx_fifo_delta_get(uint8_t *sgbe_gbox_ieee_ae3_tx_fifo_ptr_delta);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae3_strobe_regs_set(const sgbe_onu_sgbe_onu_ieee_ae3_strobe_regs *sgbe_onu_ieee_ae3_strobe_regs);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae3_strobe_regs_get(sgbe_onu_sgbe_onu_ieee_ae3_strobe_regs *sgbe_onu_ieee_ae3_strobe_regs);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae3_wordmode_set(uint8_t cfg_sgbe_gbox_ieee_ae3_rx_wordmode);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae3_wordmode_get(uint8_t *cfg_sgbe_gbox_ieee_ae3_rx_wordmode);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae_tx_tsc_clk_ctl_set(uint8_t cfg_sgbe_gbox_ieee_ae_tx_tsc_clk_sel, bdmf_boolean cfg_sgbe_gbox_ieee_ae_tx_tsc_clk_en, bdmf_boolean cfg_sgbe_gbox_ieee_ae_tx_tsc_clk_rstn);
+bdmf_error_t ag_drv_sgbe_onu_sgbe_onu_ieee_ae_tx_tsc_clk_ctl_get(uint8_t *cfg_sgbe_gbox_ieee_ae_tx_tsc_clk_sel, bdmf_boolean *cfg_sgbe_gbox_ieee_ae_tx_tsc_clk_en, bdmf_boolean *cfg_sgbe_gbox_ieee_ae_tx_tsc_clk_rstn);
+
+#ifdef USE_BDMF_SHELL
+bdmfmon_handle_t ag_drv_sgbe_onu_cli_init(bdmfmon_handle_t driver_dir);
+#endif
+
+
+#endif
+

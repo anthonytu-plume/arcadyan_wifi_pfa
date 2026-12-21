@@ -1,0 +1,54 @@
+FULL_SOURCE_OBJS = 
+BINARY_ONLY_OBJS = exee_main.o exee_methods.o exee_busgate.o exee_app.o
+
+OBJS = $(FULL_SOURCE_OBJS) $(BINARY_ONLY_OBJS)
+
+LIBS = -L$(INSTALL_DIR)/lib -L$(INSTALL_DIR)/lib/public
+
+# All these libs are for D-bus
+LIBS += -lpthread -lssl -lcrypto -lffi -ljson-c -lz
+LIBS += -ldbus-1 -lgio-2.0 -lglib-2.0 -lgmodule-2.0 -lgobject-2.0 -lgthread-2.0
+LIBS += -lexpat -lcurl -lpcre2-8
+
+ifeq ($(strip $(BUILD_LIBCURL_WITH_HTTP2)),y)
+LIBS += -lnghttp2
+endif
+
+# do we really support d-bus with uclibc?
+# ifneq ($(findstring uclibc, $(TOOLCHAIN_PREFIX)),)
+# LIBS += -lintl
+# endif
+
+LIBS += -lbeeputil
+
+HAVESRC := $(wildcard ../exee_main.c)
+
+# treat all warnings as errors
+CFLAGS += -Werror -Wfatal-errors -MD
+
+binaryonly_prepare:
+	-cp $(EXE) $(mdir)/$(SAVED)
+	-$(MAKE) -f $(name) clean
+	rm -f $(mdir)/*.c $(mdir)/*.h $(mdir)/Makefile.fullsrc $(mdir)/*.save $(mdir)/autodetect
+	rm -rf $(mdir)/obs
+
+$(EXE): $(OBJS)
+	$(CC) $(BCM_LD_FLAGS) -o $@ $(OBJS) $(LIBS)
+	$(STRIP) $(EXE)
+
+ifeq ($(strip $(HAVESRC)),)
+exee_main.o: exee_main.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+exee_methods.o: exee_methods.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+exee_busgate.o: exee_busgate.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+exee_app.o: exee_app.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+
+-include $(FULL_SOURCE_OBJS:.o=.d)
+
+else
+-include $(OBJS:.o=.d)
+endif
+

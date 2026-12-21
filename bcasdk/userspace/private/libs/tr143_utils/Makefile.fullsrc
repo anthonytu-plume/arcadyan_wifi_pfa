@@ -1,0 +1,16 @@
+OBJS := common.o \
+	protocol.o \
+	ftp.o http.o  
+
+CFLAGS += -Werror -Wfatal-errors
+
+$(LIB): $(OBJS)
+	$(CC) -shared $(BCM_LD_FLAGS) -Wl,--whole-archive,-soname,$(notdir $@) -o $@ $(OBJS) -Wl,--no-whole-archive
+
+$(BCM_FSBUILD_DIR)/private/include/tr143_defs.h: $(LIB)
+	mkdir -p $(dir $@)
+	install -t $(dir $@) $(mdir)/tr143_defs.h
+
+# Generate and use dependencies.
+CFLAGS += -MD
+-include $(OBJS:%.o=%.d)

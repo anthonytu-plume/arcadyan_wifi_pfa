@@ -1,0 +1,58 @@
+OBJS := ../../src/qos_main.o \
+	../../src/qos_queue.o \
+	../../src/qos_classification.o \
+	../../src/qos_shaper.o \
+	../../src/qos_policer.o \
+	../../src/qos_queuestats.o \
+	../../src/qos_tmctl.o \
+	../../src/qos_netfilter.o \
+	../../src/qos_utils.o
+
+CFLAGS += -I../../include_priv/ -I$(BCM_FSBUILD_DIR)/public/include
+CFLAGS += -Wall -Wextra -Werror \
+          -Wformat=2 -Wshadow -Wwrite-strings -Wredundant-decls -fPIC \
+          -Wmissing-declarations -Wno-attributes -Wno-format-nonliteral \
+          -DSAHTRACES_ENABLED -DSAHTRACES_LEVEL=500
+
+# Include system-wide feature flags (e.g., SUPPORT_NF_TABLES, DMP_DEVICE2_ATMLINK_1)
+CFLAGS += $(CMS_DMP_FLAGS)
+
+# Private include path for tmctl_api.h and other platform headers.
+# SUPPORT_TMCTL is defined via cms_dmp_flags.h (-include), not via BUILD_TMCTL.
+# bcmtypes.h lives under bcmdrivers staging include.
+CFLAGS += -I$(BCM_FSBUILD_DIR)/private/include
+CFLAGS += -I$(BCM_FSBUILD_DIR)/bcmdrivers/include
+
+LDLIBS = -ltmctl -lbcm_util -lgen_util -lbcm_boardctl -ljson-c
+
+# Library search paths and linker options
+LD_FLAGS  = $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH)
+LD_FLAGS += -L$(BCM_FSBUILD_DIR)/public/lib -L$(BCM_FSBUILD_DIR)/private/lib
+LD_FLAGS += -L$(INSTALL_DIR)/lib -L$(INSTALL_DIR)/usr/lib
+
+# Minimal AMX libraries only - no CMS dependencies
+LDLIBS  += -lamxb -lamxc -lamxp -lamxd -lamxo -lsahtrace
+
+# These are public API headers needed by other apps which want to call this lib.
+# Private/internal headers should not be listed here.
+HEADERS := 
+
+all: $(LIB)
+	mkdir -p $(HEADER_INSTALL_DIR)
+
+$(LIB): $(OBJS)
+	$(CC) -shared $(BCM_LD_FLAGS) -Wl,-soname,$(notdir $@) -o $@ $(OBJS) $(LD_FLAGS) $(LDLIBS)
+
+
+# save binary from build subdir (supports multi-arch)
+save_binaries:
+	-cp $(LIB) $(mdir)/$(SAVED)
+
+# delete source files from source dir (does not know about multi-arch or mdir)
+delete_source:
+	rm -rf ./src ./include_priv ./doc Makefile.fullsrc
+
+
+# Generate and use dependencies.
+CFLAGS += -MD
+-include $(OBJS:%.o=%.d)

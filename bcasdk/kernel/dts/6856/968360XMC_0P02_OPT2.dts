@@ -1,0 +1,50 @@
+#include "inc/68360XMC.dtsi"
+
+/ {
+    model = "968360XMC_0P02_OPT2";
+};
+
+&phy_ext_serdes {
+    reg = <0x1d>;
+    phy-power-gpio = <&gpio_expander 13 GPIO_ACTIVE_HIGH>;
+    phy-reset-gpio = <&gpio_expander 12 GPIO_ACTIVE_HIGH>;
+    enet-phy-lane-swap;
+};
+
+#if defined(CONFIG_BCM_PCIE_HCD) || defined(CONFIG_BCM_PCIE_HCD_MODULE)
+/* Option 2 hardware configuration (R4713-R4716 @ B&C):
+ * - PCIe0: Single lane (x1) on Connector P2 (Slot 1A)
+ * - PCIe1: Single lane (x1) on Connector P1 (Slot 2A / Option 2)
+ * - PCIe2: Disabled in software; WLAN power controlled via PCIe0 & PCIe1 only
+ */
+/* Individual GPIO controls for PCIe1 - 3.3V before 5.0V */
+#define PCIE1_REG_GPIO_EN0      3                 /* PCIE1_WiFi_PWR (PCIE13_WiFi_PWR_EN_L) */
+#define PCIE1_REG_GPIO_NAME_EN0 "vreg-pcie13"
+#define PCIE1_REG_POLARITY_EN0  GPIO_ACTIVE_LOW
+
+#define PCIE1_REG_GPIO_EN1      8                 /* WLAN2A_3V3_PS_EN */
+#define PCIE1_REG_GPIO_NAME_EN1 "vreg-33-pcie1-2a"
+#define PCIE1_REG_POLARITY_EN1  GPIO_ACTIVE_HIGH
+
+#define PCIE1_REG_GPIO_EN2      9                 /* WLAN2A_5V0_PS_EN */
+#define PCIE1_REG_GPIO_NAME_EN2 "vreg-50-pcie1-2a"
+#define PCIE1_REG_POLARITY_EN2  GPIO_ACTIVE_HIGH
+
+/* Undefine PCIe2 regulator inherited from inc/68360XMC.dtsi so PCIe2 has no regulator binding */
+#undef PCIE2_REG_GPIO_EN0
+#undef PCIE2_REG_POLARITY_EN0
+
+#include "../bcm_pcie_regulator.dtsi"
+
+&pcie0 {
+	brcm,num-lanes = <1>;
+	status = "okay";
+};
+&pcie1 {
+	brcm,num-lanes = <1>;
+	status = "okay";
+};
+&pcie2 {
+	status = "disabled";
+};
+#endif /* CONFIG_BCM_PCIE_HCD */

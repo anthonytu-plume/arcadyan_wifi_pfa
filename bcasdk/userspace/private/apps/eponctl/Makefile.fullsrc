@@ -1,0 +1,34 @@
+
+OBJS := eponctl.o
+LIBS := -leponctl
+
+CFLAGS += -Werror -Wfatal-errors
+CFLAGS += $(SSP_TYP_COMPILER_OPTS)
+LIBS += $(SSP_TYP_LIBS)
+
+
+CFLAGS += -Werror
+
+
+#
+# Implicit rule will make the .c into a .o
+# Implicit rule is $(CC) -c $(CPPFLAGS) $(CFLAGS)
+# See Section 10.2 of Gnu Make manual
+# 
+$(EXE): $(OBJS)
+	$(CC) -o $@ $(OBJS) $(BCM_LD_FLAGS) $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH) $(LIBS)
+
+save_binaries:
+	-cp $(EXE) $(mdir)/$(SAVED)
+	-$(MAKE) -f $(name) clean
+
+# delete source files from source dir (does not know about multi-arch or mdir)
+delete_source:
+	rm -f *.c *.h Makefile.fullsrc
+
+
+# Generate and use dependencies.
+CFLAGS += -MD
+-include $(OBJS:.o=.d)
+
+

@@ -1,0 +1,104 @@
+#include "96775SV.dts"
+
+/*
+	96775SV board rework required:
+
+	move RM613 from C-A to C-B (SLAN0_SD_RX_LOS)
+	move RM614 from C-A to C-B (SLAN0_MOD_ABS)
+	move RM615 from C-A to C-B (SLAN1_SD_RX_LOS)
+	move RM616 from C-A to C-B (SLAN1_MOD_ABS)
+	move RM617 from C-A to C-B (I2C1_SCL)
+	move RM618 from C-A to C-B (I2C1_SDA)
+
+	move jumper from J820 1-2 & 3-4 to 5-6 (A_I2C_2_SCL)
+	move jumper from J820 7-8 & 9-10 to 11-12 (A_I2C_2_SDA)
+
+	move RMA805 from C-B to C-A (SLAN1_SD_RX_LOS)
+	SLAN1_SD_RX_LOS has mux conflict with SER_LED_DATA
+*/
+/delete-node/ &led_ctrl;
+
+&i2c0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&c_i2c_scl_pin_66 &c_i2c_sda_pin_67>;
+	status = "okay";
+};
+
+&i2c1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&a_i2c_2_scl_pin_8 &a_i2c_2_sda_pin_9>;
+	status = "okay";
+};
+
+/ {
+	sfp0: sfp0 {
+		compatible = "brcm,sfp";
+		pinctrl-names = "idle", "active", "rx-sd";
+		pinctrl-0 = <>;
+		pinctrl-1 = <&a_slan0_sd_rx_los_pin_4>;
+		pinctrl-2 = <&a_slan0_sd_rx_los_pin_4>;
+
+		i2c-bus = <&i2c0>;
+		mod-def0-gpio = <&gpioc 31 GPIO_ACTIVE_LOW>;
+		interrupt-parent = <&gpioc>;
+		interrupts = <31 IRQ_TYPE_EDGE_BOTH>;
+	};
+
+	sfp1: sfp1 {
+		compatible = "brcm,sfp";
+		pinctrl-names = "idle", "active", "rx-sd";
+		pinctrl-0 = <>;
+		pinctrl-1 = <&a_slan1_sd_rx_los_pin_5>;
+		pinctrl-2 = <&a_slan1_sd_rx_los_pin_5>;
+
+		i2c-bus = <&i2c1>;
+		mod-def0-gpio = <&gpioc 12 GPIO_ACTIVE_LOW>;
+		interrupt-parent = <&gpioc>;
+		interrupts = <12 IRQ_TYPE_EDGE_BOTH>;
+	};
+};
+
+&mdio_bus {
+	/delete-property/ pinctrl-names;
+	/delete-property/ pinctrl-0;
+
+	// Port PHY mapping:
+	//    xport.0     (vp0) port_xphy <-------> phy_xphy
+	//    xport.1     (vp1) port_sgmii0 <-----> phy_serdes0   - sfp0
+	//    xport.2     (vp2) port_sgmii1 <-----> phy_serdes1   - sfp1
+
+	phy_xphy:phy_xphy {
+		status = "okay";
+	};
+
+	/delete-node/ phy_cascade0;
+	/delete-node/ phy_cascade1;
+
+	phy_serdes0:phy_serdes0 {
+		trx = <&sfp0>;
+		/delete-property/ phy-handle;
+		status = "okay";
+	};
+	phy_serdes1:phy_serdes1 {
+		trx = <&sfp1>;
+		/delete-property/ phy-handle;
+		status = "okay";
+	};
+};
+
+&switch0 {
+	ports {
+		port_xphy {
+			/delete-property/ network-leds;
+			status = "okay";
+		};
+
+		port_sgmii0 {
+			status = "okay";
+		};
+
+		port_sgmii1 {
+			status = "okay";
+		};
+	};
+};

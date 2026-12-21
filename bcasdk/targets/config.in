@@ -1,0 +1,3680 @@
+#
+# For a description of the syntax of this configuration file,
+# see Documentation/kbuild/config-language.txt.
+#
+
+#****************************************************************************
+#
+#  Copyright (c) 2000-2009 Broadcom Corporation
+#
+#  This program is the proprietary software of Broadcom Corporation and/or
+#  its licensors, and may only be used, duplicated, modified or distributed
+#  pursuant to the terms and conditions of a separate, written license
+#  agreement executed between you and Broadcom (an "Authorized License").
+#  Except as set forth in an Authorized License, Broadcom grants no license
+#  (express or implied), right to use, or waiver of any kind with respect to
+#  the Software, and Broadcom expressly reserves all rights in and to the
+#  Software and all intellectual property rights therein.  IF YOU HAVE NO
+#  AUTHORIZED LICENSE, THEN YOU HAVE NO RIGHT TO USE THIS SOFTWARE IN ANY WAY,
+#  AND SHOULD IMMEDIATELY NOTIFY BROADCOM AND DISCONTINUE ALL USE OF THE
+#  SOFTWARE.
+#  SOFTWARE.
+#
+#  Except as expressly set forth in the Authorized License,
+#
+#  1.     This program, including its structure, sequence and organization,
+#  constitutes the valuable trade secrets of Broadcom, and you shall use all
+#  reasonable efforts to protect the confidentiality thereof, and to use this
+#  information only in connection with your use of Broadcom integrated circuit
+#  products.
+#
+#  2.     TO THE MAXIMUM EXTENT PERMITTED BY LAW, THE SOFTWARE IS PROVIDED
+#  "AS IS" AND WITH ALL FAULTS AND BROADCOM MAKES NO PROMISES, REPRESENTATIONS
+#  OR WARRANTIES, EITHER EXPRESS, IMPLIED, STATUTORY, OR OTHERWISE, WITH
+#  RESPECT TO THE SOFTWARE.  BROADCOM SPECIFICALLY DISCLAIMS ANY AND ALL
+#  IMPLIED WARRANTIES OF TITLE, MERCHANTABILITY, NONINFRINGEMENT, FITNESS FOR
+#  A PARTICULAR PURPOSE, LACK OF VIRUSES, ACCURACY OR COMPLETENESS, QUIET
+#  ENJOYMENT, QUIET POSSESSION OR CORRESPONDENCE TO DESCRIPTION. YOU ASSUME
+#  THE ENTIRE RISK ARISING OUT OF USE OR PERFORMANCE OF THE SOFTWARE.
+#
+#  3.     TO THE MAXIMUM EXTENT PERMITTED BY LAW, IN NO EVENT SHALL BROADCOM
+#  OR ITS LICENSORS BE LIABLE FOR (i) CONSEQUENTIAL, INCIDENTAL, SPECIAL,
+#  INDIRECT, OR EXEMPLARY DAMAGES WHATSOEVER ARISING OUT OF OR IN ANY WAY
+#  RELATING TO YOUR USE OF OR INABILITY TO USE THE SOFTWARE EVEN IF BROADCOM
+#  HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGES; OR (ii) ANY AMOUNT IN
+#  EXCESS OF THE AMOUNT ACTUALLY PAID FOR THE SOFTWARE ITSELF OR U.S. $1,
+#  WHICHEVER IS GREATER. THESE LIMITATIONS SHALL APPLY NOTWITHSTANDING ANY
+#  FAILURE OF ESSENTIAL PURPOSE OF ANY LIMITED REMEDY.
+#
+#****************************************************************************
+
+mainmenu_name "Broadcom CommEngine Software Configuration"
+
+
+mainmenu_option next_comment
+comment 'Chip and Board configuration selection'
+
+mainmenu_option next_comment
+comment 'Chip selection'
+
+choice 'Broadcom Commengine chip' \
+      "6858        BRCM_6858      \
+       6888        BRCM_6888      \
+       6837        BRCM_6837      \
+       68880       BRCM_68880     \
+       68375       BRCM_68375     \
+       68850       BRCM_68850     \
+       63146       BRCM_63146      \
+       6813        BRCM_6813      \
+       6846        BRCM_6846      \
+       6856        BRCM_6856      \
+       68565       BRCM_68565     \
+       68565B0     BRCM_68565B0   \
+       63158       BRCM_63158     \
+       6765        BRCM_6765      \
+       4918        BRCM_4918      \
+       6766        BRCM_6766      \
+       6776        BRCM_6776      \
+       6775        BRCM_6775      \
+       6764        BRCM_6764"  63158
+
+if [ "$BRCM_6858" = "y" ]; then
+    define_string BRCM_CHIP "6858"
+fi
+if [ "$BRCM_6888" = "y" ]; then
+    define_string BRCM_CHIP "6888"
+fi
+if [ "$BRCM_6837" = "y" ]; then
+    define_string BRCM_CHIP "6837"
+fi
+if [ "$BRCM_68880" = "y" ]; then
+    define_string BRCM_CHIP "68880"
+fi
+if [ "$BRCM_68375" = "y" ]; then
+    define_string BRCM_CHIP "68375"
+fi
+if [ "$BRCM_68850" = "y" ]; then
+    define_string BRCM_CHIP "68850"
+fi
+if [ "$BRCM_68565" = "y" ]; then
+    define_string BRCM_CHIP "68565"
+fi
+if [ "$BRCM_68565B0" = "y" ]; then
+    define_string BRCM_CHIP "68565B0"
+fi
+if [ "$BRCM_63146" = "y" ]; then
+    define_string BRCM_CHIP "63146"
+fi
+if [ "$BRCM_6813" = "y" ]; then
+    define_string BRCM_CHIP "6813"
+fi
+if [ "$BRCM_6856" = "y" ]; then
+    define_string BRCM_CHIP "6856"
+fi
+if [ "$BRCM_63158" = "y" ]; then
+    define_string BRCM_CHIP "63158"
+fi
+if [ "$BRCM_6846" = "y" ]; then
+    define_string BRCM_CHIP "6846"
+fi
+if [ "$BRCM_6765" = "y" ]; then
+    define_string BRCM_CHIP "6765"
+fi
+if [ "$BRCM_4918" = "y" ]; then
+    define_string BRCM_CHIP "4918"
+fi
+if [ "$BRCM_6766" = "y" ]; then
+    define_string BRCM_CHIP "6766"
+fi
+if [ "$BRCM_6776" = "y" ]; then
+    define_string BRCM_CHIP "6776"
+fi
+if [ "$BRCM_6775" = "y" ]; then
+    define_string BRCM_CHIP "6775"
+fi
+if [ "$BRCM_6764" = "y" ]; then
+    define_string BRCM_CHIP "6764"
+fi
+
+string "Chip revision" BRCM_CHIP_REV
+
+string "Chip compatible name" BRCM_CHIP_COMPAT_NAME
+endmenu
+
+
+string "Build Multi-architecture userspace" BRCM_BUILD_MULTIARCH
+
+string "Board ID" BRCM_BOARD_ID
+
+int 'Flash memory block size in Kbytes' BRCM_FLASHBLK_SIZE
+int 'Number of Mac addresses' BRCM_NUM_MAC_ADDRESSES
+string "Base Mac address" BRCM_BASE_MAC_ADDRESS
+
+endmenu
+
+
+###################################################################################
+mainmenu_option next_comment
+comment 'Toolchain selection'
+
+    if [ "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_63158" = "y" -o "$BRCM_63146" = "y" -o "$BRCM_6888" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_6837" = "y" -o "$BRCM_68880" = "y"  -o "$BRCM_6765" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_6775" = "y" -o "$BRCM_68565B0" = "y" ]; then
+        choice 'Userspace build architecture ' \
+                "arm         USER_ARCH_ARM
+                 armsfp      USER_ARCH_ARM_SOFTFP
+                 armhfp      USER_ARCH_ARM_HARDFP
+                 aarch64     USER_ARCH_AARCH64" arm
+
+        if [ "$USER_ARCH_AARCH64" = "y" ]; then
+            define_string PROFILE_ARCH "aarch64"
+        fi
+
+        define_string PROFILE_KARCH "aarch64"
+    else
+        choice 'Userspace build architecture ' \
+                "arm         USER_ARCH_ARM
+                 armsfp      USER_ARCH_ARM_SOFTFP
+                 armhfp      USER_ARCH_ARM_HARDFP" arm
+
+        choice 'Kernelspace build architecture ' \
+                "arm         KERNEL_ARCH_ARM
+                 armsfp      KERNEL_ARCH_ARM_SOFTFP
+                 armhfp      KERNEL_ARCH_ARM_HARDFP" arm
+
+        if [ "$KERNEL_ARCH_ARM" = "y" ]; then
+            define_string PROFILE_KARCH "arm"
+        fi
+        if [ "$KERNEL_ARCH_ARM_SOFTFP" = "y" ]; then
+            define_string PROFILE_KARCH "armsfp"
+        fi
+        if [ "$KERNEL_ARCH_ARM_HARDFP" = "y" ]; then
+            define_string PROFILE_KARCH "armhfp"
+        fi
+    fi
+
+    if [ "$USER_ARCH_ARM" = "y" ]; then
+        define_string PROFILE_ARCH "arm"
+    fi
+    if [ "$USER_ARCH_ARM_SOFTFP" = "y" ]; then
+        define_string PROFILE_ARCH "armsfp"
+    fi
+    if [ "$USER_ARCH_ARM_HARDFP" = "y" ]; then
+        define_string PROFILE_ARCH "armhfp"
+    fi
+
+choice 'Toolchain Selection '   \
+      "Broadcom-Crosstools-Toolchain          BRCM_USE_STD_TOOLCHAIN \
+       Alternate-Toolchain BRCM_USE_ALT_TOOLCHAIN" Broadcom-Crosstools-Toolchain
+
+if [ "$BRCM_USE_ALT_TOOLCHAIN" = "y" ]; then
+    string "Alternate Toolchain Base Directory" BRCM_ALT_TOOLCHAIN_BASE
+    string "Alternate ARM toolchain top directory" BRCM_ALT_ARM_TOOLCHAIN_TOPDIR
+    string "Alternate ARM toolchain prefix" BRCM_ALT_ARM_TOOLCHAIN_PREFIX
+    string "Alternate ARM toolchain version" BRCM_ALT_ARM_TOOLCHAIN_VER
+    string "Alternate ARM toolchains sysroot directory" BRCM_ALT_ARM_TOOLCHAIN_SYSROOT_DIR
+    string "Alternate ARMSFP toolchain top directory" BRCM_ALT_ARMSFP_TOOLCHAIN_TOPDIR
+    string "Alternate ARMSFP toolchain prefix" BRCM_ALT_ARMSFP_TOOLCHAIN_PREFIX
+    string "Alternate ARMSFP toolchain version" BRCM_ALT_ARMSFP_TOOLCHAIN_VER
+    string "Alternate ARMSFP toolchains sysroot directory" BRCM_ALT_ARMSFP_TOOLCHAIN_SYSROOT_DIR
+    string "Alternate ARMHFP toolchain top directory" BRCM_ALT_ARMHFP_TOOLCHAIN_TOPDIR
+    string "Alternate ARMHFP toolchain prefix" BRCM_ALT_ARMHFP_TOOLCHAIN_PREFIX
+    string "Alternate ARMHFP toolchain version" BRCM_ALT_ARMHFP_TOOLCHAIN_VER
+    string "Alternate ARMHFP toolchains sysroot directory" BRCM_ALT_ARMHFP_TOOLCHAIN_SYSROOT_DIR
+    string "Alternate AARCH64 toolchain top directory" BRCM_ALT_AARCH64_TOOLCHAIN_TOPDIR
+    string "Alternate AARCH64 toolchain prefix" BRCM_ALT_AARCH64_TOOLCHAIN_PREFIX
+    string "Alternate AARCH64 toolchain version" BRCM_ALT_AARCH64_TOOLCHAIN_VER
+    string "Alternate AARCH64 toolchains sysroot directory" BRCM_ALT_AARCH64_TOOLCHAIN_SYSROOT_DIR
+fi
+
+bool ' Use BRCM GLIBC Base Library' BRCM_GLIBC
+
+endmenu
+
+
+
+###################################################################################
+
+mainmenu_option next_comment
+comment 'File system selection'
+
+string 'Flash image option files (required with uboot and new flash layout)' BCM_FLASH_LAYOUT_OPTIONS
+bool 'Check Signatures on PKGTB Files' BRCM_CHECK_PKGTB_SIG
+if [ "$BRCM_CHECK_PKGTB_SIG" = "y" ]; then
+  string "PKGTB Image Signing Key dir" PKGTB_KEY_DIR "targets/keys/demo/PKG"
+fi
+
+comment '================================================================================='
+comment 'Many of the below options are present primarily to support generation of legacy upgrade images'
+comment 'or to avoid breaking existing tools'
+comment 'They have been replaced by bootloader options files starting with 5.04L.01'
+comment '================================================================================='
+
+choice 'Root file system images'   \
+       "Build_all_concurrently_supported_flash_images  BRCM_ROOTFS_ALL \
+        Build_specific_flash_images BRCM_ROOTFS_CONFIG" Build_specific_flash_images
+
+if [ "$BRCM_ROOTFS_CONFIG" = "y" ]; then
+    if [ "$BRCM_SMC_BOOT" != "y" ]; then
+        bool '    Build NAND Images' BRCM_FLASH_BUILD_NAND
+        if [ "$BRCM_FLASH_BUILD_NAND" = "y" ]; then
+            bool '        NAND ROOTFS Filesystem UBIFS' BRCM_FLASH_NAND_ROOTFS_UBIFS
+            bool '        NAND ROOTFS Filesystem SQUASHFS' BRCM_FLASH_NAND_ROOTFS_SQUBI
+        fi
+        bool '    Build NOR Images' BRCM_FLASH_BUILD_NOR
+        if [ "$BRCM_FLASH_BUILD_NOR" = "y" ]; then
+            bool '        NOR ROOTFS Filesystem SQUASHFS' BRCM_FLASH_NOR_ROOTFS_SQUASHFS
+        fi
+        bool '    Build eMMC Images' BRCM_FLASH_BUILD_EMMC
+        if [ "$BRCM_FLASH_BUILD_EMMC" = "y" ]; then
+            bool '        eMMC ROOTFS Filesystem EXT4' BRCM_FLASH_EMMC_ROOTFS_EXT4
+            bool '        eMMC ROOTFS Filesystem SQUASHFS' BRCM_FLASH_EMMC_ROOTFS_SQUASHFS
+            define_bool BUILD_GPTFDISK "y"
+            bool '        Build eMMC dynamic bootfs resizing script' BUILD_EMMC_REPART
+            if [ "$BUILD_EMMC_REPART" = "y" ]; then
+                int '            Minimum Bootfs Size for resizing in MB' BRCM_REPART_MIN_BOOTFS_SIZE_MB
+            fi
+        fi
+    else # of if [ "$BRCM_SMC_BOOT" != "y" ]
+        define_bool BUILD_VFBIO_IMG "y"
+        define_bool BUILD_VFBIO_LVM "y"
+        bool '        VFBIO ROOTFS Filesystem EXT4' BRCM_FLASH_VFBIO_ROOTFS_EXT4
+        bool '        VFBIO ROOTFS Filesystem SQUASHFS' BRCM_FLASH_VFBIO_ROOTFS_SQUASHFS
+        define_bool BUILD_GPTFDISK "y"
+        define_bool BRCM_FLASH_BUILD_NAND "n"
+        define_bool BRCM_FLASH_BUILD_NOR "n"
+        define_bool BRCM_FLASH_BUILD_EMMC "n"
+    fi
+fi
+
+if [ "$BRCM_ROOTFS_ALL" = "y" ]; then
+    if [ "$BRCM_SMC_BOOT" != "y" ]; then
+        define_string BRCM_FLASH_BUILD_NAND "y"
+        define_string BRCM_FLASH_NAND_ROOTFS_UBIFS "y"
+        define_string BRCM_FLASH_NAND_ROOTFS_SQUBI "y"
+        if [ "$BRCM_DRIVER_EMMC" = "y" ]; then
+            define_bool BRCM_FLASH_BUILD_EMMC "y"
+            define_string BRCM_FLASH_EMMC_ROOTFS_EXT4 "y"
+            define_string BRCM_FLASH_EMMC_ROOTFS_SQUASHFS "y"
+            define_bool BUILD_GPTFDISK "y"
+        fi
+    else # of if [ "$BRCM_SMC_BOOT" != "y" ]
+        define_bool BUILD_VFBIO_IMG "y"
+        define_bool BUILD_VFBIO_LVM "y"
+        define_bool BRCM_FLASH_VFBIO_ROOTFS_EXT4 "y"
+        define_bool BRCM_FLASH_VFBIO_ROOTFS_SQUASHFS "y"
+        define_bool BUILD_GPTFDISK "y"
+        define_bool BRCM_FLASH_BUILD_NAND "n"
+        define_bool BRCM_FLASH_BUILD_NOR "n"
+        define_bool BRCM_FLASH_BUILD_EMMC "n"
+    fi
+fi
+
+if [ "$BUILD_GPTFDISK" = "y" ]; then
+    define_bool BUILD_LIBPOPT "y"
+fi
+
+if [ "$BRCM_FLASH_BUILD_NOR" = "y" ]; then
+    int '    SquashFS fragment cache size in # of blocks' BRCM_SQUASHFS_FRAGMENT_CACHE_SIZE 1
+    choice 'NOR Flash Kernel Image Compression '   \
+        "LZMA                BUILD_NOR_KERNEL_LZMA   \
+        LZ4                  BUILD_NOR_KERNEL_LZ4" LZMA
+
+    if [ "$BRCM_6765" = "y"  -o "$BRCM_4918" = "y" -o "$BRCM_6766" = "y" -o "$BRCM_6776" = "y" -o "$BRCM_6764" = "y" -o "$BRCM_6775" = "y" ] ; then
+        bool '   Disable NOR Flash raw partition' DISABLE_NOR_RAW_PARTITION
+    fi
+    comment 'Auxillary flash file system selection (on NOR)'
+
+    bool '   JFFS2' BUILD_AUXFS_JFFS2
+    if  [ "$BUILD_AUXFS_JFFS2" = "y" ]; then
+        define_string BRCM_KERNEL_AUXFS_JFFS2 "y"
+    fi
+    if  [ "$DISABLE_NOR_RAW_PARTITION" = "y" ]; then
+        int 'Size of NOR Flash for auxillary file system 16-255(unit 4KB)' BRCM_AUXFS_PERCENT 64
+    else
+        int 'Percent of NOR Flash for auxillary file system 0-80' BRCM_AUXFS_PERCENT
+    fi
+fi
+
+if [ "$BRCM_FLASH_BUILD_NAND" = "y" ]; then
+    define_string BRCM_KERNEL_ROOTFS "all"
+    mainmenu_option next_comment
+    comment 'NAND Options '
+    bool '    NAND image with lzma kernel'  BUILD_NAND_KERNEL_LZMA
+    bool '    NAND image with lz4 kernel'   BUILD_NAND_KERNEL_LZ4
+    bool '    NAND image with 128KB block size' BUILD_NAND_IMG_BLKSIZE_128KB
+    bool '    NAND image with 256KB block size' BUILD_NAND_IMG_BLKSIZE_256KB
+    bool '    NAND image with 512KB block size' BUILD_NAND_IMG_BLKSIZE_512KB
+    bool '    NAND image with 1024KB block size' BUILD_NAND_IMG_BLKSIZE_1024KB
+    comment ''
+    bool '    Mount UBI ROOTFS as read-write (required by Modular Software Update)' BRCM_ROOTFS_RW
+    bool '    Include MTD UTILS diagnostics on device' BUILD_MTDUTILS
+    bool '    Include CFE NAND debug tools' BLD_FLASH_TOOLS
+    endmenu
+else
+    define_string BRCM_KERNEL_ROOTFS "squashfs"
+fi
+
+bool 'Configure User Partitions' BRCM_CFG_USER_PARTITIONS
+if [ "$BRCM_CFG_USER_PARTITIONS" = "y" ]; then
+   string 'Name of Partition Configuration File' BRCM_PARTITION_CFG_FILE
+fi
+
+
+bool 'Enable boot from RAMDISK support' BRCM_RAMDISK_BOOT_EN
+if [ "$BRCM_RAMDISK_BOOT_EN" = "y" ]; then
+    int '    RAMDISK size (if not used, kernel will release it automatically)' BRCM_RAMDISK_SIZE 8192
+fi
+
+bool 'Enable NFS Mount' BRCM_NFS_MOUNT_EN
+
+bool 'Enable Incremental Image loading' BRCM_INCREMENTAL_IMAGE_LOAD
+
+bool 'Delay commit of image until successful reboot to Linux [instead of default commit image after write]' BRCM_NO_AUTOCOMMIT_IMAGE
+
+bool 'Include transition data unpacking tool' BRCM_BUILD_DATA_TRANSITION_TOOL
+
+endmenu
+
+
+###################################################################################
+
+# mainmenu_option next_comment
+# comment 'Bootloader selection'
+
+
+# endmenu
+
+###################################################################################
+
+mainmenu_option next_comment
+comment 'Kernel configuration selection'
+
+choice 'Linux Version '   \
+        "Linux_6.18_       LINUX_6_18_0  \
+        Linux_MAINLINE_(experimental)       LINUX_MAINLINE" Linux_6.18_
+
+if [ "$LINUX_6_18_0" = "y" ]; then
+    define_string PROFILE_KERNEL_VER "LINUX_6_18_0"
+fi
+
+if [ "$LINUX_MAINLINE" = "y" ]; then
+    define_string PROFILE_KERNEL_VER "LINUX_MAINLINE"
+fi
+
+bool 'Enable kernel preemption' BRCM_KERNEL_PREEMPT
+int  'Scheduler RT period' BRCM_SCHED_RT_PERIOD 1000000
+int  'Scheduler RT runtime' BRCM_SCHED_RT_RUNTIME 1000000
+bool 'Scheduler RT RQ sharing' BRCM_SCHED_RT_SHARE
+bool 'Allow process to recover its cpu affinity mask when feasible' BRCM_PROC_CPU_AFFINITY_HINT
+bool 'High resolution timer support' BRCM_CONFIG_HIGH_RES_TIMERS
+bool 'Count cycles spent in HardIRQ' BCM_HARDIRQ_COUNT_CYCLES
+bool 'CGROUPS' BCM_CGROUPS
+if [ "$BCM_CGROUPS" = "y" ]; then
+    bool '  Broadcom CGROUPS modifications' BCM_CGROUP_BCM
+fi
+bool 'Enable compiled-in kernel cmdline'  BCM_KERNEL_CMDLINE_BOOL
+if [ "$BCM_KERNEL_CMDLINE_BOOL" = "y" ]; then
+    string '  CMDLINE' BCM_KERNEL_CMDLINE
+    bool '  Override cmdline from bootloader with this cmdline' BCM_KERNEL_CMDLINE_OVERRIDE
+fi
+bool 'Enable Android support' BRCM_ANDROID
+
+if [ "$BRCM_6837" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68565B0" = "y" ]; then
+    bool 'Enable Kernel Team Driver' BRCM_KERNEL_TEAM
+else
+    bool 'Enable Kernel Bonding Driver' BRCM_KERNEL_BONDING
+fi
+
+bool 'Enable Spectre Patch' BRCM_SPECTRE_PATCH_ENABLE
+
+bool 'Enable Linux overlay filesystem support' BRCM_KERNEL_OVERLAYFS
+bool 'Enable Linux CMA based memory reservation' BRCM_CMA_RSVMEM
+bool 'Enable Linux device mapper and dmcrypt' BRCM_KERNEL_DMCRYPT
+bool 'Include FSCRYPT kernel support and  userspace utility' BRCM_BUILD_FSCRYPT
+bool 'Enable eBPF support' BRCM_BUILD_EBPF
+bool 'Enable kernel options for running pwru' BRCM_BUILD_PWRU
+bool 'Enable Wireguard support' BRCM_BUILD_WIREGUARD
+if [ "$BRCM_6766" = "y" -o "$BRCM_6764" = "y" -o "$BRCM_6776" = "y" ]; then
+    bool 'Enable ARMv7 LPAE support' BRCM_KERNEL_LPAE
+fi
+
+if [ "$BRCM_68375" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_6837" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68565B0" = "y" ]; then
+    bool 'Enable CPU HOTPLUG support' BRCM_KERNEL_HOTPLUG
+fi
+
+dep_bool ' XDP driver acceleration support' BRCM_XDP_SUPPORT $BRCM_BUILD_EBPF
+
+if [ "$PROFILE_KARCH" = "aarch64" ]; then
+    bool 'Enable ARM SDE Interface in the kernel' BUILD_ARM_SDE_INTERFACE
+fi
+
+
+mainmenu_option next_comment
+comment 'Kernel Cryptographic selection'
+
+tristate 'Cryptodev Linux' BUILD_CRYPTODEV_LINUX
+bool "Cryptographic API" BRCM_KERNEL_CRYPTO
+
+dep_bool '  HMAC support' BRCM_KERNEL_CRYPTO_HMAC $BRCM_KERNEL_CRYPTO
+dep_bool '  Null algorithms' BRCM_KERNEL_CRYPTO_NULL $BRCM_KERNEL_CRYPTO
+dep_bool '  MD5 digest algorithms' BRCM_KERNEL_CRYPTO_MD5 $BRCM_KERNEL_CRYPTO
+dep_bool '  SHA1 digest algorithms' BRCM_KERNEL_CRYPTO_SHA1 $BRCM_KERNEL_CRYPTO
+dep_bool '  SHA2 digest algorithms' BRCM_KERNEL_CRYPTO_SHA2 $BRCM_KERNEL_CRYPTO
+dep_bool '  SHA3 digest algorithms' BRCM_KERNEL_CRYPTO_SHA3 $BRCM_KERNEL_CRYPTO
+dep_bool '  DES and Triple DES EDE cipher algorithms' BRCM_KERNEL_CRYPTO_DES $BRCM_KERNEL_CRYPTO
+dep_bool '  AES cipher algorithms' BRCM_KERNEL_CRYPTO_AES $BRCM_KERNEL_CRYPTO
+
+bool "Enable run-time self tests" BRCM_CRYPTO_SELFTESTS
+endmenu
+
+
+mainmenu_option next_comment
+comment 'Misc Drivers (other drivers are grouped with their features)'
+
+bool 'PCI' BRCM_DRIVER_PCI
+
+dep_bool '  Enable Spread Spectrum Clocking' BRCM_PCIE_SSC
+dep_bool '  PCI Express repower module' BRCM_PCIE_PLATFORM $BRCM_DRIVER_PCI
+dep_bool '  Use PCI MSI Interrupts' BRCM_DRIVER_PCI_MSI $BRCM_DRIVER_PCI
+
+tristate 'I2C' BRCM_DRIVER_I2C
+
+tristate 'Optical WAN detect' BRCM_DRIVER_OPTICALDET
+tristate 'SMTC PMD driver' BRCM_DRIVER_SMTC
+
+if [ "$BRCM_6888" = "y" -o "$BRCM_6837" = "y" -o "$BRCM_68880" = "y" ]; then
+      tristate 'SYNCE_HOLDOVER driver' BRCM_DRIVER_SYNCE_HOLDOVER
+fi
+
+if [ "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_6846" = "y" -o "$BRCM_6888" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_6837" = "y"  -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68565B0" = "y" ]; then
+   bool 'Optical WAN type auto-detect' BRCM_PON_WAN_TYPE_AUTO_DETECT
+fi
+
+if [ "$BRCM_63158" = "y" -o "$BRCM_6846" = "y" -o "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_63146" = "y" -o "$BRCM_6765" = "y" -o "$BRCM_6766" = "y" -o "$BRCM_6776" = "y" -o "$BRCM_6764" = "y" -o "$BRCM_6888" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_6775" = "y" ]; then
+   tristate 'High Speed UART' BRCM_DRIVER_HS_UART
+fi
+
+if [ "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_63158" = "y" -o "$BRCM_63146" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_6765" = "y" -o "$BRCM_6766" = "y" -o "$BRCM_6776" = "y" -o "$BRCM_6775" = "y" -o "$BRCM_6764" = "y" -o "$BRCM_6888" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_6837" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68565B0" = "y" ] && [ "$BRCM_SMC_BOOT" != "y" ]; then
+   bool 'EMMC' BRCM_DRIVER_EMMC
+fi
+
+if [ "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_63158" = "y" -o "$BRCM_6888" = "y" ]; then
+   tristate 'I2S' BRCM_DRIVER_I2S
+fi
+
+tristate 'ISDN' BRCM_DRIVER_ISDN
+
+bool 'EXT_TIMER' BRCM_DRIVER_EXT_TIMER
+
+bool 'WATCHDOG_TIMER' BRCM_DRIVER_WDT
+
+if [ "$BRCM_DRIVER_EXT_TIMER" = "y" ]; then
+   bool 'Broadcom Timer' BRCM_DRIVER_TIMER
+fi
+
+tristate 'OTP' BRCM_DRIVER_OTP
+
+bool 'PMC' BRCM_DRIVER_PMC
+
+if [ "$BRCM_6888" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_6837" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565B0" = "y" ]; then
+  bool "Build SERDES VI (SERDES_VI)" BUILD_SERDES_VI
+fi
+
+bool 'Broadcom GPS Support' BRCM_DRIVER_GPS
+
+endmenu
+
+
+endmenu
+
+
+###################################################################################
+
+mainmenu_option next_comment
+comment 'Major Feature Selection'
+
+if [ "$BRCM_DRIVER_ETHERNET" = "y" ]; then
+choice 'Select Configuration System' \
+    "BASE_SHELL BUILD_BRCM_BASE_SHELL   \
+     CMS        BUILD_BRCM_CMS  \
+     BDK            BUILD_BRCM_BDK" BDK
+else
+choice 'Select Configuration System' \
+    "BASE_SHELL BUILD_BRCM_BASE_SHELL   \
+     CMS        BUILD_BRCM_CMS  \
+     BDK        BUILD_BRCM_BDK" BASE_SHELL
+fi
+
+if [ "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_6846" = "y" -o "$BRCM_6888" = "y" -o "$BRCM_6837" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68565B0" = "y" ]; then
+         bool 'Support CTC Customer features' BUILD_VENDOR_CTC
+      fi
+
+if [ "$BUILD_BRCM_CMS" = "y" ]; then
+   choice 'Data Model Selection '   \
+      "TR98                 BUILD_DM_LEGACY98  \
+       Hybrid_TR98+TR181    BUILD_DM_HYBRID    " TR98
+elif [ "$BUILD_BRCM_BDK" = "y" ]; then
+   define_bool BUILD_RDK_HAL_HEADERS "y"
+   define_bool BUILD_HAL_LIBS "y"
+   define_bool BUILD_DM_PURE181 "y"
+   bool '  BDK SysMgmt Component' BUILD_BDK_SYSTEM_MANAGEMENT
+   bool '  BDK Sys Directory' BUILD_BDK_SYS_DIRECTORY
+   bool '  BDK DevInfo Component' BUILD_BDK_DEVINFO
+   if [ "$BUILD_VENDOR_CTC" = "y" ]; then
+           dep_tristate ' Firewall support extension' BRCM_KERNEL_NF_FIREWALL_EXT
+		   bool 'network application privilege restrictions' BUILD_NETAPP_RESTRICT
+   fi
+else
+   # BASE_SHELL mode
+   bool 'Build Generic Config tools' BUILD_GENCFG_TOOLS
+   bool 'Build Internal Boardtest Config tools' BUILD_BTEST_TOOLS
+fi
+
+if [ "$BUILD_BRCM_CMS" = "y" -o "$BUILD_BRCM_BDK" = "y" ]; then
+   bool 'consoled' BUILD_CONSOLED
+   if [ "$BUILD_CONSOLED" = "y" -a "$BUILD_BUSYBOX" = "y" ]; then
+       choice 'Default serial console shell' \
+              "consoled	CONSOLE_SHELL_CONSOLED	\
+              busybox	CONSOLE_SHELL_BUSYBOX" consoled
+   elif [ "$BUILD_CONSOLED" = "y" ]; then
+       define_bool CONSOLE_SHELL_CONSOLED "y"
+   else
+       define_bool CONSOLE_SHELL_BUSYBOX "y"
+   fi
+fi
+
+if [ "$BRCM_68880" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_6837" = "y" ]; then
+   bool 'Build Tcamld with runner provider' BUILD_TCAMLD_USES_RUNNER
+fi
+
+bool 'Next generation BDK' BUILD_NEO_BDK
+
+if [ "$BRCM_68880" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_6775" = "y" ]; then
+   bool 'Build BrainStorm' BUILD_BCM_BSTORM
+   bool 'Build BStorm/TFlite examples' BUILD_BCM_BSTORM_TFLITE_EXAMPLES
+   bool 'Build BStorm with LiteRT runtime (replaces TFLite)' BUILD_BCM_BSTORM_LITERT
+   bool 'Build Tcamld with tflite brainstorm backend' BUILD_TCAMLD_USES_TFLITE_BSTORM
+   bool 'Build Tcamld with direct brainstorm backend' BUILD_TCAMLD_USES_BSTORM
+   bool 'Build nfdump' BUILD_NFDUMP
+   bool 'Build CPC' BUILD_CPC
+   bool 'Build BML' BUILD_BCM_BML
+   if [ "$BUILD_BCM_BML" = "y" ]; then
+       bool 'Build BML IDS' BUILD_BML_IDS
+       bool 'Build WIFI SENSING' BUILD_BML_WIFI_SENSING
+   fi
+   bool 'Build BHome' BUILD_BCM_BHOME
+fi
+
+if [ "$BRCM_63146" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_6837" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_68850" = "y" ]; then
+   bool 'Build RSS (Receive Side Scaling)' BUILD_BCM_RSS
+fi
+
+if [ "$BUILD_CPC" = "y" ]; then
+   bool 'Build Generic Config tools' BUILD_GENCFG_TOOLS
+fi
+
+# This is just a hint to the build system about whether it should build with
+# BDK userspace source code or not.
+if [ "$BRCM_FORCE_BDK_SOURCE_BUILD" = "y" ]; then
+   define_string BRCM_FORCE_BDK_SOURCE_BUILD "y"
+fi
+
+choice 'Select System Message Bus' \
+	"D-Bus	BUILD_DBUS	\
+	 ubus		BUILD_UBUS	\
+         none           BUILD_BUS_NONE" None
+
+if [ "$BUILD_DBUS" = "y" ]; then
+   bool 'Enable DBUSRemote Over TCP Support' BUILD_DBUSREMOTE_TCP
+fi
+
+choice 'Select userspace initialization style' \
+	"SYSV_INIT	BUILD_SYSV_INIT" SYSV_INIT
+
+bool 'Build SDK in RDK configuration' RDK_BUILD
+string "Broadcom toolchain base. Needed when used along with an alternate toolchain" BRCM_TOOLCHAIN_BASE
+
+# Busybox selection: vanilla busybox and broadcom customized busybox.
+mainmenu_option next_comment
+comment 'Busybox Options '
+bool 'Build Busybox' BUILD_BUSYBOX
+dep_bool '  Build vanilla busybox' BUILD_VANILLA_BUSYBOX $BUILD_BUSYBOX
+dep_bool '     Build ultra lite vanilla busybox' BUILD_VANILLA_BUSYBOX_LITE $BUILD_VANILLA_BUSYBOX
+dep_bool '  Build Broadcom customized busybox' BUILD_BCMBUSYBOX $BUILD_BUSYBOX
+dep_bool '     Build Broadcom customized ntpd' BUILD_BCMBUSYBOX_NTPD $BUILD_BCMBUSYBOX
+endmenu
+
+bool 'Enable IPV6' BUILD_IPV6
+tristate2 'Interface Grouping' BUILD_VCONFIG
+bool 'Prompt for internal Broadcom Engineering Parameters' BUILD_BRCM_INTERNAL
+
+tristate 'Broadcom Speed Service' BRCM_DRIVER_SPDSVC
+
+if [ "$BRCM_DRIVER_SPDSVC" = "m" -o "$BRCM_DRIVER_SPDSVC" = "y" ]; then
+    if [ "$BRCM_6846" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_6858" = "y" -o "$BRCM_63158" = "y" -o "$BRCM_63146" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_6888" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_6837" = "y" -o "$BRCM_68375" = "y"  -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68565B0" = "y" ]; then
+        define_string BRCM_DRIVER_SPDTEST "m"
+    fi
+fi
+
+tristate 'Selective Collection Offload Report Engine' BRCM_DRIVER_SCORE
+
+tristate 'Broadcom License Driver' BRCM_DRIVER_LICENSE
+
+endmenu
+
+
+
+###################################################################################
+
+if [ "$BRCM_63158" = "y" -o "$BRCM_63146" = "y" ]; then
+
+    mainmenu_option next_comment
+    comment 'DSL/XTM selection'
+
+    #
+    # These phy selections are mostly not used.  Put here for future cleanup.
+    #
+    if [ "$BRCM_63158" = "y" -o "$BRCM_63146" = "y" ]; then
+       choice 'xDSL PHY '   \
+          "ADSL            BUILD_PHY_ADSL   \
+           VDSL            BUILD_PHY_VDSL \
+           Multi-mode      BUILD_PHY_MULTIMODE" Multi-mode
+    fi
+
+    if [ "$BRCM_63158" = "y" -o "$BRCM_63146" = "y" ]; then
+        bool '    Support xDSL Bonding' BRCM_PHY_BONDING
+        bool '    Support xDSL Multi-PHY' BRCM_MULTI_PHY
+    fi
+
+    if [ "$BRCM_63158" = "y" -o "$BRCM_63146" = "y" ]; then
+        bool '    Support xDSL 5-band Bonding' BRCM_PHY_BONDING5B
+        bool '    Support xDSL G.inp Retransmission' BRCM_PHY_GINP_RTX
+        bool '    Support xDSL Multiple Bonding PHY' BRCM_PHY_BONDING_C0
+    fi
+
+    if [ "$BRCM_63158" = "y" -o "$BRCM_63146" = "y" ]; then
+        bool '    Support xDSL G.fast' BRCM_PHY_GFAST
+    fi
+
+    if [ "$BRCM_63158" = "y" ]; then
+        bool '    Support xDSL CO' BRCM_PHY_CO
+    fi
+
+    if [ "$BRCM_PHY_GFAST" = "y" ]; then
+        bool '    Support xDSL G.fast Combo' BRCM_PHY_GFASTCOMBO
+    fi
+
+    choice 'xDSL standard'   \
+        "ANNEX_A     BRCM_ADSL_ANNEX_A     \
+         ANNEX_B     BRCM_ADSL_ANNEX_B     \
+         ANNEX_C     BRCM_ADSL_ANNEX_C     \
+         SADSL       BRCM_ADSL_SADSL" ANNEX_A
+
+    if [ "$BRCM_ADSL_ANNEX_A" = "y" ]; then
+        define_string BRCM_ADSL_STANDARD "ANNEX_A"
+        define_string CPE_ANNEX_A "y"
+    fi
+    if [ "$BRCM_ADSL_ANNEX_B" = "y" ]; then
+        define_string BRCM_ADSL_STANDARD "ANNEX_B"
+        define_string CPE_ANNEX_B "y"
+    fi
+    if [ "$BRCM_ADSL_ANNEX_C" = "y" ]; then
+        define_string BRCM_ADSL_STANDARD "ANNEX_C"
+    fi
+    if [ "$BRCM_ADSL_SADSL" = "y" ]; then
+        define_string BRCM_ADSL_STANDARD "SADSL"
+    fi
+
+    bool 'PHY Diag Driver' BUILD_BRCM_PHY_DIAG_DRIVER
+
+    tristate 'xDSL Driver' BRCM_DRIVER_ADSL
+
+    # BUILD_DSL is for CMS.  It just means some/any DSL is enabled on the system.
+    if [ "$BRCM_DRIVER_ADSL" = "m" -o "$BRCM_DRIVER_ADSL" = "y" ]; then
+        define_bool BUILD_DSL "y"
+
+        if [ "$BUILD_XDSLCTL" != "static" -a "$BUILD_XDSLCTL" != "dynamic" ]; then
+            define_tristate2 BUILD_XDSLCTL "dynamic"
+        fi
+        bistate2 '    xDSL Control Utility' BUILD_XDSLCTL
+
+        if  [ "$BUILD_MODSW_EE" = "y" ]; then
+          choice 'DSL Diag daemon selection'   \
+           "DSL_Diag_daemon        BUILD_DSLDIAGD  \
+            DSL_Diag_daemon_BEEP   BUILD_BEEP_DSLDIAGD \
+            None                   BUILD_DSLDIAGD_NONE"  none
+        else
+          bool '    DSL Diag daemon' BUILD_DSLDIAGD
+        fi
+
+        bool '    DSL Loop Diagnostics' BUILD_DSL_LOOP_DIAG
+        bool '    Support xDSL Phy Loopback' BRCM_PHY_LOOPBACK
+        bool '    DSL SELT TEST' BUILD_DSL_SELT_TEST
+
+
+        if [ "$BRCM_DRIVER_XTM" != "y" -a "$BRCM_DRIVER_XTM" != "m" ]; then
+            define_tristate BRCM_DRIVER_XTM "m"
+        fi
+        bistate 'XTM Driver' BRCM_DRIVER_XTM
+
+        if [ "$BUILD_XTMCTL" != "static" -a "$BUILD_XTMCTL" != "dynamic" ]; then
+            define_tristate2 BUILD_XTMCTL "dynamic"
+        fi
+        bistate2 '    XTM Control Utility' BUILD_XTMCTL
+        bool '    ATM as WAN Interface' BUILD_ATMWAN
+        bool '    PTM as WAN Interface' BUILD_PTMWAN
+        if [ "$BUILD_ATMWAN" = "y" ]; then
+            define_bool BUILD_ATMLOOPBACK "y"
+        else
+            define_bool BUILD_ATMLOOPBACK "n"
+            if [ "$BUILD_DM_PURE181" != "y" ]; then
+               define_bool BUILD_QUICKSETUP "n"
+            fi
+        fi
+    else
+        define_bool BUILD_DSL "n"
+        define_tristate2 BUILD_XDSLCTL "n"
+        define_bool BUILD_DSLDIAGD "n"
+        define_bool BUILD_BEEP_DSLDIAGD "n"
+        define_bool BUILD_DSL_LOOP_DIAG "n"
+        define_tristate BRCM_DRIVER_XTM "n"
+        define_tristate2 BUILD_XTMCTL "n"
+        define_bool BUILD_ATMWAN "n"
+        define_bool BUILD_PTMWAN "n"
+        define_bool BUILD_ATMLOOPBACK "n"
+        define_bool BUILD_QUICKSETUP "n"
+    fi
+
+    endmenu
+fi
+
+
+
+###################################################################################
+
+
+if [ "$BRCM_6846" != "y" -a "$BRCM_6878" != "y" ]; then
+
+    mainmenu_option next_comment
+    comment 'PHY Firmware Selection'
+
+    bool 'Selective PHYs' BUILD_SELECTIVE_PHYS
+
+    if [ "$BUILD_SELECTIVE_PHYS" = "y" ]; then
+        bool 'Mako A0 support' BRCM_PHY_MAKO_A0
+        bool 'Orca A0 support' BRCM_PHY_ORCA_A0
+        bool 'Orca B0 support' BRCM_PHY_ORCA_B0
+        bool 'Blackfin A0 support' BRCM_PHY_BLACKFIN_A0
+        bool 'Blackfin B0 support' BRCM_PHY_BLACKFIN_B0
+        bool 'Shortfin B0 support' BRCM_PHY_SHORTFIN_B0
+        bool 'Longfin A0 support' BRCM_PHY_LONGFIN_A0
+        bool 'Longfin B0 support' BRCM_PHY_LONGFIN_B0
+        bool 'Kauai A0 support' BRCM_PHY_KAUAI_A0
+        bool 'Lanai A0 support' BRCM_PHY_LANAI_A0
+        bool 'Niihau A0 support' BRCM_PHY_NIIHAU_A0
+        bool 'XPHY 16nm support' BRCM_PHY_XPHY_16
+        bool 'XPHY 8nm support' BRCM_PHY_XPHY_8
+        bool 'Whitetip A0 support' BRCM_PHY_WHITETIP_A0
+    fi
+
+    endmenu
+fi
+
+
+
+###################################################################################
+
+
+if [ "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_63158" = "y" -o "$BRCM_6846" = "y" -o "$BRCM_6888" = "y" -o "$BRCM_6813" = "y"  -o "$BRCM_68880" = "y" -o "$BRCM_6837" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68565B0" = "y" ]; then
+
+    mainmenu_option next_comment
+    comment 'GPON Selection'
+
+    tristate 'GPON Driver' BRCM_DRIVER_GPON
+
+    int 'Number of GEM Ports (32-256)' BCM_MAX_GEM_PORTS 256
+
+    if [ "$BRCM_DRIVER_GPON" = "m" -o "$BRCM_DRIVER_GPON" = "y" ]; then
+        # BUILD_GPON is for CMS, it just means we have GPON on this system.
+
+        define_string BUILD_GPON "y"
+
+        define_string BRCM_OMCI "y"
+
+        if [ "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_63158" = "y"  -o "$BRCM_6888" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_6837" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68565B0" = "y" ]; then
+            bool 'XGPON1/XGS/NGPON2 support' BUILD_NGPON
+            bool '989.3AMD2 / 9807.1AMD1 support' BUILD_NGPON_AMD2
+        fi
+
+        if [ "$BRCM_68850" = "y" ]; then
+            bool 'HSP support' BUILD_HSP
+        fi
+    fi
+
+    # maybe this should be moved to the management protocols section
+    bool 'Support GPON OMCI' BUILD_OMCI
+    bool 'Support BCM IPC' BUILD_BCMIPC
+
+    if [ "$BUILD_OMCI" = "y" ]; then
+        bool 'OMCI uses linux traffic control mechanism' BUILD_OMCI_TC
+        bool 'Support OMCI Authentication' BUILD_OMCI_AUTH
+        bool 'Support Vendor-specific OMCI ' BUILD_VENDOR_OMCI
+        if [ "$BUILD_VENDOR_OMCI" = "y" ]; then
+           string '  Vendor-specific OMCI Name' BUILD_VENDOR_OMCI_NAME
+        fi
+    fi
+
+    bool 'GponRG-OMCI-Full'  BUILD_GPONRG_OMCI_FULL
+
+    if [ "$BUILD_GPONRG_OMCI_FULL" = "y" ]; then
+        bool 'Support GPON OMCI TR69 dual stack' BUILD_OMCI_TR69_DUAL_STACK
+    fi
+
+    choice 'GPON ONU Type' \
+            "SFU    BRCM_GPON_SFU  \
+            HGU     BRCM_GPON_HGU  \
+            None    BRCM_GPON_NONE" HGU
+    if [ "$BRCM_GPON_SFU" = "y" ]; then
+        define_string GPON_ONU_TYPE "GPON_SFU"
+    fi
+
+    if [ "$BRCM_GPON_HGU" = "y" ]; then
+        define_string GPON_ONU_TYPE "GPON_HGU"
+    fi
+
+    endmenu
+
+fi
+
+###################################################################################
+
+if [ "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_6846" = "y" -o "$BUILD_BRCM_INTERNAL" = "y" -o "$BRCM_63158" = "y"  -o "$BRCM_6888" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_6837" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68565B0" = "y" ]; then
+
+    mainmenu_option next_comment
+    comment 'EPON Selection'
+
+    if [ "$BUILD_BRCM_INTERNAL" = "y" ]; then
+        tristate 'EPON LUE Driver' BRCM_DRIVER_EPON
+    else
+        tristate 'EPON Stack Driver' BRCM_DRIVER_EPON_STACK
+        bool     'EPON Clock Transport Support' EPON_CLOCK_TRANSPORT
+    fi
+
+    if [ "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_63158" = "y"  -o "$BRCM_6888" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_6837" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68565B0" = "y" ]; then
+        bool "Rate 10G Support" EPON_10G_SUPPORT
+    fi
+
+    tristate 'EPON Control Utility' BUILD_EPONCTL
+    bool 'EPON SDK' BUILD_EPON_SDK
+
+    if  [ "$BUILD_EPON_SDK" = "y" ]; then
+        mainmenu_option next_comment
+            comment '    OAM Stack Selection'
+            bool 'CTC      ' BUILD_EPON_CTC_OAM
+            bool 'DPoE     ' BUILD_EPON_DPOE_OAM
+
+        endmenu
+        bool 'EPON SDK VOICE OAM' BUILD_EPON_SDK_VOICE_OAM
+        bool 'EPON as WAN' BUILD_EPONWAN
+        bool 'Override EPON MAC Address In Personality' OVERRIDE_EPON_MAC_ADDR
+        if [ "$OVERRIDE_EPON_MAC_ADDR" = "y" ]; then
+            bool 'Multiple LLID SUpport' MLLID_SUPPORTED
+        fi
+        choice '  EPON ONU Type' \
+            "SFU    BRCM_EPON_SFU  \
+            HGU    BRCM_EPON_HGU  " SFU
+        if [ "$BRCM_EPON_SFU" = "y" ]; then
+            define_string EPON_ONU_TYPE "EPON_SFU"
+        fi
+        if [ "$BRCM_EPON_HGU" = "y" ]; then
+            define_string EPON_ONU_TYPE "EPON_HGU"
+        fi
+
+        if [ "$BUILD_BRCM_INTERNAL" = "y" ]; then
+            bool 'UNI 2 UNI Communication' EPON_UNI_UNI_ENABLED
+            bool 'Unresolved Downstream Forward' EPON_DS_DLF_FORWARD
+        fi
+    fi
+
+    endmenu
+fi
+
+###################################################################################
+if [ "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_6846" = "y" -o "$BUILD_BRCM_INTERNAL" = "y" ]; then
+
+    mainmenu_option next_comment
+    comment 'PacketCable Selection'
+
+    if [ "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_6846" = "y" ]; then
+        tristate 'PacketCable Support' BRCM_PKTCBL_SUPPORT
+    fi
+
+    endmenu
+fi
+
+###################################################################################
+
+
+###################################################################################
+
+mainmenu_option next_comment
+comment 'Ethernet, Switch, and VLAN Selection'
+
+tristate 'Ethernet Driver' BRCM_DRIVER_ETHERNET
+if [ "$BRCM_DRIVER_ETHERNET" = "y" -o "$BRCM_DRIVER_ETHERNET" = "m" ]; then
+    bool '    Support Configuration for Ethernet Speed/Type' BRCM_DRIVER_ETHERNET_CONFIG
+
+    bool 'Ethernet as WAN' BUILD_ETHWAN
+
+    if [ "$BRCM_63158" = "y" ]; then
+        bool '    Enable Multiple Switch IMP Ports' BRCM_ENET_MULTI_IMP_SUPPORT
+    fi
+fi
+
+choice 'Switch Scheduling Mode (SP = strict priority, WRR = weighted round robin)' \
+    "SP       BRCM_SWITCH_SCHED_SP  \
+     WRR      BRCM_SWITCH_SCHED_WRR " SP
+
+bool 'Allow Real HW Switching (using physical HW switch)' BUILD_BCM_ALLOW_REAL_HW_SWITCHING
+bool 'ETHSWCTL Utility' BUILD_ETHSWCTL
+if [ "$BRCM_63158" = "y" ]; then
+    bool "External Switch Present" BRCM_EXT_SWITCH
+    define_int BRCM_EXT_SWITCH_TYPE 0
+    define_string BRCM_EXT_SWITCH_REV ""
+    bool "54616 PHY Support" BCM_PHY_54616
+fi
+
+tristate "Support for Virtual network interface" BRCM_DRIVER_VFRWD
+bool 'VLAN Sub-Interface Support' BUILD_VLANSUBIF
+if [ "$BUILD_VLANSUBIF" == "y" ]; then
+  bool 'Support LAN Side Vlan' BUILD_LANVLAN
+  bool 'Assign Same MAC address to Routed WAN Interface as root' BRCM_VLAN_ROUTED_WAN_USES_ROOT_DEV_MAC
+  choice 'VLAN Sub-Interface support backend' \
+           "linux-standard-tools BUILD_VLANSUBIF_LINUX_STD" linux-standard-tools
+fi
+
+bool 'Ethtool Support' BUILD_ETHTOOL
+
+endmenu
+
+
+
+###################################################################################
+
+mainmenu_option next_comment
+comment 'USB, SATA and Storage Options Selection'
+
+bool 'SATA support' BUILD_SATA
+
+dep_bool 'USB Host' LINUX_DRIVER_USB_HOST
+dep_bool '    USB 3.0 Host' LINUX_DRIVER_USB3_HOST $LINUX_DRIVER_USB_HOST
+dep_bool '    USB Network Communication Class device support' LINUX_DRIVER_USBNET $LINUX_DRIVER_USB_HOST
+dep_bool '    Run USBNET in kernel thread' BRCM_DRIVER_USBNET_THREAD $LINUX_DRIVER_USBNET
+if [ "$BRCM_DRIVER_PKTFLOW" = "y" -o "$BRCM_DRIVER_PKTFLOW" = "m" ] && [ "$LINUX_DRIVER_USBNET" = "y" ] ; then
+    bool '    USBNET/LTE SW Acceleration Support' BRCM_DRIVER_PKTFLOW_USBNET
+fi
+dep_bool '    USB Mass Storage Support (experimental)' LINUX_KERNEL_USBMASS $LINUX_DRIVER_USB_HOST
+dep_bool '    USB DeviceFS' LINUX_KERNEL_USB_DEVICEFS $LINUX_DRIVER_USB_HOST
+
+bool 'LIBUSB support' BUILD_LIBUSB
+bool 'USBHCT test utility support' BUILD_USBHCT
+
+# this is the old way, which links ftpd with storge, will clean up after samba
+tristate2 'Ftp Server' BUILD_FTPD
+if [ "$BUILD_FTPD" == "dynamic" -o "$BUILD_FTPD" == "static" ]; then
+  bool '        Support for storage'  BUILD_FTPD_STORAGE
+else
+  define_string BUILD_FTPD_STORAGE ""
+fi
+
+
+bool 'TR140-Storage Service' BUILD_STORAGESERVICE
+if  [ "$BUILD_STORAGESERVICE" = "y" ]; then
+   if  [ "$BUILD_MODSW_EE" = "y" ]; then
+     choice 'Samba support'   \
+      "Samba                   BUILD_SAMBA  \
+       Samba_as_BEEP_Package   BUILD_BEEP_SAMBA \
+       None                    BUILD_SAMBA_NONE"  Samba
+   else
+     bool 'Samba support' BUILD_SAMBA
+   fi
+fi
+
+endmenu
+
+
+
+###################################################################################
+
+mainmenu_option next_comment
+comment 'WLAN Selection'
+
+if [ "$BRCM_DRIVER_PCI" = "y" ]; then
+    tristate 'WIRELESS Driver' BRCM_DRIVER_WIRELESS
+    tristate 'Wireless DHD driver support' BRCM_DRIVER_DHD
+    bool 'Do not build dongle firmware' BUILD_HND_NIC
+fi
+
+if [ "$BRCM_DRIVER_WIRELESS" = "y" -o "$BRCM_DRIVER_WIRELESS" = "m" ]; then
+  bool 'Wireless WAPI support' BRCM_WAPI
+  string 'Wireless Alternate Build' BRCM_WLALTBLD
+  bool 'WiFi as WAN'  BUILD_WIFIWAN
+  choice 'Wireless brand selection'   \
+         "MEDIA                                       BRCM_WLMEDIA \
+         none                                      WLBRAND_none" none
+
+  define_string BRCM_WLBRAND ""
+  if [ "$BRCM_WLMEDIA" = "y" ]; then
+    define_string BRCM_WLBRAND "MEDIA"
+  fi
+
+  comment ' WLAN IMPL selection'
+  int "Use IMPL selection" BCM_WLIMPL
+
+  tristate2 'Wireless Control Utility' BUILD_WLCTL
+  tristate2 'DHD Control Utility' BUILD_DHDCTL
+  bool 'Wireless HSPOT V2.0' BUILD_WLHSPOT
+  bool 'WiFi Blanket' BUILD_WBD
+  bool 'WiFi Insight' BUILD_WLVISUALIZATION
+  bool 'AIRIQ support' BUILD_BRCM_AIRIQ
+  bool 'WiFi AFC support' BUILD_AFC
+  bool 'RDK Wifi' BUILD_RDKWIFI
+  if [ "$BUILD_RDKWIFI" = "y" ]; then
+	  bool 'RDK OneWifi' BUILD_RDK_ONEWIFI
+  fi
+  bool 'Unified Nvram API' BUILD_BRCM_UNFWLCFG
+
+  if [ "$BUILD_BRCM_UNFWLCFG" = "y" ]; then
+    # nvramodl/nvxlate: enabled for prplOS only when SmartMesh is on (prplos+smmesh).
+    # Pure prplOS support will be enabled later.
+    if [ "$BUILD_NEO_BDK" = "y" ] || \
+       [ "$BUILD_PRPL_FEEDS" = "y" -a "$BUILD_SMARTMESH_FOR_PRPL" = "y" ]; then
+      define_bool BUILD_NVRAM_ODL "y"
+      define_bool BUILD_NVXLATE "y"
+    fi
+    if [ "$BUILD_BCMSMESH_OPENWRT" = "y" ]; then
+      define_bool BUILD_NVXLATE "y"
+      define_bool BUILD_NVRAM_UCI "y"
+      define_bool BUILD_BRCM_WLSSK "y"
+    elif [ "$BUILD_BRCM_CMS" = "y" -o "$BUILD_BRCM_BDK" = "y" -o "$BUILD_SMARTMESH_FOR_PRPL" = "y" ]; then
+      define_bool BUILD_BRCM_WLSSK "y"
+    else
+      bool 'Wireless Service Mangement - wlssk' BUILD_BRCM_WLSSK
+    fi
+    if [ "$BUILD_WBD" = "y" -a "$BUILD_DM_PURE181" = "y" ]; then
+      bool 'WiFi Data Element Daemon' BUILD_WLDATAELD
+    fi
+  fi
+
+  define_bool BUILD_BRCM_CPEROUTER "y"
+  bool 'Install board-specific default nvram file from image' BRCM_NVRAM_INCLUDE_IMAGE
+
+  choice 'Wireless LAN configuration method'   \
+       "WPS                                       WLSETUP_WPS \
+       none                                      WLSETUP_none" none
+
+  if [ "$WLSETUP_WPS" = "y" ]; then
+    define_string BUILD_WPS_BTN "dynamic"
+    define_string BUILD_WSC     "dynamic"
+  else
+    define_string BUILD_WPS_BTN ""
+    define_string BUILD_WSC     ""
+  fi
+
+  bool '16bit Station Chain Index support' BCM_WLAN_16BIT_STATION_CHAIN_IDX_SUPPORT
+
+  bool 'Build Packet Forwarder Handoff' BUILD_BCM_PKTFWD
+  if [ "$BUILD_BCM_PKTFWD" = "y" ]; then
+    bool '  Build credit based Host Flow Control' BUILD_BCM_PKTFWD_FLCTL
+  fi
+
+
+  bool 'Build HND Mfg image' BUILD_HND_MFG
+  bool 'Build WFA testbed AP image' BUILD_WLAN_TESTBED_AP
+  bool 'Build image without wlan mfg binaries' BUILD_BCM_WLAN_NO_MFGBIN
+  bool 'Build NO internal/debug image' BUILD_BCM_WLAN_REMOVE_INTERNAL_DEBUG
+  bool 'Enable WLAN DyingGasp function' BUILD_BCM_WLAN_DGASP
+  bool 'Build EAP image' BUILD_HND_EAP
+  bool 'Build EAP AP1 image' BUILD_HND_EAP_AP1
+  tristate 'Build EAP Forwarder' BRCM_DRIVER_EAPFWD
+  bool 'Build only 43602 NIC driver' BUILD_43602NIC
+
+  if [ "$BUILD_BRCM_CPEROUTER" = "y" ]; then
+    int 'Maximum number of SSIDs supported' BRCM_DEFAULT_NUM_MBSS 16
+    # Maximum number of Dongle supported BSSs
+    if [ "$BRCM_WLAN_DNGL_NUM_BSS" != "" ]; then
+       define_string BRCM_WLAN_DNGL_NUM_BSS "$BRCM_WLAN_DNGL_NUM_BSS"
+    fi
+  else
+    int 'Maximum number of SSIDs supported' BRCM_DEFAULT_NUM_MBSS 4
+  fi
+  bool 'Build Wireless Deep Power Down control' BUILD_BCM_WLAN_DPDCTL
+  bool 'Build 4GB DDR memory support' BUILD_BCM_WLAN_4GBDDR
+  bool 'Enable the UTF hook point, !!DANGEROUS!!' BUILD_BCM_WLAN_ENGR_DANGEROUS
+  # This is just a hint to the build system about whether it should build with
+  # WLAN full source code or not.
+  if [ "$BRCM_FORCE_WLAN_ALL_SOURCE_BUILD" = "y" ]; then
+    define_string BRCM_FORCE_WLAN_ALL_SOURCE_BUILD "y"
+  fi
+
+  bool 'Build WLAN Multi Link Operation' BUILD_BCM_WLMLO
+  bool 'Build WLAN AUX core module' BUILD_BCM_WLAUX
+  bool 'Build WLAN AUX STA module' BUILD_BCM_WLAUXSTA
+  bool 'Build Generic DHD Offload Support' BUILD_BCM_DHD_OFFLOAD
+  bool 'Build WLAN NIC NPO (Network Processor Offload)' BUILD_BCM_WLNPO
+  bool 'Build WLAN Ultra high reliability operation' BUILD_BCM_WLUHR
+
+fi
+if [ "$LINUX_DRIVER_USB_HOST" = "y" -o "$LINUX_DRIVER_USB_HOST" = "m" ]; then
+    dep_tristate '    USB Dongle Wireless'  BRCM_DRIVER_WIRELESS_USBAP $LINUX_KERNEL_USB_DEVICEFS
+fi
+
+endmenu
+
+
+
+###################################################################################
+
+mainmenu_option next_comment
+comment 'Voice/Phone Selection'
+
+bool 'Enable Voice Support' BRCM_VOICE_SUPPORT
+
+if [ "$BRCM_VOICE_SUPPORT" = "y" ]; then
+   # ===========================
+   # Voice Application selection
+   # ===========================
+   comment '   ===== VOICE APPLICATION SELECTION ====='
+
+   choice 'Main Voice Application' \
+      "SIP        BRCM_VOICE_APP_SIP \
+       EPTAPP     BRCM_VOICE_APP_EPTAPP \
+       " SIP
+
+   # SIP app configuration goes here
+
+   # Endpoint application selection and configuration goes here
+
+   # ==================
+   # Features selection
+   # ==================
+   comment '   ===== FEATURE SELECTION ====='
+
+   choice 'Voice Data Model Selection '   \
+      "TR104v1              BUILD_DM_TR104_V1  \
+       TR104v2              BUILD_DM_TR104_V2"  TR104v1
+
+   bool 'PacketCable Support' BRCM_PKTCBL_SUPPORT
+
+   choice 'Voice Custom Profile Selection '   \
+      "None                 BRCM_VOICE_CUSTOM_PROFILE_NONE   \
+       PacketCable          BRCM_VOICE_CUSTOM_PROFILE_PKTCBL \
+       Charter              BRCM_VOICE_CUSTOM_PROFILE_CHARTER \
+       Comcast              BRCM_VOICE_CUSTOM_PROFILE_COMCAST \
+       LGI                  BRCM_VOICE_CUSTOM_PROFILE_LGI \
+       Rogers               BRCM_VOICE_CUSTOM_PROFILE_ROGERS \
+       " None
+
+   if [ "$BRCM_VOICE_APP_EPTAPP" = "y" ]; then
+      bool 'Announcement Support' BRCM_VOICE_ANNOUNCEMENT
+      if [ "$BUILD_BRCM_BASE_SHELL" = "y" ]; then
+         bool 'EptApp console Support' BRCM_VOICE_EPTCLI
+         define_string BRCM_VOICE_EPTCLI "y"
+         define_string BUILD_BCMIPC "y"
+      fi
+   fi
+
+   if [ "$BRCM_63158" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_63146" = "y" ]; then
+      bool 'Enable Audio Framework' BUILD_AUDIO_SUPPORT
+      if [ "$BUILD_AUDIO_SUPPORT" = "y" ]; then
+         define_bool BUILD_AVS_DEVICE_SDK "y"
+         bool 'Enable DSP-ALSA bridge device' BUILD_BCM_DSP_ALSA_BRIDGE
+         if [ "$BRCM_63138" != "y" ]; then
+            bool 'Enable AMAZON WWD' BUILD_AMAZON_WWD
+         fi
+         bool 'Enable Pipewire audio Server' BUILD_PIPEWIRE
+      fi
+   fi
+
+   if [ "$BRCM_63158" = "y" ]; then
+      bool 'Enable 16 FXS ports support'  BRCM_VOICE_DSP_16FXS
+   fi
+
+   mainmenu_option next_comment
+   comment '    Locale Selection'
+      bool 'North America'   BRCM_VOICE_COUNTRY_NORTH_AMERICA
+      bool 'Australia'       BRCM_VOICE_COUNTRY_AUSTRALIA
+     #bool 'Austria'         BRCM_VOICE_COUNTRY_AUSTRIA
+      bool 'Belgium'         BRCM_VOICE_COUNTRY_BELGIUM
+      bool 'Brazil'          BRCM_VOICE_COUNTRY_BRAZIL
+      bool 'Chile'           BRCM_VOICE_COUNTRY_CHILE
+      bool 'China'           BRCM_VOICE_COUNTRY_CHINA
+      bool 'Cyprus'          BRCM_VOICE_COUNTRY_CYPRUS
+      bool 'Czech Republic'  BRCM_VOICE_COUNTRY_CZECH
+      bool 'Denmark'         BRCM_VOICE_COUNTRY_DENMARK
+      bool 'ETSI'            BRCM_VOICE_COUNTRY_ETSI
+      bool 'Finland'         BRCM_VOICE_COUNTRY_FINLAND
+      bool 'France'          BRCM_VOICE_COUNTRY_FRANCE
+      bool 'Germany'         BRCM_VOICE_COUNTRY_GERMANY
+      bool 'Hungary'         BRCM_VOICE_COUNTRY_HUNGARY
+      bool 'India'           BRCM_VOICE_COUNTRY_INDIA
+     #bool 'Ireland'         BRCM_VOICE_COUNTRY_IRELAND
+      bool 'Italy'           BRCM_VOICE_COUNTRY_ITALY
+      bool 'Japan'           BRCM_VOICE_COUNTRY_JAPAN
+      bool 'Netherlands'     BRCM_VOICE_COUNTRY_NETHERLANDS
+      bool 'New Zealand'     BRCM_VOICE_COUNTRY_NEW_ZEALAND
+      bool 'Norway'          BRCM_VOICE_COUNTRY_NORWAY
+     #bool 'Poland'          BRCM_VOICE_COUNTRY_POLAND
+     #bool 'Romania'         BRCM_VOICE_COUNTRY_ROMANIA
+     #bool 'Slovakia'        BRCM_VOICE_COUNTRY_SLOVAKIA
+     #bool 'Slovenia'        BRCM_VOICE_COUNTRY_SLOVENIA
+      bool 'Spain'           BRCM_VOICE_COUNTRY_SPAIN
+      bool 'Sweden'          BRCM_VOICE_COUNTRY_SWEDEN
+      bool 'Switzerland'     BRCM_VOICE_COUNTRY_SWITZERLAND
+      bool 'Taiwan'          BRCM_VOICE_COUNTRY_TAIWAN
+      bool 'TR57'            BRCM_VOICE_COUNTRY_TR57
+      bool 'United Kingdom'  BRCM_VOICE_COUNTRY_UK
+   endmenu
+
+   bool 'HAL Capture Network Support' BRCM_VOICE_HALCAP_NETWORK_SUPPORT
+   bool 'Low Power State when Idle' BRCM_VOICE_LOW_POWER_IDLE
+
+   if [ "$BRCM_68375" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565B0" = "y" ]; then
+      bool 'NTR Support' BRCM_NTR_REF_CLK_SUPPORT
+   fi
+   dep_bool 'SRTP Support' BRCM_VOICE_SRTP_SUPPORT $BRCM_VOICE_APP_SIP
+
+   bool 'Enable Smart Voice Quality Monitoring support' BRCM_VOICE_SQM
+
+   # ==============================
+   # Debug/Extra Features selection
+   # ==============================
+   comment '   ===== EXTRA OPTIONS ====='
+   mainmenu_option next_comment
+   comment '    General Options'
+      bool 'Enable dynamic memory tracking' BRCM_VOICE_MEM_DEBUG
+      bool 'Compile with Debug Information' BRCM_VOICE_COMPILE_WITH_DEBUG
+      bool 'Use C-Only DSP library' BRCM_VOICE_DSP_CONLY
+      bool 'Strip Symbols' BRCM_VOICE_STRIP_SYMBOLS
+   endmenu
+
+   mainmenu_option next_comment
+   comment '    DSPHAL Options'
+      bool 'Wait for DPLLs to lock' BRCM_VOICE_DPLL_LOCK_WAIT
+      bool 'Enable Egress 1KHz debug tone' BRCM_VOICE_DSPHAL_EGRESS_1KHZ_TONE
+      bool 'Enable Ingress 1KHz debug tone' BRCM_VOICE_DSPHAL_INGRESS_1KHZ_TONE
+      bool 'Enable HAL Audio Capture' BRCM_VOICE_DSPHAL_CAPTURE
+   endmenu
+
+   mainmenu_option next_comment
+   comment '    SLIC/SLAC Options'
+      bool 'Enable Slic/Slac driver debug prints' BRCM_VOICE_SLICSLAC_DEBUG
+      bool 'Support Microsemi Slac' BRCM_VRG_SLACVENDOR_CFG_ZARLINK
+      bool 'Support SILABS Slac'    BRCM_VRG_SLACVENDOR_CFG_SILABS
+   endmenu
+
+   mainmenu_option next_comment
+   comment '    DSP PROFILER Options'
+      bool 'Enable DSP Profiler(Broadcom internal use only)' BRCM_VOICE_DSP_PROFILER
+   endmenu
+fi
+
+endmenu
+
+
+
+###################################################################################
+
+mainmenu_option next_comment
+comment 'WAN Protocols and VPN'
+
+tristate2 'PPP Daemon' BUILD_PPPD
+bool 'Turn on Autodisconn in PPP' PPP_AUTODISCONN
+
+#tristate2 '802.1q/802.1p on WAN support'  BUILD_BRCM_VLAN
+bool 'Support Multiple WAN Connections using VLAN ID (VLAN MUX)' BUILD_WANVLANMUX
+
+tristate2 'IPSec' BUILD_IPSEC_TOOLS
+
+# SPU drivers does not need to depend on IPSEC tools. Keep the image lean for IKOS build
+if [ "$BRCM_63158" = "y" -o "$BRCM_6858" = "y" -o "$BRCM_6888" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_6765" = "y" -o "$BRCM_6766" = "y" -o "$BRCM_6776" = "y" -o "$BRCM_6764" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_6775" = "y" -o "$BRCM_6776" = "y" ]; then
+      tristate 'SPU Driver' BRCM_DRIVER_SPU
+fi
+if [ "$BRCM_63158" = "y" -o "$BRCM_6858" = "y" -o "$BRCM_6888" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_4918" = "y"  -o "$BRCM_68880" = "y" -o "$BRCM_6765" = "y" -o "$BRCM_6766" = "y" -o "$BRCM_6776" = "y" -o "$BRCM_6764" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_6775" = "y" -o "$BRCM_6776" = "y" ]; then
+   tristate 'PDC Driver' BRCM_DRIVER_PDC
+   tristate 'FLEXRM Driver' BRCM_DRIVER_FLEXRM
+fi
+if [ "$BRCM_6888" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" ]; then
+   bool 'SPU Hardware Offloading Support' BRCM_DRIVER_SPU_HW_OFFLOAD
+fi
+if [ "$BRCM_6765" = "y" ] && [ "$BRCM_IKOS" = "n" ]; then
+   if [ "$BRCM_DRIVER_SPU" = "y" -o "$BRCM_DRIVER_SPU" = "m" ]; then
+      if [ "$BRCM_CHIP_COMPAT_NAME" = "" ]; then
+         choice 'SPU HW OFFLOAD  '   \
+            "offload_enabled          BRCM_DRIVER_SPU_HW_OFFLOAD \
+            offload_disabled  BRCM_DRIVER_SPU_HW_OFFLOAD_DISABLE" offload_enabled
+      fi
+   fi
+   if [ "$BRCM_DRIVER_SPU_HW_OFFLOAD" = "y" ]; then
+       bool 'Crossbow SPU disabled by default' BRCM_CROSSBOW_SPU_DEFAULT_DISABLED
+   fi
+fi
+if [ "$BRCM_6888" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_6765" = "y" -o "$BRCM_6766" = "y" -o "$BRCM_6776" = "y" -o "$BRCM_6764" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_6775" = "y" ]; then
+   bool 'SPU2 standalone test vector' BRCM_SPU2_TEST_VEC
+   if [ "$BRCM_SPU2_TEST_VEC" = "y" ]; then
+        define_string BUILD_SPUTEST "dynamic"
+   fi
+fi
+
+if [ "$BRCM_6776" = "y" -o "$BRCM_6775" = "y" ]; then
+   if [ "$BRCM_DRIVER_SPU" = "y" -o "$BRCM_DRIVER_SPU" = "m" ]; then
+     choice 'SPU HW OFFLOAD  '   \
+       "offload_enabled          BRCM_DRIVER_SPU_HW_OFFLOAD \
+        offload_disabled  BRCM_DRIVER_SPU_HW_OFFLOAD_DISABLE" offload_enabled
+   fi
+   if [ "$BRCM_DRIVER_SPU_HW_OFFLOAD" = "y" ]; then
+       define_bool BRCM_UBUS_SPU_OFFLOAD y
+   fi
+fi
+
+if [ "$BRCM_6813" = "y" ]; then
+   bool 'WAN Configuration Support' BUILD_WANCONF
+fi
+
+tristate2 'OpenVPN' BUILD_OPENVPN
+
+bool 'Enable L2TP AC tunnel (Client side)' BUILD_L2TPAC
+
+bool 'Enable L2TP NS tunnel (Server side)' BUILD_L2TPNS
+
+bool 'GRE' BUILD_GRE_TUNNEL
+
+bool 'ACCEL_PPTP Client' BUILD_ACCEL_PPTP
+
+bool 'ACCEL_PPTP Server' BUILD_ACCEL_PPTPNS
+
+bool 'VXLAN_TUNNEL' BUILD_VXLAN_TUNNEL
+
+endmenu
+
+
+
+###################################################################################
+
+mainmenu_option next_comment
+comment 'Firewall, ALGs, and Networking Features'
+
+
+mainmenu_option next_comment
+comment 'Netfilter and firewall selection'
+
+tristate 'Netfilter/firewall/mangling/nat' BRCM_KERNEL_NETFILTER
+
+dep_tristate ' Firewall support' BRCM_KERNEL_NF_FIREWALL $BRCM_KERNEL_NETFILTER
+dep_tristate ' HW Firewall support' BRCM_HW_FIREWALL $BRCM_KERNEL_NETFILTER
+dep_tristate ' Packet mangling support' BRCM_KERNEL_NF_MANGLE $BRCM_KERNEL_NETFILTER
+dep_tristate ' Raw table support' BRCM_KERNEL_NF_RAW $BRCM_KERNEL_NETFILTER
+dep_tristate ' NAT support' BRCM_KERNEL_NF_NAT $BRCM_KERNEL_NETFILTER
+dep_tristate ' Dynamic DSCP mangling support' BRCM_KERNEL_NF_DYNDSCP $BRCM_KERNEL_NETFILTER
+
+dep_tristate '  FTP ALG'  BRCM_KERNEL_NF_NAT_ALG_FTP  $BRCM_KERNEL_NF_NAT
+dep_tristate '  SIP ALG'  BRCM_KERNEL_NF_NAT_ALG_SIP  $BRCM_KERNEL_NF_NAT
+dep_tristate '  TFTP ALG' BRCM_KERNEL_NF_NAT_ALG_TFTP $BRCM_KERNEL_NF_NAT
+dep_tristate '  H323 ALG' BRCM_KERNEL_NF_NAT_ALG_H323 $BRCM_KERNEL_NF_NAT
+dep_tristate '  H323 ALG-SIGNAL PROXY' BRCM_KERNEL_NF_NAT_ALG_H323_SIGNAL_PROXY $BRCM_KERNEL_NF_NAT_ALG_H323
+dep_tristate '  IRC ALG'  BRCM_KERNEL_NF_NAT_ALG_IRC  $BRCM_KERNEL_NF_NAT
+# NOT USED - dep_tristate '  DIRECTX 8 ALG'  BRCM_KERNEL_NF_NAT_ALG_DTX8  $BRCM_KERNEL_NF_NAT
+dep_tristate '  Windows Media Player ALG'  BRCM_KERNEL_NF_NAT_ALG_WM  $BRCM_KERNEL_NF_NAT
+dep_tristate '  Port Triggering ALG'  BRCM_KERNEL_NF_NAT_ALG_PT  $BRCM_KERNEL_NF_NAT
+dep_tristate '  PPTP ALG' BRCM_KERNEL_NF_NAT_ALG_PPTP $BRCM_KERNEL_NF_NAT
+dep_tristate '  IPSec ALG' BRCM_KERNEL_NF_NAT_ALG_IPSEC $BRCM_KERNEL_NF_NAT
+dep_tristate '  RTSP ALG' BRCM_KERNEL_NF_NAT_ALG_RTSP $BRCM_KERNEL_NF_NAT
+dep_tristate '  SNMP ALG' BRCM_KERNEL_NF_NAT_ALG_SNMP $BRCM_KERNEL_NF_NAT
+dep_tristate '  TALK ALG' BRCM_KERNEL_NF_NAT_ALG_TALK $BRCM_KERNEL_NF_NAT
+
+dep_tristate ' Logging events' BRCM_KERNEL_NF_LOG $BRCM_KERNEL_NETFILTER
+
+dep_tristate ' Remote access support in PPP IP extension' BRCM_KERNEL_NF_PPPREMOTE $BRCM_KERNEL_NETFILTER
+
+int  'Netfilter Regardless Connection drop order' BRCM_KERNEL_NF_REGARDLESS_DROP_ORDER 1
+
+endmenu
+
+bool 'Netduma classification runtime' BUILD_NETDUMA_CLASSIFY
+if [ "$BUILD_NETDUMA_CLASSIFY" = "y" ]; then
+    define_bool BUILD_CONNTRACK_TOOLS "y"
+    define_bool BUILD_LIBNETFILTER_LOG "y"
+    define_bool NF_NFTABLES "y"
+    define_bool BUILD_LUA "y"
+    define_bool BUILD_UBUS "y"
+    define_bool BUILD_LIBUBOX "y"
+    define_bool BUILD_UCLIENT "y"
+    define_bool BUILD_USTREAM_SSL "y"
+    define_bool BUILD_LIBCAP "y"
+    define_bool BUILD_LIBBOOST "y"
+    define_bool BUILD_RAPIDJSON "y"
+fi
+
+bool      'Conntrack-tools' BUILD_CONNTRACK_TOOLS
+if [ "$BUILD_CONNTRACK_TOOLS" = "y" ]; then
+    define_bool BUILD_LIBNFNETLINK "y"
+    define_bool BUILD_LIBNETFILTER_QUEUE "y"
+    define_bool BUILD_LIBNETFILTER_CTIMEOUT "y"
+    define_bool BUILD_LIBNETFILTER_CTHELPER "y"
+    define_bool BUILD_LIBNETFILTER_CONNTRACK "y"
+fi
+
+bool      'IP sets' BUILD_IPSET
+
+bool      'IPTABLES/EBTABLES'        NF_IPEBTABLES
+bool      'NF_TABLES'                NF_NFTABLES
+
+dep_bool ' Iptables' BUILD_IPTABLES $NF_IPEBTABLES
+dep_bool ' Ebtables' BUILD_EBTABLES $NF_IPEBTABLES
+
+if [ "$NF_NFTABLES" = "y" ]; then
+    define_bool BUILD_NF_TABLES "y"
+    define_bool BUILD_LIBNFTNL "y"
+fi
+
+tristate2 'Time of Day restrictions' BUILD_TOD
+tristate2 'Url Filtering' BUILD_URLFILTER
+
+tristate2 'Bridge Control Utility' BUILD_BRCTL
+
+
+if [ "$BUILD_BRCM_CMS" = "y" -o "$BUILD_BRCM_BDK" = "y" ]; then
+   tristate2 'DHCP(server and client)' BUILD_UDHCP
+   if [ "$BUILD_UDHCP" == "dynamic" -o "$BUILD_UDHCP" == "static" ]; then
+     bool '          Support for DHCP relay'  BUILD_UDHCP_RELAY
+     bool '          Server enabled by default'  BRCM_DHCP_SERVER_DEFAULT
+     bool '          Client enabled by default'  BRCM_DHCP_CLIENT_DEFAULT
+   fi
+fi
+
+choice ' DNS Relay'   \
+      "DNSMASQ                                   DRELAY_DNSMASQ \
+       DNSMASQ-with-DNSSEC                       DRELAY_DNSMASQWITHDNSSEC
+       DNSMASQ-with-DoH                          DRELAY_DNSMASQWITHDOH
+       DNSMASQ-with-DoT                          DRELAY_DNSMASQWITHDOT
+       None                                      DRELAY_NONE" \
+       DNSMASQ
+
+if [ "$DRELAY_DNSMASQWITHDOT" = "y" ]; then
+  define_string BUILD_DNSMASQ "dynamic"
+  define_string BUILD_DNSMASQWITHDOT "dynamic"
+  define_bool BUILD_LIBGETDNS "y"
+else
+if [ "$DRELAY_DNSMASQWITHDOH" = "y" ]; then
+  define_string BUILD_DNSMASQ "dynamic"
+  define_string BUILD_DNSMASQWITHDOH "dynamic"
+else
+if [ "$DRELAY_DNSMASQWITHDNSSEC" = "y" ]; then
+  define_string BUILD_DNSMASQ "dynamic"
+  define_string BUILD_DNSMASQWITHDNSSEC "dynamic"
+else
+if [ "$DRELAY_DNSMASQ" = "y" ]; then
+  define_string BUILD_DNSMASQ "dynamic"
+else
+  define_string BUILD_DNSMASQ ""
+fi
+fi
+fi
+fi
+
+if [ "$BUILD_BRCM_CMS" = "y" -o "$BUILD_BRCM_BDK" = "y" ]; then
+   tristate2 'Dynamic DNS support' BUILD_DDNSD
+fi
+
+tristate2 'Iproute2 Utility for Policy Routing' BUILD_IPROUTE2
+
+tristate2 'Dynamic Routing Daemon RIP' BUILD_ZEBRA
+
+tristate2 '   Multicast Proxy (mcpd)' BUILD_MCAST_PROXY
+bool      '   Multicast Snooping' BUILD_MCAST_SNOOP
+
+bool ' PCP UPnP IWF ' BUILD_PCP
+
+bool 'Jumbo Frame Support'  BCM_JUMBO_FRAME
+if [ "$BCM_JUMBO_FRAME" = "y" ]; then
+int 'Support for Maximum Payload Size' BCM_MAX_MTU_SIZE
+bool '   User Defined Default MTU'  BCM_USER_DEFINED_DEFAULT_MTU
+if [ "$BCM_USER_DEFINED_DEFAULT_MTU" = "y" ]; then
+int '       User Defined Default MTU Size' BCM_USER_DEFINED_DEFAULT_MTU_SIZE
+fi
+bool '   Ignore Bridge MTU while forwarding in accelerated path' BCM_IGNORE_BRIDGE_MTU
+fi
+
+mainmenu_option next_comment
+comment 'Traffic Control selection'
+
+bool 'Traffic Control' BRCM_KERNEL_NETQOS
+bool '    Rate Limit' BRCM_TC_RATE_LIMIT
+bool '    TCPolicing' BRCM_TC_POLICING
+if [ "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_6846" = "y" -o "$BRCM_63146" = "y" -o "$BRCM_6888" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_6837" = "y"  -o "$BRCM_6813" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68565B0" = "y" ]; then
+bool '    HWPolicing' BRCM_HW_POLICING
+fi
+if [ "$BRCM_TC_RATE_LIMIT" = "y" -o "$BRCM_TC_POLICING" = "y" ]; then
+if [ "$BRCM_KERNEL_NETQOS" = "n" ]; then
+  define_bool BRCM_KERNEL_NETQOS "y"
+fi
+fi
+
+endmenu
+
+bool 'Enable Traffic Management Control Utility (TMCTL)' BUILD_TMCTL
+if [ "$BUILD_TMCTL" = "y" ]; then
+  bool '    Linux Traffic Control (TC) backend' BUILD_TMCTL_TC
+fi
+
+if [ "$BRCM_6813" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68565B0" = "y" ]; then
+  bool   'Enable large Ethernet queue defaults (12MB at 2.5/5Gbps, 16MB at 10Gbps or higher)' BCM_DEFAULT_QSIZE_16M
+fi
+
+bool 'Deep Packet Inspection' BUILD_DPI
+if [ "$BUILD_DPI" = "y" ]; then
+  define_tristate BRCM_DRIVER_DPI "m"
+  bool   '    DPI test classification mode' BRCM_DPI_TEST
+  bool   '    DPI QoS' BRCM_DRIVER_DPI_QOS
+fi
+
+bool 'Quality of Experience Manager' BUILD_QOE
+if [ "$BUILD_QOE" = "y" ]; then
+  define_bool BRCM_DRIVER_DPI_QOS "n"
+  define_bool BRCM_DRIVER_KQOE "m"
+  define_bool BRCM_DRIVER_NDI "m"
+fi
+
+bool 'Enable MAP-T MAP-E' BUILD_MAP
+if [ "$BUILD_MAP" = "y" ]; then
+  define_tristate BRCM_DRIVER_MAP "m"
+fi
+
+bool 'Enable MPTCP support' BUILD_MPTCP
+
+bool 'Enable miniupnpd support' BUILD_MINIUPNPD
+
+bool 'Enable DCTCP support' BUILD_DCTCP
+
+bool 'Enable Multiple Spanning Tree Protocol Daemon(MSTPD) support' BUILD_MSTPD
+
+endmenu
+
+
+
+###################################################################################
+
+mainmenu_option next_comment
+
+## Datapath configuration - Start
+comment 'Datapath'
+
+bool 'SKB_BCMMARK_SUPPORT' SKB_BCMMARK_SUPPORT
+
+bool 'Build WKB - Wireless Kernel Buffer' BUILD_BCM_WKB
+
+bool 'Support BCM Buffer context ' BRCM_BUFFER_CONTEXT
+
+## Accelerator configuration - Start
+mainmenu_option next_comment
+comment 'Acceleration'
+bool 'Accelerator' BRCM_DRIVER_ACCEL
+if [ "$BRCM_DRIVER_ACCEL" = "y" ]; then
+     if [ "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" ]; then
+         if [ "$BRCM_MINIGW" = "y" ]; then
+            int  '    Max Number of Ucast Flow Entries' BRCM_MAX_UCAST_FLOWS 8192
+            int  '    Max Number of Mcast Groups' BRCM_MAX_MCAST_GROUPS 128
+         else
+            int  '    Max Number of Ucast Flow Entries' BRCM_MAX_UCAST_FLOWS 16384
+            int  '    Max Number of Mcast Groups' BRCM_MAX_MCAST_GROUPS 128
+         fi
+        int  '    Max Number of Clients per Mcast Group' BRCM_MAX_MCAST_CLIENTS_PER_GROUP 64
+        int  '    Max Number of Mcast Clients System Wide' BRCM_MAX_MCAST_CLIENTS 2048
+     elif [ "$BRCM_62118" = "y" -o "$BRCM_63158" = "y" -o "$BRCM_63146" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_4918" = "y" ]; then
+        int  '    Max Number of Ucast Flow Entries' BRCM_MAX_UCAST_FLOWS 16384
+        int  '    Max Number of Mcast Groups' BRCM_MAX_MCAST_GROUPS 128
+        int  '    Max Number of Clients per Mcast Group' BRCM_MAX_MCAST_CLIENTS_PER_GROUP 64
+        int  '    Max Number of Mcast Clients System Wide' BRCM_MAX_MCAST_CLIENTS 1024
+     elif [ "$BRCM_DRIVER_ARCHER" = "y" -o "$BRCM_DRIVER_ARCHER" = "m" ]; then
+        int  '    Max Number of Ucast Flow Entries' BRCM_MAX_UCAST_FLOWS 16384
+        int  '    Max Number of Mcast Groups' BRCM_MAX_MCAST_GROUPS 128
+        int  '    Max Number of Clients per Mcast Group' BRCM_MAX_MCAST_CLIENTS_PER_GROUP 63
+        int  '    Max Number of Mcast Clients System Wide' BRCM_MAX_MCAST_CLIENTS 1024
+     elif [ "$BRCM_DRIVER_CROSSBOW" = "y" -o "$BRCM_DRIVER_CROSSBOW" = "m" ]; then
+        int  '    Max Number of Ucast Flow Entries' BRCM_MAX_UCAST_FLOWS 16384
+        int  '    Max Number of Mcast Groups' BRCM_MAX_MCAST_GROUPS 128
+        int  '    Max Number of Clients per Mcast Group' BRCM_MAX_MCAST_CLIENTS_PER_GROUP 63
+        int  '    Max Number of Mcast Clients System Wide' BRCM_MAX_MCAST_CLIENTS 1024
+     elif [ "$BRCM_6888" = "y" ]; then
+        int  '    Max Number of Ucast Flow Entries' BRCM_MAX_UCAST_FLOWS 16384
+        int  '    Max Number of Mcast Groups' BRCM_MAX_MCAST_GROUPS 256
+        int  '    Max Number of Clients per Mcast Group' BRCM_MAX_MCAST_CLIENTS_PER_GROUP 64
+        int  '    Max Number of Mcast Clients System Wide' BRCM_MAX_MCAST_CLIENTS 1024
+     else
+        int  '    Max Number of Ucast Flow Entries' BRCM_MAX_UCAST_FLOWS 16384
+        int  '    Max Number of Mcast Groups' BRCM_MAX_MCAST_GROUPS 128
+        int  '    Max Number of Clients per Mcast Group' BRCM_MAX_MCAST_CLIENTS_PER_GROUP 64
+        int  '    Max Number of Mcast Clients System Wide' BRCM_MAX_MCAST_CLIENTS 1024
+     fi
+
+     if [ "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_6846" = "y" -o "$BRCM_6888" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_6837" = "y" -o "$BRCM_63146" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y"  -o "$BRCM_68565B0" = "y" ]; then
+         bool 'Unknown Ucast' BRCM_UNKNOWN_UCAST
+         if [ "$BRCM_UNKNOWN_UCAST" = "y" ]; then
+            int  '    Max Number of Unknown Ucast Groups' BRCM_MAX_UNKNOWN_UCAST_GROUPS 16
+            int  '    Max Number of Clients per Unknown Ucast Group' BRCM_MAX_UNKNOWN_UCAST_CLIENTS_PER_GROUP 16
+            int  '    Max Number of Unknown Ucast Clients System Wide' BRCM_MAX_UNKNOWN_UCAST_CLIENTS 256
+        fi
+     fi
+
+     if [ "$BRCM_DRIVER_ARCHER" = "y" -o "$BRCM_DRIVER_ARCHER" = "m" ]; then
+        int  '    Max Number of FDB Entries' BRCM_MAX_FDB 1024
+     elif [ "$BRCM_DRIVER_CROSSBOW" = "y" -o "$BRCM_DRIVER_CROSSBOW" = "m" ]; then
+        int  '    Max Number of FDB Entries' BRCM_MAX_FDB 1024
+     elif [ "$BRCM_DRIVER_RDPA" = "y" -o "$BRCM_DRIVER_RDPA" = "m" ]; then
+        int  '    Max Number of FDB Entries' BRCM_MAX_FDB 1024
+     else
+        int  '    Max Number of FDB Entries' BRCM_MAX_FDB 128
+     fi
+
+     int  '    Max Number of Host Device Entries' BRCM_MAX_HOST_DEV 64
+     int  '    Max Number of Host MAC Entries' BRCM_MAX_HOST_MAC 32
+     tristate '    GDX Support' BRCM_DRIVER_GDX
+     if [ "$BRCM_DRIVER_GDX" = "y" -o "$BRCM_DRIVER_GDX" = "m" ]; then
+         if [ "$BRCM_6765" = "n" -o "$BRCM_DRIVER_SPU_HW_OFFLOAD" != "y" ]; then
+             bool '    GDX Hardware Acceleration Support' BRCM_DRIVER_GDX_HW
+         fi
+     fi
+fi
+endmenu
+## Acceleration configuration - End
+
+## Flow-cache configuration - Start
+mainmenu_option next_comment
+comment 'Flow-Cache Acceleration'
+
+tristate 'Packet Flow Accelerator' BRCM_DRIVER_PKTFLOW
+if [ "$BRCM_DRIVER_PKTFLOW" = "y" -o "$BRCM_DRIVER_PKTFLOW" = "m" ]; then
+     bool '    IPv6 Support' BRCM_DRIVER_PKTFLOW_IPV6
+     bool '    Multicast Support' BRCM_DRIVER_PKTFLOW_MCAST
+     bool '    GRE Support' BRCM_DRIVER_PKTFLOW_GRE
+     bool '    L2TP Support' BRCM_DRIVER_PKTFLOW_L2TP
+     bool '    Per Packet Modification Support' BRCM_DRIVER_PKTFLOW_FEATURE
+     bool '    Debug Support' BRCM_DRIVER_PKTFLOW_DEBUG
+
+     tristate2 'Flow Cache Control Utility' BUILD_FCCTL
+
+fi
+
+tristate2 'Blog Control Utility' BUILD_BLOGCTL
+endmenu
+
+## Flow-cache configuration - End
+
+## Flow Provisioning Interface configuration - Start
+# Cannot coexist with Flow-Cache
+if [ "$BRCM_DRIVER_PKTFLOW" != "y" -a "$BRCM_DRIVER_PKTFLOW" != "m" ]; then
+   # currently only limit to GEN6+ XRDP_DSL
+   if [ "$BRCM_6813" = "y" -o "$BRCM_6765" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_6776" = "y" -o "$BRCM_6775" = "y" ]; then
+      mainmenu_option next_comment
+      comment 'Flow Provisioning Interface'
+
+      tristate 'Flow Provisioning Interface Module' BRCM_DRIVER_FPI
+      tristate2 '    Flow Provisioning Interface Control Utility' BUILD_FPICTL
+      tristate '    Sample FPI Control Dataplane via Blog' BRCM_DRIVER_FPI_BLOG
+      endmenu
+   fi
+fi
+## Flow Provisioning API configuration - End
+
+## ARCHER configuration - Start
+
+if [ "$BRCM_6765" = "y" -o "$BRCM_6766" = "y" -o "$BRCM_6764" = "y" ]; then
+
+  tristate '    Archer Packet Accelerator' BRCM_DRIVER_ARCHER
+  if [ "$BRCM_DRIVER_ARCHER" = "y" -o "$BRCM_DRIVER_ARCHER" = "m" ]; then
+     mainmenu_option next_comment
+     comment 'ARCHER Configuration'
+
+     if [ "$BRCM_6765" = "y" -o "$BRCM_6766" = "y" -o "$BRCM_6764" = "y" ]; then
+        define_tristate BRCM_DRIVER_CROSSBOW "y"
+        bool '        Crossbow Full Offload' BRCM_DRIVER_CROSSBOW_FULL_OFFLOAD
+     fi
+     bool '        Archer WLAN Interface' BRCM_DRIVER_ARCHER_WLAN
+     bool '        Archer Generic Segmentation Offload (GSO)' BRCM_DRIVER_ARCHER_GSO
+     if [ "$BRCM_6765" = "y" -o "$BRCM_6766" = "y" -o "$BRCM_6764" = "y" ]; then
+        int  '        Archer CPU Affinity' BRCM_ARCHER_CPU_AFFINITY 3
+     fi
+     bool '        Archer Packet Accelerator CLI Support' BUILD_ARCHERCTL
+     define_tristate BRCM_DRIVER_CMDLIST "m"
+     define_bool BRCM_DRIVER_CMDLIST_SPE "y"
+     bool '    Checksum Offload(CSO) Support' BRCM_CSO
+
+     endmenu
+  else
+    define_bool BRCM_DRIVER_ARCHER_WLAN "n"
+  fi
+fi
+
+## ARCHER configuration - End
+
+## Crossbow Gen2 configuration - Start
+
+if [ "$BRCM_6776" = "y" -o "$BRCM_6775" = "y" ]; then
+  tristate '    Crossbow Network Processor' BRCM_DRIVER_CROSSBOW
+  if [ "$BRCM_DRIVER_CROSSBOW" = "y" -o "$BRCM_DRIVER_CROSSBOW" = "m" ]; then
+     define_bool BRCM_DRIVER_CROSSBOW_FULL_OFFLOAD "y"
+     mainmenu_option next_comment
+     comment 'Crossbow Configuration'
+     bool '        Crossbow WLAN Interface' BRCM_DRIVER_CROSSBOW_WLAN
+     bool '        Crossbow CLI Support' BUILD_CROSSBOWCTL
+     define_tristate BRCM_DRIVER_CMDLIST "m"
+     define_bool BRCM_DRIVER_CMDLIST_SPE "y"
+     bool '    Checksum Offload(CSO) Support' BRCM_CSO
+     endmenu
+  else
+     define_bool BRCM_DRIVER_CROSSBOW_WLAN "n"
+  fi
+fi
+
+## Crossbow Gen2 configuration - End
+
+## RDPA configuration - Start
+
+if [ "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_6846" = "y" -o "$BRCM_63158" = "y" -o "$BRCM_63146" = "y" -o "$BRCM_6888" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_6837" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68565B0" = "y" ]; then
+mainmenu_option next_comment
+comment 'Runner Data Path API Selection'
+bool '    BUILD_RDPA' BUILD_RDPA
+  if [ "$BUILD_RDPA" = "y" ]; then
+     define_tristate BRCM_DRIVER_BDMF "m"
+     define_tristate BRCM_DRIVER_RDPA "m"
+     define_tristate BRCM_DRIVER_RDPA_GPL "m"
+     define_tristate BRCM_DRIVER_RDPA_USR "m"
+     define_tristate BRCM_DRIVER_RDPA_GPL_EXT "m"
+     define_tristate BRCM_DRIVER_RDPA_MW "m"
+     define_tristate BRCM_DRIVER_RDPA_DRV "m"
+     bool '    BDMF Shell' BUILD_BDMF_SHELL
+
+     if [ "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_6846" = "y" -o "$BRCM_63158" = "y" -o "$BRCM_6888" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_6837" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68565B0" = "y" ]; then
+        tristate '    GPON Laser Driver' BRCM_DRIVER_LASER
+     fi
+
+     if [ "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_6846" = "y" -o "$BRCM_63158" = "y" -o "$BRCM_63146" = "y" -o "$BRCM_6888" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_6837" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68565B0" = "y" ]; then
+        int  '    Max Number of Runner Accelerated Flows' BRCM_RUNNER_MAX_FLOWS 16384
+     else
+        define_int BRCM_RUNNER_MAX_FLOWS 16384
+     fi
+
+     if [ "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_6846" = "y" ]; then
+        define_bool BRCM_RUNNER_IPTV "y"
+     fi
+
+     if [ "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_6846" = "y" ] && [ "$BRCM_GPON_HGU" = "y" -o "$BRCM_EPON_HGU" = "y" ] && [ "$BUILD_HND_EAP" != "y" -a "$BUILD_HND_EAP_AP1" != "y" ]; then
+        define_bool BRCM_RUNNER_QOS_MAPPER "y"
+     fi
+
+     if [ "$BRCM_63158" = "y" -o "$BRCM_63146" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_4918" = "y" ]; then
+        define_string BUILD_DSL_RUNNER "y"
+     fi
+    if [ "$BRCM_DRIVER_BPM" = "y" -o "$BRCM_DRIVER_BPM" = "m" ]; then
+        if [ "$BRCM_BPM_SW_ONLY" != "y" ]; then
+            bool 'Bind RDPA to BPM as HW Pool' BRCM_RDPA_BIND_BPM
+        fi
+    fi
+    if [ "$BRCM_6837" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_63146" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68565B0" = "y" ]; then
+       define_bool BCM_RDPA_TM_C "y"
+    fi
+  fi
+endmenu
+fi
+
+if [ "$BRCM_68375" = "y" -o "$BRCM_68880" = "y" ]; then
+  define_tristate BRCM_DRIVER_PWR_MON "m"
+fi
+
+## RDPA configuration - End
+
+## Runner Flow Acceleration (PKTRUNNER) configuration - Start
+
+if [ "$BUILD_RDPA" = "y" ]; then
+mainmenu_option next_comment
+comment 'Runner Flow Acceleration'
+  tristate 'Runner Packet Accelerator' BRCM_DRIVER_PKTRUNNER
+  if [ "$BRCM_DRIVER_PKTRUNNER" = "y" -o "$BRCM_DRIVER_PKTRUNNER" = "m" ]; then
+     if [ "$BRCM_63158" = "y" -o "$BRCM_63146" = "y" -o "$BRCM_6888" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_6837" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y"  -o "$BRCM_68565B0" = "y" ]; then
+         define_tristate BRCM_DRIVER_CMDLIST "m"
+         if [ "$BRCM_63146" = "y" -o "$BRCM_6888" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_6837" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y"  -o "$BRCM_68565B0" = "y" ]; then
+            choice ' Packet Editor'   \
+               "GPE    BRCM_DRIVER_CMDLIST_GPE  \
+                XPE    BRCM_DRIVER_CMDLIST_XPE" GPE
+         else
+            define_bool BRCM_DRIVER_CMDLIST_GPE "y"
+         fi
+     fi
+     bool '   Checksum Offload(CSO) Support' BRCM_CSO
+     if [ "$BUILD_DSL_RUNNER" = "y" -o "$BRCM_6888" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_6837" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68565B0" = "y" ]; then
+        define_string BRCM_RDPA_MCAST_SUPPORT "y"
+     fi
+     if [ "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_6846" = "y" -o "$BRCM_63158" = "y" -o "$BRCM_63146" = "y" -o "$BRCM_6888" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_6837" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y"  -o "$BRCM_68565B0" = "y" ]; then
+        bool '   Enable Sw Fcache Classification bypass' BCM_FCACHE_CLASSIFICATION_BYPASS
+     fi
+     if [ "$BRCM_63146" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_6837" = "y" -o "$BRCM_6888" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68565B0" = "y" ]; then
+        bool '   Runner Frag Gather Support' BCM_RUNNER_FRAG_GATHER
+     fi
+     if [ "$BRCM_63146" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_6837" = "y" -o "$BRCM_6888" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68565B0" = "y" ]; then
+        bool '   Runner HW GSO Support' BCM_RUNNER_GSO
+     fi
+  fi
+endmenu
+fi
+
+## Runner Flow Acceleration (PKTRUNNER) configuration - End
+
+## Runner Feed Ring configuration - Start
+if [ "$BUILD_RDPA" = "y" ]; then
+  mainmenu_option next_comment
+  comment 'Runner Feed Ring Configuration'
+  bool 'Enable Runner Feed Ring Support' BCM_RUNNER_FEED_RING_SUPPORT
+
+  if [ "$BCM_RUNNER_FEED_RING_SUPPORT" = "y" ]; then
+    mainmenu_option next_comment
+    comment 'Runner Feed Ring dynamic allocations'
+    bool 'Enable Runner Feed Ring dynamic allocations' BCM_RUNNER_FEED_RING_DYNAMIC
+    if [ "$BCM_RUNNER_FEED_RING_DYNAMIC" = "y" ]; then
+       int 'Runner Feed Ring Size' BCM_RUNNER_FEED_RING_SIZE 2048
+       int 'Runner Feed Ring Allocation Start' BCM_RUNNER_FEED_RING_ALLOC_START 1536
+    fi
+    endmenu
+  fi
+  endmenu
+fi
+
+## Runner Feed Ring configuration - End
+
+## WLAN Acceleration Support - Start
+mainmenu_option next_comment
+comment 'WLAN Acceleration'
+
+if [ "$BRCM_DRIVER_RDPA" = "y" -o "$BRCM_DRIVER_RDPA" = "m" -o "$BRCM_DRIVER_ARCHER" = "y" -o "$BRCM_DRIVER_ARCHER" = "m" -o "$BRCM_DRIVER_PKTFLOW" = "m" -o "$BRCM_DRIVER_PKTFLOW" = "y" ]; then
+    tristate 'WIFI Forwarding Driver' BRCM_DRIVER_WIFI_FORWARDING_DRV
+    if [ "$BRCM_DRIVER_WIFI_FORWARDING_DRV" = "y" -o "$BRCM_DRIVER_WIFI_FORWARDING_DRV" = "m" -a "$BUILD_RDPA" = "y" ]; then
+        bool 'WLAN NIC RX Runner Acceleration Support' BRCM_WLAN_NIC_RX_RNR_ACCEL
+    fi
+    if [ "$BRCM_DRIVER_WIFI_FORWARDING_DRV" = "y" -o "$BRCM_DRIVER_WIFI_FORWARDING_DRV" = "m" -a "$BUILD_RDPA" = "y" -a "$SKIP_RTPOLICY" = "y" ]; then
+        bool 'Unify WFD and WL kernel threads' BRCM_WFD_WL_UNION
+    fi
+    if [ "$BUILD_RDPA" = "y" ]; then
+        bool 'DHD Runner Acceleration Support' BRCM_DRIVER_DHD_RUNNER
+    fi
+    if [ "$BRCM_DRIVER_PKTRUNNER_GSO" = "y" ]; then
+        bool '   Runner DHD GSO Support' BRCM_DRIVER_DHD_RUNNER_GSO
+    fi
+fi
+
+if [ "$BRCM_DRIVER_ARCHER" = "y" -o "$BRCM_DRIVER_ARCHER" = "m" ]; then
+    bool 'DHD Archer Acceleration Support' BRCM_DRIVER_DHD_ARCHER
+    if [ "$BRCM_DRIVER_DHD_ARCHER" = "y" -a "$BRCM_DRIVER_CROSSBOW_FULL_OFFLOAD" = "y" ]; then
+        bool '   DHD Over Crossbow (DoX)' BRCM_DRIVER_DHD_CROSSBOW
+    fi
+else
+    if [ "$BRCM_DRIVER_CROSSBOW" = "y" -o "$BRCM_DRIVER_CROSSBOW" = "m" ]; then
+        bool '   DHD Over Crossbow (DoX)' BRCM_DRIVER_DHD_CROSSBOW
+    fi
+fi
+
+if [ "$BRCM_DRIVER_DHD_CROSSBOW" = "y" -o "$BRCM_DRIVER_DHD_RUNNER" = "y" ]; then
+    bool '   Build WLAN FWSPC Support' BUILD_FWSPC
+fi
+
+endmenu
+## WLAN Acceleration Support - End
+
+## BPM Support - Start
+
+mainmenu_option next_comment
+comment 'Buffer Pool Manager'
+
+tristate 'Buffer Pool Manager (BPM)' BRCM_DRIVER_BPM
+if [ "$BRCM_DRIVER_BPM" = "y" -o "$BRCM_DRIVER_BPM" = "m" ]; then
+   if [ "$BRCM_63146" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_6888" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_6837" = "y" -o "$BRCM_6765" = "y" -o "$BRCM_6766" = "y" -o "$BRCM_6776" = "y" -o "$BRCM_6775" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68565B0" = "y" ]; then
+      choice 'Pool Type Selection'   \
+        "HW-Pool-Only    BRCM_BPM_HW_ONLY \
+         HW-Pool-with-SW-Pool-Backup  BRCM_BPM_SW_BACKUP \
+         SW-Pool-Only    BRCM_BPM_SW_ONLY" SW-Pool-Only
+   else
+      define_bool BRCM_BPM_SW_ONLY "y"
+   fi
+   bool ' Dynamic Buffer Pool' BRCM_BPM_DYNAMIC
+
+   if [ "$BRCM_BPM_DYNAMIC" != "y" ]; then
+         int 'Buffer Memory as % of Total HW Memory pool' BRCM_BUF_MEM_PRCNT 15
+   fi
+
+   if [ "$BRCM_BPM_SW_ONLY" == "y" -o "$BRCM_BPM_SW_BACKUP" == "y" ]; then
+
+      if [ "$BRCM_BPM_DYNAMIC" = "y" ]; then
+
+         mainmenu_option next_comment
+         comment 'Dynamic BPM SW BUF cache Configuration'
+
+            bool 'Memory % based buffer allocation' BRCM_BPM_DYNAMIC_TYPE_PRCNT
+            if [ "$BRCM_BPM_DYNAMIC_TYPE_PRCNT" = "y" ]; then
+               define_bool BRCM_BPM_DYNAMIC_TYPE_ABS "n"
+               int 'Max Buffers as % of Total Memory' BRCM_BPM_DYNAMIC_PRCNT_MAX_BUF 15
+               int 'Initial Buffers as % of Total Memory' BRCM_BPM_DYNAMIC_PRCNT_INIT_BUF 3
+            else
+               define_bool BRCM_BPM_DYNAMIC_TYPE_ABS "y"
+               int 'Max Number of Buffers' BRCM_BPM_DYNAMIC_ABS_MAX_BUF 65536
+               int 'Initial Number of Buffers' BRCM_BPM_DYNAMIC_ABS_INIT_BUF 32768
+            fi
+            int 'Low threshold num of buffers ' BRCM_BPM_DYNAMIC_AVAIL_LOW_TH 512
+            int 'Buffer expansion step size ' BRCM_BPM_DYNAMIC_EXPAND_STEP_SIZE 128
+            int 'Buffer shrink step size ' BRCM_BPM_DYNAMIC_SHRINK_STEP_SIZE 32
+
+         endmenu
+
+      fi
+
+   fi
+   if [ "$BRCM_BPM_HW_ONLY" == "y" -o "$BRCM_BPM_SW_BACKUP" == "y" ]; then
+      bool ' HW pool cache support' BRCM_BPM_HW_CACHE_SUPPORT
+
+      if [ "$BRCM_BPM_DYNAMIC" = "y" -a "$BRCM_BPM_HW_CACHE_SUPPORT" = "y" ]; then
+
+         mainmenu_option next_comment
+         comment 'Dynamic BPM HW BUF cache Configuration'
+
+            bool 'Memory % based buffer allocation' BRCM_BPM_HWBUF_DYNAMIC_TYPE_PRCNT
+            if [ "$BRCM_BPM_HWBUF_DYNAMIC_TYPE_PRCNT" = "y" ]; then
+               define_bool BRCM_BPM_HWBUF_DYNAMIC_TYPE_ABS "n"
+               int 'Max Buffers as % of HW Memory pool' BRCM_BPM_HWBUF_DYNAMIC_PRCNT_MAX_BUF 15
+               int 'Initial Buffers as % of HW Memory pool' BRCM_BPM_HWBUF_DYNAMIC_PRCNT_INIT_BUF 3
+            else
+               define_bool BRCM_BPM_HWBUF_DYNAMIC_TYPE_ABS "y"
+               int 'Max Number of Buffers' BRCM_BPM_HWBUF_DYNAMIC_ABS_MAX_BUF 16384
+               int 'Initial Number of Buffers' BRCM_BPM_HWBUF_DYNAMIC_ABS_INIT_BUF 3072
+            fi
+            int 'Low threshold num of buffers ' BRCM_BPM_HWBUF_DYNAMIC_AVAIL_LOW_TH 512
+            int 'Buffer expansion step size ' BRCM_BPM_HWBUF_DYNAMIC_EXPAND_STEP_SIZE 128
+            int 'Buffer shrink step size ' BRCM_BPM_HWBUF_DYNAMIC_SHRINK_STEP_SIZE 32
+
+         endmenu
+
+      fi
+
+   fi
+   bool ' Buffer Tracking Enabled' BRCM_BPM_BUF_TRACKING
+   tristate2 '    BPM Control Utility' BUILD_BPMCTL
+   bool ' Bulk recycle skb and associated buf bypassing linux' BRCM_BPM_BULK_FREE
+fi
+
+bool 'Support for FKBM and FKBC local pool' BRCM_NBUFF_FKB_POOL
+
+endmenu
+
+## Software BPM Support - End
+
+## MPM Support - Start
+
+if [ "$BRCM_63146" = "y" -a "$BRCM_CHIP_REV" != "A0" -a "$BRCM_CHIP_REV" != "a0" -o "$BRCM_6813" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_DRIVER_CROSSBOW_FULL_OFFLOAD" = "y" ]; then
+    mainmenu_option next_comment
+    comment 'Memory Pool Manager (MPM)'
+
+    tristate 'Memory Pool Manager (MPM)' BRCM_DRIVER_MPM
+
+    if [ "$BRCM_DRIVER_MPM" = "y" -o "$BRCM_DRIVER_MPM" = "m" ]; then
+        mainmenu_option next_comment
+        comment 'MPM Configuration'
+        if [ "$BRCM_6765" = "y" -o "$BRCM_6766" = "y" -o "$BRCM_6776" = "y" -o "$BRCM_6775" = "y" ]; then
+                bool 'MPM supports multiple buffer pool' BRCM_MPM_MULTIPLE_POOL
+        fi
+            bool 'MPM CLI Support' BUILD_MPMCTL
+        endmenu
+    fi
+    if [ "$BRCM_DRIVER_BPM" = "y" -o "$BRCM_DRIVER_BPM" = "m" ]; then
+        if [ "$BRCM_BPM_SW_ONLY" != "y" ]; then
+            bool 'Bind MPM to BPM as HW Pool' BRCM_MPM_BIND_BPM
+        fi
+    fi
+
+    endmenu
+fi
+
+## MPM Support - End
+
+## Ingress QoS Support - Start
+mainmenu_option next_comment
+comment 'Ingress QoS'
+if [ "$BUILD_RDPA" = "y" -a "$BRCM_IKOS" != "y" -a "$BRCM_63158" != "y" -a "$BRCM_63146" != "y" ]; then
+choice 'Ingress QoS selection'   \
+      "TC           BRCM_TC\
+       IngQoS       BRCM_INGQOS" TC
+
+    if [ "$BRCM_TC" = "y" ]; then
+        define_tristate BRCM_DRIVER_TC "m"
+    fi
+    if [ "$BRCM_INGQOS" = "y" ]; then
+        define_tristate BRCM_DRIVER_INGQOS "m"
+        define_string BUILD_IQCTL "dynamic"
+    fi
+elif [ "$BRCM_IKOS" != "y" ]; then
+    tristate 'Ingress QoS' BRCM_DRIVER_INGQOS
+    if [ "$BRCM_DRIVER_INGQOS" = "y" -o "$BRCM_DRIVER_INGQOS" = "m" ]; then
+        tristate2 '    Ingress QoS Control Utility' BUILD_IQCTL
+    fi
+fi
+endmenu
+## Ingress QoS Support - End
+
+## Misc Datapath configuration - Start
+
+mainmenu_option next_comment
+comment 'Misc datapath configuration'
+
+bool 'SW GSO Support on Host CPU' BRCM_DRIVER_SW_GSO
+
+if [ "$BUILD_BCM_PKTFWD" = "y" -a "$BRCM_DRIVER_SW_GSO" = "y" ]; then
+  bool 'SW GSO Support for WLAN' BUILD_SW_GSO_WLAN
+fi
+
+endmenu
+
+## Misc Datapath configuration - End
+
+endmenu
+
+## Datapath configuration - End
+
+###################################################################################
+
+mainmenu_option next_comment
+comment 'Bootloader and Secure Boot Options'
+
+bool 'Build Uboot Bootloader' BUILD_UBOOT
+string "Uboot source directory (relative to bootloaders/)" UBOOT_DIR "u-boot-2024.04"
+
+choice 'Bootloader loader area generation options '   \
+      "Generate_loader_from_source   BCM_BLD_LOADER_SRC \
+       Use_prebuilt_loader_binary    BCM_BLD_LOADER_BIN \
+       No_loader_required            BCM_BLD_LOADER_NONE" Generate_loader_from_source
+
+if [ "$BCM_BLD_LOADER_BIN" = "y" ]; then
+	string 'Full pathname of prebuilt loader (relative to toplevel build dir OR absolute)' BCM_PREBUILT_LOADER_PATH
+fi
+
+comment '================================================================================='
+comment '================================================================================='
+comment 'Many of these options are present primarily to support generation of legacy upgrade images'
+comment 'They have been replaced by bootloader options files starting with 5.04L.01'
+comment '================================================================================='
+comment '================================================================================='
+
+###
+# Gen 3 Bootrom
+if [ "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_6846" = "y" -o "$BRCM_63158" = "y" -o "$BRCM_63146" = "y" -o "$BRCM_6765" = "y" -o "$BRCM_6766" = "y" -o "$BRCM_6776" = "y" -o "$BRCM_6764" = "y" -o "$BRCM_6888" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_4918" = "y" ]; then
+
+comment 'Gen3 Bootrom Bootloader'
+
+define_string SECURE_BOOT_ARCH "GEN3"
+
+
+fi
+
+
+if [ "$BRCM_63158" = "y" -o "$BRCM_6858" = "y"  -o "$BRCM_6856" = "y"  -o "$BRCM_6846" = "y" -o "$BRCM_63146" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_6765" = "y" -o "$BRCM_6888" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_6837" = "y" -o "$BRCM_6765" = "y" -o "$BRCM_6766" = "y" -o "$BRCM_6776" = "y" -o "$BRCM_6764" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_6775" = "y" -o "$BRCM_68565B0" = "y" ]; then
+  bool 'Enable Monitor using ATF' BUILD_SECURE_MONITOR
+  if [ "$BUILD_SECURE_MONITOR" = "y" ]; then
+     comment '   PSCI is now enabled'
+  fi
+  if [ "$BRCM_6888" != "y" -a "$BRCM_68880" != "y" -a "$BRCM_6837" != "y" -a "$BRCM_68375" != "y" -a "$BRCM_68565" != "y" -a "$BRCM_68565B0" != "y" ]; then
+     bool 'Enable Access of HW RNG through ARMTF Only' BRCM_ARMTF_HW_RNG_ACCESS
+  fi
+fi
+
+
+if [ "$BRCM_63158" = "y" -o "$BRCM_6858" = "y" -o "$BRCM_6856" = "y"  -o "$BRCM_6846" = "y" -o "$BRCM_63146" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_6765" = "y" -o "$BRCM_6888" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_6837" = "y" -o "$BRCM_6765" = "y" -o "$BRCM_6766" = "y" -o "$BRCM_6776" = "y" -o "$BRCM_6764" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_6775" = "y" -o "$BRCM_68565B0" = "y" ]; then
+  comment 'Secure OS selection'
+
+  bool 'Enable Secure OS (OPTEE)' BUILD_SECURE_OS
+  if [ "$BUILD_SECURE_OS" = "y" ]; then
+    define_bool BCM_OPTEE "y"
+    tristate 'HELLO TA' TA_HELLO
+    tristate 'XTEST TA' TA_XTEST
+    tristate 'PKCS TA' TA_PKCS
+    tristate 'SOTP TA' TA_SOTP
+    tristate 'SKS TA' TA_SKS
+    tristate 'PQC TA' TA_PQC
+    string 'Signing Key' TA_SIGNING_KEY "plat/plat-bca/user_ta_sign_key.pem"
+    string 'Public Key'  TA_PUBLIC_KEY  "plat/plat-bca/unknown_pub_key.pem"
+    string 'Encryption Key'  TA_ENCRYPT_KEY  ""
+    bool 'Enable Kernel Code Protection' BCM_KERNEL_CODE_PROTECTION
+  fi
+fi
+
+endmenu
+##########################################################################
+
+mainmenu_option next_comment
+comment 'Security Features'
+
+  if [ "$BRCM_DRIVER_OTP" = "m" -o "$BRCM_DRIVER_OTP" = "y" ]; then
+     bool "Build OTP configuration utility (OTPCTL)" BUILD_OTPCTL
+  fi
+
+  comment 'Security Toolkit Options'
+
+  if [ "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_6846" = "y" -o "$BRCM_63158" = "y" -o "$BRCM_6765" = "y" -o "$BRCM_6766" = "y"  -o "$BRCM_6776" = "y" -o "$BRCM_6764" = "y" -o "$BRCM_63146" = "y"  -o "$BRCM_6813" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_6775" = "y" ]; then
+     bool 'Build SOTP Driver' BRCM_BUILD_SOTP_DRIVER
+  fi
+
+  if [ "$BRCM_BUILD_SOTP_DRIVER" = "y" ]; then
+      define_string BRCM_DRIVER_SOTP "m"
+      bool 'Build sotpctl userspace utility' BUILD_SOTPCTL
+  fi
+
+  bool 'Build Shell Password Lock Wrapper' BRCM_BUILD_PWWRAP
+
+  bool 'Enable WEB UI License Upload' BUILD_WEBUI_LICENSE_UPLOAD
+
+  comment ''
+  comment 'Seccomp - Secure Computing with Filters'
+  comment ''
+  bool 'Build seccomp library' BUILD_LIBSECCOMP
+
+  if [ "$PROFILE_KARCH" = "aarch64" ]; then
+      bool 'Enable KASLR in the kernel' BUILD_KASLR
+      if [ "$BUILD_KASLR" = "y" ]; then
+         if [ "$BRCM_68375" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68565B0" = "y" -o "$BRCM_68850" = "y" ]; then
+	   if [ "$BRCM_SMC_HW_RNG_ACCESS" != "y" ]; then
+	      define_bool BRCM_SMC_HW_RNG_ACCESS "y"
+	   fi
+	 else
+	   if [ "$BRCM_DRIVER_TRNG" != "y" ]; then
+              define_bool BRCM_DRIVER_TRNG "y"
+	   fi
+	 fi
+      fi
+  fi
+
+  bool 'Enable TPM Support' BUILD_TPM2
+  if [ "$BUILD_TPM2" = "y" ]; then
+      define_bool BUILD_LIBTSS "y"
+      define_bool BUILD_TPMTOOL "y"
+  fi
+
+  if [ "$BRCM_GLIBC" = "y" ]; then
+      define_bool BUILD_LIBXCRYPT "y"
+  fi
+
+endmenu
+##########################################################################
+
+mainmenu_option next_comment
+comment 'OpenWrt'
+bool 'Build OpenWrt'  BUILD_BRCM_OPENWRT
+
+if [ "$BUILD_BRCM_OPENWRT" = "y" ]; then
+   bool 'OpenWrt or Prplos is entry'  OPENWRT_AS_ENTRY
+   bool 'Enable UBOOT_FEAT29' BUILD_PRPL_UBOOT_FEAT29
+
+   string "Openwrt Version Configure (master or release tag)" OPENWRT_TAGVER "v24.10.5"
+   bool "Build Native OpenWrt (use hostapd and iw from OpenWrt)" BUILD_OPENWRT_NATIVE
+   if [ "$BUILD_OPENWRT_NATIVE" = "y" ]; then
+      bool '  Enable BCM SmartMesh for native OpenWrt' BUILD_BCMSMESH_OPENWRT
+   fi
+   bool '  Enable prplOS feeds' BUILD_PRPL_FEEDS
+   if [ "$BUILD_PRPL_FEEDS" = "y" ]; then
+      string ' prplware Version (master or release tag)' PRPLOS_TAGVER "prplware-v5.1.0"
+      bool '  Enable TR181-IPsec' BUILD_IPSEC_PRPL
+      bool '  Enable TR181-GRE' BUILD_GRE_PRPL
+      bool '  Enable SmartMesh for PRPL (disable prplmesh)' BUILD_SMARTMESH_FOR_PRPL
+      bool '  Enable PRPL Mcastd (disable brcm mcpd)' BUILD_PRPL_MCASTD
+      if [ "$BUILD_PRPL_MCASTD" = "y" ]; then
+         bool '  Enable BRCM Multicast Fast Path Features)' BUILD_PRPL_MCASTD_AND_BRCM_FASTPATH
+      fi
+      bool '  Enable VIOLET' BUILD_VIOLET
+   fi
+   if [ "$BRCM_DRIVER_WIRELESS" = "y" -o "$BRCM_DRIVER_WIRELESS" = "m" ]; then
+     if [ "$BUILD_BCMSMESH_OPENWRT" = "y" -o "$BUILD_SMARTMESH_FOR_PRPL" = "y" ]; then
+        define_bool BUILD_BCMSMESH "y"
+     fi
+   fi
+   bool 'Enable kernel samba server' BUILD_OPENWRT_KSMBD
+   bool 'Enable kernel ZRAM and swap' BUILD_OPENWRT_ZRAM
+fi
+endmenu
+
+######################################################################################
+mainmenu_option next_comment
+comment 'OpenSync'
+bool 'Build OpenSync'  BUILD_OPENSYNC
+if [ "$BUILD_OPENSYNC" = "y" ]; then
+  bool "Build GATEWAY profile" BUILD_OPENSYNC_GW
+  define_bool BUILD_VANILLA_BUSYBOX_OPENSYNC "y"
+  define_bool BUILD_PROTOBUF_C "y"
+  define_bool BUILD_LIBMXML "y"
+  define_bool BUILD_HTPDATE "y"
+  define_bool BUILD_TINYPROXY "y"
+  define_bool BUILD_OPENVSWITCH "y"
+  define_bool BRCM_OVS_SUPPORT "y"
+  define_bool BRCM_OVS_SUPPORT_MCAST "y"
+  define_bool BUILD_ODHCP6C "y"
+  define_bool BUILD_MINIUPNPD "y"
+fi
+endmenu
+
+if [ "$BUILD_BRCM_BASE_SHELL" = "y" ]; then
+	mainmenu_option next_comment
+    comment 'Modular Software Feature'
+
+    choice ' Modular Software Choice'   \
+      "LCM                                      BUILD_LCM \
+       OPENPLAT                                 BUILD_MODSW_EE \
+       none                                     BUILD_MODSW_NONE" none
+
+	endmenu
+fi
+
+##########################################################################
+if [ "$BUILD_BRCM_BDK" = "y" -o "$BUILD_BRCM_BASE_SHELL" = "y" ]; then
+if [ "$BUILD_LCM" != "y" ]; then
+
+mainmenu_option next_comment
+comment 'OPENPLAT - Open Platform'
+bool 'Enable OPENPLAT'  BUILD_MODSW_EE
+if  [ "$BUILD_MODSW_EE" = "y" ]; then
+  # ===========================
+  # OPENPLAT related selection
+  # ===========================
+  define_bool BUILD_DM_PURE181 "y"
+  define_bool BUILD_MODSW_EXAMPLEEE "y"
+
+  bool 'Enable Management of OPENPLAT from WebUI' BUILD_MODSW_WEBUI
+  if  [ "$BUILD_MODSW_WEBUI" = "y" ]; then
+     bool '  Allow Admin access (LAN side)' BUILD_MODSW_WEBUI_ADMIN
+     bool '  Allow Support access (WAN side)' BUILD_MODSW_WEBUI_SUPPORT
+  fi
+  bool 'Enable Management of OPENPLAT from CLI [Experimental]' BUILD_MODSW_CLI
+
+  # ===========================
+  # Demo Tools (Security Warning)
+  # ===========================
+  bool 'Build BBCD (Broadcom Broadband Commander) [SECURITY WARNING - Demo Only]' BUILD_BBCD
+
+
+
+  # ===========================
+  #  EE selection
+  # ===========================
+  mainmenu_option next_comment
+  comment 'EE Selection '
+  bool 'Broadcom Example Execution Env (EE) Preinstall' BUILD_MODSW_EXAMPLEEE_PREINSTALL
+  bool 'Broadcom Example Execution Env 2 (EE) Preinstall' BUILD_MODSW_EXAMPLEEE2_PREINSTALL
+  bool 'Broadcom Example Execution Env 3 (EE) Preinstall' BUILD_MODSW_EXAMPLEEE3_PREINSTALL
+
+  endmenu
+
+
+  # ===========================
+  #  DU selection
+  # ===========================
+  mainmenu_option next_comment
+  comment 'DU Selection '
+
+############  ExampleEE2 Preinstall ####################
+   if  [ "$BUILD_MODSW_EXAMPLEEE2_PREINSTALL" = "y" ]; then
+     bool 'Service Platform Test Suite ExampleEE2 Preinstall' BUILD_BRCM_EXAMPLEEE2_SPTESTSUITE_PREINSTALL
+   fi
+
+############  ExampleEE3 Preinstall ####################
+   if  [ "$BUILD_MODSW_EXAMPLEEE3_PREINSTALL" = "y" ]; then
+     bool 'Service Platform Test Suite ExampleEE3 Preinstall' BUILD_BRCM_EXAMPLEEE3_SPTESTSUITE_PREINSTALL
+   fi
+
+##########  HOSTEEE Preinstall #############
+   if  [ "$BUILD_BEEP_DSLDIAGD" = "y" ]; then
+     bool 'DSL Diag daemon HOSTEE Preinstall'   BUILD_BRCM_HOSTEE_DSLDIAGD_PREINSTALL
+   fi
+
+   if  [ "$BUILD_BEEP_IPERFV2" = "y" ]; then
+     bool 'IPerf v2 HOSTEE Preinstall'   BUILD_BRCM_HOSTEE_IPERFV2_PREINSTALL
+   fi
+
+   if  [ "$BUILD_BEEP_IPERFV3" = "y" ]; then
+     bool 'IPerf v3 HOSTEE Preinstall'   BUILD_BRCM_HOSTEE_IPERFV3_PREINSTALL
+   fi
+
+   if  [ "$BUILD_OPS_BAS" = "y" ]; then
+     bool 'Bas-d version 2.0 HOSTEE Preinstall'   BUILD_BRCM_HOSTEE_BAS_PREINSTALL
+     bool 'Bas-d rgclient HOSTEE Preinstall'   BUILD_BRCM_HOSTEE_BAS_RGCLIENT_PREINSTALL
+     bool 'Bas-d bas_rg HOSTEE Preinstall'   BUILD_BRCM_HOSTEE_BAS_RG_PREINSTALL
+     bool 'Bas-d bas_openplat HOSTEE Preinstall'   BUILD_BRCM_HOSTEE_BAS_OPENPLAT_PREINSTALL
+     bool 'Bas-d bas_tr143 HOSTEE Preinstall'   BUILD_BRCM_HOSTEE_BAS_TR143_PREINSTALL
+   fi
+
+   bool 'Service Platform Test Suite HOSTEE Preinstall' BUILD_BRCM_HOSTEE_SPTESTSUITE_PREINSTALL
+
+  endmenu
+
+fi
+endmenu
+
+fi
+fi
+
+
+
+
+######################################################################################
+mainmenu_option next_comment
+comment 'USERSPACE EBPF'
+bool 'Build Libs for EBPF Applications'  BUILD_USERSPACE_EBPF
+if [ "$BUILD_USERSPACE_EBPF" = "y" ]; then
+  define_bool BUILD_LIBBPF "y"
+  bool 'Build Bpftool' BRCM_BUILD_BPFTOOL
+fi
+endmenu
+
+
+##########################################################################
+
+mainmenu_option next_comment
+comment 'Other Features'
+#
+# Power Management Stuff.
+#
+tristate2 '   PWRCTL' BUILD_PWRCTL
+
+if [ "$BRCM_68880" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_6837" = "y" ]; then
+  bool 'TCAML' BUILD_TCAMLD
+  bool 'DEC' BUILD_DEC
+
+
+  if [ "$BUILD_TCAMLD" = "y" ]; then
+    define_bool BUILD_LIBTINS "y"
+    define_bool BUILD_LIBBOOST "y"
+    define_bool BUILD_LIBTABULATE "y"
+    define_bool BUILD_LIBCLI11 "y"
+  fi
+fi
+
+bool 'Ethernet Auto Power Down and Sleep' BRCM_ETH_PWRSAVE
+
+bool 'Energy Efficient Ethernet' BRCM_ENERGY_EFFICIENT_ETHERNET
+
+if [ "$BRCM_63158" = "y" ]; then
+  bool 'Ethernet Deep Green Mode' BRCM_ETH_DEEP_GREEN_MODE
+fi
+
+
+if [ "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_6846" = "y" ]; then
+  if [ "$BRCM_CPU_FREQ_PWRSAVE" != "y" ]; then
+    bool 'Automated CPUIDLE clk divider' BRCM_CPUIDLE_CLK_DIVIDER
+  else
+    comment 'Automated CPUIDLE clk divider'
+  fi
+fi
+
+if [ "$BRCM_63158" = "y" -o "$BRCM_63146" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_6765" = "y" -o "$BRCM_6766" = "y" -o "$BRCM_6776" = "y" -o "$BRCM_6764" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_6846" = "y" -o "$BRCM_6858" = "y" -o "$BRCM_6837" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68565B0" = "y" -o "$BRCM_6775" = "y" ]; then
+  bool 'DDR Self-Refresh Power Saving' BRCM_DDR_SELF_REFRESH_PWRSAVE
+fi
+
+if [ "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_6846" = "y" -o "$BRCM_63158" = "y" -o "$BRCM_63146" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_6888" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_6837" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y"  -o "$BRCM_68565B0" = "y" ]; then
+  bool 'XRDP Dynamic Clock Gating' BRCM_XRDP_AUTOGATE
+fi
+
+bool 'WLAN Auto Deep Power Down' BRCM_WLAN_AUTODPD
+
+if [ "$BRCM_68375" = "y" -o "$BRCM_4918"  = "y" -o "$BRCM_6813" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_6776" = "y" -o "$BRCM_6775" = "y" ]; then
+    bool 'Merlin Serdes Diagnostics' BUILD_MERLIN_SRDSDIAG
+    if  [ "$BUILD_MERLIN_SRDSDIAG" = "y" ]; then
+        define_bool BUILD_DSLDIAGD "y"
+        define_bool BUILD_BRCM_PHY_DIAG_DRIVER "y"
+        bool 'Ethernet Serdes Diag Driver' BRCM_PHY_DIAG_SERDES_ETH
+        bool 'PCIE Serdes Diag Driver' BRCM_PHY_DIAG_SERDES_PCIE
+    fi
+fi
+
+
+choice 'GPIO Interrupt Driver selection'   \
+  "Standard        BUILD_STANDARD_GPIO_INTR_DRIVER \
+   Broadcom        BUILD_BROADCOM_EXTR_INTR_DRIVER" Broadcom
+
+bool 'Build GPIO serial shift register based expanded controller' BRCM_DRIVER_GPIO_EXP_SS
+
+#
+# Hardware Random Number Generator Driver
+#
+if [ "$BRCM_68375" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68565B0" = "y"  -o "$BRCM_68850" = "y" ]; then
+  bool 'Enable Access of HW RNG through SMC Only' BRCM_SMC_HW_RNG_ACCESS
+else
+  bool 'True RNG Driver' BRCM_DRIVER_TRNG
+fi
+
+if [ "$BRCM_DRIVER_TRNG" = "y" -o "$BRCM_SMC_HW_RNG_ACCESS" = "y" ]; then
+  bool '  RNG TOOLS' BUILD_RNG_TOOLS
+fi
+
+bool 'Enable Connection Auto Detection' BUILD_AUTODETECTION
+
+bool 'LED Control Utility' BUILD_LEDCTL
+bool 'Enable WLAN LED' BCM_WLCLED
+
+if [ "$BRCM_DRIVER_WDT" = "m" -o "$BRCM_DRIVER_WDT" = "y" ]; then
+     define_string BUILD_WDTCTL "y"
+     if [ "$BUILD_DM_PURE181" = "y" ]; then
+         bool 'Firmware Upgrade Watchdog Timer' BUILD_FW_UPGRADE_WDT
+     fi
+fi
+
+bool 'Suport Backup Config File ' BUILD_BACKUP_PSI
+bool 'Enable Compressed Config File' COMPRESSED_CONFIG_FILE
+bool 'Enable backward compatibility of CMS Config Files' CMS_CONFIG_COMPAT
+bool 'Ignore unrecognized objects, params, and attrs in CMS Config Files' CMS_CONFIG_IGNORE_UNRECOGNIZED
+comment ' Default Configuration'
+string "File Name" BRCM_DEFAULTCFG
+
+tristate2 'Internet Printing Protocol support' BUILD_IPPD
+
+bool 'DLNA support' BUILD_DLNA
+
+# Time Synchronization
+if [ "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_6846" = "y" -o "$BRCM_63158" = "y" -o "$BRCM_6888" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_6837" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68565B0" = "y" ]; then
+
+    # Driver
+    tristate 'Time Synchronization' BRCM_DRIVER_TIME_SYNC
+    if [ "$BRCM_DRIVER_TIME_SYNC" = "y" -o "$BRCM_DRIVER_TIME_SYNC" = "m" ]; then
+
+        # GPON ToDD
+        bool 'Support GPON ToDD' BRCM_GPON_TODD
+
+        if [ "$BRCM_6858" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_6837" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" ]; then
+
+          # PTP 1588
+          bool 'Support PTP 1588' BRCM_PTP_1588
+
+        fi
+
+        # Sync Clock: 8KHz
+        bool 'Support Sync Clock: 8KHz' BRCM_TIME_SYNC_8KHZ
+
+        if [ "$BRCM_68850" = "y" ]; then
+
+          # Sync Clock: 10MHz
+          bool 'Support Sync Clock: 10MHz' BRCM_TIME_SYNC_10MHZ
+
+        fi
+
+        # Sync Signal: PON Unstable
+        bool 'Support Sync Signal: PON Unstable' BRCM_TIME_SYNC_PON_UNSTABLE
+    fi
+fi
+
+if [ "$BRCM_4918" = "y" -o "$BRCM_6775" = "y" ]; then
+    bool 'PHY IEEE1588 PTP' BRCM_PHY_1588PTP
+fi
+
+if [ "$BRCM_63158" = "y" -o "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_6846" = "y" -o "$BRCM_63146" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_6776" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_6775" = "y" ]; then
+  bool 'ALSA Support'  BUILD_ALSA_SUPPORT
+  if [ "$BUILD_BCM_ASOC_AUDIO" = "y" ]; then
+  define_bool BUILD_ALSA_SUPPORT "y"
+  fi
+fi
+
+if [ "$BRCM_68880" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68565B0" = "y" ]; then
+  bool 'Enable BVoice'  BUILD_BVOICE_SUPPORT
+  if [ "$BUILD_BVOICE_SUPPORT" = "y" ]; then
+    bool 'Enable BVOICE SERVER' BUILD_BVOICE_SERVER
+  fi
+fi
+
+bool 'LIBPROTOBUF-C library ' BUILD_PROTOBUF_C
+bool 'DTC Device Tree Compiler ' BUILD_DTC
+bool 'Libteam library' BUILD_LIBTEAM
+if [ "$BUILD_LIBTEAM" = "y" ]; then
+  define_bool BUILD_LIBDAEMON "y"
+fi
+
+bool 'Userspace Stack Smashing Protection support' BRCM_USER_SSP
+if [ "$BRCM_USER_SSP" = "y" ]; then
+
+  choice 'Select the Stack Smashing Protection Coverage Level'   \
+     "Minmum  BRCM_SSP_LEVEL_MIN \
+      Typical BRCM_SSP_LEVEL_TYP \
+      Maximum BRCM_SSP_LEVEL_MAX" Minmum
+fi
+
+tristate 'Bluetooth USB Driver' BRCM_DRIVER_BLUETOOTH_USB
+
+bool 'Recvfile support' BUILD_BCM_RECVFILE
+
+bool 'getdns library' BUILD_LIBGETDNS
+
+bool 'mxml library' BUILD_LIBMXML
+
+bool 'htpdate app' BUILD_HTPDATE
+
+bool 'tinyproxy app' BUILD_TINYPROXY
+
+bool 'mDNS service daemon (mdns_srvc)' BUILD_MDNS_SRVC
+
+if [ "$BRCM_6837" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68565B0" = "y" ]; then
+    bool 'System Management Controller boot' BRCM_SMC_BOOT
+    int  'SMC image size' BRCM_SMC_SIZE
+fi
+
+bool 'OpenThread Support for Bluetooth' BUILD_OPENTHREAD
+
+bool 'Dual-Blue Support for Bluetooth' BUILD_DUALBLUE
+
+bool 'Bluetooth over PCIe driver' BUILD_BCM_BTPCIE
+
+bool 'Matter Network Infrastructure Manager' BUILD_MATTER
+
+mainmenu_option next_comment
+comment 'Openvswitch'
+bool 'OVS Support' BUILD_OPENVSWITCH
+bool 'OVS Broadcom Support' BRCM_OVS_SUPPORT
+if [ "$BRCM_OVS_SUPPORT" = "y" ]; then
+   bool 'OVS Broadcom Multicast Support' BRCM_OVS_SUPPORT_MCAST
+fi
+endmenu
+
+bool 'HOSTAPD support' BUILD_BRCM_HOSTAPD
+
+if [ "$BRCM_68880" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68565B0" = "y" ]; then
+   bool 'Enable Audio Framework' BUILD_AUDIO_SUPPORT
+   if [ "$BUILD_AUDIO_SUPPORT" = "y" ]; then
+      if [ "$BRCM_68880" = "y" ]; then
+         bool 'Enable ALEXA SDK' BUILD_AVS_DEVICE_SDK
+         #below pending FFV/WWD 64bits libs
+         #bool 'Far Field Voice Support' BUILD_BCM_FFV
+         #bool 'Enable AMAZON WWD' BUILD_AMAZON_WWD
+      fi
+      bool 'Enable Pipewire audio Server' BUILD_PIPEWIRE
+   fi
+fi
+
+if [ "$BRCM_63138" = "y" -o "$BRCM_63158" = "y" -o "$BRCM_63148" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_63146" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_6776" = "y"  -o "$BRCM_68850" = "y" -o "$BRCM_6775" = "y" ]; then
+  bool 'ASOC_Sound Card Support' BUILD_BCM_ASOC_AUDIO
+  if [ "$BUILD_BCM_ASOC_AUDIO" = "y" ]; then
+      choice 'Select the codec'   \
+        "MapleGrove SND_SOC_MAPLEGROVE  \
+         MapleTree(TIchipsTdmMicArray) SND_SOC_MAPLETREE  \
+         MapleLeaf(TIchipsI2S) SND_SOC_MAPLELEAF  \
+         CS4345   SND_SOC_CS4345  \
+         PCM5100  SND_SOC_PCM5100" MapleGrove
+      if [ "$BRCM_63158" = "y" ]; then
+      choice 'Select the interface'   \
+        "I2S SND_SOC_I2S  \
+         PCM  SND_SOC_PCM" I2S
+      elif [ "$BRCM_63146" = "y" -o "$BRCM_6813" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_6776" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_6775" = "y" ]; then
+      choice 'Select the interface'   \
+        "I2S SND_SOC_I2S  \
+         I2S_TDM SND_SOC_I2S_TDM  \
+         I2S_TDM_SINGLE_CLK SND_SOC_I2S_TDM_SINGLE_CLK  \
+         PCM  SND_SOC_PCM" I2S_TDM_SINGLE_CLK
+      else
+        define_bool SND_SOC_I2S "y"
+      fi
+      if [ "$SND_SOC_MAPLEGROVE" = "y" ]; then
+      	bool 'Enable SOC PCM loopback' SND_SOC_MAPLEGROVE_SW_LOOPBACK
+      fi
+  fi
+fi
+
+if [ "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" ]; then
+  bool 'Trap Reason to Skb Mark Support' BRCM_REASON_TO_SKB_MARK
+fi
+
+if [ "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" ]; then
+  bool 'Dragonware CXC Data Mode Support' BRCM_DW_CXC_DATA_MODE
+fi
+
+if [ "$BRCM_6858" = "y" -o "$BRCM_6813" = "y" ]; then
+  bool 'MACsec Key Managment' BUILD_MACSECKEYMGMT
+fi
+
+if [ "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_4918" = "y" -o "$BRCM_6775" = "y" ]; then
+  bool 'MACsec support' BUILD_MACSEC
+fi
+
+bool 'PCM Test driver:Broadcom PCM Verification Tool' BRCM_BCM_PCM_VER
+
+bool 'Support pure LLC acceleration' BRCM_BUILD_PURE_LLC_ACCEL_SUPPORT
+
+endmenu
+
+##########################################################################
+
+
+###################################################################################
+
+mainmenu_option next_comment
+comment 'Management Protocols and User Interface Selection'
+
+bool 'SERIAL Port Driver' BRCM_DRIVER_SERIAL
+
+bool 'ARM PL011 SERIAL Port Driver' ARM_PL011_SERIAL
+
+if [ "$BRCM_6837" = "y" -o "$BRCM_68880" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68565B0" = "y" ]; then
+    bool 'UART 8250 Port Driver' SERIAL_8250
+fi
+
+bool 'Support Command Line Interface' BUILD_CLI_CMD
+
+if [ "$BRCM_DRIVER_RDPA" = "y" -o "$BRCM_DRIVER_RDPA" = "m" ]; then
+     bool ' RDPA CLI Support' BUILD_RDPACTL
+fi
+
+bool '   Telnet' BUILD_TELNETD
+bool '   SSHD (Secure Shell Server)' BUILD_SSHD
+if [ "$BUILD_SSHD" = "y" ]; then
+    bool '      SSHD Key Generation on target' BUILD_SSHD_MIPS_GENKEY
+fi
+int '   Maximum Sessions for Telnet and SSH(BSD Pseudo Terminals)' BRCM_MAX_BSD_PTP
+
+
+choice ' httpd'   \
+      "basic          BUILD_HTTPD \
+       SSL            BUILD_HTTPD_SSL \
+       basic+SSL      BUILD_HTTPD_BASIC_SSL \
+       none           BUILD_HTTPD_none" none
+
+if [ "$BUILD_HTTPD" = "y" -o "$BUILD_HTTPD_SSL" = "y" ]; then
+  bool '       Display HTML page in pop-up window' WEB_POPUP
+fi
+if [ "$BUILD_HTTPD" = "y" -o "$BUILD_HTTPD_SSL" = "y" -o "$BUILD_HTTPD_BASIC_SSL" = "y" ] && [ "$BUILD_ATMWAN" = "y" ]; then
+  bool '       Quick Setup' BUILD_QUICKSETUP
+else
+  define_bool BUILD_QUICKSETUP "n"
+fi
+
+bool ' CPU & Memory Web Page'  BRCM_CPU_MEMORY_WEB_PAGE
+
+mainmenu_option next_comment
+comment 'WebUI language selection'
+
+choice 'Supported language'     \
+      "English                   BRCM_LANG_EN     \
+       Simplified_Chinese        BRCM_LANG_CN     \
+       Traditional_Chinese       BRCM_LANG_TW     \
+       Korean                    BRCM_LANG_KR " English
+if [ "$BRCM_LANG_EN" = "y" ]; then
+    define_string BRCM_WEBUI_LANG "en_US"
+fi
+if [ "$BRCM_LANG_CN" = "y" ]; then
+    define_string BRCM_WEBUI_LANG "zh_CN"
+fi
+if [ "$BRCM_LANG_TW" = "y" ]; then
+    define_string BRCM_WEBUI_LANG "zh_TW"
+fi
+if [ "$BRCM_LANG_KR" = "y" ]; then
+    define_string BRCM_WEBUI_LANG "ko_KR"
+fi
+endmenu
+
+
+
+choice ' TR69 Management protocol'   \
+      "TR69                                      MGMT_TR69C \
+       none                                      MGMT_none" none
+
+
+if [ "$MGMT_TR69C" = "y" ]; then
+choice 'TR69 SSL support '   \
+      "TR69_NO_SSL                               MGMT_TR69C_NO_SSL \
+       TR69_SSL                                  MGMT_TR69C_SSL" TR69_SSL
+fi
+
+if [ "$MGMT_TR69C" = "y" ]; then
+  define_string BUILD_TR69C "dynamic"
+
+  if [ "$MGMT_TR69C_SSL" = "y" ]; then
+    define_string BUILD_TR69C_SSL "dynamic"
+  else
+    define_string BUILD_TR69C_SSL ""
+  fi
+
+  if [ "$BRCM_6858" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_6846" = "y" ]; then
+    int "Multiple TR69C support --->" BRCM_MULTIPLE_TR69C_SUPPORT 1
+  fi
+else
+  define_string BUILD_TR69C ""
+  define_string BUILD_TR69C_SSL ""
+fi
+
+
+if [ "$MGMT_TR69C" = "y" ]; then
+  bool '       BRCM_PROPRIETARY' BUILD_TR69_XBRCM
+  bool '       TR157 Periodic Statistics Support' BUILD_TR69_PERIODIC_STATISTICS
+  bool '       VENDOR SPECIFIC RPC' BUILD_TR69_VENDOR_RPC
+  bool '       RPC_AUTONOMOUS_TRANSFER_COMPLETE' BUILD_TR69_AUTONOMOUS_TRANSFER_COMPLETE_RPC
+  bool '       TR111_PART2 (STUN)' BUILD_STUN
+  bool '       PROFILE_SUPPORTED_DATA_MODEL' BUILD_PROFILE_SUPPORTED_DATA_MODEL
+fi
+
+bool ' TR143 Network Throughput Performance Tests and Statistical Monitoring' BUILD_TR69_TR143
+
+bool ' Open Broadband UDP Speed Test (obudpst) for TR471 IP Capacity Measurement' BUILD_TR471
+if [ "$BUILD_TR471" = "y" ]; then
+  bool 'TR471 Multi-Flow' BUILD_TR471_MFLOW
+fi
+
+
+bool ' BDK User Services Platform (USP) Component' BUILD_USP
+
+if [ "$BUILD_USP" = "y" ]; then
+  bool '   Open Broadband User Services Platform Agent (OBUSPA)' BUILD_OBUSPA
+else
+  define_bool BUILD_OBUSPA ""
+fi
+
+if [ "$BUILD_BRCM_OPENWRT" = "y" ]; then
+  if [ "$MGMT_TR69C" = "y" -o "$BUILD_USP" = "y" ]; then
+    bool ' Openwrt sysmgmt_md daemon (virtual mdm comp)'  BUILD_WRTSYSMGMT
+  fi
+fi
+
+choice 'Broadcom Analytics System (BAS) Support' \
+  "BAS              BUILD_BAS2  \
+   RDD              BUILD_RDD  \
+   None             BUILD_BAS_NONE" None
+
+if  [ "$BUILD_BAS2" == "y" ]; then
+  if [ "$BUILD_MODSW_EE" = "y" ]; then
+    bool '      BUILD BAS as Openplat Package ' BUILD_OPS_BAS
+  fi
+fi
+
+if [ "$BUILD_BAS2" = "y" -o "$BUILD_RDD" = "y" ]; then
+  define_bool BUILD_LIBURIPARSER "y"
+  define_bool BUILD_LIBUV "y"
+fi
+
+if [ "$BUILD_BAS2" = "y" ]; then
+  define_bool BUILD_SYSLOGNG "y"
+fi
+
+if [ "$BUILD_OPS_BAS" = "y" ]; then
+  define_bool BUILD_BRCM_HOSTEE_BAS_PREINSTALL "y"
+  define_bool BUILD_BRCM_HOSTEE_BAS_RGCLIENT_PREINSTALL "y"
+  define_bool BUILD_BRCM_HOSTEE_BAS_RG_PREINSTALL "y"
+  define_bool BUILD_BRCM_HOSTEE_BAS_OPENPLAT_PREINSTALL "y"
+  define_bool BUILD_BRCM_HOSTEE_BAS_TR143_PREINSTALL "y"
+fi
+
+bool ' Extensible Messaging and Presence Protocol (XMPP)' BUILD_XMPP
+
+bool ' AllJoyn' BUILD_ALLJOYN
+
+
+tristate2 ' SNMP Management protocol ' BUILD_SNMP
+  if [ "$BUILD_SNMP" == "dynamic" -o "$BUILD_SNMP" == "static" ]; then
+       bool '       set operation'  BUILD_SNMP_SET
+#       bool '       ADSL mib' BUILD_SNMP_ADSL_MIB
+#       bool '       AT mib' BUILD_SNMP_AT_MIB
+#       bool '       ATM mib' BUILD_SNMP_ATM_MIB
+       bool '       qBridge and pBridge mib' BUILD_SNMP_BRIDGE_MIB
+#       bool '       ICMP mib' BUILD_SNMP_ICMP_MIB
+#       bool '       IP mib' BUILD_SNMP_IP_MIB
+       bool '       SNMP mib' BUILD_SNMP_SNMP_MIB
+       bool '       SYSOR mib' BUILD_SNMP_SYSOR_MIB
+#       bool '       TCP mib' BUILD_SNMP_TCP_MIB
+#       bool '       UDP mib' BUILD_SNMP_UDP_MIB
+       bool '       UDP transport' BUILD_SNMP_UDP
+#       bool '       EOC transport' BUILD_SNMP_EOC
+#       bool '       AAL5 transport' BUILD_SNMP_AAL5
+#       bool '       AUTO transport' BUILD_SNMP_AUTO
+#       bool '       BRCM CPE mib' BUILD_SNMP_BRCM_CPE_MIB
+       bool '       SNMP debug' BUILD_SNMP_DEBUG
+       if [ "$BUILD_SNMP_DEBUG" = "y" ]; then
+             bool '       Transport debug' BUILD_SNMP_TRANSPORT_DEBUG
+             bool '       SNMP layer debug' BUILD_SNMP_LAYER_DEBUG
+       fi
+  fi
+
+
+tristate2 'UPNP' BUILD_UPNP
+
+bool 'Hashed Passwords' BUILD_HASHED_PASSWORDS
+
+endmenu
+
+###################################################################################
+
+mainmenu_option next_comment
+comment 'Debug selection'
+
+bool 'BUZZZ: Broadcom Analyzer Tool' BUZZZ
+if [ "$BUZZZ" = "y" ]; then
+    bool '  Enable function call tracing' BUZZZ_FUNC
+    bool '  Enable Kernel Event call tracing' BUZZZ_KEVT
+    define_string BUILD_BUZZZ "y"
+fi
+
+bool 'Enable kernel tracing' BRCM_KERNEL_FTRACE
+if [ "$BRCM_KERNEL_FTRACE" = "y" ]; then
+   bool '  Enable preemption and irqs off tracing (additional overhead)' BRCM_KERNEL_PREEMPTIRQSOFF_TRACE
+fi
+if [ "$BRCM_KERNEL_FTRACE" = "y" ]; then
+   bool '  Enable function tracing (additional overhead)' BRCM_KERNEL_FUNCTION_TRACE
+fi
+if [ "$BRCM_KERNEL_FTRACE" = "y" ]; then
+   bool '  Build trace-cmd utility' BUILD_TRACE_CMD
+fi
+
+bool 'Enable pstore and ramoops' BRCM_KERNEL_RAMOOPS
+
+bool 'Enable logging panic/oops to a block device via pstore' BUILD_PSTORE_BLK
+if  [ "$BUILD_PSTORE_BLK" = "y" ]; then
+    string "Block device to be used for PSTORE backend" PSTORE_BLKDEV
+else
+    bool 'Enable logging panic/oops to MTD devices via MTD_OOPS feature' BUILD_MTD_OOPS
+    bool 'Enable logging panic/oops to MMC devices via MMC_OOPS feature' BUILD_MMC_OOPS
+fi
+
+tristate 'Broadcom Kernel Logging Driver' BRCM_DRIVER_LOG
+bool 'Enable KALLSYMS in kernel' BRCM_KERNEL_KALLSYMS
+bool 'Support GDB in kernel' BRCM_KERNEL_DEBUG
+bool 'Support tiny kernel coredump' BCM_TINY_COREDUMP
+tristate2 'Network Transmit/Receive Utility (TTCP)' BUILD_EPITTCP
+bool 'Enable Kernel CONFIG_PRINTK and CONFIG_BUG' ENABLE_PRINTK_AND_BUG
+if [ "$ENABLE_PRINTK_AND_BUG" = "y" ]; then
+    int '  Default console printk level' BCM_DEFAULT_CONSOLE_LOGLEVEL
+    bool '  Include timestamp in printk' BCM_PRINTK_TIME
+fi
+bool 'Enable Colorized Prints' BCM_COLORIZE_PRINTS
+bool 'Enable Asserts' BCM_ASSERTS
+if [ "$BCM_ASSERTS" = "y" ]; then
+    bool '  Enable Fatal Asserts' BCM_FATAL_ASSERTS
+fi
+bool 'Enable Linux Kernel Hacking/Debug Features' BCM_KERNEL_HACKING
+if [ "$BCM_KERNEL_HACKING" = "y" ]; then
+    bool '  Enable Spinlock Debug' BCM_DEBUG_SPINLOCK
+    bool '  Enable Mutex Debug' BCM_DEBUG_MUTEXES
+    bool '  Enable RCU Stall Detector' BCM_RCU_CPU_STALL_DETECTOR
+    bool '  Enable Preemption Debugging' BCM_DEBUG_PREEMPT
+    bool '  Enable Kernel Memory  Debugging' BCM_DEBUG_KMEM
+    bool '  Enable Detect Hung Task' BCM_DETECT_HUNG_TASK
+    bool '  Enable Scheduler Stats' BCM_SCHEDSTATS
+    bool '  Enable Scheduler Debug' BCM_SCHED_DEBUG
+    bool '  Enable Sleep While Atomic Checks' BCM_DEBUG_ATOMIC_SLEEP
+    bool '  Enable Kernel Debug Info' BCM_KERNEL_DEBUG_INFO
+fi
+bool 'Enable Linux Kernel Memory Leakage Debugging' BCM_DEBUG_KMEMLEAK
+
+if  [ "$BRCM_BUILD_PWWRAP" != "y" ]; then
+    bool 'Enable Magic SysRq' BCM_MAGIC_SYSRQ
+fi
+
+bool 'Enable Memory Diagnostic Tools in Kernel' BRCM_KERNEL_VMTOOLS
+bool 'Enable Cache Stats Tool in Kernel' BRCM_KERNEL_CSTAT
+bool 'Build for IKOS simulation (experimental)' BRCM_IKOS
+bool 'Build for QEMU simulation (experimental)' BRCM_QEMU
+bool 'Build for QEMU Runner simulation' BCM_QEMU_SIM
+bool 'Enable Debug Tools' BUILD_DEBUG_TOOLS
+bool 'Build GDBserver for application debugging' BUILD_GDBSERVER
+bool 'Enable application core dumps' ENABLE_APP_COREDUMPS
+bool 'Enable Breakpad' BUILD_BREAKPAD
+bool 'Enable Minicoredumper' BUILD_MINICOREDUMPER
+
+bool 'Enable CMS Security Logging' CMS_SECURITY_LOG
+bool 'Enable CMS Debug Logging' CMS_LOG_DEBUG
+
+bool 'Enable WLCSM Debug ' WLCSM_DEBUG_TRACE
+if [ "$CMS_LOG_DEBUG" = "y" ]; then
+   choice ' Debug Log level' \
+       "1  CMS_LOG_LEVEL_1 \
+        2  CMS_LOG_LEVEL_2" 2
+bool 'Enable CMS Startup Debug' CMS_STARTUP_DEBUG
+fi
+bool 'Enable CMS Action Logging' CMS_ACTION_LOG
+bool 'Enable CMS Memory Boundary Checking' CMS_MEM_BOUNDARY_CHECK
+bool 'Enable CMS Memory Poison Allocs and Frees' CMS_MEM_POISON_ALLOC_FREE
+bool 'Enable CMS Memory Leak Tracing' CMS_MEM_LEAK_TRACING
+bool 'Enable MDM Lock Tracing' MDM_LOCK_TRACING
+bool 'Enable CMS Asserts' CMS_FATAL_ASSERT
+bool 'Bypass CMS Login' CMS_BYPASS_LOGIN
+
+tristate2 'Chip Diagnostic Utility' BUILD_DIAGAPP
+
+bool 'Enable OpenSSL speed and multi-process Dhrystone (for SMP profiling)' BENCHMARKS_SMP
+bool 'Build SYSSTAT family of utilities (mpstat, iostat, pidstat, sar, etc)' BUILD_SYSSTAT
+bool 'Build C unittests' BUILD_CUTEST
+bool 'Build memtester' BUILD_MEMTESTER
+bool 'Build Stress app and scripts' BUILD_STRESS
+bool 'Build POSIX stress utility' BUILD_POSIX_STRESS
+bool 'Build lmbench suite (note publication restrictions)' BUILD_LMBENCH
+bool 'Ethernet OAM Suite (802.3ah, 802.1ag, Y.1731)' BUILD_ETHOAM
+bool 'Build tcpdump (implies libpcap)' BUILD_TCPDUMP
+bool 'Build sendpackets raw packet generator (implies libpcap)' BUILD_SENDPACKETS
+bool 'Build Iperf Version 2 traffic generator' BUILD_IPERFV2
+bool 'Build Iperf Version 3 traffic generator' BUILD_IPERFV3
+bool 'Build flash IO performance measurement utility' BUILD_FLASHPERF
+
+if  [ "$BUILD_MODSW_EE" = "y" ]; then
+   choice 'Build IperfVersion 2 traffic generator'   \
+   "Iperf_v2               BUILD_IPERFV2  \
+    Iperf_v2_BEEP_Package  BUILD_BEEP_IPERFV2 \
+    None                   BUILD_IPERF_NONE"  none
+fi
+
+if  [ "$BUILD_MODSW_EE" = "y" ]; then
+   choice 'Build IperfVersion 3 traffic generator'   \
+   "Iperf_v3               BUILD_IPERFV3  \
+    Iperf_v3_BEEP_Package  BUILD_BEEP_IPERFV3 \
+    None                   BUILD_IPERF_NONE"  none
+fi
+
+bool 'Build PCI utilities ' BUILD_PCIUTILS
+bool 'Build PCI NICs' BUILD_PCI_NICS
+
+bool 'Build procps-ng tool (slabtop)' BUILD_PROCPS
+bool 'Build system call tracer (strace)' BUILD_STRACE
+bool 'Build library call tracer (ltrace)' BUILD_LTRACE
+bool 'Build PinMuxTest tool disabled ' BUILD_DISABLE_PINMUXTEST
+bool 'Build linux perf tool' BUILD_LINUX_PERF
+bool 'Build gperftools' BUILD_GPERFTOOLS
+
+bool 'Build fping utility' BUILD_FPING
+
+bool 'Build nettools (netstat) utility' BUILD_NETTOOLS
+
+bool 'Enable KASAN for your kernel' BUILD_KASAN
+if [ "$BUILD_KASAN" = "y" ]; then
+    bool 'Enable Software Tag-Based KASAN(ARM64)' BUILD_KASAN_SW_TAGS
+fi
+
+bool 'Enable ASAN for userspace' BUILD_ASAN
+
+bool 'Enable KFENCE for your kernel' BUILD_KFENCE
+
+bool 'Enable bpftime in user space' BUILD_BPFTIME
+
+if [ "$BRCM_6858" = "y" -o "$BRCM_63158" = "y" -o "$BRCM_6856" = "y" -o "$BRCM_6846" = "y" -o "$BRCM_6765" = "y" -o "$BRCM_6766" = "y" -o "$BRCM_6776" = "y" -o "$BRCM_6764" = "y" -o "$BRCM_4918" = "y" ]; then
+    bool 'Enable UBUS capture driver (for Broadcom internal use only)' BRCM_DRIVER_UBUSCAP
+fi
+
+bool 'Enable HEATMAP for structure fields' BUILD_BCM_HEATMAP
+    if [ "$BUILD_BCM_HEATMAP" = "y" ]; then
+        bool '    monitor blog_t (blog.h)' BCM_HEATMAP_BLOG_T
+        bool '    monitor flow_t (fcache.h)' BCM_HEATMAP_FLOW_T
+    fi
+
+bool 'Skip setting real time priorities' SKIP_RTPOLICY
+
+bool 'Enable kernel undefined behaviour sanity checker (UBSAN)' BUILD_UBSAN
+
+bool 'Enable kernel stack zero initialization' BRCM_KERNEL_STACK_AUTOZERO
+
+if [ "$PROFILE_KARCH" = "arm" -o "$PROFILE_KARCH" = "armsfp" -o "$PROFILE_KARCH" = "armhfp" ]; then
+    bool 'Enable ARM_MODULE_PLTS to allow large modules' BUILD_ARM_PLTS
+fi
+
+bool 'Enable gcov-based code profiling' BUILD_LINUX_GCOV
+
+bool 'Broadcom mu (memory using report)' BRCM_MU
+
+bool 'Build Python3' BUILD_PYTHON3
+
+if [ "$BRCM_68880" = "y" -o "$BRCM_6837" = "y" -o "$BRCM_68375" = "y" -o "$BRCM_68850" = "y" -o "$BRCM_68565" = "y" -o "$BRCM_68565B0" = "y" ]; then
+	bool 'Build socat utility' BUILD_SOCAT
+	bool 'Secure Defect Test' SECDEFECT
+	bool 'Interactive Web Console' BUILD_CONSOLE_INTERACTIVE
+fi
+
+###################################################################################
+#
+# Implicit Dependencies Section
+#
+# This section defines automatic dependencies between features.
+# When a feature is enabled, its required dependencies are automatically enabled.
+# These were previously hidden in make.common; now they are visible in menuconfig.
+#
+# NOTE: Each dependency is defined only ONCE with all triggers consolidated.
+#
+###################################################################################
+
+comment 'Auto-enabled dependencies (read-only, determined by feature selections above)'
+
+# ============================================================================
+# BUILD_SPDSVC - Required by BRCM_DRIVER_SPDSVC
+# ============================================================================
+if [ "$BRCM_DRIVER_SPDSVC" = "y" -o "$BRCM_DRIVER_SPDSVC" = "m" ]; then
+        define_bool BUILD_SPDSVC "y"
+fi
+
+# ============================================================================
+# BUILD_LUA - Required by Pipewire, OpenSync Gateway
+# ============================================================================
+if [ "$BUILD_PIPEWIRE" = "y" -o "$BUILD_OPENSYNC_GW" = "y" ]; then
+    define_bool BUILD_LUA "y"
+fi
+
+# ============================================================================
+# BUILD_CERT - Required by Voice, Obuspa, sgs, dpi 
+# ============================================================================
+if [ "$BRCM_VOICE_SUPPORT" = "y" -o \
+     "$BUILD_BRCM_BDK" = "y" -o \
+     "$BUILD_OPEN_PLATFORM" = "y" -o \
+     "$BUILD_LCM" = "y" -o \
+     "$BUILD_BAS2" = "y" -o \
+     "$BUILD_RDD" = "y"  -o \
+     "$BUILD_QOE" = "y" -o \
+     "$BUILD_DPI" = "y" -o \
+     "$BUILD_NETDUMA_CLASSIFY" = "y" -o \
+     "$BUILD_SGS" = "y" -o \
+     "$BUILD_SPDSVC" = "y" -o \
+     "$BRCM_CPU_MEMORY_WEB_PAGE" = "y" -o \
+     "$BUILD_OBUSPA" = "y" ]; then
+        define_bool BUILD_CERT "y"
+fi
+
+# ============================================================================
+# DO_BUILD_OPENSSL - Required by SSL/security features
+# ============================================================================
+if [ "$BUILD_CERT" = "y" -o \
+     "$BUILD_TR69C_SSL" = "y" -o \
+     "$BUILD_HTTPD_SSL" = "y" -o \
+     "$BUILD_PPPD" = "dynamic" -o \
+     "$BUILD_PPPD" = "y" -o \
+     "$BUILD_HTTPD_BASIC_SSL" = "y" -o \
+     "$BUILD_IPSEC_TOOLS" = "dynamic" -o \
+     "$BUILD_IPSEC_TOOLS" = "y" -o \
+     "$BUILD_OMCI_AUTH" = "y" -o \
+     "$BUILD_BRCM_HOSTAPD" = "y" -o \
+     "$BUILD_AFC" = "y" -o \
+     "$BUILD_LIBEVENT" = "y" -o \
+     "$BUILD_SSHD" = "y" -o \
+     "$BUILD_OPENVPN" = "dynamic" -o \
+     "$BUILD_OPENVPN" = "y" -o \
+     "$BUILD_QOE" = "y" -o \
+     "$BUILD_DPI" = "y" -o \
+     "$BUILD_NETDUMA_CLASSIFY" = "y" -o \
+     "$BUILD_SGS" = "y" -o \
+     "$BUILD_SPDSVC" = "y" -o \
+     "$BRCM_CPU_MEMORY_WEB_PAGE" = "y" -o \
+     "$BUILD_DBUS" = "y" -o \
+     "$BUILD_LCM" = "y" -o \
+     "$BUILD_TINYPROXY" = "y" -o \
+     "$BUILD_OPENSYNC" = "y" -o \
+     "$BRCM_OVS_SUPPORT" = "y" -o \
+     "$BUILD_AVS_DEVICE_SDK" = "y" -o \
+     "$BUILD_MATTER" = "y" -o \
+     "$BUILD_DNSMASQWITHDOT" = "y" -o \
+     "$BUILD_BAS2" = "y" -o \
+     "$BUILD_ACCEL_PPTPNS" = "y" -o \
+     "$BUILD_RDD" = "y"  -o \
+     "$BUILD_OBUSPA" = "y" ]; then
+    define_bool DO_BUILD_OPENSSL "y"
+fi
+
+# ============================================================================
+# BUILD_OPENSSL_NEON - Required on aarch64 when OpenSSL is built
+# ============================================================================
+if [ "$DO_BUILD_OPENSSL" = "y" -a "$PROFILE_KARCH" = "aarch64" ]; then
+    define_bool BUILD_OPENSSL_NEON "y"
+fi
+
+# ============================================================================
+# DO_BUILD_EXPAT - Required by OpenSSL, DBUS, Voice SIP, DPoE, OpenSync OVS, BAS2/RDD
+# ============================================================================
+if [ "$DO_BUILD_OPENSSL" = "y" -o \
+     "$BUILD_DBUS" = "y" -o \
+     "$BRCM_VOICE_APP_SIP" = "y" -o \
+     "$BRCM_OVS_SUPPORT" = "y" -o \
+     "$BUILD_OPENSYNC" = "y" -o \
+     "$BUILD_NETDUMA_CLASSIFY" = "y" -o \
+     "$BUILD_BAS2" = "y" -o \
+     "$BUILD_RDD" = "y" ]; then
+    define_bool DO_BUILD_EXPAT "y"
+fi
+
+# ============================================================================
+# BUILD_LIBJSONC - Required by CMS, BDK, UBUS, TMCTL, QOE, SGS, and many features
+# ============================================================================
+if [ "$BUILD_BRCM_CMS" = "y" -o \
+     "$BUILD_BRCM_BDK" = "y" -o \
+     "$BUILD_UBUS" = "y" -o \
+     "$BUILD_TMCTL" = "y" -o \
+     "$BUILD_QOE" = "y" -o \
+     "$BUILD_NETDUMA_CLASSIFY" = "y" -o \
+     "$BUILD_SGS" = "y" -o \
+     "$BUILD_LCM" = "y" -o \
+     "$BUILD_MODSW_EE" = "y" -o \
+     "$BUILD_OPEN_PLATFORM" = "y" -o \
+     "$BUILD_AVS_DEVICE_SDK" = "y" -o \
+     "$BUILD_WLVISUALIZATION" = "y" -o \
+     "$BUILD_WBD" = "y" -o \
+     "$BUILD_BRCM_UNFWLCFG" = "y" -o \
+     "$BUILD_ZEBRA" = "dynamic" -o \
+     "$BUILD_ZEBRA" = "y" ]; then
+    define_bool BUILD_LIBJSONC "y"
+fi
+
+# ============================================================================
+# BUILD_GLIB - Required by DBUS, Pipewire, AVS, Syslog-ng, Samba
+# ============================================================================
+if [ "$BUILD_DBUS" = "y" -o \
+     "$BUILD_PIPEWIRE" = "y" -o \
+     "$BUILD_AVS_DEVICE_SDK" = "y" -o \
+     "$BUILD_SYSLOGNG" = "y" -o \
+     "$BUILD_SAMBA" = "y" ]; then
+    define_bool BUILD_GLIB "y"
+fi
+
+# ============================================================================
+# BUILD_ZLIB - Required by GPON, DBUS, GLIB, SGS, OBUSPA, DLNA, and many features
+# ============================================================================
+if [ "$BUILD_GPON" = "y" -o \
+     "$BUILD_DBUS" = "y" -o \
+     "$BUILD_GLIB" = "y" -o \
+     "$BUILD_SGS" = "y" -o \
+     "$BUILD_PIPEWIRE" = "y" -o \
+     "$BUILD_BAS2" = "y" -o \
+     "$BUILD_RDD" = "y" -o \
+     "$BUILD_USERSPACE_EBPF" = "y" -o \
+     "$BUILD_AVS_DEVICE_SDK" = "y" -o \
+     "$BUILD_BREAKPAD" = "y" -o \
+     "$BUILD_MINICOREDUMPER" = "y" -o \
+     "$BUILD_PYTHON3" = "y" -o \
+     "$BUILD_DLNA" = "y" -o \
+     "$BUILD_OBUSPA" = "y" ]; then
+    define_bool BUILD_ZLIB "y"
+fi
+
+# ============================================================================
+# BUILD_LIBNL - Required by GPON, QOE, Samba, OpenVPN, DPI, MACSEC, wireless
+# ============================================================================
+if [ "$BUILD_GPON" = "y" -o \
+     "$BCM_QEMU_SIM" = "y" -o \
+     "$BUILD_QOE" = "y" -o \
+     "$BUILD_NETDUMA_CLASSIFY" = "y" -o \
+     "$BUILD_SAMBA" = "y" -o \
+     "$BUILD_OPENVPN" = "dynamic" -o \
+     "$BUILD_OPENVPN" = "y" -o \
+     "$BUILD_DPI" = "y" -o \
+     "$BRCM_DRIVER_WIRELESS" = "y" -o \
+     "$BRCM_DRIVER_WIRELESS" = "m" -o \
+     "$BUILD_MACSEC" = "y" -o \
+     "$BUILD_SERDES_VI" = "y" ]; then
+       define_bool BUILD_LIBNL "y"
+fi
+
+# ============================================================================
+# BUILD_MICRO_HTTPD - Required by GPON
+# ============================================================================
+if [ "$BUILD_GPON" = "y" ]; then
+    define_bool BUILD_MICRO_HTTPD "y"
+fi
+
+# ============================================================================
+# BUILD_CMS_UTIL - Required by OMCI, LCM, WANCONF
+# ============================================================================
+if [ "$BUILD_OMCI" = "y" -o \
+     "$BUILD_LCM" = "y" -o \
+     "$BUILD_WANCONF" = "y" -o \
+     "$BUILD_CUTEST" = "y" ]; then
+    define_bool BUILD_CMS_UTIL "y"
+else
+    bool 'Build CMS Utilities Library' BUILD_CMS_UTIL
+fi
+
+# ============================================================================
+# BUILD_BCM_CLASSIFY - Required by QOE
+# ============================================================================
+if [ "$BUILD_QOE" = "y" ]; then
+    define_bool BUILD_BCM_CLASSIFY "y"
+fi
+
+# ============================================================================
+# BUILD_LIBPCRE2 - Required by DBUS, GLIB, Pipewire, Syslog-ng, UNFWLCFG, AVS, ACCEL_PPP
+# ============================================================================
+if [ "$BUILD_DBUS" = "y" -o \
+     "$BUILD_GLIB" = "y" -o \
+     "$BUILD_PIPEWIRE" = "y" -o \
+     "$BUILD_SYSLOGNG" = "y" -o \
+     "$BUILD_BRCM_UNFWLCFG" = "y" -o \
+     "$BUILD_ACCEL_PPTPNS" = "y" -o \
+     "$BUILD_AVS_DEVICE_SDK" = "y" -o \
+     "$BUILD_ZEBRA" = "dynamic" -o \
+     "$BUILD_ZEBRA" = "y" ]; then
+    define_bool BUILD_LIBPCRE2 "y"
+fi
+
+# ============================================================================
+# BUILD_FFI - Required by DBUS, Pipewire, GLIB, Syslog-ng, Python3
+# ============================================================================
+if [ "$BUILD_DBUS" = "y" -o \
+     "$BUILD_PIPEWIRE" = "y" -o \
+     "$BUILD_AVS_DEVICE_SDK" = "y" -o \
+     "$BUILD_GLIB" = "y" -o \
+     "$BUILD_SYSLOGNG" = "y" -o \
+     "$BUILD_PYTHON3" = "y" ]; then
+    define_bool BUILD_FFI "y"
+fi
+
+# ============================================================================
+# BUILD_GETTEXT - Required by DBUS, Pipewire, LUA, AVS
+# ============================================================================
+if [ "$BUILD_DBUS" = "y" -o \
+     "$BUILD_PIPEWIRE" = "y" -o \
+     "$BUILD_LUA" = "y" -o \
+     "$BUILD_AVS_DEVICE_SDK" = "y" ]; then
+    define_bool BUILD_GETTEXT "y"
+fi
+
+# ============================================================================
+# BUILD_LIBUBOX - Required by UBUS
+# ============================================================================
+if [ "$BUILD_UBUS" = "y" ]; then
+    define_bool BUILD_LIBUBOX "y"
+fi
+
+# ============================================================================
+# BUILD_LIBJANSSON - Required by AFC, RNG Tools, OpenSync, libteam
+# ============================================================================
+if [ "$BUILD_AFC" = "y" -o \
+     "$BUILD_RNG_TOOLS" = "y" -o \
+     "$BUILD_OPENSYNC" = "y" -o \
+     "$BUILD_LIBTEAM" = "y" ]; then
+    define_bool BUILD_LIBJANSSON "y"
+fi
+
+# ============================================================================
+# BUILD_LIBCJOSE, BUILD_LIBCBOR, BUILD_LIBEVHTP - Required by AFC
+# ============================================================================
+if [ "$BUILD_AFC" = "y" ]; then
+    define_bool BUILD_LIBCJOSE "y"
+    define_bool BUILD_LIBCBOR "y"
+    define_bool BUILD_LIBEVHTP "y"
+fi
+
+# ============================================================================
+# BUILD_LIBCJSON - Required by EPON SDK, BAS2, RDD and BP3
+# ============================================================================
+if [ "$BUILD_EPON_SDK" = "y" -o \
+     "$BUILD_BAS2" = "y" -o \
+     "$BUILD_RDD" = "y" -o \
+     "$BRCM_DRIVER_LICENSE" = "m" -o \
+     "$BRCM_DRIVER_LICENSE" = "y" ]; then
+    define_bool BUILD_LIBCJSON "y"
+fi
+
+# ============================================================================
+# BUILD_LIBCURL - Required by LCM, MODSW_EE, BDK, SGS, AVS, HAL, OpenSync, OBUSPA, DNSMASQ DOH
+# ============================================================================
+if [ "$BUILD_LCM" = "y" -o \
+     "$BUILD_MODSW_EE" = "y" -o \
+     "$BUILD_BRCM_BDK" = "y" -o \
+     "$BUILD_OPEN_PLATFORM" = "y" -o \
+     "$BUILD_SGS" = "y" -o \
+     "$BUILD_AVS_DEVICE_SDK" = "y" -o \
+     "$BUILD_HAL_LIBS" = "y" -o \
+     "$BUILD_OPENSYNC" = "y" -o \
+     "$BUILD_OBUSPA" = "y" -o \
+     "$BUILD_DNSMASQWITHDOH" = "dynamic" -o \
+     "$BRCM_DRIVER_LICENSE" = "m" -o \
+     "$BRCM_DRIVER_LICENSE" = "y" ]; then
+    define_bool BUILD_LIBCURL "y"
+fi
+
+# ============================================================================
+# BUILD_LIBCURL_WITH_SSL - Required by features needing SSL with curl
+# ============================================================================
+if [ "$BUILD_LCM" = "y" -o \
+     "$BUILD_MODSW_EE" = "y" -o \
+     "$BUILD_BRCM_BDK" = "y" -o \
+     "$BUILD_OPEN_PLATFORM" = "y" -o \
+     "$BUILD_SGS" = "y" -o \
+     "$BUILD_AVS_DEVICE_SDK" = "y" -o \
+     "$BUILD_OBUSPA" = "y" -o \
+     "$BUILD_DNSMASQWITHDOH" = "dynamic" -o \
+     "$DO_BUILD_OPENSSL" = "y" -o \
+     "$BRCM_DRIVER_LICENSE" = "m" -o \
+     "$BRCM_DRIVER_LICENSE" = "y" ]; then
+    define_bool BUILD_LIBCURL_WITH_SSL "y"
+fi
+
+# ============================================================================
+# BUILD_LIBCURL_WITH_HTTP2 - Required by MODSW_EE, BDK, LCM, AVS, OBUSPA, License
+# ============================================================================
+if [ "$BUILD_LCM" = "y" -o \
+     "$BUILD_MODSW_EE" = "y" -o \
+     "$BUILD_BRCM_BDK" = "y" -o \
+     "$BUILD_OPEN_PLATFORM" = "y" -o \
+     "$BUILD_AVS_DEVICE_SDK" = "y" -o \
+     "$BUILD_OBUSPA" = "y" -o \
+     "$DO_BUILD_OPENSSL" = "y" -o \
+     "$BRCM_DRIVER_LICENSE" = "m" -o \
+     "$BRCM_DRIVER_LICENSE" = "y" ]; then
+    define_bool BUILD_LIBCURL_WITH_HTTP2 "y"
+fi
+
+# ============================================================================
+# BUILD_LCMUTILS - Required by LCM
+# ============================================================================
+if [ "$BUILD_LCM" = "y" ]; then
+    define_bool BUILD_LCMUTILS "y"
+fi
+
+# ============================================================================
+# BUILD_E2FSPROGS - Required by LCM, MODSW_EE, eMMC/VFBIO flash
+# ============================================================================
+if [ "$BUILD_LCM" = "y" -o \
+     "$BUILD_MODSW_EE" = "y" -o \
+     "$BRCM_FLASH_BUILD_EMMC" = "y" -o \
+     "$BRCM_SMC_BOOT" = "y" ]; then
+    define_bool BUILD_E2FSPROGS "y"
+fi
+
+# ============================================================================
+# BUILD_CMS_MSG, BUILD_BCM_MSGD, BUILD_LIBSECCOMP - Required by LCM
+# ============================================================================
+if [ "$BUILD_LCM" = "y" ]; then
+    define_bool BUILD_CMS_MSG "y"
+    define_bool BUILD_BCM_MSGD "y"
+    define_bool BUILD_LIBSECCOMP "y"
+fi
+
+# ============================================================================
+# BUILD_APPARMOR, BUILD_LXC - Required by LCM, MODSW_EE
+# ============================================================================
+if [ "$BUILD_LCM" = "y" -o "$BUILD_MODSW_EE" = "y" ]; then
+    define_bool BUILD_APPARMOR "y"
+    define_bool BUILD_LXC "y"
+elif [ "$BUILD_APPARMOR" = "y" ]; then
+    define_bool BUILD_APPARMOR "y"
+fi
+
+# ============================================================================
+# BUILD_LIBCAP - Required by LCM, RNG Tools, MODSW_EE
+# ============================================================================
+if [ "$BUILD_LCM" = "y" -o "$BUILD_RNG_TOOLS" = "y" -o "$BUILD_MODSW_EE" = "y" ]; then
+    define_bool BUILD_LIBCAP "y"
+fi
+
+# ============================================================================
+# BUILD_LIBATTR - Required by LCM, MODSW_EE
+# ============================================================================
+if [ "$BUILD_LCM" = "y" -o "$BUILD_MODSW_EE" = "y" ]; then
+    define_bool BUILD_LIBATTR "y"
+fi
+
+# ============================================================================
+# BUILD_DISTRIBUTED_MDM - Required by BDK, MODSW_EE
+# ============================================================================
+if [ "$BUILD_BRCM_BDK" = "y" -o "$BUILD_MODSW_EE" = "y" ]; then
+    if [ "$BUILD_BRCM_BASE_SHELL" != "" ]; then
+       define_bool BUILD_DISTRIBUTED_MDM "y"
+    fi
+fi
+
+# ============================================================================
+# BUILD_DPID - Required by DPI
+# ============================================================================
+if [ "$BUILD_DPI" = "y" ]; then
+    define_bool BUILD_DPID "y"
+fi
+
+# ============================================================================
+# BUILD_D3 - Required by DPI, QOE
+# ============================================================================
+if [ "$BUILD_DPI" = "y" -o "$BUILD_QOE" = "y" ]; then
+    define_bool BUILD_D3 "y"
+fi
+
+# ============================================================================
+# BUILD_LIBYAML - Required by QOE, DNSMASQ with DOT
+# ============================================================================
+if [ "$BUILD_QOE" = "y" -o "$BUILD_DNSMASQWITHDOT" = "y" ]; then
+    define_bool BUILD_LIBYAML "y"
+fi
+
+# ============================================================================
+# BUILD_GRPC - Required by SGS
+# ============================================================================
+if [ "$BUILD_SGS" = "y" ]; then
+    define_bool BUILD_GRPC "y"
+fi
+
+# ============================================================================
+# BUILD_LIGHTTPD - Required by SGS
+# ============================================================================
+if [ "$BUILD_SGS" = "y" ]; then
+    define_bool BUILD_LIGHTTPD "y"
+fi
+
+# ============================================================================
+# BUILD_LIBEV - Required by SGS, DNSMASQ DOH, OpenSync
+# ============================================================================
+if [ "$BUILD_SGS" = "y" -o \
+     "$BUILD_DNSMASQWITHDOH" = "y" -o \
+     "$BUILD_DNSMASQWITHDOH" = "dynamic" -o \
+     "$BUILD_OPENSYNC" = "y" ]; then
+    define_bool BUILD_LIBEV "y"
+fi
+
+# ============================================================================
+# BUILD_NDI - Required by SGS, DPI
+# ============================================================================
+if [ "$BUILD_SGS" = "y" -o "$BUILD_DPI" = "y" ]; then
+    define_bool BUILD_NDI "y"
+    define_tristate BRCM_DRIVER_NDI "m"
+fi
+
+# ============================================================================
+# BUILD_LIBPAHO_MQTT - Required by SGS (non-RDK), BAS2, RDD
+# ============================================================================
+if [ "$BUILD_BAS2" = "y" -o "$BUILD_RDD" = "y" ]; then
+    define_bool BUILD_LIBPAHO_MQTT "y"
+elif [ "$BUILD_SGS" = "y" -a "$RDK_BUILD" != "y" ]; then
+    define_bool BUILD_LIBPAHO_MQTT "y"
+fi
+
+# ============================================================================
+# BUILD_JQPLOT - Required by SPDSVC, CPU Memory Web Page
+# ============================================================================
+if [ "$BUILD_SPDSVC" = "y" -o \
+     "$BRCM_CPU_MEMORY_WEB_PAGE" = "y" ]; then
+    define_bool BUILD_JQPLOT "y"
+fi
+
+# ============================================================================
+# BUILD_ELFUTILS - Required by Minicoredumper, Strace, Ltrace, EBPF, Linux perf
+# ============================================================================
+if [ "$BUILD_MINICOREDUMPER" = "y" -o \
+     "$BUILD_LINUX_PERF" = "y" -o \
+     "$BUILD_STRACE" = "y" -o \
+     "$BUILD_LTRACE" = "y" -o \
+     "$BUILD_USERSPACE_EBPF" = "y" ]; then
+    define_bool BUILD_ELFUTILS "y"
+fi
+
+# ============================================================================
+# BUILD_LIBTRACEEVENT, BUILD_LIBTRACEFS - Required by Trace-cmd
+# ============================================================================
+if [ "$BUILD_TRACE_CMD" = "y" ]; then
+    define_bool BUILD_LIBTRACEEVENT "y"
+    define_bool BUILD_LIBTRACEFS "y"
+fi
+
+# ============================================================================
+# BUILD_LIBNETTLE - Required by DNSMASQ with DNSSEC
+# ============================================================================
+if [ "$BUILD_DNSMASQWITHDNSSEC" = "y" ]; then
+    define_bool BUILD_LIBNETTLE "y"
+fi
+
+# ============================================================================
+# BUILD_LIBXML2 - Required by WLVISUALIZATION, WBD
+# ============================================================================
+if [ "$BUILD_WLVISUALIZATION" = "y" -o "$BUILD_WBD" = "y" ]; then
+    define_bool BUILD_LIBXML2 "y"
+fi
+
+# ============================================================================
+# BUILD_LIBLZO - Required by OpenVPN, Tiny Coredump
+# ============================================================================
+if [ "$BUILD_OPENVPN" = "dynamic" -o \
+     "$BUILD_OPENVPN" = "y" -o \
+     "$BCM_TINY_COREDUMP" = "y" ]; then
+    define_bool BUILD_LIBLZO "y"
+fi
+
+# ============================================================================
+# BUILD_MTDUTILS - Required by JFFS2 AUXFS
+# ============================================================================
+if [ "$BRCM_KERNEL_AUXFS_JFFS2" = "y" ]; then
+    define_bool BUILD_MTDUTILS "y"
+fi
+
+# ============================================================================
+# BUILD_BZIP2 - Required by Python3
+# ============================================================================
+if [ "$BUILD_PYTHON3" = "y" ]; then
+    define_bool BUILD_BZIP2 "y"
+fi
+
+# ============================================================================
+# BUILD_FLEX - Required by Syslog-ng
+# ============================================================================
+if [ "$BUILD_SYSLOGNG" = "y" ]; then
+    define_bool BUILD_FLEX "y"
+fi
+
+# ============================================================================
+# BUILD_NINJA_GN - Required by Matter
+# ============================================================================
+if [ "$BUILD_MATTER" = "y" ]; then
+    define_bool BUILD_NINJA_GN "y"
+fi
+
+# ============================================================================
+# BUILD_NINJA - Required by BCM_BML
+# ============================================================================
+if [ "$BUILD_BCM_BML" = "y" ]; then
+    define_bool BUILD_NINJA "y"
+fi
+
+# ============================================================================
+# BUILD_LIBSQLITE - Required by LCM, MODSW_EE, AVS, DLNA, WLVISUALIZATION, OBUSPA, BAS2/RDD
+# ============================================================================
+if [ "$BUILD_LCM" = "y" -o \
+     "$BUILD_MODSW_EE" = "y" -o \
+     "$BUILD_AVS_DEVICE_SDK" = "y" -o \
+     "$BUILD_DLNA" = "y" -o \
+     "$BUILD_WLVISUALIZATION" = "y" -o \
+     "$BUILD_WBD" = "y" -o \
+     "$BUILD_OBUSPA" = "y" -o \
+     "$BUILD_BAS2" = "y" -o \
+     "$BUILD_RDD" = "y" ]; then
+    define_bool BUILD_LIBSQLITE "y"
+fi
+
+# ============================================================================
+# BUILD_LIBNCURSES - Required by Pipewire, LUA, Procps
+# ============================================================================
+if [ "$BUILD_PIPEWIRE" = "y" -o \
+     "$BUILD_LUA" = "y" -o \
+     "$BUILD_PROCPS" = "y" ]; then
+    define_bool BUILD_LIBNCURSES "y"
+fi
+
+# ============================================================================
+# BUILD_WEB_SOCKETS - Required by QOE, DPI, SPDSVC, BDK, LCM
+# ============================================================================
+if [ "$BUILD_QOE" = "y" -o \
+     "$BUILD_DPI" = "y" -o \
+     "$BUILD_NETDUMA_CLASSIFY" = "y" -o \
+     "$BUILD_SPDSVC" = "y" -o \
+     "$BRCM_CPU_MEMORY_WEB_PAGE" = "y" -o \
+     "$BUILD_USP" = "y" -o \
+     "$BUILD_BRCM_BDK" = "y" -o \
+     "$BUILD_OPEN_PLATFORM" = "y" -o \
+     "$BUILD_LCM" = "y" ]; then
+    define_bool BUILD_WEB_SOCKETS "y"
+fi
+
+# ============================================================================
+# BUILD_LIBUUID - Required by MODSW_EE, Storage Service, Python3, GPTFDISK, miniupnpd
+# ============================================================================
+if [ "$BUILD_MODSW_EE" = "y" -o \
+     "$BUILD_STORAGESERVICE" = "y" -o \
+     "$BUILD_PYTHON3" = "y" -o \
+     "$BUILD_GPTFDISK" = "y" -o \
+     "$BUILD_MINIUPNPD" = "y" ]; then
+    define_bool BUILD_LIBUUID "y"
+fi
+
+# ============================================================================
+# BUILD_LIBPCAP - Required by packet capture features
+# ============================================================================
+if [ "$BUILD_SENDPACKETS" = "y" -o \
+     "$BUILD_TCPDUMP" = "y" -o \
+     "$BUILD_PPPD" = "dynamic" -o \
+     "$BUILD_PPPD" = "y" -o \
+     "$BUILD_NFDUMP" = "y" -o \
+     "$BRCM_ANDROID" = "y" ]; then
+    define_bool BUILD_LIBPCAP "y"
+fi
+
+# ============================================================================
+# BUILD_LIBEVENT - Required by MPTCP, AFC and NEOBDK
+# ============================================================================
+if [ "$BUILD_MPTCP" = "y" -o "$BUILD_AFC" = "y" -o "$BUILD_NEO_BDK" = "y" ]; then
+    define_bool BUILD_LIBEVENT "y"
+fi
+
+# ============================================================================
+# BUILD_LIBMNL - Required by conntrack, ipset, nftables, tinyproxy
+# ============================================================================
+if [ "$BUILD_CONNTRACK_TOOLS" = "y" -o \
+     "$BUILD_NETDUMA_CLASSIFY" = "y" -o \
+     "$BUILD_IPSET" = "y" -o \
+     "$NF_NFTABLES" = "y" -o \
+     "$BUILD_TINYPROXY" = "y" ]; then
+    define_bool BUILD_LIBMNL "y"
+fi
+
+# ============================================================================
+# BUILD_LIBCARES - Required by dnsmasq DOH, OpenSync, OBUSPA
+# ============================================================================
+if [ "$BUILD_DNSMASQWITHDOH" = "dynamic" -o \
+     "$BUILD_OPENSYNC" = "y" -o \
+     "$BUILD_OBUSPA" = "y" ]; then
+    define_bool BUILD_LIBCARES "y"
+fi
+
+# ============================================================================
+# BUILD_MOSQUITTO - Required by OpenSync, OBUSPA
+# ============================================================================
+if [ "$BUILD_OPENSYNC" = "y" -o "$BUILD_OBUSPA" = "y" ]; then
+    define_bool BUILD_MOSQUITTO "y"
+fi
+
+# ============================================================================
+# BUILD_MESON_NINJA - Required by GLIB, LXC, LIGHTTPD
+# ============================================================================
+if [ "$BUILD_GLIB" = "y" -o \
+     "$BUILD_LXC" = "y" -o \
+     "$BUILD_LIGHTTPD" = "y" ]; then
+    define_bool BUILD_MESON_NINJA "y"
+fi
+
+# ============================================================================
+# BUILD_NEO_BDK 
+# ============================================================================
+if [ "$BUILD_NEO_BDK" = "y" ]; then
+    define_bool BUILD_TR181_QOS_BRCM_LITE "y"
+    define_bool BUILD_TR181_DDNS "y"
+    define_bool BUILD_AMBIORIX "y"
+    define_bool BUILD_LIBCAP_NG "y"
+    define_bool BUILD_YAJL "y"
+    define_bool BUILD_LIBURIPARSER "y"
+fi
+
+###################################################################################
+# End of Implicit Dependencies Section
+###################################################################################
+endmenu
+

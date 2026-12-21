@@ -1,0 +1,37 @@
+#!/usr/bin/perl
+use strict;
+use warnings;
+use FindBin qw($Bin);
+use lib "$Bin/../../../hostTools/PerlLib";
+use BRCM::GenConfig;
+
+my $c = new BRCM::GenConfig(shift);
+
+######   Any config changes start here #####
+$c->set('CONFIG_BCMBCA_PRPL', 'y');
+
+# BCMBCA_PRPL selects BINMAN, which turns these binman-symbol declarations on
+# by default (BINMAN_FDT, and unconditionally for the SPL/TPL *_SYMBOLS ones -
+# see lib/Kconfig and common/spl/Kconfig{,.tpl}). Not needed for our use of
+# binman, so suppress them here rather than in the shared base defconfig,
+# where they'd be meaningless no-ops for every non-prpl build.
+$c->set('CONFIG_BINMAN_FDT', 'n');
+$c->set('CONFIG_SPL_BINMAN_SYMBOLS', 'n');
+$c->set('CONFIG_SPL_BINMAN_UBOOT_SYMBOLS', 'n');
+$c->set('CONFIG_TPL_BINMAN_SYMBOLS', 'n');
+$c->set('CONFIG_TPL_BINMAN_UBOOT_SYMBOLS', 'n');
+
+
+$c->set('CONFIG_BOOTCOUNT_BOOTLIMIT', '2');
+$c->set('CONFIG_TPL_BOOTCOUNT_LIMIT', 'y');
+$c->set('CONFIG_BOOTCOUNT_LIMIT', 'y');
+$c->set('CONFIG_DM_BOOTCOUNT', 'y');
+$c->set('CONFIG_BOOTCOUNT_MEM', 'y');
+$c->set('CONFIG_SYS_BOOTCOUNT_MAGIC', '0xB001C041');
+$c->set('CONFIG_SYS_BOOTCOUNT_LE', 'y');
+
+
+
+#####   End of config changes #####
+$c->write();
+

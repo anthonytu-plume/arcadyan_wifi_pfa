@@ -1,0 +1,418 @@
+#include "6775.dtsi"
+
+&memory_controller {
+	memcfg = <(BP_DDR_TYPE_DDR5           | \
+		BP_DDR_SPEED_1600_20_20_20    | \
+		BP_DDR_TOTAL_SIZE_4096MB      | \
+		BP_DDR_DEVICE_WIDTH_16        | \
+		BP_DDR_TOTAL_WIDTH_16BIT      | \
+		BP_DDR_6775_DEFAULT           | \
+		BP_DDR_CONFIG_DEBUG)>;
+};
+
+/ {
+	buttons {
+		compatible = "brcm,buttons";
+		reset_button {
+			ext_irq-gpio = <&gpioc 32 GPIO_ACTIVE_LOW>;
+			interrupt-parent = <&gpioc>;
+			interrupts = <32 IRQ_TYPE_EDGE_FALLING>;
+			press {
+				print = "Button Press -- Hold for 5s to do restore to default";
+			};
+			hold {
+				rst_to_dflt = <5>;
+			};
+			release {
+				reset = <0>;
+			};  
+		};
+		ses_button {
+			ext_irq-gpio = <&gpioc 39 GPIO_ACTIVE_LOW>;
+			interrupt-parent = <&gpioc>;
+			interrupts = <39 IRQ_TYPE_EDGE_FALLING>;
+			release {
+				ses_short_period = <0>;
+				ses_long_period = <3>;
+			};
+		};
+	};
+	/* this is used for only for a 6775EAP A0 BT workaround */
+	jtag_gpios: jtag-gpios {
+		compatible = "brcm,jtag-gpio-map";
+		tck-gpios  = <&gpioc 12 GPIO_ACTIVE_HIGH>;
+		tms-gpios  = <&gpioc 24 GPIO_ACTIVE_HIGH>;
+		tdi-gpios  = <&gpioc 31 GPIO_ACTIVE_HIGH>;
+		tdo-gpios  = <&gpioc 27 GPIO_ACTIVE_HIGH>;
+		trst-gpios = <&gpioc 10 GPIO_ACTIVE_HIGH>;
+		ejtagce-gpios = <&gpioc 33 GPIO_ACTIVE_HIGH>;
+	};
+};
+
+&i2c0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&b_i2c_scl_pin_6 &b_i2c_sda_pin_7>;
+	status = "okay";
+};
+
+&uart0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart0_sdin_pin_68 &uart0_sdout_pin_69>;
+	status = "okay";
+};
+
+&usb_ctrl {
+	pinctrl-names="default";
+	pinctrl-0 = <&usb0_pwr_pins &usb1_pwr_pins>;
+	status = "okay";
+	xhci-enable;
+	pwron-bias-pull-up;
+};
+
+&usb0_xhci {
+	status = "okay";
+};
+
+&led_ctrl {
+	pinctrl-names = "default";
+	pinctrl-0 = <&b_ser_led_clk_pin_17 &b_ser_led_data_pin_5 &b_ser_led_mask_pin_16>;
+	serial-shifters-installed = <3>;
+
+	led23: sw_serial_led_26 {
+		active_high;
+		crossbar-output = <23>;
+		label = "INET";
+		status = "okay";
+	};
+
+	led22: sw_serial_led_25 {
+		active_high;
+		crossbar-output = <22>;
+		label = "WPS";
+		status = "okay";
+	};
+
+	led21: sw_serial_led_24 {
+		active_high;
+		crossbar-output = <21>;
+		label = "WIFI0";
+		status = "okay";
+	};
+
+	led20: sw_serial_led_23 {
+		active_high;
+		crossbar-output = <20>;
+		label = "WIFI1";
+		status = "okay";
+	};
+
+	led19: sw_serial_led_22 {
+		active_high;
+		crossbar-output = <19>;
+		label = "WIFI2";
+		status = "okay";
+	};
+
+	led18: serial-port_0-led_0 {
+		active_high;
+		crossbar-output = <18>; // INT_10G_SPD_LED0
+		link = <(LED_SPEED_10G | LED_SPEED_2500 | LED_SPEED_1G | LED_SPEED_100)>;
+		status = "okay";
+	};
+
+	led17: serial-port_0-led_1 {
+		active_high;
+		crossbar-output = <17>; // INT_10G_SPD_LED1
+		link = <(LED_SPEED_10G | LED_SPEED_5G | LED_SPEED_1G)>;
+		status = "okay";
+	};
+
+	led16: serial-port_0-led_2 {
+		active_high;
+		crossbar-output = <16>; // INT_10G_SPD_LED2
+		link = <(LED_SPEED_10G | LED_SPEED_5G | LED_SPEED_2500)>;
+		status = "okay";
+	};
+
+	led15: serial-port_0-led_3 {
+		active_high;
+		crossbar-output = <15>; // INT_10G_LINK/ACT_LED
+		activity = <(LED_SPEED_10G | LED_SPEED_5G | LED_SPEED_2500 | LED_SPEED_1G | LED_SPEED_100)>;
+		status = "okay";
+	};
+
+	led14: serial-port_1-led_0 {
+		active_high;
+		crossbar-output = <14>; // ETHS0_SPD_LED0
+		link = <(LED_SPEED_10G | LED_SPEED_2500 | LED_SPEED_1G | LED_SPEED_100)>;
+		status = "okay";
+	};
+
+	led13: serial-port_1-led_1 {
+		active_high;
+		crossbar-output = <13>; // ETHS0_SPD_LED1
+		link = <(LED_SPEED_10G | LED_SPEED_5G | LED_SPEED_1G)>;
+		status = "okay";
+	};
+
+	led12: serial-port_1-led_2 {
+		active_high;
+		crossbar-output = <12>; // ETHS0_SPD_LED2
+		link = <(LED_SPEED_10G | LED_SPEED_5G | LED_SPEED_2500)>;
+		status = "okay";
+	};
+
+	led11: serial-port_1-led_3 {
+		active_high;
+		crossbar-output = <11>; // ETHS0_LINK/ACT_LED
+		activity = <(LED_SPEED_10G | LED_SPEED_5G | LED_SPEED_2500 | LED_SPEED_1G | LED_SPEED_100)>;
+		status = "okay";
+	};
+
+	led07: sw_serial_led_21 {
+		active_low;
+		crossbar-output = <7>;
+		label = "PCIE0_PEWAKE";
+		status = "okay";
+	};
+
+	led06: sw_serial_led_20 {
+		active_high;
+		crossbar-output = <6>;
+		label = "PCIE0_WDISABLE";
+	};
+
+	led05: sw_serial_led_19 {
+		active_low;
+		crossbar-output = <5>;
+		label = "PCIE1_PEWAKE";
+		status = "okay";
+	};
+
+	led04: sw_serial_led_18 {
+		active_high;
+		crossbar-output = <4>;
+		label = "PCIE1_WDISABLE";
+		status = "okay";
+	};
+};
+
+&legacy_leds {
+	wan-data-led = <&led23>;
+	wl-sess-led = <&led22>;
+	wl0-led = <&led21>;
+	wl1-led = <&led20>;
+	wl2-led = <&led19>;
+};
+
+/ {
+	switch_sf2_ext:0 {
+	};
+};
+
+/ {
+	sfp0: sfp0 {
+		compatible = "brcm,sfp";
+		pinctrl-names = "idle", "active", "rx-sd";
+		pinctrl-0 = <>;
+		pinctrl-1 = <&c_slan1_sd_rx_los_pin_47>;
+		pinctrl-2 = <&c_slan1_sd_rx_los_pin_47>;
+		/* shared with and default connecting to USB0_PWRON pin. disable for sfp */
+
+		i2c-bus = <&i2c0>;
+		mod-def0-gpio = <&gpioc 41 GPIO_ACTIVE_LOW>;
+		interrupt-parent = <&gpioc>;
+		interrupts = <41 IRQ_TYPE_EDGE_BOTH>;
+	};
+};
+
+&mdio_bus {
+	/* Port PHY mapping:
+	    xport.0 (PP0, VP1) port_xphy   <-------> phy_xphy
+	    xport.1 (PP1, VP2) port_sgmii0 <-----> phy_serdes0 - sfp0
+	    xport.2 (PP2, VP0) port_sgmii1 <-----> phy_serdes1 <--> port_ext_imp -8#0- (vep0) port_ext_gphy0 <--> phy_ext_gphy0
+                                                                                  # 1- (vep1) port_ext_gphy1 <--> phy_ext_gphy1
+                                                                                  # 2- (vep2) port_ext_gphy2 <--> phy_ext_gphy2
+                                                                                  ##3- (vep3) port_ext_gphy3 <--> phy_ext_gphy3
+	 */
+
+	phy_xphy:phy_xphy {
+		reg = <4>;
+		status = "okay";
+	};
+
+	phy_serdes0:phy_serdes0 {
+		trx = <&sfp0>;
+		status = "okay";
+	};
+
+	phy_serdes1:phy_serdes1 {
+		phy-extswitch;
+		config-xfi="2500Base-X";
+		status = "okay";
+	};
+
+	/* PHYs on external SF2 switch */
+	phy_ext_gphy0:phy_ext_gphy0 {
+		compatible = "brcm,bcaphy";
+		phy-type = "EGPHY";
+		reg = <0>;
+		status = "okay";
+	};
+
+	phy_ext_gphy1:phy_ext_gphy1 {
+		compatible = "brcm,bcaphy";
+		phy-type = "EGPHY";
+		reg = <1>;
+		status = "okay";
+	};
+
+	phy_ext_gphy2:phy_ext_gphy2 {
+		compatible = "brcm,bcaphy";
+		phy-type = "EGPHY";
+		reg = <2>;
+		status = "okay";
+	};
+
+	phy_ext_gphy3:phy_ext_gphy3 {
+		compatible = "brcm,bcaphy";
+		phy-type = "EGPHY";
+		reg = <3>;
+		status = "okay";
+	};
+};
+
+&crossbow {
+	ethsw_ext = <&switch_sf2_ext>;
+};
+
+&switch_sf2_ext {                       /* linux/uboot: external sf2 */
+	unit = <1>;
+	sw-type = "SF2_SW";
+
+	compatible = "brcm,bcmbca-extsw";
+	extswsgmii_addr = <0x6>;
+	switch-reset-gpio = <&gpioc 4 GPIO_ACTIVE_LOW>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&a_eth_mdc_pin_66 &a_eth_mdio_pin_67>;
+
+	ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		port_ext_gphy0 {
+			phy-handle = <&phy_ext_gphy0>;
+			reg = <0>;          /* VEP0 */
+			mac-type = "SF2MAC";
+			phy-mode = "gmii";
+			gmii-direct;
+			status = "okay";
+		};
+		port_ext_gphy1 {
+			phy-handle = <&phy_ext_gphy1>;
+			reg = <1>;          /* VEP 1 */
+			mac-type = "SF2MAC";
+			phy-mode = "gmii";
+			gmii-direct;
+			status = "okay";
+		};
+		port_ext_gphy2 {
+			phy-handle = <&phy_ext_gphy2>;
+			reg = <2>;          /* VEP2 */
+			mac-type = "SF2MAC";
+			phy-mode = "gmii";
+			gmii-direct;
+			status = "okay";
+		};
+		port_ext_gphy3 {
+			phy-handle = <&phy_ext_gphy3>;
+			reg = <3>;          /* VEP3 supports 8 priority queues */
+			mac-type = "SF2MAC";
+			phy-mode = "gmii";
+			gmii-direct;
+			status = "okay";
+		};
+		port_ext_imp {
+			management;                     /* sf2_ext.p8 <--> root.p1  when P8_SGMII_SEL=1 */
+			reg = <8>;
+			mac-type = "SF2MAC";
+			shrink-ipg;
+			phy-mode = "gmii";
+			gmii-direct;
+			status = "okay";
+		};
+	};
+};
+
+&switch0 {
+	ports {
+		port_xphy {
+			vreg = <1>;         /* VP1: xport.0 (PP0) -> VP1 on this board */
+			network-leds=<&led15 &led16 &led17 &led18>;
+			status = "okay";
+		};
+
+		port_sgmii0 {
+			vreg = <2>;         /* VP2: xport.1 (PP1) -> VP2 on this board */
+			network-leds=<&led11 &led12 &led13 &led14>;
+			status = "okay";
+		};
+
+		port_sgmii1 {
+			vreg = <0>;         /* VP0: xport.2 (PP2) -> VP0 (ext-switch port) */
+			link = <&switch_sf2_ext>;
+			shrink-ipg;
+			status = "okay";
+		};
+	};
+};
+
+&usb_ctrl {
+	pinctrl-names="default";
+	pinctrl-0 = <&usb0_pwr_pins &usb1_pwr_pins>;
+	status = "okay";
+	xhci-enable;
+	pwron-bias-pull-up;
+};
+
+&usb0_xhci {
+	status = "okay";
+};
+
+#if defined(CONFIG_BCM_PCIE_HCD) || defined(CONFIG_BCM_PCIE_HCD_MODULE)
+/**********************************************************************/
+/* GPIO: Add one define per GPIO (individual or shared) regulator     */
+/*       - Skip if no GPIO regulators in use                          */
+/**********************************************************************/
+#define PCIE0_REG_GPIO_EN0     40   /* DSPS_PCIE0_PWR_EN for vreg_pcie0_en0 */
+#define PCIE0_REG_POLARITY_EN0 GPIO_ACTIVE_HIGH
+#define PCIE0_REG_GPIO_EN1     42   /* DSPS_PCIE0_FEM_EN for vreg_pcie0_en1 */
+#define PCIE0_REG_POLARITY_EN1 GPIO_ACTIVE_HIGH
+
+#define PCIE1_REG_GPIO_EN0     15   /* DSPS_PCIE1_PWR_EN for vreg_pcie1_en0 */
+#define PCIE1_REG_POLARITY_EN0 GPIO_ACTIVE_HIGH
+#define PCIE1_REG_GPIO_EN1     43   /* DSPS_PCIE1_FEM_EN for vreg_pcie1_en1 */
+#define PCIE1_REG_POLARITY_EN1 GPIO_ACTIVE_HIGH
+
+#define WIFI0_REG_GPIO_EN0     28   /* WIFI0_FEM_PWR_CTRL for vreg_wifi0_en0 */
+#define WIFI0_REG_POLARITY_EN0 GPIO_ACTIVE_HIGH
+
+#define WIFI1_REG_GPIO_EN0     34   /* WIFI1_FEM_PWR_CTRL for vreg_wifi1_en0 */
+#define WIFI1_REG_POLARITY_EN0 GPIO_ACTIVE_HIGH
+
+#define WIFI2_REG_GPIO_EN0     38   /* WIFI2_FEM_PWR_CTRL for vreg_wifi2_en0 */
+#define WIFI2_REG_POLARITY_EN0 GPIO_ACTIVE_HIGH
+
+#include "../bcm_wlan_regulator.dtsi"
+
+/**********************************************************************/
+/* PCIe: Add status = "okay" for each PCIe slots of this board        */
+/*       - Skip if this is a derivative board (already done in base)  */
+/**********************************************************************/
+&pcie0 {
+	status = "okay";
+};
+&pcie1 {
+	status = "okay";
+};
+#endif //#if defined(CONFIG_BCM_PCIE_HCD) || defined(CONFIG_BCM_PCIE_HCD_MODULE)

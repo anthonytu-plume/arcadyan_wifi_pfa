@@ -1,0 +1,156 @@
+#
+# Common definitions for OMCISDK
+#
+
+CURR_DIR := $(shell pwd)
+OMCISDK_DIR:=$(subst /omcisdk, /omcisdk,$(CURR_DIR))
+OMCISDK_DIR:=$(subst $(eval) ,,$(wordlist 2,$(words $(OMCISDK_DIR)),x $(OMCISDK_DIR)))/omcisdk
+
+
+ifneq ($(findstring _$(strip $(BRCM_CHIP))_,_68850_68660_),)
+CFLAGS += -DCONFIG_CRDP
+endif
+
+# Voice
+ifneq ($(strip $(BRCM_VOICE_SUPPORT)),)
+include $(BUILD_DIR)/make.voice
+endif
+
+# The standalone OMCI needs flags from CMS_COMPILE_FLAGS
+ifeq ($(strip $(BUILD_BRCM_CMS)),)
+CFLAGS += $(CMS_COMPILE_FLAGS)
+endif
+
+ifneq ($(strip $(BUILD_GPONRG_OMCI_FULL)),)
+CFLAGS += -DGPONRG_OMCI_STATICIF_ENABLED
+endif
+
+ifneq ($(strip $(BUILD_BRCM_OPENWRT)),)
+CFLAGS += -DBRCM_OPENWRT_BUILD
+endif
+
+# For files that include bcm_pkt_lengths.h for jumbo frame support
+ifneq ($(strip $(BCM_JUMBO_FRAME)),)
+CFLAGS += -DCONFIG_BCM_JUMBO_FRAME
+endif
+
+ifneq ($(strip $(BCM_MAX_MTU_SIZE)),)
+CFLAGS += -DCONFIG_BCM_MAX_MTU_SIZE=$(BCM_MAX_MTU_SIZE)
+endif
+
+ifneq ($(filter-out 63158 6846,${BRCM_CHIP}),)
+CFLAGS += -DSUPPORT_EXTPMFILTER
+endif
+
+# Enable nftables
+ifneq ($(strip $(BUILD_NF_TABLES)),)
+CFLAGS += -DSUPPORT_NF_TABLES
+endif
+
+# Vendor specific MEs
+ifeq ($(strip $(BUILD_VENDOR_OMCI)),y)
+BUILD_VENDOR_OMCI_NAME:=$(subst ",,$(BUILD_VENDOR_OMCI_NAME))
+export BUILD_VENDOR_OMCI
+export BUILD_VENDOR_OMCI_NAME
+include $(OMCISDK_DIR)/make.$(BUILD_VENDOR_OMCI_NAME)
+endif
+
+# Selectively include data model, based on the build profiles
+ifneq ($(strip $(BUILD_BRCM_BDK)),)
+ifeq ($(strip $(RDK_BUILD)),y)
+# RDK GPON data model
+include $(OMCISDK_DIR)/make_dm.rdk
+CFLAGS += -DSUPPORT_IPV6
+else
+# BBF XPON data model
+include $(OMCISDK_DIR)/make_dm.bbf
+endif
+endif
+
+# Turn on flags for backtrace_symbols()
+#CFLAGS += -fasynchronous-unwind-tables -rdynamic
+
+#
+# OMCISAL definitions
+#
+
+# BCM implementations on OMCISAL.
+# ENABLE_OMCISAL    : Enable BCM implementation.
+# OMCISAL_GPONDM_1  : GPON data model (BBF, RDK, BCM, etc.), MDM-based.
+# OMCISAL_MCAST_1   : MCPD config, MDM-based.
+# OMCISAL_MCAST_2   : MCPD config, RDK/BASESEHLL.
+# OMCISAL_VOICE_1   : MDM-based, functional in CMS only.
+# OMCISAL_IPHOST_1  : Functional in CMS/BDK/BASESHELL, except ping/traceroute.
+# OMCISAL_SWDL_1    : Generic. Functional in CMS/BDK/BASESHELL.
+# OMCISAL_GEN_1     : Generic. Functional in CMS/BDK/BASESHELL.
+
+COND_BUILD_OMCISAL := 1
+export COND_BUILD_OMCISAL
+
+ifeq ($(strip $(COND_BUILD_OMCISAL)),1)
+
+CFLAGS += -DENABLE_OMCISAL
+
+ifneq ($(strip $(BUILD_BRCM_CMS))$(strip $(BUILD_BRCM_BDK)),)
+CFLAGS += -DOMCISAL_GPONDM_1
+endif
+
+# Integration with MCPD or PRPL tr181-mcastd
+ifneq ($(strip $(BUILD_MCAST_PROXY)$(BUILD_PRPL_MCASTD_AND_BRCM_FASTPATH)),)
+ifneq ($(filter $(RDK_BUILD) $(BUILD_BRCM_BASE_SHELL),y),)
+CFLAGS += -DOMCISAL_MCAST_2
+else
+CFLAGS += -DOMCISAL_MCAST_1
+endif
+endif
+
+ifneq ($(strip $(BRCM_VOICE_SUPPORT)),)
+ifneq ($(strip $(BUILD_BRCM_CMS)),)
+CFLAGS += -DOMCISAL_VOICE_1
+endif
+endif
+
+CFLAGS += -DOMCISAL_GEN_1 -DOMCISAL_SWDL_1 -DOMCISAL_IPHOST_1
+
+endif
+
+#
+# Private apps and libs are allowed to include header files from the
+# private and public directories
+#
+# WARNING: Do not modify this section unless you understand the
+# license implications of what you are doing.
+#
+# Common
+INC_USERSPACE_PATH = -I$(BUILD_DIR)/userspace/public/include \
+                     -I$(BUILD_DIR)/userspace/public/include/$(OALDIR) \
+                     -I$(BUILD_DIR)/userspace/private/include \
+                     -I$(BUILD_DIR)/userspace/private/include/$(OALDIR) \
+                     -I$(BCM_FSBUILD_DIR)/public/include \
+                     -I$(BCM_FSBUILD_DIR)/private/include
+
+# Driver
+INC_BRCMDRIVER_PATH = -I$(INC_BRCMDRIVER_PUB_PATH)/$(BRCM_BOARD) \
+                      -I$(INC_BRCMDRIVER_PRIV_PATH)/$(BRCM_BOARD)
+
+# Kernel
+INC_BRCMKERNEL_PATH = -I$(BCM_FSBUILD_DIR)/kernel/$(USER_ARCH)/include
+
+# OMCI internal
+INC_OMCISDK_PUBLIC_PATH = -I$(OMCISDK_DIR)/cmninc
+
+INC_OMCISDK_PRIVATE_PATH = -I$(OMCISDK_DIR)/core/inc \
+                           -I$(OMCISDK_DIR)/core/onudata \
+                           -I$(OMCISDK_DIR)/core/handler \
+                           -I$(OMCISDK_DIR)/core/mwhl \
+                           -I$(OMCISDK_DIR)/core/mwll \
+                           -I$(OMCISDK_DIR)/core/addons \
+                           -I$(OMCISDK_DIR)/core/db \
+                           -I$(OMCISDK_DIR)/pal
+
+INC_RDPA_PUBLIC_PATH += -I$(BUILD_DIR)/rdp/drivers/rdpa_gpl/include/ \
+                        -I$(BUILD_DIR)/rdp/drivers/bdmf/framework/
+
+# treat all warnings as errors
+CUSTOM_CFLAGS += -Werror -Wfatal-errors # NEW_FORBID_WARNINGS
+

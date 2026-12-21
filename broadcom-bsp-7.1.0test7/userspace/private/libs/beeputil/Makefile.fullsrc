@@ -1,0 +1,57 @@
+FULL_SOURCE_OBJS = beep_param_util.o
+
+BINARY_ONLY_OBJS = container.o usermanagement.o logging.o package.o \
+	   manifest.o utility.o ops_utils.o
+
+OBJS = $(FULL_SOURCE_OBJS) $(BINARY_ONLY_OBJS)
+
+LIBS   = -L$(BCM_FSBUILD_DIR)/public/lib -lm -lcurl -ljson-c -lz
+CFLAGS += -I$(BCM_FSBUILD_DIR)/public/include
+
+$(LIB): $(OBJS)
+	$(CC) $(BCM_LD_FLAGS) -shared -Wl,--whole-archive,-soname,$(notdir $@) -o $@ $(OBJS) -Wl,--no-whole-archive $(LIBS)
+
+clean:
+	rm -f *.d *.o $(LIB)
+	rm -f $(LIB_INSTALL_DIR)/$(LIB)
+
+binaryonly_prepare:
+	-cp $(LIB) $(mdir)/$(SAVED)
+	-$(MAKE) -f $(name) clean
+	rm -f $(mdir)/*.c $(mdir)/*.h $(mdir)/*.o.*.save $(mdir)/Makefile.fullsrc
+
+# Set VPATH because we want to compile in a seperate dir than source.
+name := $(lastword $(MAKEFILE_LIST))
+mdir := $(realpath $(dir $(name)))
+VPATH=$(mdir)
+
+HAVESRC := $(wildcard ../container.c)
+
+#
+# Implicit rule will make the .c into a .o
+# Implicit rule is $(CC) -c $(CPPFLAGS) $(CFLAGS)
+# See Section 10.2 of Gnu Make manual
+# 
+
+ifeq ($(strip $(HAVESRC)),)
+
+container.o: container.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+usermanagement.o: usermanagement.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+logging.o: logging.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+package.o: package.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+manifest.o: manifest.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+utility.o: utility.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+ops_utils.o: ops_utils.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+
+-include $(FULL_SOURCE_OBJS:.o=.d)
+
+else
+-include $(OBJS:.o=.d)
+endif

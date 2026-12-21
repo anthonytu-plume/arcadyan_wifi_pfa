@@ -1,0 +1,21 @@
+--- a/scripts/onewifi.service
++++ b/scripts/onewifi.service
+@@ -18,6 +18,8 @@
+ ##################################################################################
+ [Unit]
+ Description=Cosa service
++After=wifi.service
++Requires=wifi.service
+ 
+ [Service]
+ ExecStart=/usr/ccsp/wifi/onewifiagent_start start
+--- a/scripts/onewifiagent_start
++++ b/scripts/onewifiagent_start
+@@ -27,6 +27,7 @@
+ }
+ 
+ stop_function() {
++    [ -x /lib/rdk/wifi_setup.sh ] && /lib/rdk/wifi_setup.sh stop
+     killall OneWifi
+     vconfig rem eth0.500
+ }

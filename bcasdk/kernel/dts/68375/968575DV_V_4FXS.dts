@@ -1,0 +1,38 @@
+/* 4-FXS variant of 968575DV_V.
+ * Includes the base board DTS and overlays only the delta needed to enable
+ * the second SLIC (voice@1) on SPI_SS_B2.
+ * NOTE: GPIO13 must be connected to SPI_SS_B2 via R132 on the 68575DV board.
+ */
+#include "968575DV_V.dts"
+
+/ {
+    model = "968575DV_V_4FXS";
+};
+
+&bcm_voice {
+    sliclist = SLICSLAC_LIST_COMMON_NOFXO, "LE9632x2_FB", "LE9632x2_IB";
+};
+
+&hsspi {
+    voice@1 {
+        status = "okay";
+        pinctrl-0 = <&a_spim1_ss1_b_pin_13>;
+        pinctrl-1 = <&gpio_13_in_pulldown_pin_13>;
+        pinctrl-names = "default","powerdown";
+        compatible = "bcm-spi-voice";
+        reg = <1>;
+        spi-max-frequency = <1024000>;
+        /*reset-gpio = NA*/
+        spi-index = <1>;
+    };
+};
+
+&pincontroller {
+    pincontroller-functions {
+        gpio_13_in_pulldown_pin_13: gpio_13_in_pulldown_pin_13_pinconf {
+            pins = <13>;
+            function = <4>;
+            bias-pull-down;
+        };
+    };
+};

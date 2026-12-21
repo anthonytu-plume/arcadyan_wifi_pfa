@@ -1,0 +1,22 @@
+OBJS := configVM.o symTable.o configVM_parse.yy.o configVM_parse.tab.o portHW.o dispatcher_genl.o job.o
+
+LIBS	:= -lnl-3 -lpthread
+
+$(EXE): $(OBJS)
+	$(CC) $(BCM_LD_FLAGS) -o $@ $(OBJS) $(BCM_LIB_PATH) $(LIBS)
+
+binaryonly_prepare:
+	-cp $(EXE) $(mdir)/$(SAVED)
+	-$(MAKE) -f $(name) clean
+	rm -f $(mdir)/*.c $(mdir)/*.h $(mdir)/Makefile.fullsrc
+
+CURR_DIR :=$(shell pwd)
+TMP_BUILD_DIR:=$(subst /userspace, /userspace,$(CURR_DIR))
+TMP_BUILD_DIR:=$(subst $(eval) ,,$(wordlist 2,$(words $(TMP_BUILD_DIR)),x $(TMP_BUILD_DIR)))
+
+# Generate and use dependencies.
+CFLAGS += -MD
+CFLAGS += $(ALLOWED_INCLUDE_PATHS)
+CFLAGS += -I$(TMP_BUILD_DIR)/kernel/bcmkernel/include/uapi
+
+-include $(OBJS:%.o=%.d)

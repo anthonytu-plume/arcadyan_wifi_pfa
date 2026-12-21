@@ -1,0 +1,136 @@
+#!/bin/bash
+
+ROOTFS=$TARGET_FS
+
+source $PROFILE_DIR/$PROFILE
+
+source $TARGETS_DIR/image_version.sh
+source $TARGETS_DIR/buildFS_common_funcs
+LINUX_VER_STR=$(ls $ROOTFS/lib/modules/ | head -1)
+KERNEL_SUB_DIR="linux-${LINUX_VER_STR%.*}"
+
+source $TARGETS_DIR/../kernel/$KERNEL_SUB_DIR/.config
+
+chmod 755 $ROOTFS
+
+# Update mdev.conf with 'ignore' entries for proprietary drivers
+echo "Updating mdev.conf"
+chmod 0644 $ROOTFS/etc/mdev.conf
+grep /dev $ROOTFS/etc/make_static_devnodes.sh | cut -d' ' -f 2 | cut -d'/' -f 3 | awk '{print $1 " " "0:0 666 !"}' >> $ROOTFS/etc/mdev.conf
+chmod 777 $ROOTFS/etc/make_static_devnodes.sh
+
+# Create directories as needed
+mkdir $ROOTFS/data
+ln -s /data/rdkb_nvram $ROOTFS/nvram
+ln -s /var/spool/cron/crontabs $ROOTFS/crontabs
+mkdir -p $ROOTFS/rdklogs
+mkdir -p $ROOTFS/nvram2
+mkdir -p $ROOTFS/mnt
+
+date > $ROOTFS/etc/build_time
+
+# debugfs
+if [ "$BUILD_DEBUG_TOOLS" == "y" ] ; then
+    chmod +w $ROOTFS/etc/fstab
+    echo -e "debugfs\t/sys/kernel/debug\tdebugfs\tnofail\t0\t0\n" >> $ROOTFS/etc/fstab
+    chmod -w $ROOTFS/etc/fstab
+    rm -rf $ROOTFS/sys/kernel/debug
+    mkdir -p $ROOTFS/sys/kernel/debug
+    rm -f $ROOTFS/debug
+    ln -s sys/kernel/debug $ROOTFS/debug
+fi
+
+# Update kernel directory based on kernel:
+sed -i "s|^KERNELVER=_set_by_buildFS_$|KERNELVER=$LINUX_VER_STR|" $ROOTFS/etc/init.d/*;
+sed -i "s|^KERNELVER=_set_by_buildFS_$|KERNELVER=$LINUX_VER_STR|" $ROOTFS/etc/*;
+
+if [ "$BRCM_KERNEL_OPROFILE" == "y" ] ; then
+   mkdir -p $ROOTFS/dev/oprofile
+fi
+
+# copy our top level PROFILE file and image version to filesystem
+# We use some of the profile settings to configure the kernel through /proc settings
+echo "Include a copy of PROFILE file in system image"
+rm -f $ROOTFS/etc/$PROFILE
+cp $PROFILE_DIR/$PROFILE $ROOTFS/etc
+ln -s $PROFILE $ROOTFS/etc/build_profile
+source $TARGETS_DIR/../version.make
+record_image_version
+cp $TARGETS_DIR/../patch.version $ROOTFS/etc
+
+mkdir $ROOTFS/dev/misc
+parl_token_init 0
+
+# bcm-base-drivers.list depends on BUILD_SPDTEST.
+# BUILD_SPDTEST is exported from make.common which RDK will not get it.
+# export it here.
+if [ -n "$BRCM_DRIVER_SPDTEST" ]; then
+export BUILD_SPDTEST=y
+fi
+
+generate_drivers_list bcm-base-drivers $ROOTFS $LINUX_VER_STR $BRCM_CHIP
+generate_drivers_list bcm-late-drivers $ROOTFS $LINUX_VER_STR $BRCM_CHIP
+
+generate_blacklist_conf $ROOTFS
+
+# param1: ROOTFS
+# param2: PROFILE_DIR
+function generate_image_ident()
+{
+    local ROOTFS=$1
+    local PROFILE_DIR=$2
+
+    echo -en "@(#) \$imageversion: " > $PROFILE_DIR/image_ident
+    cat $ROOTFS/etc/image_version | tr -d "\n" >> $PROFILE_DIR/image_ident
+    echo -en " $\n@(#) \$imageversion: " >> $PROFILE_DIR/image_ident
+    cat $ROOTFS/etc/image_version | tr -d "\n" >> $PROFILE_DIR/image_ident
+    echo -e " $" >> $PROFILE_DIR/image_ident
+
+    if [ -f $ROOTFS/etc/JENKINS_CHANGELIST ];
+    then
+        echo -en "@(#) \$changelist: " >> $PROFILE_DIR/image_ident
+        cat $ROOTFS/etc/JENKINS_CHANGELIST | tr -d "\n" >> $PROFILE_DIR/image_ident
+        echo -en " $\n@(#) \$changelist: " >> $PROFILE_DIR/image_ident
+        cat $ROOTFS/etc/JENKINS_CHANGELIST | tr -d "\n" >> $PROFILE_DIR/image_ident
+        echo -e " $" >> $PROFILE_DIR/image_ident
+    fi
+    svnc=$ROOTFS/etc/SVN_COMMIT_LIST.txt
+    if [ -f $svnc ]
+    then
+       svnr=`grep Revision $svnc | head -1`
+       echo -en " $\n@(#) \$svnrevision: $svnr " >> $PROFILE_DIR/image_ident
+       echo -e " $" >> $PROFILE_DIR/image_ident
+       echo -en " $\n@(#) \$svnrevision: $svnr " >> $PROFILE_DIR/image_ident
+       echo -e " $" >> $PROFILE_DIR/image_ident
+    fi
+    bid=$ROOTFS/etc/build_id.txt
+    if [ -f $bid ]
+    then
+       tt=/tmp/bldfs$$
+       cat $bid | sed -e "s/: */=/"  > $tt
+       svb=`( . $tt ; echo $BRANCH@$Revision)`
+       rm $tt
+       echo -en " $\n@(#) \$svnsource: $svb " >> $PROFILE_DIR/image_ident
+       echo -e " $" >> $PROFILE_DIR/image_ident
+       echo -en " $\n@(#) \$svnsource: $svb " >> $PROFILE_DIR/image_ident
+       echo -e " $" >> $PROFILE_DIR/image_ident
+    fi
+
+    echo -en "@(#) \$imgversion: " >> $PROFILE_DIR/image_ident
+    echo -en $BRCM_VERSION >> $PROFILE_DIR/image_ident
+    echo -en "." >> $PROFILE_DIR/image_ident
+    echo -en $BRCM_RELEASE >> $PROFILE_DIR/image_ident
+    echo -en "." >> $PROFILE_DIR/image_ident
+    echo -en $BRCM_EXTRAVERSION >> $PROFILE_DIR/image_ident
+    echo -e " $" >> $PROFILE_DIR/image_ident
+
+    echo -en "@(#) \$imgversion: " >> $PROFILE_DIR/image_ident
+    echo -en $BRCM_VERSION >> $PROFILE_DIR/image_ident
+    echo -en "." >> $PROFILE_DIR/image_ident
+    echo -en $BRCM_RELEASE >> $PROFILE_DIR/image_ident
+    echo -en "." >> $PROFILE_DIR/image_ident
+    echo -en $BRCM_EXTRAVERSION >> $PROFILE_DIR/image_ident
+    echo -e " $" >> $PROFILE_DIR/image_ident
+}
+
+generate_image_ident $ROOTFS $PROFILE_DIR

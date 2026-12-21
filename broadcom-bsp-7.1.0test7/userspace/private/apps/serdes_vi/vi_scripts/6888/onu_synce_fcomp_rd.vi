@@ -1,0 +1,30 @@
+########################################
+# call_msg: ..\..\ONU\Common\SyncE\MSG\onu_synce_fcomp_rd
+########################################
+# load atm file: ..\..\ONU\Common\SyncE\ATM\onu_synce_fcomp_rd.csv, val_select:fcomp_status
+########################################
+# cfg_class: synce_fcomp_read
+########################################
+# pre_order
+# unorder
+WAITBITS @(0x801105ec{0x1}),0x1
+MOV @(0x80110600),eth_interval_cnt
+MOV @(0x80110604),pon_clk_cnt
+MOV 0x1,@(0x801105ec{0x1})
+WAITBITS @(0x801105ec{0x1}<<1),0x1
+MOV @(0x80110608),pon_interval_cnt
+MOV @(0x8011060c),eth_clk_cnt
+MOV 0x1,@(0x801105ec{0x1}<<1)
+# post_order
+########################################
+# end of cfg_class: synce_fcomp_read
+########################################
+MOV 4,__RETC
+MOV eth_interval_cnt,__RV0
+MOV pon_clk_cnt,__RV1
+MOV pon_interval_cnt,__RV2
+MOV eth_clk_cnt,__RV3
+HALT 0
+########################################
+# end of call_msg: onu_synce_fcomp_rd
+########################################

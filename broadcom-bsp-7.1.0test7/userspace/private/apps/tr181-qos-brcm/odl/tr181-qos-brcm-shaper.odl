@@ -1,0 +1,39 @@
+%define {
+    select QoS.Shaper {
+        on action del-inst call shaper_action_del_inst;
+        on action destroy call shaper_action_destroy;
+
+        %persistent bool Enable {
+            default false;
+        }
+
+        %read-only string Status {
+            default "Disabled";
+        }
+
+        %persistent %unique %key string Alias {
+            on action validate call check_maximum_length 64;
+        }
+
+        %persistent string Interface {
+            default "";
+            on action validate call check_maximum_length 256;
+        }
+
+        %persistent int32 ShapingRate {
+            default -1;
+        }
+
+        %persistent uint32 ShapingBurstSize {
+            default 0;
+        }
+    }
+}
+
+%populate {
+    on event "dm:instance-added" call shaper_evt_instance_added
+        filter 'object == "QoS.Shaper."';
+
+    on event "dm:object-changed" call shaper_evt_instance_changed
+        filter 'path matches "QoS\\.Shaper\\.[0-9]+\\.$"';
+}

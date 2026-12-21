@@ -1,0 +1,147 @@
+#
+# In most cases, you only need to modify this first section.
+#
+
+LIB := libdemap.so
+
+TEST := get
+
+OBJS = NFM_generic_traversal.o mdm_generic_traversal.o mdm_visit.o \
+	   special_mapping.o generic_mapping.o static_mapping.o instance_mapping.o value_mapping.o \
+	   traversal_context.o gen_static_mapping.o gen_dm_key_param_table.o \
+	   common_util.o nfm_helper.o dm_helper.o
+
+LIBS = -ljson-c
+
+all: conditional_build
+
+.PHONY: test
+
+
+ifeq ($(BCM_MODULAR_BUILD),)
+# Old way: infer location of make.common based on pwd.
+CURR_DIR := $(shell pwd)
+BUILD_DIR:=$(subst /userspace, /userspace,$(CURR_DIR))
+BUILD_DIR:=$(subst $(eval) ,,$(wordlist 2,$(words $(BUILD_DIR)),x $(BUILD_DIR)))
+include $(BUILD_DIR)/make.common
+else
+# New Modular Build way: EXT_BUILD_DIR must be set.
+# Also point BUILD_DIR to EXT_BUILD_DIR
+BUILD_DIR := $(EXT_BUILD_DIR)
+include $(EXT_BUILD_DIR)/make.common
+endif
+
+
+ifneq ($(strip $(BUILD_WLDATAELD)),)
+conditional_build: $(LIB) install
+else
+conditional_build:
+	@echo "skipping $(LIB) (not configured)"
+endif
+
+binaryonly_dist_clean:
+	if [ -a $(LIB) ]; then cp $(LIB) $(LIB)_$(PROFILE).save; fi;
+	rm -f $(INSTALL_DIR)/lib/private/$(LIB)
+	rm -f Makefile.fullsrc
+	rm -rf *.c *.h scripts data_model_tags test
+
+#
+# Private apps and libs are allowed to include header files from the
+# private and public directories.
+#
+# WARNING: Do not modify this section unless you understand the
+# license implications of what you are doing.
+#
+ALLOWED_INCLUDE_PATHS := -I.\
+                         -I$(BCM_FSBUILD_DIR)/public/include \
+                         -I$(BCM_FSBUILD_DIR)/private/include \
+                         -I$(BCM_FSBUILD_DIR)/private/include/cms_core
+
+#
+# Private apps and libs are allowed to link with libraries from the
+# private and public directories.
+#
+# WARNING: Do not modify this section unless you understand the
+# license implications of what you are doing.
+#
+ALLOWED_LIB_DIRS := /lib:/private/lib:/public/lib
+
+ifneq ($(strip $(BUILD_BRCM_BDK)),)
+# Remove all mdm_cbk_* and bcm_*_hal libs from CMS_CORE_LIBS.  The local
+# Makefile will specify which mdm_cbk and hal libs it needs.
+MDM_CORE_LIBS := $(patsubst -lmdm_cbk_%,,$(CMS_CORE_LIBS))
+MDM_CORE_LIBS := $(patsubst -lbcm_%_hal,,$(MDM_CORE_LIBS))
+MDM_CORE_LIBS += -lmdm_cbk_wifi
+else
+MDM_CORE_LIBS := $(CMS_CORE_LIBS)
+endif
+
+LIBS += -lcms_msg $(CMS_COMMON_LIBS) $(MDM_CORE_LIBS)
+
+#
+# Implicit rule will make the .c into a .o
+# Implicit rule is $(CC) -c $(CPPFLAGS) $(CFLAGS)
+# See Section 10.2 of Gnu Make manual
+#
+
+$(LIB): ${STATIC_MAPPING} ${DM_INDEX_TABLE} $(OBJS)
+	$(CC) -Os -shared $(CFLAGS) $(BCM_BLT32_FLAGS) -o $(LIB) $(OBJS) $(LIBS) $(CMS_LIB_PATH) $(BCM_LIB_PATH)
+
+test: $(TEST)
+
+$(TEST): $(LIB) install test/main.c
+	$(CC) $(CFLAGS) $(BCM_BLT32_FLAGS) -o $@ test/main.c $(BCM_LD_FLAGS) $(CMS_RPATH_OPTION) $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH) -ldemap $(LIBS)
+
+test_install: test
+	install -m 755 $(TEST) $(INSTALL_DIR)/bin
+	cp test/singleAP_sample.json $(INSTALL_DIR)/etc/
+	cp test/multiAP_sample.json $(INSTALL_DIR)/etc/
+
+test_clean:
+	rm -f $(INSTALL_DIR)/bin/$(TEST)
+	rm -f $(INSTALL_DIR)/etc/singleAP_sample.json
+	rm -f $(INSTALL_DIR)/etc/multiAP_sample.json
+
+
+GENERATE_TAGGED_DMFILE = scripts/generate_tag_table.pl
+GENERATE_MAPPING_TABLE = scripts/generate_mapping_table.pl
+
+DMFILE := $(BUILD_DIR)/data-model/cms-data-model-merged2-wifi.xml
+TAGFILE := ./data_model_tags/cms-dm-tr181-wifi-dataelements-tags.xml
+
+STATIC_MAPPING := ./gen_static_mapping.c
+DM_INDEX_TABLE := ./gen_dm_key_param_table.c
+TAGGED_DMFILE := ./gen_tagged_datamodel.xml
+
+clean: generic_clean
+	rm -f $(LIB)
+	rm -f $(TEST)
+	rm -f $(INSTALL_DIR)/lib$(BCM_INSTALL_SUFFIX_DIR)/$(LIB)
+	rm -f $(BCM_FSBUILD_DIR)/private/lib/$(LIB)
+	rm -f $(BCM_FSBUILD_DIR)/private/include/demap.h
+	rm -f ${STATIC_MAPPING} ${DM_INDEX_TABLE} ${TAGGED_DMFILE}
+
+install: generic_private_lib_install
+	mkdir -p $(BCM_FSBUILD_DIR)/private/include
+	install -p -m 644 demap.h $(BCM_FSBUILD_DIR)/private/include
+
+$(DM_INDEX_TABLE): $(TAGGED_DMFILE)
+	perl $(GENERATE_MAPPING_TABLE) -action imap -in $(TAGGED_DMFILE) -out ${DM_INDEX_TABLE}
+
+$(STATIC_MAPPING): $(TAGGED_DMFILE)
+	perl $(GENERATE_MAPPING_TABLE) -action smap -in $(TAGGED_DMFILE) -out ${STATIC_MAPPING}
+
+$(TAGGED_DMFILE): $(DMFILE) $(TAGFILE)
+	perl $(GENERATE_TAGGED_DMFILE) $(DMFILE) $(TAGFILE) $(CURR_DIR)
+
+#
+# Include the rule for making dependency files.
+# The '-' in front of the second include suppresses
+# error messages when make cannot find the .d files.
+# It will just regenerate them.
+# See Section 4.14 of Gnu Make.
+#
+
+include $(BUILD_DIR)/make.deprules
+
+-include $(OBJS:.o=.d)

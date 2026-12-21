@@ -1,0 +1,140 @@
+<?xml version="1.0"?>
+<xmlMandatorySingleRootNode copyright="Broadcom Corporation, 2024" >
+
+
+
+
+<object name="InternetGatewayDevice." shortObjectName="FakeParentObject" specSource="Broadcom" profile="Unspecified" requirements="P" supportLevel="Present" />
+  <description source="BROADCOM">This is a fake object node for the DataModelDesigner to draw the object hierarchy properly.  It will not be inserted into the data model.   The Short Object Name must be FakeParentObject. </description>
+
+
+<object name="InternetGatewayDevice.Device." shortObjectName="FakeParentObject" specSource="Broadcom" profile="Unspecified" requirements="P" supportLevel="Present" />
+  <description source="BROADCOM">This is a fake object node for the DataModelDesigner to draw the object hierarchy properly.  It will not be inserted into the data model.   The Short Object Name must be FakeParentObject. </description>
+
+
+<object name="InternetGatewayDevice.Device.Routing." shortObjectName="FakeParentObject" specSource="Broadcom" profile="Unspecified" requirements="P" supportLevel="Present" />
+  <description source="BROADCOM">This is a fake object node for the DataModelDesigner to draw the object hierarchy properly.  It will not be inserted into the data model.   The Short Object Name must be FakeParentObject. </description>
+
+
+<!-- =====================================================================
+     Device.Routing.WireGuard.
+     TR-181 (Device:2) WireGuard VPN top-level singleton object.
+     Holds per-interface instances under Interface.{i}.
+     OID: 1986
+     Profile: Device2_WireGuard:1
+     ===================================================================== -->
+
+<object name="InternetGatewayDevice.Device.Routing.WireGuard." shortObjectName="Dev2WireGuardObject" specSource="TR181" profile="Device2_WireGuard:1" requirements="P" supportLevel="Present" oid="1986" />
+  <description source="TRx">This object contains parameters associated with the WireGuard VPN protocol (see {{bibref|WireGuard}}).  WireGuard operates as a modern, high-performance VPN tunnelling protocol using state-of-the-art cryptography running at the network layer.</description>
+
+  <parameter name="InterfaceNumberOfEntries" type="unsignedInt" specSource="TR181" profile="Device2_WireGuard:1" requirements="R" supportLevel="ReadOnly" defaultValue="0" alwaysWriteToConfigFile="true" />
+    <description source="TRx">The number of entries in the Interface table.</description>
+
+
+<!-- =====================================================================
+     Device.Routing.WireGuard.Interface.{i}.
+     Models a single WireGuard virtual interface (e.g. wg0).
+     OID: 1987
+     ===================================================================== -->
+
+<object name="InternetGatewayDevice.Device.Routing.WireGuard.Interface.{i}." shortObjectName="Dev2WireGuardInterfaceObject" specSource="TR181" profile="Device2_WireGuard:1" requirements="PC" supportLevel="DynamicInstances" oid="1987" />
+  <description source="TRx">WireGuard Interface table (a stackable interface object as described in {{bibref|TR-181i2|Section 4.2}}).  Each entry models one WireGuard virtual network interface.  For enabled table entries, if PrivateKey is not set, the entry is inoperable and the CPE MUST set Status to {{enum|Error_Misconfigured|Status}}.</description>
+
+  <parameter name="Enable" type="boolean" specSource="TR181" profile="Device2_WireGuard:1" requirements="W" supportLevel="ReadWrite" defaultValue="false" />
+    <description source="TRx">Enables or disables this WireGuard interface.  This parameter is based on ifAdminStatus from {{bibref|RFC2863}}.</description>
+
+  <parameter name="Status" type="string" specSource="TR181" profile="Device2_WireGuard:1" requirements="R" supportLevel="ReadOnly" defaultValue="Down" validValuesArray="ifOperStatusValues" />
+    <description source="TRx">The current operational state of the WireGuard interface (see {{bibref|TR-181i2|Section 4.2.2}}).  {{enum}}  When {{param|Enable}} is {{false}} then {{param}} SHOULD normally be {{enum|Down}} (or {{enum|NotPresent}} or {{enum|Error}} if there is a fault condition on the interface).  When {{param|Enable}} is changed to {{true}} then {{param}} SHOULD change to {{enum|Up}} if the interface is able to transmit and receive network traffic.  The {{enum|Error_Misconfigured}} state indicates a required configuration parameter (e.g. PrivateKey) is missing or invalid.  This parameter is based on ifOperStatus from {{bibref|RFC2863}}.</description>
+
+  <parameter name="Alias" type="string" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="cpe-wg-intf" maxLength="64" autoGenerateAlias="true" />
+    <description source="TRx">A non-volatile handle used to reference this instance.  Alias provides a mechanism for an ACS to label this instance for future reference.</description>
+
+  <parameter name="Name" type="string" specSource="TR181" profile="Device2_WireGuard:1" requirements="R" supportLevel="ReadWrite" defaultValue="" maxLength="64" />
+    <description source="TRx">The textual name of the WireGuard interface as assigned by the CPE, e.g. "wg0".  This name corresponds to the Linux network interface name created when the WireGuard interface is brought up.</description>
+
+  <parameter name="PrivateKey" type="string" specSource="TR181" profile="Device2_WireGuard:1" requirements="W" supportLevel="ReadWrite" defaultValue="" maxLength="64" hideParameterFromAcs="true" />
+    <description source="TRx">Base64-encoded Curve25519 private key (44 characters ending in '=') for this WireGuard interface.  The key MUST be generated using "wg genkey" or equivalent.  This parameter is write-only: its value is never returned in read operations to protect key confidentiality.  When this parameter is set, {{param|PublicKey}} is automatically derived and updated.</description>
+
+  <parameter name="PublicKey" type="string" specSource="TR181" profile="Device2_WireGuard:1" requirements="R" supportLevel="ReadWrite" defaultValue="" maxLength="64" hideParameterFromAcs="true" />
+    <description source="TRx">Base64-encoded Curve25519 public key (44 characters) automatically derived from {{param|PrivateKey}} by running "wg pubkey".  This key must be configured on any remote peer's AllowedIPs/peer entry.  The value is empty if {{param|PrivateKey}} has not been set.  Although writable internally (to allow the CPE to store the derived key), this parameter MUST NOT be set manually by an operator or ACS.</description>
+
+  <parameter name="ListenPort" type="unsignedInt" specSource="TR181" profile="Device2_WireGuard:1" requirements="W" supportLevel="ReadWrite" defaultValue="0" minValue="0" maxValue="65535" />
+    <description source="TRx">UDP port on which this WireGuard interface listens for incoming encrypted packets.  A value of 0 means the kernel assigns a random ephemeral port.  Typical deployments use port 51820.  Maps to the ListenPort field in the WireGuard [Interface] configuration section.</description>
+
+  <parameter name="DNS" type="string" specSource="TR181" profile="Device2_WireGuard:1" requirements="W" supportLevel="ReadWrite" defaultValue="" maxLength="256" />
+    <description source="TRx">Comma-separated list of IP addresses of DNS servers to be used when the WireGuard interface is active.  These are typically applied to the system resolver via resolvconf or equivalent.  Empty means no WireGuard-specific DNS is applied.  Maps to the DNS field in the WireGuard [Interface] configuration section.</description>
+
+  <parameter name="MTU" type="unsignedInt" specSource="TR181" profile="Device2_WireGuard:1" requirements="W" supportLevel="ReadWrite" defaultValue="1420" minValue="68" maxValue="65535" />
+    <description source="TRx">MTU of the WireGuard tunnel interface in bytes.  The default value of 1420 accommodates the WireGuard overhead (20-byte IPv4 or 40-byte IPv6 outer header + 8-byte UDP + 32-byte WireGuard) over a standard 1500-byte Ethernet link.  Reduce if IP fragmentation or PMTUD failures are observed.</description>
+
+  <parameter name="Addresses" type="string" specSource="TR181" profile="Device2_WireGuard:1" requirements="W" supportLevel="ReadWrite" defaultValue="" maxLength="256" />
+    <description source="TRx">Comma-separated list of IP addresses with prefix length (CIDR notation) assigned to this WireGuard interface, e.g. "10.0.0.2/24" or "10.0.0.2/24,fd00::2/64".  Each address/prefix is added to the WireGuard interface when it is brought up.  Maps to the Address field(s) in the WireGuard [Interface] configuration section.</description>
+
+  <parameter name="PeerNumberOfEntries" type="unsignedInt" specSource="TR181" profile="Device2_WireGuard:1" requirements="R" supportLevel="ReadOnly" defaultValue="0" alwaysWriteToConfigFile="true" />
+    <description source="TRx">The number of entries in the Peer table for this interface.</description>
+
+
+<!-- =====================================================================
+     Device.Routing.WireGuard.Interface.{i}.Peer.{i}.
+     Models a single WireGuard peer ([Peer] section) on an interface.
+     OID: 1988
+     ===================================================================== -->
+
+<object name="InternetGatewayDevice.Device.Routing.WireGuard.Interface.{i}.Peer.{i}." shortObjectName="Dev2WireGuardInterfacePeerObject" specSource="TR181" profile="Device2_WireGuard:1" requirements="PC" supportLevel="DynamicInstances" oid="1988" />
+  <description source="TRx">WireGuard Peer table.  Each entry models one WireGuard peer as configured in a [Peer] section of the WireGuard interface configuration.  At most one entry in this table can exist with a given value for Alias.</description>
+
+  <parameter name="Alias" type="string" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="cpe-wg-peer" maxLength="64" autoGenerateAlias="true" />
+    <description source="TRx">A non-volatile handle used to reference this instance.  Alias provides a mechanism for an ACS to label this instance for future reference.</description>
+
+  <parameter name="PublicKey" type="string" specSource="TR181" profile="Device2_WireGuard:1" requirements="W" supportLevel="ReadWrite" defaultValue="" maxLength="64" />
+    <description source="TRx">Base64-encoded Curve25519 public key (44 characters) of the remote WireGuard peer.  Used for peer authentication and session key derivation.  This is the key that was generated on the remote peer's machine using "wg genkey | wg pubkey".  Maps to the PublicKey field in the WireGuard [Peer] configuration section.</description>
+
+  <parameter name="PresharedKey" type="string" specSource="TR181" profile="Device2_WireGuard:1" requirements="W" supportLevel="ReadWrite" defaultValue="" maxLength="64" hideParameterFromAcs="true" />
+    <description source="TRx">Optional base64-encoded 256-bit pre-shared symmetric key (44 characters) used in addition to the Diffie-Hellman exchange for post-quantum resistance.  Write-only: value is never returned in read operations.  Empty means no pre-shared key is used.  Maps to the PresharedKey field in the WireGuard [Peer] configuration section.</description>
+
+  <parameter name="AllowedIPs" type="string" specSource="TR181" profile="Device2_WireGuard:1" requirements="W" supportLevel="ReadWrite" defaultValue="" maxLength="512" />
+    <description source="TRx">Comma-separated list of CIDR-notation IP prefixes that are cryptographically routed through this peer.  Packets destined for these prefixes will be encrypted and sent to this peer; only packets from this peer with source addresses matching these prefixes are accepted.  Use "0.0.0.0/0,::/0" for a full-tunnel configuration (route all traffic through the peer).  Maps to the AllowedIPs field in the WireGuard [Peer] configuration section.</description>
+
+  <parameter name="EndpointAddress" type="string" specSource="TR181" profile="Device2_WireGuard:1" requirements="W" supportLevel="ReadWrite" defaultValue="" maxLength="256" />
+    <description source="TRx">IP address or fully qualified domain name (FQDN) of the remote WireGuard peer's endpoint.  When specified together with {{param|EndpointPort}}, the local interface will initiate the handshake (client mode).  Leave empty if the peer should initiate connections (responder mode).  Maps to the host portion of the Endpoint field in the WireGuard [Peer] configuration section.</description>
+
+  <parameter name="EndpointPort" type="unsignedInt" specSource="TR181" profile="Device2_WireGuard:1" requirements="W" supportLevel="ReadWrite" defaultValue="51820" minValue="1" maxValue="65535" />
+    <description source="TRx">UDP port number of the remote WireGuard peer's endpoint.  Used together with {{param|EndpointAddress}} to construct the Endpoint field (host:port) in the WireGuard [Peer] configuration section.  Ignored when {{param|EndpointAddress}} is empty.</description>
+
+  <parameter name="PersistentKeepalive" type="unsignedInt" specSource="TR181" profile="Device2_WireGuard:1" requirements="W" supportLevel="ReadWrite" defaultValue="0" minValue="0" maxValue="65535" />
+    <description source="TRx">Interval in seconds at which authenticated keepalive packets are sent to this peer to maintain NAT/firewall session mappings.  A value of 0 (default) disables keepalives.  When the WireGuard interface is behind NAT, a value of 25 is commonly recommended.  Maps to the PersistentKeepalive field in the WireGuard [Peer] configuration section.</description>
+
+  <parameter name="LastHandshakeTime" type="dateTime" specSource="TR181" profile="Device2_WireGuard:1" requirements="R" supportLevel="ReadOnly" defaultValue="0001-01-01T00:00:00Z" />
+    <description source="TRx">The date and time of the most recent successful cryptographic handshake with this peer.  The value "0001-01-01T00:00:00Z" indicates that no handshake has been completed since the interface was last brought up.  This value is obtained from "wg show" output and is updated each time a new handshake succeeds.</description>
+
+
+
+<!-- =====================================================================
+     Valid String Arrays
+     ===================================================================== -->
+
+<vsaInfo>
+
+<validstringarray name="ifOperStatusValues" />
+  <element>Up</element>
+  <element>Down</element>
+  <element>Unknown</element>
+  <element>Dormant</element>
+  <element>NotPresent</element>
+  <element>LowerLayerDown</element>
+  <element>Error</element>
+
+</vsaInfo>
+
+
+<!-- =====================================================================
+     Profile Declarations
+     ===================================================================== -->
+
+<profileInfo>
+<profile name="Device2_WireGuard:1" />
+<profile name="Unspecified" />
+</profileInfo>
+
+
+</xmlMandatorySingleRootNode>

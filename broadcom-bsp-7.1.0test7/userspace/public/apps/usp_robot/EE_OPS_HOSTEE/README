@@ -1,0 +1,113 @@
+This file explains what configuration is set in the manifest files.
+Take usprobot.manifest as an example.
+
+  "usp-service":
+  {
+    "endpointID": "proto::usp_robot",
+    "uspDmRegisterPath": "Device.X_BROADCOM_COM_USP_ROBOT.",
+    "uspServiceAssignedRoleName": "USPService_UnprivilegedRole",
+  },
+This section indicates this downloadable package is a USP service. Its
+endpointID and its data model are configured here. The
+uspServiceAssignedRoleName is used to match with the controller trust's role
+name. This role specifies the permission given to this USP service.
+
+
+  "linux":
+  {
+    "resources":
+    {
+.....
+      "devices": [
+        {
+          "allow": false
+        },
+        {
+          "allow": true,
+          "major": 5,
+          "minor": 0,
+          "type":"c",
+          "access":"mrw"
+        },
+.....
+The section "device" inside "resource" configures the device access control
+for the container in which this USP service runs. In this manifest, it creates
+a white list by disallow all then allow certain devices.
+
+
+  "linux":
+  {
+    "resources":
+    {
+.....
+      "devices": [
+        {
+          "allow": false
+        },
+.....
+      ],
+      "blockIO": {
+        "blkioThrottleReadBpsDevice": [
+            {
+                "major": 7,
+                "minor": 0,
+                "rate": 1000000
+            }
+        ],
+.....
+The section "blockIO" inside "resource" configures the read/write speed rate
+of certian blockIO devices. Without this configuration, the container will not
+have any speed restriction.
+
+
+  "linux":
+  {
+    "resources":
+    {
+.....
+    },
+    "devices": [
+      {
+        "path": "/dev/tty",
+        "type": "c",
+        "major": 5,
+        "minor": 0
+      },
+.....
+The section "device" inside "linux" tells openplat_md to create those devices
+in the container. If the specified devices do not exist in the system, it's a
+bad configuration and the container cannot be launched. In this example, the
+system must have a character device with major number 5 and minor number 0.
+openplat_md will create the device in the container at the desired path
+/dev/tty inside the container.
+
+
+    "mounts": [
+    {
+       "destination": "/var/run/usp/broker_agent_path",
+       "source": "/var/run/usp/broker_agent_path",
+       "type": "none",
+       "options": ["rw", "bind", "create=file"]
+    },
+.....
+The section "mount" tells openplat_md to bind mount files or
+directories from the host to the container. "destination" is the absolute path
+where the filesystem will be mounted inside the container. "source" is the
+device, file, or directory that will be mounted. "type" is the filesystem type
+such as ext4 or nfs, though it can be omitted for bind mounts.
+
+
+  "seccomp":
+  {
+    "defaultAction": "SCMP_ACT_ALLOW",
+    "syscalls": [
+      {
+        "names": ["uname"],
+        "action": "SCMP_ACT_ERRNO"
+      }
+    ]
+  }
+The section "seccomp" setups the seccomp profiles which specify which system
+calls a container is allowed to make and what action should be taken if an
+unauthorized syscall is attempted. This example shows a black list case. All
+system calls are allowed except for uname.

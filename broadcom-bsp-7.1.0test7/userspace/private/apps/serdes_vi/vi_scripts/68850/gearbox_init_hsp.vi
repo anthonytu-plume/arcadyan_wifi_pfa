@@ -1,0 +1,51 @@
+########################################
+# Gearbox Initialization - HSP_ONU
+########################################
+
+
+MOV 0x0, @(0x8200301c{0x1})
+MOV 0x1,@(0x82003020{0x1})
+MOV 0x1,@(0x82003020{0x1}<<1)
+MOV 0x48,@(0x82003024{0x7f})
+MOV 0x51,@(0x8200302c{0xff})
+MOV 0x1,@(0x8200301c{0x1})
+
+
+MOV 0x4a, @(0x82003024{0x7f})
+MOV 0x3,  @(0x82003030{0x3})
+
+# HSP ONU: Load TX FIFO pointers
+########################################
+MOV 0x0, @(0x82003034{0x1}<<7)
+MOV 0x8, @(0x82003034{0xf}) 
+MOV 0x1, @(0x82003034{0x1}<<7)
+
+
+# HSP ONU: Load TX FIFO pointers
+########################################
+MOV 0x0, @(0x82003040{0x1}<<7)
+MOV 0x8, @(0x82003040{0xf}) 
+MOV 0x1, @(0x82003040{0x1}<<7)
+
+
+# Select TX-Data & LBE to HSP MAC
+########################################
+MOV 0x0, @(0x82000080{0x1}<<11)
+MOV 0x0, @(0x82003050{0x3})  # Connect TX-&-LBE to HSP MAC
+
+
+# Read Rx/Tx FIFO pointers colission status
+########################################
+MOV 0xFF, @(0x82003014{0xf})
+
+MOV @(0x82003014{0x1}), hsp_rx_fifo_ptr_col
+MOV @(0x82003014{0x1}<<2), hsp_tx_fifo_ptr_col
+
+# List of Return values
+MOV 2,__RETC
+ 
+MOV hsp_rx_fifo_ptr_col,__RV0
+MOV hsp_tx_fifo_ptr_col,__RV1
+
+########################################
+HALT 0

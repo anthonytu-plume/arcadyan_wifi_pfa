@@ -1,0 +1,48 @@
+/* SPDX-License-Identifier: GPL-2.0+ */
+/*
+ * (C) Copyright 2022 Broadcom Ltd.
+ */
+
+#ifndef __BCM96846_H
+#define __BCM96846_H
+
+#include <linux/sizes.h>
+
+/* UART */
+#define CFG_SYS_BAUDRATE_TABLE	{ 9600, 19200, 38400, 57600, 115200, \
+					  230400, 500000, 1500000 }
+
+#define CFG_ENV_CALLBACK_LIST_STATIC "boardid:boardid,active_port:active_port,voiceboardid:voiceboardid,bufmem:bufmem,rnrmem:rnrmem,rdp1:rdp1,rdp2:rdp2,"
+
+/* RAM */
+#define CFG_PHYS_SDRAM_1		0x00000000UL
+#define CFG_PHYS_SDRAM_1_SIZE		(2UL * SZ_1G) /* Maximum possible bnk 0 size */
+#define CFG_SYS_SDRAM_BASE		CFG_PHYS_SDRAM_1
+
+#define CFG_SYS_INIT_STD_32K_ADDR	0xfff80000
+#define CFG_SYS_SEC_CRED_ADDR		(CFG_SYS_INIT_STD_32K_ADDR + 0x7000)
+
+#if defined(CONFIG_TPL_BUILD)
+#define CFG_SYS_INIT_RAM_ADDR		CONFIG_TPL_TEXT_BASE
+#define CFG_SYS_INIT_RAM_SIZE		(SZ_16M - SZ_1M)
+#define CFG_SYS_PAGETBL_BASE		(CFG_SYS_INIT_RAM_ADDR + CFG_SYS_INIT_RAM_SIZE)
+#define CFG_SYS_PAGETBL_SIZE		0x00004000
+#elif defined(CONFIG_SPL_BUILD)
+/* SPL DDR standalone    0x82600400 - 0x8260b400 (size 0xb000) */
+/* SPL code, data, bss   0x8260c100 - 0x8262c900 */
+/* SPL GD, stack, heap   0x8262c900 - 0x82630000 */
+/* SPL page table        0x82700000 - 0x82704000 */
+#define CFG_SYS_INIT_RAM_ADDR		0x82600000
+#define CFG_SYS_INIT_RAM_SIZE		0x00030000
+#define CFG_SYS_PAGETBL_BASE		0x82700000
+#define CFG_SYS_PAGETBL_SIZE		0x4000
+#else
+#define CFG_SYS_INIT_RAM_ADDR		CONFIG_TEXT_BASE
+#define CFG_SYS_INIT_RAM_SIZE		SZ_16M
+#endif
+
+#define CFG_SYS_NAND_BASE		0xff801800
+#define CFG_SYS_BOOTMAPSZ		(128 << 20)
+#define CFG_SMP_PEN_ADDR		0x0
+
+#endif

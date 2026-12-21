@@ -1,0 +1,53 @@
+--- a/source/hostap-2.11/src/ap/ieee802_11.c
++++ b/source/hostap-2.11/src/ap/ieee802_11.c
+@@ -4723,11 +4723,36 @@ int hostapd_process_assoc_ml_info(struct hostapd_data *hapd,
+ 	if (!hostapd_is_mld_ap(hapd))
+ 		return 0;
+ 
++#ifdef CONFIG_DRIVER_BRCM
++    /*
++     * From hostapd perspective the RX link will always be main link (e.g. 0).
++     * But BCM driver may have obtained the Assoc Req from the affiliated link (e.g. 1 or 2)
++     * and will send the Assoc Resp also on the affiliated link
++     * So, hapd->mld_link_id and sta->mld_assoc_link_id will always be 0, but the sta->rx_link_id may be 0, 1 or 2
++     * In order to have proper Assoc Resp Multi-Link IE Per-Sta profile filled, we have to explicitly
++     * build Per-Sta profile for the main link in case the Assoc Resp has actually been obtained on affiliated link
++    */
++    struct mld_link_info *rx_link_fake = NULL;
++#endif
++
+ 	for (i = 0; i < MAX_NUM_MLD_LINKS; i++) {
+ 		struct hostapd_data *bss = NULL;
+ 		struct mld_link_info *link = &sta->mld_info.links[i];
+ 		bool link_bss_found = false;
+ 
++#ifdef CONFIG_DRIVER_BRCM
++        /*
++         * Check if the Assoc Resp has been obtained in affiliated link_addr
++         * and store the fake mld_assoc_link_id to construct Per-Sta profile later
++         */
++        if (link->valid &&
++                i == sta->mld_assoc_link_id &&
++                sta->rx_link_id != sta->mld_assoc_link_id &&
++                tx_link_status == WLAN_STATUS_SUCCESS) {
++            wpa_printf(MSG_ERROR, "### %s: rx_link_id is not the mld_assoc_link_id", __func__);
++            rx_link_fake = link;
++        }
++#endif
+ 		if (!link->valid || i == sta->mld_assoc_link_id)
+ 			continue;
+ 
+@@ -4761,6 +4786,13 @@ int hostapd_process_assoc_ml_info(struct hostapd_data *hapd,
+ 				return -1;
+ 		}
+ 	}
++#ifdef CONFIG_DRIVER_BRCM
++    if (rx_link_fake && !offload) {
++        rx_link_fake->status = WLAN_STATUS_SUCCESS;
++        wpa_printf(MSG_ERROR, "### %s: build assoc resp for " MACSTR, __func__, MAC2STR(rx_link_fake->peer_addr));
++        ieee80211_ml_build_assoc_resp(hapd, rx_link_fake);
++    }
++#endif
+ #endif /* CONFIG_IEEE80211BE */
+ 
+ 	return 0;

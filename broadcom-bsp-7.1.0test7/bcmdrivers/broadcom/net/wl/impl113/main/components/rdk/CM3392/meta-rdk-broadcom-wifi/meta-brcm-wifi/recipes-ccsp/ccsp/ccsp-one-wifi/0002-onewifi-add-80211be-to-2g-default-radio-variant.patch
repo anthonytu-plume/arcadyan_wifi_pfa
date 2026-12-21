@@ -1,0 +1,139 @@
+--- a/source/db/wifi_db_apis.c
++++ b/source/db/wifi_db_apis.c
+@@ -4561,7 +4562,11 @@ void wifidb_init_rfc_config_default(wifi_rfc_dml_parameters_t *config)
+     rfc_config.wifiinterworking_rfc = false;
+     rfc_config.radiusgreylist_rfc = false;
+     rfc_config.dfsatbootup_rfc = false;
++#if defined(RDKB_ONE_WIFI_PROD)
++    rfc_config.dfs_rfc = true;
++#else
+     rfc_config.dfs_rfc = false;
++#endif /* RDKB_ONE_WIFI_PROD */
+     rfc_config.levl_enabled_rfc = false;
+     rfc_config.memwraptool_app_rfc = true;
+ #if defined(_XB8_PRODUCT_REQ_) || defined(_SR213_PRODUCT_REQ_) || defined(_XER5_PRODUCT_REQ_) || defined (_SCER11BEL_PRODUCT_REQ_)
+@@ -4743,6 +4748,30 @@ static void wifidb_radio_config_upgrade(unsigned int index, wifi_radio_operation
+         }
+     }
+ #endif /* CONFIG_IEEE80211BE */
++
++#if defined(RDKB_ONE_WIFI_PROD)
++    {
++        bool cfg_changed = false;
++        if (config->band == WIFI_FREQUENCY_2_4_BAND) {
++	    config->variant |= WIFI_80211_VARIANT_AX;
++#ifdef CONFIG_IEEE80211BE
++           config->variant |= WIFI_80211_VARIANT_BE;
++#endif /* CONFIG_IEEE80211BE */
++	    cfg_changed = true;
++        }
++
++	if (is_radio_band_5G(config->band) && (get_wifi_db_rfc_parameters()->dfs_rfc == true)) {
++            config->channelWidth = WIFI_CHANNELBANDWIDTH_160MHZ;
++            config->DfsEnabled = true;
++            cfg_changed = true;
++	}
++	if (cfg_changed &&
++		 wifidb_update_wifi_radio_config(index, config, rdk_config) != RETURN_OK) {
++            wifi_util_error_print(WIFI_DB, "%s:%d error in updating radio config\n",
++	                            __func__, __LINE__);
++	}
++    }
++#endif /* RDKB_ONE_WIFI_PROD */
+ }
+
+ /************************************************************************************
+@@ -6817,9 +6848,9 @@ int wifidb_init_radio_config_default(int radio_index,wifi_radio_operationParam_t
+             cfg.variant |= WIFI_80211_VARIANT_AX;
+ #endif /* NEWPLATFORM_PORT */
+
+-#if defined(CONFIG_IEEE80211BE) && (defined(_PLATFORM_BANANAPI_R4_) || defined(_GREXT02ACTS_PRODUCT_REQ_))
++#if defined(CONFIG_IEEE80211BE) && (defined(_PLATFORM_BANANAPI_R4_) || defined(_GREXT02ACTS_PRODUCT_REQ_) || defined(RDKB_ONE_WIFI_PROD))
+             cfg.variant |= WIFI_80211_VARIANT_BE;
+ #endif /* defined(CONFIG_IEEE80211BE) && defined(_PLATFORM_BANANAPI_R4_) */
+
+ #if defined (_PP203X_PRODUCT_REQ_) || defined (_GREXT02ACTS_PRODUCT_REQ_)
+             cfg.beaconInterval = 200;
+@@ -6832,7 +6863,12 @@ int wifidb_init_radio_config_default(int radio_index,wifi_radio_operationParam_t
+             cfg.beaconInterval = 200;
+ #endif
+             cfg.channel = 44;
+-            cfg.channelWidth = WIFI_CHANNELBANDWIDTH_80MHZ;
++#if defined(RDKB_ONE_WIFI_PROD)
++           cfg.DfsEnabled = true;
++	    cfg.channelWidth = WIFI_CHANNELBANDWIDTH_160MHZ;
++#else
++	    cfg.channelWidth = WIFI_CHANNELBANDWIDTH_80MHZ;
++#endif /* RDKB_ONE_WIFI_PROD */
+ #if defined (_PP203X_PRODUCT_REQ_)
+             cfg.variant = WIFI_80211_VARIANT_A | WIFI_80211_VARIANT_N | WIFI_80211_VARIANT_AC;
+             cfg.DfsEnabled = true;
+@@ -7790,6 +7831,12 @@ void init_wifidb_data()
+ #ifdef ALWAYS_ENABLE_AX_2G
+         wifidb_update_rfc_config(0, rfc_param);
+ #endif
++
++#if defined(RDKB_ONE_WIFI_PROD)
++        rfc_param->dfs_rfc = true;
++        rfc_param->twoG80211axEnable_rfc = true;
++        wifidb_update_rfc_config(0, rfc_param);
++#endif /* RDKB_ONE_WIFI_PROD */
+         get_wifi_country_code_from_bootstrap_json(country_code, COUNTRY_CODE_LEN);
+         pthread_mutex_lock(&g_wifidb->data_cache_lock);
+         for (r_index = 0; r_index < num_radio; r_index++) {
+--- a/source/dml/dml_webconfig/dml_onewifi_api.c
++++ b/source/dml/dml_webconfig/dml_onewifi_api.c
+@@ -1696,21 +1696,34 @@ bool wifi_factory_reset(bool factory_reset_all_vaps)
+
+         //Update the 2.4Ghz radio AX mode based on the RFC twoG80211axEnable_rfc
+         if (WIFI_FREQUENCY_2_4_BAND == rcfg.band) {
++#if defined(RDKB_ONE_WIFI_PROD)
++            // Restore the 2.4 GHz 802.11ax enable to its default on factory reset so the
++            // AX (and BE) variant is not stripped from the radio by the RFC apply path.
++            rfc_param->twoG80211axEnable_rfc = true;
++            rfc_param->dfs_rfc = true;
++            get_wifidb_obj()->desc.update_rfc_config_fn(0, rfc_param);
++#endif /* defined(RDKB_ONE_WIFI_PROD) */
+             if(rfc_param->twoG80211axEnable_rfc) {
+                 rcfg.variant = rcfg.variant | WIFI_80211_VARIANT_AX;
+                 wifi_util_dbg_print(WIFI_DMCLI,"%s:%d: Updated default config with twoG80211axEnable_rfc\n",__func__, __LINE__);
+             }
+         }
+
+-        //Update DFS RFC as disabled for 5GHz radio
++        //Update DFS RFC for 5GHz radio
++        //default bandwidth, which spans DFS channels, is retained after factory reset)
+         if( (WIFI_FREQUENCY_5_BAND == rcfg.band) || (WIFI_FREQUENCY_5L_BAND == rcfg.band) || (WIFI_FREQUENCY_5H_BAND == rcfg.band) ) {
+             wifi_mgr_t *g_wifidb;
+             g_wifidb = get_wifimgr_obj();
+             rdk_wifi_radio_t *l_radio = NULL;
+-
+-            // Disable DFS and update rfc Config
++#if defined(RDKB_ONE_WIFI_PROD)
++            // Enable DFS and update rfc Config
++            rcfg.DfsEnabled = TRUE;
++            rfc_param->dfs_rfc = TRUE;
++#else
++	    // Disable DFS and update rfc Config
+             rcfg.DfsEnabled = FALSE;
+             rfc_param->dfs_rfc = FALSE;
++#endif /* RDKB_ONE_WIFI_PROD */
+             get_wifidb_obj()->desc.update_rfc_config_fn(0, rfc_param);
+
+             // No need to reset the channel and channel width, as it already done in wifidb_init_radio_config_default,
+@@ -1730,8 +1743,12 @@ bool wifi_factory_reset(bool factory_reset_all_vaps)
+
+             // Update PSM
+             wifi_ccsp_desc_t *p_ccsp_desc = &get_wificcsp_obj()->desc;
++#if defined(RDKB_ONE_WIFI_PROD)
++            p_ccsp_desc->psm_set_value_fn(DFS_RFC_ENABLE_NAMESPACE, "true");
++#else
+             p_ccsp_desc->psm_set_value_fn(DFS_RFC_ENABLE_NAMESPACE, "false");
+-            wifi_util_dbg_print(WIFI_DMCLI,"%s:%d: Updated DFS RFC as %d\n",__func__, __LINE__, rfc_param->dfs_rfc);
++#endif /* RDKB_ONE_WIFI_PROD */
++            wifi_util_dbg_print(WIFI_DMCLI,"%s:%d: Updated DFS RFC as %d\n",__func__, __LINE__, rfc_param->dfs_rfc);
+         }
+
+         memcpy((unsigned char *)wifiRadioOperParam,(unsigned char *)&rcfg,sizeof(wifi_radio_operationParam_t));
+--
+2.39.0

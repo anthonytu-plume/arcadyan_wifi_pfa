@@ -1,0 +1,46 @@
+OBJS := ../../src/qos_main.o \
+	../../src/qos_queue.o \
+	../../src/qos_shaper.o \
+	../../src/qos_wmm.o \
+	../../src/qos_common.o
+
+CFLAGS += -I../../include_priv/ -I$(BCM_FSBUILD_DIR)/public/include
+CFLAGS += -Wall -Wextra -Werror \
+          -Wformat=2 -Wshadow -Wwrite-strings -Wredundant-decls -fPIC \
+          -Wmissing-declarations -Wno-attributes -Wno-format-nonliteral \
+          -DSAHTRACES_ENABLED -DSAHTRACES_LEVEL=500
+
+# Include system-wide feature flags (e.g., SUPPORT_NF_TABLES)
+CFLAGS += $(CMS_DMP_FLAGS)
+
+# Library search paths and linker options
+LD_FLAGS  = $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH)
+LD_FLAGS += -L$(BCM_FSBUILD_DIR)/public/lib -L$(BCM_FSBUILD_DIR)/private/lib
+LD_FLAGS += -L$(INSTALL_DIR)/lib -L$(INSTALL_DIR)/usr/lib
+
+# Minimal AMX libraries only - no CMS dependencies
+LDLIBS  = -lamxb -lamxc -lamxp -lamxd -lamxo -lsahtrace
+
+# These are public API headers needed by other apps which want to call this lib.
+# Private/internal headers should not be listed here.
+HEADERS := 
+
+all: $(LIB)
+	mkdir -p $(HEADER_INSTALL_DIR)
+
+$(LIB): $(OBJS)
+	$(CC) -shared $(BCM_LD_FLAGS) -Wl,-soname,$(notdir $@) -o $@ $(OBJS) $(LD_FLAGS) $(LDLIBS)
+
+
+# save binary from build subdir (supports multi-arch)
+save_binaries:
+	-cp $(LIB) $(mdir)/$(SAVED)
+
+# delete source files from source dir (does not know about multi-arch or mdir)
+delete_source:
+	rm -rf ./src ./include_priv Makefile.fullsrc
+
+
+# Generate and use dependencies.
+CFLAGS += -MD
+-include $(OBJS:%.o=%.d)

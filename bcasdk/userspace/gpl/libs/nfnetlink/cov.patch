@@ -1,0 +1,75 @@
+--- orig_libnfnetlink-1.0.2/src/libnfnetlink.c	2022-04-05 19:27:09.334113414 +0800
++++ libnfnetlink-1.0.2/src/libnfnetlink.c	2025-05-06 13:20:52.941620044 +0800
+@@ -196,6 +196,8 @@
+ {
+ 	struct nfnl_handle *nfnlh;
+ 	unsigned int addr_len;
++	int64_t t64 = time(NULL);
++	uint32_t seq32 = (uint32_t) (t64 & 0x00000000FFFFFFFF);
+ 
+ 	nfnlh = malloc(sizeof(*nfnlh));
+ 	if (!nfnlh)
+@@ -220,7 +222,7 @@
+ 		errno = EINVAL;
+ 		goto err_close;
+ 	}
+-	nfnlh->seq = time(NULL);
++	nfnlh->seq = seq32;
+ 	nfnlh->rcv_buffer_size = NFNL_BUFFSIZE;
+ 
+ 	/* don't set pid here, only first socket of process has real pid !!! 
+@@ -464,6 +466,8 @@
+ 		    uint16_t msg_type,
+ 		    uint16_t msg_flags)
+ {
++	int64_t t64 = time(NULL);
++	uint32_t seq32 = (uint32_t) (t64 & 0x00000000FFFFFFFF);
+ 	assert(ssh);
+ 	assert(nlh);
+ 
+@@ -478,7 +482,7 @@
+ 		nlh->nlmsg_seq = ++ssh->nfnlh->seq;
+ 		/* kernel uses sequence number zero for events */
+ 		if (!ssh->nfnlh->seq)
+-			nlh->nlmsg_seq = ssh->nfnlh->seq = time(NULL);
++			nlh->nlmsg_seq = ssh->nfnlh->seq = seq32;
+ 	} else {
+ 		/* unset sequence number, ignore it */
+ 		nlh->nlmsg_seq = 0;
+@@ -603,6 +607,7 @@
+ 	};
+ 
+ 	memset(&nladdr, 0, sizeof(nladdr));
++	memset(&buf, 0, sizeof(buf));
+ 	nladdr.nl_family = AF_NETLINK;
+ 	iov.iov_base = buf;
+ 	iov.iov_len = sizeof(buf);
+@@ -713,6 +718,7 @@
+ 	};
+ 
+ 	memset(&nladdr, 0, sizeof(nladdr));
++	memset(&buf, 0, sizeof(buf));
+ 	nladdr.nl_family = AF_NETLINK;
+ 	nladdr.nl_pid = peer;
+ 	nladdr.nl_groups = groups;
+
+--- orig_libnfnetlink-1.0.2/src/rtnl.c	2022-04-05 19:27:09.334113414 +0800
++++ libnfnetlink-1.0.2/src/rtnl.c	2025-05-06 13:22:00.559615076 +0800
+@@ -207,6 +207,8 @@ struct rtnl_handle *rtnl_open(void)
+ {
+ 	socklen_t addrlen;
+ 	struct rtnl_handle *h;
++	int64_t t64 = time(NULL);
++	uint32_t seq32 = (uint32_t) (t64 & 0x00000000FFFFFFFF);
+ 
+ 	h = calloc(1, sizeof(struct rtnl_handle));
+ 	if (!h)
+@@ -246,7 +248,7 @@ struct rtnl_handle *rtnl_open(void)
+ 		goto err_close;
+ 	}
+ 
+-	h->rtnl_seq = time(NULL);
++	h->rtnl_seq = seq32;
+ 
+ 	return h;
+ 

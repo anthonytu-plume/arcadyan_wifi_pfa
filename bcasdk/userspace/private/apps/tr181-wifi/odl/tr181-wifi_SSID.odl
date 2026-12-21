@@ -1,0 +1,639 @@
+/****************************************************************************
+**
+   <:copyright-BRCM:2021:DUAL/GPL:standard
+
+      Copyright (c) 2021 Broadcom
+      All Rights Reserved
+
+   Unless you and Broadcom execute a separate written software license
+   agreement governing use of this software, this software is licensed
+   to you under the terms of the GNU General Public License version 2
+   (the "GPL"), available at http://www.broadcom.com/licenses/GPLv2.php,
+   with the following added to such license:
+
+      As a special exception, the copyright holders of this software give
+      you permission to link this software with independent modules, and
+      to copy and distribute the resulting executable under terms of your
+      choice, provided that you also meet, for each linked independent
+      module, the terms and conditions of the license of that module.
+      An independent module is a module which is not derived from this
+      software.  The special exception does not apply to any modifications
+      of the software.
+
+   Not withstanding the above, under no circumstances may you combine
+   this software in any way with any other Broadcom software provided
+   under a license other than the GPL, without Broadcom's express prior
+   written consent.
+
+   :>
+**
+****************************************************************************/
+%define {
+    /**
+     * WiFi SSID table (a stackable interface object), where table entries model the MAC layer.
+     * A WiFi SSID entry is typically stacked on top of a Radio object. WiFi SSID is also a
+     * multiplexing layer, i.e. more than one SSID can be stacked above a single Radio.
+     */
+    select WiFi.SSID {
+        on action add-inst call ssid_instance_add;
+        on action destroy call ssid_instance_destroy;
+
+        /**
+         * Enables or disables the SSID entry. This parameter is based on ifAdminStatus from RFC2863.
+         */
+        %persistent bool Enable {
+            userflags %wlssk_restart;
+            default false;
+        }
+
+        /**
+         * The current operational state of the SSID entry.
+         */
+        %read-only string Status {
+            on action validate call check_enum ["Up", "Down", "Unknown", "Dormant", "NotPresent", "LowerLayerDown", "Error"];
+            default "Down";
+        }
+
+        /**
+         * A non-volatile handle used to reference this instance. Alias provides a mechanism
+         * for an ACS to label this instance for future reference.
+         */
+        %persistent %unique %key string Alias {
+            default "cpe-wifissid";
+        }
+
+        /**
+         * The textual name of the radio as assigned by the CPE.
+         */
+        %persistent %read-only string Name;
+
+        /**
+         * The accumulated time in seconds since the SSID entered its current operational state.
+         */
+        %read-only uint32 LastChange {
+            on action read call ssid_get_parameter;
+        }
+
+        /**
+         * Indicates whether the interface points towards the Internet (true) or towards End Devices (false).
+         */
+        %persistent bool Upstream {
+            default false;
+        }
+
+        /**
+         * Comma-separated list of strings. Each list item MUST be the path name of an interface object
+         * that is stacked immediately below this interface object.
+         */
+        %persistent string LowerLayers {
+            userflags %wlssk_restart;
+            default "";
+        }
+
+        /**
+         * The Basic Service Set ID. This is the MAC address of the access point, which can either be
+         * local (when this instance models an access point SSID) or remote (when this instance models
+         * an end point SSID).
+         */
+        %persistent %read-only string BSSID;
+
+        /**
+         * The MAC address of this interface. If this instance models an access point SSID,
+         * MACAddress is the same as BSSID.
+         */
+        %persistent %read-only string MACAddress;
+
+        /**
+         * The current service set identifier in use by the connection. The SSID is an identifier
+         * that is attached to packets sent over the wireless LAN that functions as an ID for
+         * joining a particular radio network (BSS).
+         */
+        %persistent string SSID {
+            userflags %wlssk_restart;
+            default "Broadcom";
+        }
+
+        /**
+         * The adapter index.
+         */
+        %persistent %read-only uint32 X_BROADCOM_COM_Adapter {
+            default 0;
+        }
+
+        /**
+         * Broadcom specific parameter to enable WMF.
+         */
+        %persistent int32 X_BROADCOM_COM_WlEnableWmf {
+            default 1;
+        }
+
+        /**
+         * Used to track the index of this SSID within this radio/adapter.
+         */
+        %persistent %read-only uint32 X_BROADCOM_COM_Index {
+            default 0;
+        }
+
+        /**
+         * Broadcom specific wireless index.
+         */
+        %persistent int32 X_BROADCOM_COM_WlIdx {
+            default 1;
+        }
+
+        /**
+         * Broadcom specific bridge index. Configuration intent for which
+         * bridge (Device.Bridging.Bridge.{i}.) this interface should be
+         * attached to: 0-based, mapping to Bridging.Bridge.{WlBrIndex+1}.
+         * A value of -1 means this interface should not be attached to any
+         * bridge.
+         */
+        %persistent int32 X_BROADCOM_COM_WlBrIndex {
+            default 0;
+        }
+
+        /**
+         * Broadcom specific wireless mode.
+         */
+        %persistent string X_BROADCOM_COM_WlMode {
+            default "ap";
+        }
+
+        /**
+         * Broadcom specific association retry parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlAssocRetry {
+            default 3;
+        }
+
+        /**
+         * Broadcom specific multicast regeneration BSS enable parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlMcastRegenBssEnable {
+            default 1;
+        }
+
+        /**
+         * Broadcom specific BSS operating mode capability required parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlBssOpmodeCapReqd {
+            default 0;
+        }
+
+        /**
+         * Broadcom specific DWDS parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlDwds {
+            default 0;
+        }
+
+        /**
+         * Broadcom specific probe response MF parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlProbRespMf {
+            default 1;
+        }
+
+        /**
+         * Broadcom specific MAP parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlMap {
+            default 0;
+        }
+
+        /**
+         * Broadcom specific infrastructure parameter.
+         */
+        %persistent int32 X_BROADCOM_COM_WlInfra {
+            default 1;
+        }
+
+        /**
+         * Broadcom specific unit parameter.
+         */
+        %persistent string X_BROADCOM_COM_WlUnit {
+            default "0";
+        }
+
+        /**
+         * Enables or disables Air Time Fairness (ATF).
+         */
+        %persistent bool ATFEnable {
+            default false;
+        }
+
+        /**
+         * Configures the ATF setting for all associated devices on an individual SSID.
+         * Expressed as percentage of airtime, such that no station should exceed this percentage.
+         */
+        %persistent uint32 SetATF {
+            on action validate call check_range { min = 0, max = 255 };
+            default 0;
+        }
+
+        /**
+         * Throughput statistics for this interface.
+         */
+        %read-only object Stats {
+            on action read call ssid_get_stats;
+
+            /**
+             * The total number of bytes transmitted out of the interface, including framing characters.
+             */
+            %volatile %read-only uint64 BytesSent;
+
+            /**
+             * The total number of bytes received on the interface, including framing characters.
+             */
+            %volatile %read-only uint64 BytesReceived;
+
+            /**
+             * The total number of packets transmitted out of the interface.
+             */
+            %volatile %read-only uint64 PacketsSent;
+
+            /**
+             * The total number of packets received on the interface.
+             */
+            %volatile %read-only uint64 PacketsReceived;
+
+            /**
+             * The total number of outbound packets that could not be transmitted because of errors.
+             */
+            %volatile %read-only uint32 ErrorsSent;
+
+            /**
+             * The total number of transmitted packets which were retransmissions.
+             */
+            %volatile %read-only uint32 RetransCount {
+                default 0;
+            }
+
+            /**
+             * The number of packets that were not transmitted successfully due to the number of
+             * retransmission attempts exceeding an 802.11 retry limit.
+             */
+            %volatile %read-only uint32 FailedRetransCount {
+                default 0;
+            }
+
+            /**
+             * The number of packets that were successfully transmitted after one or more retransmissions.
+             */
+            %volatile %read-only uint32 RetryCount {
+                default 0;
+            }
+
+            /**
+             * The number of packets that were successfully transmitted after more than one retransmission.
+             */
+            %volatile %read-only uint32 MultipleRetryCount {
+                default 0;
+            }
+
+            /**
+             * The number of expected ACKs that were never received.
+             */
+            %volatile %read-only uint32 ACKFailureCount {
+                default 0;
+            }
+
+            /**
+             * The number of aggregated packets that were transmitted. This applies only to 802.11n and 802.11ac.
+             */
+            %volatile %read-only uint32 AggregatedPacketCount {
+                default 0;
+            }
+
+            /**
+             * The total number of inbound packets that contained errors preventing them from being
+             * delivered to a higher-layer protocol.
+             */
+            %volatile %read-only uint32 ErrorsReceived;
+
+            /**
+             * The total number of packets requested for transmission which were not addressed to a
+             * multicast or broadcast address at this layer, including those that were discarded or not sent.
+             */
+            %volatile %read-only uint64 UnicastPacketsSent;
+
+            /**
+             * The total number of received packets, delivered by this layer to a higher layer,
+             * which were not addressed to a multicast or broadcast address at this layer.
+             */
+            %volatile %read-only uint64 UnicastPacketsReceived;
+
+            /**
+             * The total number of outbound packets which were chosen to be discarded even though
+             * no errors had been detected to prevent their being transmitted.
+             */
+            %volatile %read-only uint32 DiscardPacketsSent;
+
+            /**
+             * The total number of inbound packets which were chosen to be discarded even though
+             * no errors had been detected to prevent their being delivered.
+             */
+            %volatile %read-only uint32 DiscardPacketsReceived;
+
+            /**
+             * The total number of packets that higher-level protocols requested for transmission
+             * and which were addressed to a multicast address at this layer, including those that
+             * were discarded or not sent.
+             */
+            %volatile %read-only uint64 MulticastPacketsSent;
+
+            /**
+             * The total number of received packets, delivered by this layer to a higher layer,
+             * which were addressed to a multicast address at this layer.
+             */
+            %volatile %read-only uint64 MulticastPacketsReceived;
+
+            /**
+             * The total number of packets that higher-level protocols requested for transmission
+             * and which were addressed to a broadcast address at this layer, including those that
+             * were discarded or not sent.
+             */
+            %volatile %read-only uint64 BroadcastPacketsSent;
+
+            /**
+             * The total number of received packets, delivered by this layer to a higher layer,
+             * which were addressed to a broadcast address at this layer.
+             */
+            %volatile %read-only uint64 BroadcastPacketsReceived;
+
+            /**
+             * The total number of packets received via the interface which were discarded because
+             * of an unknown or unsupported protocol.
+             */
+            %volatile %read-only uint32 UnknownProtoPacketsReceived;
+        }
+
+        /**
+         * This object contains parameters related to BSD settings for each SSID.
+         */
+        %persistent object X_BROADCOM_COM_BsdCfg {
+            /**
+             * BSD steering policy.
+             */
+            %persistent string BsdSteeringPolicy {
+                default "";
+            }
+
+            /**
+             * BSD station selection policy.
+             */
+            %persistent string BsdStaSelectionPolicy {
+                default "";
+            }
+
+            /**
+             * BSD interface selection policy.
+             */
+            %persistent string BsdIfSelectPolicy {
+                default "";
+            }
+
+            /**
+             * BSD interface qualify policy.
+             */
+            %persistent string BsdIfQualifyPolicy {
+                default "";
+            }
+        }
+
+        /**
+         * This object contains parameters related to Hotspot settings for each radio.
+         */
+        %persistent object X_BROADCOM_COM_HspotCfg {
+            /**
+             * Hotspot HS flag.
+             */
+            %persistent string HspotHsflag {
+                default "1aa0";
+            }
+
+            /**
+             * Hotspot HS2 capability.
+             */
+            %persistent int32 HspotHs2cap {
+                default 1;
+            }
+
+            /**
+             * Hotspot operating class.
+             */
+            %persistent int32 HspotOpercls {
+                default 3;
+            }
+
+            /**
+             * Hotspot anonymous AI.
+             */
+            %persistent string HspotAnonai {
+                default "anonymous.com";
+            }
+
+            /**
+             * Hotspot WAN metrics.
+             */
+            %persistent string HspotWanmetrics {
+                default "1:0:0=2500>384=0>0=0";
+            }
+
+            /**
+             * Hotspot operator list.
+             */
+            %persistent string HspotOplist {
+                default "";
+            }
+
+            /**
+             * Hotspot home query list.
+             */
+            %persistent string HspotHomeqlist {
+                default "mail.example.com:rfc4282";
+            }
+
+            /**
+             * Hotspot OSU SSID.
+             */
+            %persistent string HspotOsuSsid {
+                default "OSU";
+            }
+
+            /**
+             * Hotspot OSU friendly name.
+             */
+            %persistent string HspotOsuFrndname {
+                default "";
+            }
+
+            /**
+             * Hotspot OSU URI.
+             */
+            %persistent string HspotOsuUri {
+                default "https://osu-server.r2-testbed.wi-fi.org/";
+            }
+
+            /**
+             * Hotspot OSU NAI.
+             */
+            %persistent string HspotOsuNai {
+                default "";
+            }
+
+            /**
+             * Hotspot OSU method.
+             */
+            %persistent int32 HspotOsuMethod {
+                default 1;
+            }
+
+            /**
+             * Hotspot OSU icons.
+             */
+            %persistent string HspotOsuIcons {
+                default "icon_red_zxx.png+icon_red_eng.png";
+            }
+
+            /**
+             * Hotspot OSU service description.
+             */
+            %persistent string HspotOsuServdesc {
+                default "";
+            }
+
+            /**
+             * Hotspot connection capability list.
+             */
+            %persistent string HspotConcaplist {
+                default "";
+            }
+
+            /**
+             * Hotspot QoS map IE.
+             */
+            %persistent string HspotQosmapie {
+                default "";
+            }
+
+            /**
+             * Hotspot GAS comeback delay.
+             */
+            %persistent int32 HspotGascbdel {
+                default 0;
+            }
+
+            /**
+             * Hotspot HS2 debug level.
+             */
+            %persistent int32 HspotHs2DebugLevel {
+                default 1;
+            }
+
+            /**
+             * Hotspot interworking network type.
+             */
+            %persistent int32 HspotIwnettype {
+                default 2;
+            }
+
+            /**
+             * Hotspot HESSID.
+             */
+            %persistent string HspotHessid {
+                default "50:6F:9A:00:11:22";
+            }
+
+            /**
+             * Hotspot IPv4 address.
+             */
+            %persistent int32 HspotIpv4addr {
+                default 3;
+            }
+
+            /**
+             * Hotspot IPv6 address.
+             */
+            %persistent int32 HspotIpv6addr {
+                default 0;
+            }
+
+            /**
+             * Hotspot network authentication list.
+             */
+            %persistent string HspotNetauthlist {
+                default "accepttc=+httpred=https://tandc-server.wi-fi.org";
+            }
+
+            /**
+             * Hotspot venue group.
+             */
+            %persistent int32 HspotVenuegrp {
+                default 2;
+            }
+
+            /**
+             * Hotspot venue type.
+             */
+            %persistent int32 HspotVenuetype {
+                default 8;
+            }
+
+            /**
+             * Hotspot venue list.
+             */
+            %persistent string HspotVenuelist {
+                default "57692D466920416C6C69616E63650A3239383920436F7070657220526F61640A53616E746120436C6172612C2043412039353035312C2055534121656E677C57692D4669E88194E79B9FE5AE9EE9AA8CE5AEA40AE4BA8CE4B99DE585ABE4B99DE5B9B4E5BA93E69F8FE8B7AF0AE59CA3E5858BE68B89E68B892C20E58AA0E588A9E7A68FE5B0BCE4BA9A39353035312C20E7BE8EE59BBD21636869";
+            }
+
+            /**
+             * Hotspot OUI list.
+             */
+            %persistent string HspotOuilist {
+                default "506F9A:1;001BC504BD:1";
+            }
+
+            /**
+             * Hotspot 3GPP list.
+             */
+            %persistent string Hspot3gpplist {
+                default "";
+            }
+
+            /**
+             * Hotspot domain list.
+             */
+            %persistent string HspotDomainlist {
+                default "";
+            }
+
+            /**
+             * Hotspot realm list.
+             */
+            %persistent string HspotRealmlist {
+                default "mail.example.com+0+21=2,4#5,7?cisco.com+0+21=2,4#5,7?wi-fi.org+0+21=2,4#5,7;13=5,6?example.com+0+13=5,6";
+            }
+        }
+
+        /**
+         * This object contains parameters related to SSD settings for each SSID.
+         */
+        %persistent object X_BROADCOM_COM_SsdCfg {
+            /**
+             * SSD type.
+             */
+            %persistent int32 SsdType {
+                default 0;
+            }
+        }
+    }
+}
+
+%populate {
+    on event "dm:instance-added" call ssid_instance_added
+        filter 'path == "WiFi.SSID."';
+    
+    on event "dm:object-changed" call ssid_changed
+        filter 'path matches "WiFi\.SSID\.[0-9]+\.$"';
+}

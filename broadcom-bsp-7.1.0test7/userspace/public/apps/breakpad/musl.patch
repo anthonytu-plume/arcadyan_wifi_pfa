@@ -1,0 +1,68 @@
+--- breakpad/configure.ac.orig	2025-01-21 16:48:44.978050957 +0800
++++ breakpad/configure.ac	2025-01-21 16:51:13.571700692 +0800
+@@ -70,7 +70,7 @@
+ 
+ AC_SYS_LARGEFILE
+ AX_PTHREAD
+-AC_CHECK_HEADERS([a.out.h sys/mman.h sys/random.h])
++AC_CHECK_HEADERS([a.out.h stab.h sys/mman.h sys/random.h])
+ AC_CHECK_FUNCS([arc4random getcontext getrandom memfd_create])
+ AM_CONDITIONAL([HAVE_GETCONTEXT], [test "x$ac_cv_func_getcontext" = xyes])
+ AM_CONDITIONAL([HAVE_MEMFD_CREATE], [test "x$ac_cv_func_memfd_create" = xyes])
+--- breakpad/src/common/stabs_reader.h.orig	2023-07-04 16:13:25.000000000 +0800
++++ breakpad/src/common/stabs_reader.h	2025-01-21 16:48:44.978050957 +0800
+@@ -58,6 +58,30 @@
+ #elif defined(HAVE_A_OUT_H)
+ #include <a.out.h>
+ #endif
++// Definitions from <stab.h> and <a.out.h> for systems which
++// do not have them
++#ifndef HAVE_A_OUT_H
++#undef N_UNDF
++#define N_UNDF 0x0
++#ifndef N_FUN
++#define N_FUN 0x24
++#endif
++#ifndef N_SLINE
++#define N_SLINE 0x44
++#endif
++#ifndef N_SO
++#define N_SO 0x64
++#endif
++#ifndef N_LSYM
++#define N_LSYM 0x80
++#endif
++#ifndef N_BINCL
++#define N_BINCL 0x82
++#endif
++#ifndef N_SOL
++#define N_SOL 0x84
++#endif
++#endif
+ 
+ #include <string>
+ #include <vector>
+--- breakpad/src/common/stabs_reader.cc.orig	2023-07-04 16:13:25.000000000 +0800
++++ breakpad/src/common/stabs_reader.cc	2025-01-21 16:48:44.978050957 +0800
+@@ -34,7 +34,9 @@
+ #include "common/stabs_reader.h"
+ 
+ #include <assert.h>
++#ifdef HAVE_STAB_H
+ #include <stab.h>
++#endif
+ #include <string.h>
+ 
+ #include <string>
+--- breakpad/src/common/stabs_reader_unittest.cc.orig	2023-07-04 16:13:25.000000000 +0800
++++ breakpad/src/common/stabs_reader_unittest.cc	2025-01-21 16:48:44.978050957 +0800
+@@ -32,7 +32,9 @@
+ 
+ #include <assert.h>
+ #include <errno.h>
++#ifdef HAVE_STAB_H
+ #include <stab.h>
++#endif
+ #include <stdarg.h>
+ #include <stdlib.h>
+ #include <string.h>

@@ -1,0 +1,108 @@
+/*
+* <:copyright-BRCM:2013:DUAL/GPL:standard
+* 
+*    Copyright (c) 2013 Broadcom 
+*    All Rights Reserved
+* 
+* Unless you and Broadcom execute a separate written software license
+* agreement governing use of this software, this software is licensed
+* to you under the terms of the GNU General Public License version 2
+* (the "GPL"), available at http://www.broadcom.com/licenses/GPLv2.php,
+* with the following added to such license:
+* 
+*    As a special exception, the copyright holders of this software give
+*    you permission to link this software with independent modules, and
+*    to copy and distribute the resulting executable under terms of your
+*    choice, provided that you also meet, for each linked independent
+*    module, the terms and conditions of the license of that module.
+*    An independent module is a module which is not derived from this
+*    software.  The special exception does not apply to any modifications
+*    of the software.
+* 
+* Not withstanding the above, under no circumstances may you combine
+* this software in any way with any other Broadcom software provided
+* under a license other than the GPL, without Broadcom's express prior
+* written consent.
+* 
+* :> 
+*/
+
+
+#ifndef _RDPA_POLICER_H_
+#define _RDPA_POLICER_H_
+
+/**
+ * \defgroup policer Traffic Policer
+ * API in this group controls Runner Traffic Policing capabilities. Traffic policing allows you to control the maximum
+ * rate of traffic.\n
+ * Policer can be assigned to any type of  \ref ingress_class_d "classification flow". 
+ * \ingroup tm
+ * @{
+ */
+
+#include "rdd_fw_defs.h"
+
+#if CHIP_VER < RDP_GEN_62
+#define RDPA_TM_MAX_POLICER    80 /**< Max number of policers */
+#define RDPA_TM_MIN_POLICER_IDX 0
+#elif CHIP_VER < RDP_GEN_100
+#define RDPA_TM_MAX_POLICER    128 /**< Max number of policers - limit to 128 */
+#define RDPA_TM_MIN_POLICER_IDX 0
+#else
+#define RDPA_TM_MAX_POLICER    (128) /**<  CRDP-220 Max number of policers - workaround use only 3 of 4 banks 64 * 3 - 1 for non real policer*/
+#define RDPA_NUM_PROFILES_POLICER_CFG 16
+#define RDPA_TM_MIN_POLICER_IDX 8 /* this is workaround for VLSI bug avoid the use of same policers profiles relatives*/
+#endif
+
+
+/** Traffic policer type */
+typedef enum {
+    rdpa_tm_policer_token_bucket,                                       
+    rdpa_tm_policer_single_token_bucket = rdpa_tm_policer_token_bucket, /**< Single token bucket */
+    rdpa_tm_policer_sr_overflow_dual_token_bucket,    /**< Dual token bucket single rate with overflow */
+    rdpa_tm_policer_tr_dual_token_bucket,             /**< Dual token bucket two rate without overflow */  
+    rdpa_tm_policer_tr_overflow_dual_token_bucket,    /**< Dual token bucket two rate with overflow */  
+    rdpa_tm_policer_type__num_of,   /* Number of possible types */
+} rdpa_tm_policer_type;
+
+/** Policer configuration.
+ * Underlying type for tm_policer_cfg aggregate type
+ */
+typedef struct {
+    uint32_t handle;                        /**< Opaque id (0 - not set) */
+    rdpa_tm_policer_type  type;             /**< Policer type */
+    bdmf_rate_t commited_rate;              /**< Committed Information Rate (CIR) - bps (100K-10G) */
+    uint32_t committed_burst_size;          /**< Committed Burst Size (CBS) - bytes (1K-100M) */
+    bdmf_rate_t peak_rate;                  /**< PEAK Information Rate (PIR) - bps (100K-10G) */
+    uint32_t peak_burst_size;               /**< PEAK Burst Size (PBS) - bytes (1K-100M) */
+    uint8_t dei_mode;                       /**< DEI remark - Used for dual bucket only, affects outer dei only */
+    uint8_t color_aware_enabled;            /**< Color aware enabled - Change policer coloring when DEI is set in received packets */ 
+    int8_t rl_overhead;                     /**< Policer overhead to be added for every packet */
+    bdmf_boolean is_pps;                    /**< Policer rate is in PPS or BPS (default) */
+} rdpa_tm_policer_cfg_t;
+
+/** Policer statistics.
+ * Underlying structure for tm_policer_stat aggregate type
+ */
+typedef struct {
+    rdpa_stat_t green;          /**< green statistics */
+    rdpa_stat_t yellow;         /**< yellow statistics */
+    rdpa_stat_t red;            /**< Red statistics */
+} rdpa_tm_policer_stat_t;
+
+typedef struct {
+    uint32_t word_32[3]; 
+    uint16_t ref_cnt;
+} rdpa_policer_bucket_profile_data_t;
+
+#define RDPA_POLICER_MIN_SR       64000   /**< Min sustain rate */
+
+#ifdef BCM6846
+#define RDPA_POLICER_MAX_SR       2500000000U /**< Max sustain rate */
+#else
+#define RDPA_POLICER_MAX_SR       10000000000 /**< Max sustain rate */
+#endif
+
+/* @} end of policer Doxygen group */
+
+#endif /* _RDPA_POLICER_H_ */

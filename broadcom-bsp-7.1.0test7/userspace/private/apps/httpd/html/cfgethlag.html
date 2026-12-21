@@ -1,0 +1,501 @@
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+<html>
+
+<head>
+  <link rel="stylesheet" href="stylemain.css" type="text/css">
+  <link rel="stylesheet" href="colors.css" type="text/css">
+  <meta http-equiv="Pragma" content="no-cache">
+  <title> Ethernet LAG Settings</title>
+   <script language="javascript" src="util.js"></script>
+   <script language="javascript" src="portName.js"></script>
+   <script language="javascript">
+   
+			
+<!-- hide
+
+var buildvlm =  '<%ejGetOther(sysInfo, buildWanVlanMux)%>';
+var brdId = '<%ejGet(boardID)%>';
+var interfaceInfo = '<%ejGetOther(availableEthIntfsForLag, 0)%>';
+var interfaces = interfaceInfo.split('|');
+var configuredEthWanInfo = '<%ejGetOther(availableEthWanIntfsForLag, 0)%>';
+var configuredEtgWanInterface= configuredEthWanInfo.split('|');
+
+var EnableEthLagTeam = '<%ejGetOther(sysInfo, EnableEthLagTeam)%>';
+
+function showhide(element, sh)
+{
+    var status;
+    if (sh == 1) {
+        status = "block";
+    }
+    else {
+        status = "none"
+    }
+
+    if (document.getElementById)
+    {
+        // standard
+        document.getElementById(element).style.display = status;
+    }
+    else if (document.all)
+    {
+        // old IE
+        document.all[element].style.display = status;
+    }
+    else if (document.layers)
+    {
+        // Netscape 4
+        document.layers[element].display = status;
+    }
+}
+
+
+function formLoad()
+{
+	with ( document.forms[0] ) {
+        if ( EnableEthLagTeam == '1' ) {
+            showhide('bondingConfig', 0);
+            showhide('teamConfig', 1);
+            chkddynamic.checked = false;
+            hidedynamicinfo(1);
+            balance_interval.value = '50';
+        }
+        else {
+            showhide('bondingConfig', 1);
+            showhide('teamConfig', 0);
+        }
+    }
+}
+
+
+function getSelect(item)
+{
+	var idx;
+	if (item.options.length > 0) {
+	    idx = item.selectedIndex;
+	    return item.options[idx].value;
+	}
+	else {
+		return '';
+    }
+}
+
+function submitSelect(item, name)
+{
+	return '&' + name + '=' + getSelect(item);
+}
+
+function enblWanSelectChange() {
+   with ( document.forms[0] ) {
+      var mode = enblWanSelect[enblWanSelect.selectedIndex].value;
+      switch (mode) {
+         case 'WAN':
+            for (i = 0; i < configuredEtgWanInterface.length; i++) 
+            {
+               ethIntf1.options[i] = new Option(configuredEtgWanInterface[i], configuredEtgWanInterface[i]);
+               ethIntf2.options[i] = new Option(configuredEtgWanInterface[i], configuredEtgWanInterface[i]);
+            }
+            ethIntf1.options.length = configuredEtgWanInterface.length;
+            ethIntf2.options.length = configuredEtgWanInterface.length;
+            break;
+         case 'LAN':
+         default:
+            for (i = 0; i < interfaces.length; i++) 
+            {
+               ethIntf1.options[i] = new Option(interfaces[i], interfaces[i]);
+               ethIntf2.options[i] = new Option(interfaces[i], interfaces[i]);
+            }
+            ethIntf1.options.length = interfaces.length;
+            ethIntf2.options.length = interfaces.length;
+            break;
+      }
+   }
+}
+
+
+function ethIntf1SelectChange() {
+   with ( document.forms[0] ) {
+      var mode = ethIntf1[ethIntf1.selectedIndex].value;
+      switch (mode) {
+      }
+   }
+}
+
+function ethIntf2SelectChange() {
+   with ( document.forms[0] ) {
+      var mode = ethIntf2[ethIntf2.selectedIndex].value;
+      switch (mode) {
+      }
+   }
+}
+
+function xmitHashPolicySelectChange() {
+   with ( document.forms[0] ) {
+      var mode = xmitHashPolicySelect[xmitHashPolicySelect.selectedIndex].value;
+      switch (mode) {
+      }
+   }
+}
+
+
+function lagModeSelectChange() {
+   with ( document.forms[0] ) {
+      var mode = lagModeSelect[lagModeSelect.selectedIndex].value;
+      switch (mode) {
+      }
+   }
+}
+
+function miiMonSelecChange() {
+   with ( document.forms[0] ) {
+      var mode = miiMonSelect[miiMonSelect.selectedIndex].value;
+      switch (mode) {
+      }
+   }
+}
+
+function lacpRateSelectChange() {
+   with ( document.forms[0] ) {
+      var mode = lacpRateSelect[lacpRateSelect.selectedIndex].value;
+      switch (mode) {
+      }
+   }
+}
+
+function dynamicClick(cb) {
+    if ( cb.checked == true )
+        hidedynamicinfo(0);
+    else
+        hidedynamicinfo(1);
+}
+
+function hidedynamicinfo(hide) {
+    var status = 'visible';
+
+    if ( hide == 1 )
+        status = 'hidden';
+    if (document.getElementById)  // DOM3 = IE5, NS6
+        document.getElementById('hideinfo').style.visibility = status;
+    else {
+        if (document.layers == false) // IE4
+            document.all.hideinfo.style.visibility = status;
+    }
+}
+
+function btnBack() {
+   var code = 'location="ethLagCfg.cmd"';
+   eval(code);
+}
+
+
+function applyClick() {
+   var loc = 'ethLagCfg.cmd?action=add';
+
+   with ( document.forms[0] ) {
+      var i = 0;
+      var txHashList = '';
+      for (i = 0; i < lstChoice.length; i++ ) {
+         if (i > 0)
+            txHashList += ',';            
+         txHashList += lstChoice.options[i].value;
+      }
+
+	loc += submitSelect(enblWanSelect, 'enbWanEthLag');   	
+  	loc += submitSelect(ethIntf1, 'ethIfName1');   	
+	loc += submitSelect(ethIntf2, 'ethIfName2');   	
+    loc += submitSelect(lagModeSelect, 'ethLagMode');   	
+    if ( EnableEthLagTeam == '1' ) {
+       loc += '&txHashPolicy=' + txHashList;
+       if (chkddynamic.checked == true)
+           loc += '&enblDynamic=1';
+       else
+           loc += '&enblDynamic=0';
+
+       if (chkddynamic.checked == true && balance_interval.value == '')
+       {
+           alert('Please enter balancing interval!!');
+           return;
+       }
+       else
+           loc += '&balanceInterval=' + balance_interval.value;
+    }
+    else {
+       loc += submitSelect(xmitHashPolicySelect, 'xmitHashPolicy');   	
+       loc += submitSelect(lacpRateSelect, 'lacp_rate');   	
+       loc += submitSelect(miiMonSelect, 'miimon');
+    }
+   }
+
+   loc += '&sessionKey=<%ejGetOther(sessionKey)%>';
+   var code = 'location="' + loc + '"';
+   eval(code);
+}
+
+function btnRemove() {
+   with ( document.forms[0] ) {
+      var arrSelected = new Array();
+      var count = 0;
+      for ( i = 0; i < lstChoice.options.length; i++ ) {
+         if ( lstChoice.options[i].selected == true ) {
+            arrSelected[count] = lstChoice.options[i].value;
+         }
+         count++;
+      }
+      var x = 0;
+      for (i = 0; i < lstChoice.options.length; i++) {
+         for (x = 0; x < arrSelected.length; x++) {
+            if (lstChoice.options[i].value == arrSelected[x]) {
+               varOpt = new Option(lstChoice.options[i].text, lstChoice.options[i].value);
+               lstAvailable.options[lstAvailable.length] = varOpt;
+               lstChoice.options[i] = null;
+            }
+         }
+      }
+   }
+}
+
+function btnAdd() {
+   with ( document.forms[0] ) {
+      var arrSelected = new Array();
+      var count = 0;
+      for ( i = 0; i < lstAvailable.options.length; i++ ) {
+         if ( lstAvailable.options[i].selected == true ) {
+            arrSelected[count] = lstAvailable.options[i].value;
+         }
+         count++;
+      }
+      var x = 0;
+      for (i = 0; i < lstAvailable.options.length; i++) {
+         for (x = 0; x < arrSelected.length; x++) {
+            if (lstAvailable.options[i].value == arrSelected[x]) {
+               varOpt = new Option(lstAvailable.options[i].text, lstAvailable.options[i].value);
+               lstChoice.options[lstChoice.length] = varOpt;
+               lstAvailable.options[i] = null;
+            }
+         }
+      }
+   }
+}
+
+// done hiding -->
+</script>
+
+
+<body onLoad="formLoad()">
+<blockquote>
+<form>
+  <b>Ethernet LAG Settings</b> 
+ <tr><td>&nbsp;</td><td>&nbsp;</td></tr>
+
+ <table border="0" cellpadding="0" cellspacing="2" width="100%">
+  
+    <tr><td>&nbsp;</td><td>&nbsp;</td></tr>
+    <tr>
+      <td width="40%">Select WAN or LAN Ethernet LAG Interface</td>
+      <td >
+
+ <script language="javascript">
+<!-- hide    
+      document.write("<select name='enblWanSelect' onchange='enblWanSelectChange();'>");
+      if (configuredEtgWanInterface != '')
+      {
+        document.write("<option value='LAN'>LAN");
+        document.write("<option value='WAN'>WAN");
+      }		
+	  else
+      {
+        document.write("<option value='LAN'>LAN");
+      }	
+      document.write(" </select>");
+// done hiding -->
+</script>
+		
+    </td>
+    </tr>
+    <tr><td>&nbsp;</td><td>&nbsp;</td></tr>
+
+
+    <tr><td>&nbsp;</td><td>&nbsp;</td></tr>
+    <tr>
+    <td width="40%">Select First Ethernet Interface</td>
+    <script language="javascript">
+    <!-- hide
+    {
+      document.write("<td><select name='ethIntf1' onChange='ethIntf1SelectChange();'>");
+      for (i = 0; i < interfaces.length; i++) 
+      {
+         document.write("<option value='" + interfaces[i] + "'>" + interfaces[i]);
+      }
+      document.writeln("    </select></td>")
+   }
+     // done hiding -->
+     </script>
+     </tr>
+     <tr><td>&nbsp;</td><td>&nbsp;</td></tr>
+
+    <tr><td>&nbsp;</td><td>&nbsp;</td></tr>
+    <tr>
+        <td width="40%">Select Second Ethernet Interface</td>
+    <script language="javascript">
+    <!-- hide
+    {
+      document.write("<td><select name='ethIntf2' onChange='ethIntf2SelectChange();'>");
+      for (i = 0; i < interfaces.length; i++) 
+      {
+         document.write("<option value='" + interfaces[i] + "'>" + interfaces[i]);
+      }
+     document.writeln("    </select></td>")
+   }
+     // done hiding -->
+     </script>
+     </tr>
+     <tr><td>&nbsp;</td><td>&nbsp;</td></tr>
+
+     <tr><td>&nbsp;</td><td>&nbsp;</td></tr>
+     <tr> 
+        <td width="40%">Select Ethernet LAG Mode</td>
+
+     <script language="javascript">
+     <!-- hide
+     {
+       document.write("<td><select name='lagModeSelect' onChange='lagModeSelectChange();'>");
+       if ( EnableEthLagTeam == '1' )
+       {
+          document.write("<option value='loadbalance'>loadbalance");
+          document.write("<option value='lacp'>lacp");
+       }
+       else
+       {
+          document.write("<option value='802.3ad'>802.3ad");
+          document.write("<option value='balance-rr'>balance-rr");
+          document.write("<option value='balance-xor'>balance-xor");
+       }
+       document.writeln("    </select></td>")
+    }
+     // done hiding -->
+     </script>
+     </tr>
+     <tr><td>&nbsp;</td><td>&nbsp;</td></tr>
+  </table>
+
+  <div id='bondingConfig'>
+  <table border="0" cellpadding="0" cellspacing="2" width="100%">
+    <tr><td>&nbsp;</td><td>&nbsp;</td></tr>
+     <tr> 
+        <td width="40%">Select LAG Xmit Hash Policy</td>
+        <td><select name="xmitHashPolicySelect" onChange="xmitHashPolicySelectChange();">
+            <option value="encap3Plus4">encap3Plus4</option>
+            <option value="layer2">layer2</option>
+            <option value="layer2Plus3">layer2Plus3</option>
+            <option value="layer3Plus4">layer3Plus4</option>
+            <option value="encap2Plus3">encap2Plus3</option>
+          </select>
+        </td>
+     </tr>
+     <tr><td>&nbsp;</td><td>&nbsp;</td></tr>
+
+    <tr><td>&nbsp;</td><td>&nbsp;</td></tr>
+     <tr> 
+        <td width="40%">Select  LAG LACP Rate</td>
+        <td><select name="lacpRateSelect" onChange="lacpRateSelectChange();">
+            <option value="slow">slow</option>
+            <option value="fast">fast</option>
+          </select>
+        </td>
+     </tr>
+     <tr><td>&nbsp;</td><td>&nbsp;</td></tr>
+
+    <tr><td>&nbsp;</td><td>&nbsp;</td></tr>
+     <tr> 
+        <td width="40%">Select LAG MII Link Monitoring in ms</td>
+        <td><select name="miiMonSelect" onChange="miiMonSelectChange();">
+            <option value="100">100</option>
+            <option value="200">200</option>            
+            <option value="500">500</option>
+           <option value="1000">1000</option>
+           <option value="2000">2000</option>           
+          </select>
+        </td>
+     </tr>
+     <tr><td>&nbsp;</td><td>&nbsp;</td></tr>
+  </table>
+  </div>
+
+  <div id='teamConfig'>
+      <br><br>
+      <tr>
+          <td><input type='checkbox' name='chkddynamic' onClick='dynamicClick(this)'>&nbsp;&nbsp;Enable dynamic LAG</td>
+      </tr>
+      <br>
+      <div id='hideinfo'>               
+          <table>
+              <tr>
+                  <td>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Balancing interval:</td>
+                  <td><input type='text' name='balance_interval'></td>
+              </tr>
+          </table>
+      </div>            
+      <br>
+
+      <table border="0" cellpadding="0" cellspacing="0">
+          <tr>
+              <td width="200"><b>TX Hash</b></td>
+              <td width="100"></td>
+              <td width="200"><b>Available TX Hash</b></td>
+          </tr>
+          <tr><td colspan="3">&nbsp;</td></tr>
+          <tr>
+              <td>
+                  <select multiple name="lstChoice" size="10" style="width: 200"></select>
+              </td>
+              <td align="center">
+                  <table border="0" cellpadding="0" cellspacing="5">
+                      <tr><td>
+                              <input type="button" value="->" onClick="btnRemove()" style="width: 30; height: 30">
+                      </td></tr>
+                      <tr><td>
+                              <input type="button" value="<-" onClick="btnAdd()" style="width: 30; height: 30">
+                      </td></tr>
+                  </table>
+              </td>
+              <td>
+                  <select multiple name="lstAvailable" size="10" style="width: 200">
+<script language="javascript">
+<!-- hide
+{
+    var i = 0;
+    var dispName = '';
+    var txHashList = 'eth|vlan|ipv4|ipv6|ip|l3|tcp|udp|sctp|l4';
+    var txHash = txHashList.split('|');
+    txHash.sort();
+    for ( i = 0; i < txHash.length; i++ ) {
+        if (txHash[i] != '') {
+            document.write("  <option value='" + txHash[i] + "'>");
+        }
+        dispName = txHash[i];
+        document.writeln(dispName);
+    }
+}
+// done hiding -->
+                      </script>
+                  </select>
+              </td>
+          </table>
+          <br><br>
+  </div>
+
+  <table border="0" cellpadding="0" cellspacing="2" width="100%">
+      <tr><td></td><td>&nbsp;</td></tr>
+      <tr>
+        <td colspan="2" align="center"> 
+            <input type='button' onClick='btnBack()' value='Back'> <input type='button' onClick='applyClick()' value='Apply/Save'>
+         </td>
+      </tr>
+  </table>
+
+  </form>
+ </blockquote>
+ </body>
+</html>
+

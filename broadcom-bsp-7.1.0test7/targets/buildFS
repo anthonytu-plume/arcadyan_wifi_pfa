@@ -1,0 +1,499 @@
+#!/bin/bash
+
+trap 'parl_token_uninit' EXIT
+
+export LD_LIBRARY_PATH=$HOSTTOOLS_DIR/libelf/lib:$LD_LIBRARY_PATH
+source $KERNEL_DIR/.config
+source $TARGETS_DIR/buildFS_COMM
+source $TARGETS_DIR/buildFS_common_funcs
+source $TARGETS_DIR/image_version.sh
+
+TARGETS_DIR=`pwd`
+BUILD_DIR=$TARGETS_DIR/..
+
+if [ "$MOD_DIR" == "" ] ; then
+    MOD_DIR=$PROFILE/modules
+fi
+
+if [ "$FSSRC_DIR" == "" ]; then
+    FSSRC_DIR=./fs.src
+fi
+
+if [ "$INSTALL_DIR" == "" ]; then
+    INSTALL_DIR=./$PROFILE/fs.install
+fi
+
+ROOTFS=$PROFILE/fs
+
+function process_vmlinux()
+{
+    # Copy over and strip vmlinux
+    cp $KERNEL_DIR/vmlinux $PROFILE_DIR/.
+    $KSTRIP --remove-section=.note --remove-section=.comment $PROFILE_DIR/vmlinux
+
+    # Generate vmlinux.bin
+    $KOBJCOPY -O binary $PROFILE_DIR/vmlinux $PROFILE_DIR/vmlinux.bin
+}
+
+parl_token_init 0
+
+if [ "$1" == "vmlinux" ]; then
+    process_vmlinux
+    exit 0
+fi
+
+# Create file system dir
+if [ -L $ROOTFS ]; then
+  rm -rf $ROOTFS/*
+else
+  rm -rf $ROOTFS
+  mkdir $ROOTFS
+fi
+chmod 777 $ROOTFS
+# Copy files onto root file system
+echo "Creating target root file system..."
+cp -av $FSSRC_DIR/* $ROOTFS
+
+# Update mdev.conf with 'ignore' entries for proprietary drivers
+echo "Updating mdev.conf"
+chmod 0644 $ROOTFS/etc/mdev.conf
+grep /dev $ROOTFS/etc/make_static_devnodes.sh | cut -d' ' -f 2 | cut -d'/' -f 3 | awk '{print $1 " " "0:0 666 !"}' >> $ROOTFS/etc/mdev.conf
+
+# Remove all svn metadata files
+find $ROOTFS -name ".svn" -exec rm -rf '{}' \;
+
+# convert Snn*.symlink and Knn*.symlink files to real symlinks
+flist=`ls ${ROOTFS}/etc/rc3.d/S*.symlink ${ROOTFS}/etc/rc3.d/K*.symlink 2> /dev/null`
+for f in $flist
+do
+	f=$(basename $f)
+	numbase=${f%.*}
+	namebase=`echo $numbase | cut -c 4-`
+	(cd ${ROOTFS}/etc/rc3.d; rm -f ${numbase}.symlink; ln -s ../init.d/${namebase}.sh ${numbase})
+done
+
+# Remove unneeded (wlan prebuilt) files
+find $INSTALL_DIR -name "*_saved-*" | xargs rm -fv
+
+# Copy over all files to ROOTFS
+parl_cmd "rsync -av --exclude=\"/lib\"  $INSTALL_DIR/* $ROOTFS"
+
+# Setup lib directories
+mkdir $ROOTFS/lib
+mkdir $ROOTFS/lib/firmware
+if [ "$USER_ARCH" == "aarch64" ]; then
+	# In aarch64 build, 64-bit libs are in /lib or /usr/lib, but the
+	# default search path for Dynamic Linker is /lib64 and /usr/lib64
+	mkdir -p $ROOTFS/lib64
+	parl_cmd "rsync -av --exclude=\"/public\" --exclude=\"/private\" --exclude=\"/gpl\" --exclude=\"/arm\" --exclude=\"ld*\" $INSTALL_DIR/lib/* $ROOTFS/lib64"
+	parl_cmd "cp -av $INSTALL_DIR/lib/public/* $ROOTFS/lib64"
+	parl_cmd "cp -av $INSTALL_DIR/lib/gpl/* $ROOTFS/lib64"
+	# If there are 32-bit libs present in 64-bit build
+	if [ -d $INSTALL_DIR/lib/arm ] ; then
+		parl_cmd "cp -av $INSTALL_DIR/lib/arm/* $ROOTFS/lib"
+	fi
+	# Copy all loaders to /lib, thats where linux looks for them
+	parl_cmd "cp -av $INSTALL_DIR/lib/ld* $ROOTFS/lib"
+	if [ -d $INSTALL_DIR/lib/python3.11 ]; then
+		ln -s ../lib64/python3.11 $ROOTFS/lib/python3.11
+		ln -s libc.so.6 $ROOTFS/lib64/libpthread.so.0
+		ln -s libc.so.6 $ROOTFS/lib64/librt.so.1
+		ln -s libc.so.6 $ROOTFS/lib64/libdl.so.2
+	fi
+
+	if [ -d $INSTALL_DIR/usr/lib ] ; then
+		mkdir $ROOTFS/usr/lib64
+		parl_cmd "cp -av $INSTALL_DIR/usr/lib/* $ROOTFS/usr/lib64"
+	fi
+else
+	parl_cmd "rsync -av --exclude=\"/public\" --exclude=\"/private\" --exclude=\"/gpl\" --exclude=\"/aarch64\" $INSTALL_DIR/lib/* $ROOTFS/lib"
+	parl_cmd "cp -av $INSTALL_DIR/lib/public/* $ROOTFS/lib"
+	parl_cmd "cp -av $INSTALL_DIR/lib/private/* $ROOTFS/lib"
+	parl_cmd "cp -av $INSTALL_DIR/lib/gpl/* $ROOTFS/lib"
+	# If there are 64-bit libs present in 32-bit build
+	if [ -d $INSTALL_DIR/lib/aarch64 ] ; then
+		mkdir $ROOTFS/lib64
+		parl_cmd "cp -av $INSTALL_DIR/lib/aarch64/* $ROOTFS/lib64"
+	fi
+fi
+parl_wait
+
+if [ "$BUILD_OPEN_PLATFORM" == "y" ]; then
+   mkdir -p $ROOTFS/lib/ops
+   ln -s /local/modsw/tr157du/Broadcom/OPS_HOSTEE/lib $ROOTFS/lib/ops/plugins
+fi
+
+
+# Create directories as needed
+mkdir $ROOTFS/dev
+mkdir $ROOTFS/mnt
+mkdir $ROOTFS/sys
+mkdir $ROOTFS/proc
+mkdir $ROOTFS/var
+mkdir $ROOTFS/etc/adsl
+mkdir $ROOTFS/data
+
+if [[ $PROFILE == *"_CPC"* ]]; then
+	mkdir $ROOTFS/opt/bcm686xx
+    chmod 666 $ROOTFS/opt/bcm686xx
+    ln -s /opt/bcm686xx $ROOTFS/opt/bcm68620
+fi
+
+for f in $BRCMDRIVERS_DIR/broadcom/char/adsl/bcm9$BRCM_CHIP/*.bin; do [ -f "$f" ] && cp -av "$f" $ROOTFS/etc/adsl; done
+
+# debugfs
+if [ "$BUILD_DEBUG_TOOLS" == "y" ] ; then
+    chmod +w $ROOTFS/etc/fstab
+    echo -e "debugfs\t/sys/kernel/debug\tdebugfs\tnofail\t0\t0\n" >> $ROOTFS/etc/fstab
+    chmod -w $ROOTFS/etc/fstab
+    rm -rf $ROOTFS/sys/kernel/debug
+    mkdir -p $ROOTFS/sys/kernel/debug
+    rm -f $ROOTFS/debug
+    ln -s sys/kernel/debug $ROOTFS/debug
+fi
+
+# AppArmor securityfs
+if [ "$BUILD_APPARMOR" == "y" -a "$BUILD_LXC" != "y" ] ; then
+    echo "Adding securityfs to /etc/fstab for AppArmor"
+    chmod +w $ROOTFS/etc/fstab
+    echo -e "securityfs\t/sys/kernel/security\tsecurityfs\tdefaults\t0\t0\n" >> $ROOTFS/etc/fstab
+    chmod -w $ROOTFS/etc/fstab
+else
+    rm -f $ROOTFS/etc/init.d/apparmor.sh
+fi
+
+if [ "$BUILD_ASAN" == "y" ] ; then
+    echo "adding ASAN options to $ROOTFS/etc/profile"
+    chmod +w $ROOTFS/etc/profile
+    echo -e "export ASAN_OPTIONS=halt_on_error=false:start_deactivated=true:print_cmdline=true:quarantine_size_mb=1:detect_leaks=0:detect_odr_violation=0:log_path=/data/asan.log:log_exe_name=1" >> $ROOTFS/etc/profile
+    chmod -w $ROOTFS/etc/profile
+fi
+
+# Update kernel directory based on kernel:
+sed -i "s|^KERNELVER=_set_by_buildFS_$|KERNELVER=$LINUX_VER_STR|" $ROOTFS/etc/init.d/*;
+
+
+if [ "$BRCM_KERNEL_OPROFILE" == "y" ] ; then
+   mkdir -p $ROOTFS/dev/oprofile
+fi
+
+
+# This hint file (init_enable_core) tells busybox to set the core rlimit to
+# unlimited on all apps, thus allowing them to dump their core when they crash.
+# There are several config variables that controls coredumps.
+# At the top level, there is the  BDK menuconfig variable ENABLE_APP_COREDUMPS.
+# ENABLE_APP_COREDUMPS then controls the setting of the kernel config variable CONFIG_ELF_CORE
+# and the busybox config variable CONFIG_FEATURE_INIT_COREDUMPS.  Note that
+# even if CONFIG_FEATURE_INIT_COREDUMPS=y, busybox/init.c still requires this
+# hint file.  There is also additional
+# logic in etc/init.d/system-config.sh which controls coredumps.
+if [ "$CONFIG_ELF_CORE" == "y" ]; then
+   touch $ROOTFS/.init_enable_core
+fi
+
+
+# copy our top level PROFILE file and image version to filesystem
+# We use some of the profile settings to configure the kernel through /proc settings
+echo "Include a copy of PROFILE file in system image"
+rm -f $ROOTFS/etc/$PROFILE
+cp $PROFILE_DIR/$PROFILE $ROOTFS/etc
+ln -s $PROFILE $ROOTFS/etc/build_profile
+record_image_version
+cp $BUILD_DIR/patch.version $ROOTFS/etc
+
+DEFAULTCFG=`echo $BRCM_DEFAULTCFG | tr -d '"'`
+
+if [ ! -z $DEFAULTCFG ]; then
+    if [[ $DEFAULTCFG != /* ]]; then
+        DEFAULTCFG=$DEFAULTCFG_DIR/$DEFAULTCFG
+    fi
+
+   if [ -f "$DEFAULTCFG" ]; then
+       echo "Using $DEFAULTCFG as default config"
+       mkdir -p $ROOTFS/etc
+       cp -v $DEFAULTCFG $ROOTFS/etc/default.cfg && chmod 444 $ROOTFS/etc/default.cfg || exit 1
+   else
+       echo
+       echo "        No default run-time config file called $DEFAULTCFG"
+       echo "        Check your profile setting!"
+       echo
+       exit 1
+   fi
+fi
+
+# Make sure $ROOTFS/tmp is non-existed
+echo "Checking $ROOTFS/tmp ...."
+if [ -d $ROOTFS/tmp ] ; then
+	echo -e "$ROOTFS/tmp is existed!! Will delete it automatically!! "
+	rm -rf $ROOTFS/tmp
+fi
+
+# Create symbolic links
+mkdir $ROOTFS/dev/misc
+ln -s /var/fuse $ROOTFS/dev/misc/fuse
+ln -s /var/fuse $ROOTFS/dev/fuse
+ln -s /var/mtab $ROOTFS/etc/mtab
+ln -s /var/sysmsg $ROOTFS/etc/sysmsg
+ln -s /var/passwd $ROOTFS/etc/passwd
+ln -s /var/group $ROOTFS/etc/group
+ln -s /var/ppp/pppmsg $ROOTFS/etc/pppmsg
+ln -s /var/fyi/sys/dns $ROOTFS/etc/resolv.conf
+ln -s /var/fyi/sys/gateway $ROOTFS/etc/gateway.conf
+ln -s /var/udhcpd/udhcpd.conf $ROOTFS/etc/udhcpd.conf
+ln -s /data/udhcpd.leases $ROOTFS/etc/udhcpd.leases
+ln -s /var/TZ $ROOTFS/etc/TZ
+ln -s /var/timezone $ROOTFS/etc/timezone
+ln -s /var/localtime $ROOTFS/etc/localtime
+ln -s /var/dms.conf $ROOTFS/etc/dms.conf
+ln -s /var/iproute2/rt_tables $ROOTFS/etc/iproute2/rt_tables
+ln -s /var/tmp $ROOTFS/tmp
+ln -s /var/samba $ROOTFS/etc/samba
+
+# Create bootchartd symlink for boot time measurement
+# The bcmbusybox provides bcm_bootchartd, but init=/sbin/bootchartd needs this symlink
+if [ -e $ROOTFS/sbin/bcm_bootchartd ]; then
+    ln -sf bcm_bootchartd $ROOTFS/sbin/bootchartd
+    echo "Created /sbin/bootchartd symlink for boot profiling"
+fi
+
+date > $ROOTFS/etc/build_time
+
+echo "Setting $ROOTFS permissions ...."
+chmod 755 $ROOTFS
+
+#ln -s /data $ROOTFS/usr/local/data
+if [ "$BUILD_DBUS" == "y" ]; then
+   ln -s /var/dbus-1/system.d $ROOTFS/share/dbus-1/system.d
+fi
+if [ -x $PROFILE/special-buildFS ]; then
+   $PROFILE/special-buildFS
+fi
+
+# Copy proprietary binaries if any
+if [ -d $TARGETS_DIR/fs.bin ]; then
+   FSBIN=`ls $TARGETS_DIR/fs.bin|wc -l`
+   if [ $FSBIN != 0 ]; then
+      echo "Copying proprietary binaries..."
+      cd $TARGETS_DIR
+      cp -avf fs.bin/* $ROOTFS
+   fi
+fi
+
+# Copy 3rdParty supplied .ko onto dummy .ko
+if [ "$BRCM_DRIVER_ISDN" == "m" ] ; then
+   echo "Copying 3rdParty kernel objects (.ko) ..."
+   eval "find $TARGETS_DIR/$ROOTFS/../modules/lib/modules/. -name '*isdn.ko' | xargs cp -f $BRCMDRIVERS_DIR/broadcom/char/isdn/bcm9$BRCM_CHIP/3rdParty/*isdn.ko_3rdParty "
+fi
+
+
+if [ -d $ROOTFS/opt/modules ]; then
+   pushd $ROOTFS/opt/modules && for f in *.ko.save; do [ -f "$f" ] && mv "$f" "${f%.ko.save}.ko"; done
+   popd
+fi
+
+cd $MOD_DIR
+for link_file in `find lib/modules/${LINUX_VER_STR} -type l ` 
+do
+echo removing link ${link_file} 
+rm ${link_file} 
+done
+kd=${LINUX_VER_STR}
+mkdir -p lib/modules/${kd}/extra
+#go through every directory other than the lib/modules/${LINUX_VER_STR}
+for dir in `ls lib/modules/ |grep -v ${kd}`
+do
+   for file in `find lib/modules/${dir} -type f`
+   do
+      mv $file lib/modules/${kd}/extra/
+   done
+   rm -rf lib/modules/$dir
+done
+#some modules are built with full build path (e.g. adsldd.ko), treat them diferently
+bd=$(realpath ${BUILD_DIR})
+fpm_dir=lib/modules/${kd}/kernel/${bd}
+if [ -d ${fpm_dir} ]; then
+   for file in `find ${fpm_dir} -type f -name \*.ko`
+   do
+      mv $file lib/modules/${kd}/extra/
+   done
+fi
+if [ ! "x${bd}" == "x" ]; then
+   rm -rf ${fpm_dir}
+fi
+
+
+cp -a lib $TARGETS_DIR/$ROOTFS/.
+
+if [ "$CONFIG_BCM_UBUSCAP" == "y" -o "$CONFIG_BCM_UBUSCAP" == "m" ]; then
+    # copy UBUSCAP control script
+    cp -avf $BRCMDRIVERS_DIR/broadcom/char/ubuscap/impl$CONFIG_BCM_UBUSCAP_IMPL/ubcap_$BRCM_CHIP.sh  $TARGETS_DIR/$ROOTFS/opt/scripts/ubcap
+    if [ -f $BRCMDRIVERS_DIR/broadcom/char/ubuscap/impl$CONFIG_BCM_UBUSCAP_IMPL/ubcap_$BRCM_CHIP.inc ]
+    then
+    	cp -avf $BRCMDRIVERS_DIR/broadcom/char/ubuscap/impl$CONFIG_BCM_UBUSCAP_IMPL/ubcap_$BRCM_CHIP.inc  $TARGETS_DIR/$ROOTFS/opt/scripts/ubcap_$BRCM_CHIP.inc
+    fi
+fi
+
+if [ "$CONFIG_GCOV_KERNEL" == "y" ]; then
+    cp -avf $BUILD_DIR/userspace/private/apps/scripts/debug/gcov_gather.sh  $TARGETS_DIR/$ROOTFS/bin/
+fi
+
+# Stripping unneeded module symbols only when strip is "enabled"
+if [ "$KSTRIP" != "/bin/touch" ]; then
+    strip_kernel_modules $TARGETS_DIR/$ROOTFS $CONFIG_KALLSYMS $KSTRIP
+fi
+
+# do_consumer_release touches an empty filesystem.tgz placeholder before regular_build
+# solely so libcreduction relaxes an unrelated toolchain-lib warning (it only checks the
+# filename via find, not size). That placeholder must not also suppress generating these
+# two scripts: they are always regeneratable from open .head/.list/.tail fragments, not
+# proprietary binaries. Gate on non-empty content so a real prebuilt overlay still applies
+# but an empty placeholder does not.
+if [ -s $TARGETS_DIR/$PROFILE/filesystem.tgz ]
+then
+  echo "consumer build -- not dynamically generating bcm-base-drivers.sh and bcm-late-drivers.sh"
+else
+  generate_drivers_list bcm-base-drivers $TARGETS_DIR/$ROOTFS $LINUX_VER_STR $BRCM_CHIP
+  generate_drivers_list bcm-late-drivers $TARGETS_DIR/$ROOTFS $LINUX_VER_STR $BRCM_CHIP
+fi
+
+#delete unwanted module
+echo "deleting intermediate wl modules"
+MODULE_CLEAN_UP="wldrv.ko wl_tmp_partial.ko wlpartial.ko"
+#remove unnecessary wlan driver
+if [ "${WLBUS}"  != "" ]; then
+    if [ `expr index $WLBUS pci` == 0 ]; then
+           MODULE_CLEAN_UP=${MODULE_CLEAN_UP}" wl.ko"
+    fi
+    if [ `expr index $WLBUS usb` == 0 ]; then
+           MODULE_CLEAN_UP=${MODULE_CLEAN_UP}" wl-usb.ko"
+    fi
+else
+   MODULE_CLEAN_UP=${MODULE_CLEAN_UP}" wl-usb.ko"
+fi
+for f in $MODULE_CLEAN_UP; do \
+   eval "find $TARGETS_DIR/$ROOTFS/lib/modules -name $f |xargs rm -f";\
+done
+eval "find $TARGETS_DIR/$ROOTFS/lib/modules -name wlobj-*.ko | xargs rm -f"
+
+# Generate breakpad symbols BEFORE stripping to ensure hash matching
+# The symbol files must be generated from the same binaries that will be in the final image
+# Source the profile to get BUILD_BREAKPAD setting
+source $PROFILE_DIR/$PROFILE
+if [ "$BUILD_BREAKPAD" == "y" ]; then
+    echo "Generating breakpad symbols before stripping..."
+    $BUILD_DIR/userspace/public/apps/breakpad/mdsyms.sh $TARGETS_DIR/$ROOTFS $PROFILE_DIR/bcm${PROFILE}_breakpad_symbols.gz
+fi
+
+# strip userspace binaries is sstrip is "enabled"
+# sstrip is set to /bin/touch if BUILD_GDBSERVER=y
+if [ "$SSTRIP" != "/bin/touch" ]; then
+    echo "Stripping userspace binaries..."
+    ls $TARGETS_DIR/$ROOTFS/bin/* $TARGETS_DIR/$ROOTFS/sbin/* $TARGETS_DIR/$ROOTFS/usr/bin/* $TARGETS_DIR/$ROOTFS/usr/sbin/* $TARGETS_DIR/$ROOTFS/lib/*.so* $TARGETS_DIR/$ROOTFS/libexec/*/* $TARGETS_DIR/$ROOTFS/lib/*/*.so* $TARGETS_DIR/$ROOTFS/usr/lib/*.so* 2>/dev/null | parl_flist_cmd "$SSTRIP" -l -t
+    # Need to use the aarch64 tc's strip to strip those 64B libs.
+    # Luckly the $KSTRIP is what we needed.
+    if [ "$KSTRIP" != "/bin/touch" ]; then
+       ls $TARGETS_DIR/$ROOTFS/lib64/*.so* | parl_flist_cmd "$KSTRIP" -l
+       $KSTRIP $TARGETS_DIR/$ROOTFS/lib/ld-linux-aarch64.so*
+    fi
+fi
+
+#get rid of any quotes from the UBOOT_DIR var
+UBOOT_DIR=$(eval echo ${UBOOT_DIR})
+if [ -f ${BUILD_DIR}/bootloaders/${UBOOT_DIR}/repo_info.txt ]; then
+	echo uboot > $TARGETS_DIR/$ROOTFS/etc/GIT_COMMIT_LIST.txt
+	cat  ${BUILD_DIR}/bootloaders/${UBOOT_DIR}/repo_info.txt >> $TARGETS_DIR/$ROOTFS/etc/GIT_COMMIT_LIST.txt
+else
+	echo > $TARGETS_DIR/$ROOTFS/etc/GIT_COMMIT_LIST.txt
+fi
+if [ -f $KERNEL_DIR/repo_info.txt ]; then 
+	echo kernel >> $TARGETS_DIR/$ROOTFS/etc/GIT_COMMIT_LIST.txt
+	cat  $KERNEL_DIR/repo_info.txt >> $TARGETS_DIR/$ROOTFS/etc/GIT_COMMIT_LIST.txt
+fi
+
+# Generate vmlinux_rd_boot
+if [ "$BRCM_IKOS" != "y" ]; then
+   # when using ramdisk boot from CFE/boot loader, change of the virtual address in the vmlinux elf file is required for ARM-based device
+
+   la=""
+   if [ $KARCH == "arm64" ]; then
+       la=0xffffffffffffffff
+       offset=0x80000
+   elif [ "$KARCH" == "arm" ] ; then
+       offset=0x00018000
+       la=0xffffffff
+   fi
+   if [ ! "x$la" == "x" ]; then
+       entry=$(readelf -l $PROFILE_DIR/vmlinux |grep Entry |sed -e 's/.* //')
+       let entry=$entry-$offset
+       let change_addr=${la}-${entry}
+       let change_addr=${change_addr}+1
+       $KOBJCOPY --change-start ${change_addr} --change-addr ${change_addr} $PROFILE_DIR/vmlinux $PROFILE_DIR/vmlinux_rd_boot
+   else
+       cp $PROFILE_DIR/vmlinux $PROFILE_DIR/vmlinux_rd_boot
+   fi
+fi
+
+        echo -en "@(#) \$imageversion: " > $PROFILE_DIR/image_ident
+        cat $TARGET_FS/etc/image_version | tr -d "\n" >> $PROFILE_DIR/image_ident
+        echo -en " $\n@(#) \$imageversion: " >> $PROFILE_DIR/image_ident
+        cat $TARGET_FS/etc/image_version | tr -d "\n" >> $PROFILE_DIR/image_ident
+        echo -e " $" >> $PROFILE_DIR/image_ident
+
+        if [ -f $TARGET_FS/etc/JENKINS_CHANGELIST ];
+        then
+            echo -en "@(#) \$changelist: " >> $PROFILE_DIR/image_ident
+            cat $TARGET_FS/etc/JENKINS_CHANGELIST | tr -d "\n" >> $PROFILE_DIR/image_ident
+            echo -en " $\n@(#) \$changelist: " >> $PROFILE_DIR/image_ident
+            cat $TARGET_FS/etc/JENKINS_CHANGELIST | tr -d "\n" >> $PROFILE_DIR/image_ident
+            echo -e " $" >> $PROFILE_DIR/image_ident
+        fi
+        svnc=$TARGET_FS/etc/SVN_COMMIT_LIST.txt
+        if [ -f $svnc ]
+        then
+           svnr=`grep Revision $svnc | head -1`
+           echo -en " $\n@(#) \$svnrevision: $svnr " >> $PROFILE_DIR/image_ident
+           echo -e " $" >> $PROFILE_DIR/image_ident
+           echo -en " $\n@(#) \$svnrevision: $svnr " >> $PROFILE_DIR/image_ident
+           echo -e " $" >> $PROFILE_DIR/image_ident
+        fi
+        bid=$TARGET_FS/etc/build_id.txt
+        if [ -f $bid ]
+        then
+           tt=/tmp/bldfs$$
+	   cat $bid | sed -e "s/: */=/"  > $tt
+           svb=`( . $tt ; echo $BRANCH@$Revision)`
+           rm $tt
+           echo -en " $\n@(#) \$svnsource: $svb " >> $PROFILE_DIR/image_ident
+           echo -e " $" >> $PROFILE_DIR/image_ident
+           echo -en " $\n@(#) \$svnsource: $svb " >> $PROFILE_DIR/image_ident
+           echo -e " $" >> $PROFILE_DIR/image_ident
+        fi
+
+        echo -en "@(#) \$imgversion: " >> $PROFILE_DIR/image_ident
+        echo -en $BRCM_VERSION >> $PROFILE_DIR/image_ident
+        echo -en "." >> $PROFILE_DIR/image_ident
+        echo -en $BRCM_RELEASE >> $PROFILE_DIR/image_ident
+        echo -en "." >> $PROFILE_DIR/image_ident
+        echo -en $BRCM_EXTRAVERSION >> $PROFILE_DIR/image_ident
+        echo -e " $" >> $PROFILE_DIR/image_ident
+
+        echo -en "@(#) \$imgversion: " >> $PROFILE_DIR/image_ident
+        echo -en $BRCM_VERSION >> $PROFILE_DIR/image_ident
+        echo -en "." >> $PROFILE_DIR/image_ident
+        echo -en $BRCM_RELEASE >> $PROFILE_DIR/image_ident
+        echo -en "." >> $PROFILE_DIR/image_ident
+        echo -en $BRCM_EXTRAVERSION >> $PROFILE_DIR/image_ident
+        echo -e " $" >> $PROFILE_DIR/image_ident
+
+
+
+# If a consumer release has created a filesystem tarball, fill in
+# any missing proprietary binaries using that tarball
+( cd $TARGETS_DIR/$ROOTFS ; tar xzkf ../filesystem.tgz 2>/dev/null ; true )
+
+if [ "$BUILD_BPFTIME" == "y" ] ; then
+# bpftime post-buildFS hook: Copy libraries to /.bpftime/
+   if [ -f "$BUILD_DIR/userspace/public/libs/bpftime/post_buildfs.sh" ]; then
+       $BUILD_DIR/userspace/public/libs/bpftime/post_buildfs.sh $PROFILE_DIR
+   fi
+fi

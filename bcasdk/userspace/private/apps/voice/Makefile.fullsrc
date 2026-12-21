@@ -1,0 +1,308 @@
+# Makefile for VoIP application.
+# Program Executable: voice
+#
+# Set our CommEngine directory (by splitting the pwd into two words
+# at /userspace and taking the first word only).
+# Then include the common defines under CommEngine.
+CURR_DIR  := $(shell pwd)
+BUILD_DIR := $(subst /userspace, /userspace,$(CURR_DIR))
+BUILD_DIR := $(subst $(eval) ,,$(wordlist 2,$(words $(BUILD_DIR)),x $(BUILD_DIR)))
+# Set custom variables
+OUTDIR    := output
+LIBVOIP   := $(OUTDIR)/libvoip.$(if $(strip $(BRCM_VOICE_BUILD_SO)),so,o)
+EXE       := voice
+OBJS      :=
+LIBS      :=
+APP_OBJS  :=
+APP_LIBS  :=
+OV_CFLAGS :=
+Q         := @
+EXTRA_INSTALL :=
+
+# Default rules to build/clean application
+all dynamic install: $(EXE) generic_exe_install export_headers
+
+clean:
+	$(Q)rm -rf $(OUTDIR) $(LIBVOIP) $(EXE)
+	$(Q)rm -f $(INSTALL_DIR)/lib/$(notdir LIBVOIP)
+	$(Q)rm -f $(INSTALL_DIR)/bin/$(EXE)
+	$(Q)rm -rf $(BCM_FSBUILD_DIR)/private/include/voice
+
+binaryonly_dist_clean: clean generic_binaryonly_dist_clean
+	$(Q)rm -f Makefile.fullsrc make_defs
+	$(Q)rm -rf $(shell find . -type d)
+
+
+# Include make.common
+include $(BUILD_DIR)/make.common
+
+ifneq ($(strip $(BRCM_VOICE_SUPPORT)),)
+  # Include configurations from make.voice
+  include $(BUILD_DIR)/make.voice
+  CFLAGS += $(VOICE_CFLAGS)
+  # Create CFLAGS for fixed toolchain (GCC 5.3) which doesn't support -ffile-prefix-map.
+  # This flag was introduced in GCC 8, so we filter it out for components using FIXED_TOOLCHAIN.
+  CFLAGS_FIXED_TC = $(filter-out $(FPREFIX_MAP_FLAG),$(CFLAGS))
+endif
+
+#################################################################################################
+# Uncomment the following line to explicitly force the voice code to behave as a dorel build.
+# This parameter is normally set in dorel and passed to this Makefile.  This can be used when
+# generating customer binaries without the need to run dorel directly.
+#
+# EXTRA_VOICE_TAG=default
+#
+#################################################################################################
+
+# Include extra configs for building the userspace application here
+include make_defs
+
+export_headers:
+	mkdir -p $(BCM_FSBUILD_DIR)/private/include/voice
+	cp -f inc/*.h $(BCM_FSBUILD_DIR)/private/include/voice/
+	cp -f $(LDX_APP_DIR)/*.h $(BCM_FSBUILD_DIR)/private/include/voice/
+
+#
+# Set fixed toolchain based on arch name.
+#
+# Note that the fixed toolchain is only used to build the M5T and SRTP
+# libraries which are released to the customer as binaries, including PacketCable.  All other
+# code is built using the system configured toolchain.
+# As the 32 bits DSP library containes non-Position-Independent Code, extra NO PIE flag is used when using MUSL.
+FIXED_TOOLCHAIN_BASE := /opt/toolchains
+ifeq ($(strip $(PROFILE_ARCH)),aarch64)
+  FIXED_TOOLCHAIN_ARCH := crosstools-aarch64-gcc-5.3-linux-4.1-glibc-2.24-binutils-2.25
+  FIXED_TOOLCHAIN_PREFIX := aarch64-buildroot-linux-gnu
+  FIXED_TOOLCHAIN_ARCH_MUSL := crosstools-aarch64-gcc-13.4-linux-6.18-musl-1.2.5-binutils-2.44
+  FIXED_TOOLCHAIN_PREFIX_MUSL := aarch64-buildroot-linux-musl
+else ifeq ($(strip $(PROFILE_ARCH)),armhfp)
+  FIXED_TOOLCHAIN_ARCH := crosstools-arm_hf-gcc-5.3-linux-4.1-glibc-2.24-binutils-2.25
+  FIXED_TOOLCHAIN_PREFIX := arm-buildroot-linux-gnueabihf
+  FIXED_TOOLCHAIN_ARCH_MUSL := crosstools-arm_hf-gcc-13.4-linux-6.18-musl-1.2.5-binutils-2.44
+  FIXED_TOOLCHAIN_PREFIX_MUSL := arm-buildroot-linux-musleabihf
+else
+  FIXED_TOOLCHAIN_ARCH := crosstools-arm-gcc-5.3-linux-4.1-glibc-2.24-binutils-2.25
+  FIXED_TOOLCHAIN_PREFIX := arm-buildroot-linux-gnueabi
+  FIXED_TOOLCHAIN_ARCH_MUSL := crosstools-arm-gcc-13.4-linux-6.18-musl-1.2.5-binutils-2.44
+  FIXED_TOOLCHAIN_PREFIX_MUSL := arm-buildroot-linux-musleabi
+endif
+
+ifeq ($(strip $(USER_LIBC)), musl)
+  ifneq ($(strip $(PROFILE_ARCH)),aarch64)
+    NO_PIE := -fno-pie -no-pie
+  endif
+endif
+
+FIXED_TOOLCHAIN := $(FIXED_TOOLCHAIN_BASE)/$(FIXED_TOOLCHAIN_ARCH)/usr/bin/$(FIXED_TOOLCHAIN_PREFIX)
+FIXED_TOOLCHAIN_MUSL := $(FIXED_TOOLCHAIN_BASE)/$(FIXED_TOOLCHAIN_ARCH_MUSL)/usr/bin/$(FIXED_TOOLCHAIN_PREFIX_MUSL)
+
+# Function for assign target-specificed variables
+#
+# Parameters:
+#   $1:  target name
+#   $2:  one variable assignment
+#        example:  "CC = /opt/toolchains/crosstools-arm-gcc-5.3-linux-4.1-glibc-2.24-binutils-2.25/usr/bin/arm-buildroot-linux-gnueabi-gcc"
+#
+define assign-target-vars
+  # $ (info assign-target-vars called with $$1 $1 and $$2 $2)
+  $(1): $(2)
+endef
+
+# Function for linking a library.  Also creates saved binary if it is a dorel build.
+#
+# Parameters:
+#   $1: library name (.a) and local path
+define libtemplate
+  $(1): $(LIB_OBJS)
+	@[ -d $$(@D) ] || mkdir -p $$(@D)
+	@echo "  AR    $$@ with $$(AR)"
+	$$(Q)$$(AR) -rcs $$@ $$^
+	echo libtemplate: $$(@), $$(@D), $$^, $(SAVED_LIB), $(LOCAL_LIB)
+ifneq ($(EXTRA_VOICE_TAG),)
+ifneq ($(SAVED_LIB),)
+	cp -f $$@ $$(@D:output/%=%)/$(SAVED_LIB)
+endif
+endif
+
+endef
+
+# Function for building a bunch of files into a library
+#
+# Parameters:
+#   $1: library name (.a) and local path
+#   $2: list of source files
+define buildlib
+  $(if $(strip $(2)),,$(warning No files specified to build $(1)!))
+  $(eval LIB_OBJS     := $(addprefix $(OUTDIR)/$(LOCAL_DIR)/,$(2)))
+  $(eval LIB_OBJS     := $(LIB_OBJS:.cpp=.o))
+  $(eval LIB_OBJS     := $(LIB_OBJS:.c=.o))
+  $(eval LIB_INCLUDES := $(addprefix -I,$(addprefix $(LOCAL_DIR)/,$(strip $(LOCAL_INCLUDES)))))
+  $(eval LIB_DEFS     := $(addprefix -D,$(strip $(LOCAL_DEFS))))
+  $(foreach ofile,$(LIB_OBJS),$(eval $(ofile)_FLAGS := $(LIB_INCLUDES) $(LIB_DEFS) $(LOCAL_OPTIONS)))
+  $(eval $(call libtemplate, $(addprefix $(OUTDIR)/$(LOCAL_DIR)/,$(strip $(1)))))
+  #
+  # set CC as target-specific variable on each lib, this allows that
+  # each library specify their own perfered toolchain, for example:
+  #
+  #   SIP stack requires GCC 5.3, it should specify LOCAL_CC = toolchain
+  # GCC 5.3 within its makefile
+  #
+  #   SRTP stack can specify LOCAL_CC = toolchain GCC 8.2
+  #
+  # if LOCAL_CC is empty, the voice main makefile will using default
+  # toolchain specified in $(CC)
+  #
+  $(if $(and $(strip $(1)), $(strip $(LOCAL_CC))), \
+       $(eval $(call assign-target-vars, \
+                     $(addprefix $(OUTDIR)/$(LOCAL_DIR)/, $(strip $(1))), \
+                     CC = $(strip $(LOCAL_CC))) \
+        ) \
+   )
+  $(if $(and $(strip $(1)), $(strip $(LOCAL_AR))), \
+       $(eval $(call assign-target-vars, \
+                     $(addprefix $(OUTDIR)/$(LOCAL_DIR)/, $(strip $(1))), \
+                     AR = $(strip $(LOCAL_AR))) \
+        ) \
+   )
+  # $ (info build $1 with $2 )
+endef
+
+# Function for extracting a .a file into its constituent object files
+#
+# Parameters:
+#   $1: library name (.a) and local path
+define extractlib
+	$(eval TMPLIBDIR := $(1:.a=))
+	@[ -d $(TMPLIBDIR) ] || mkdir -p $(TMPLIBDIR)
+	@echo "  EXTR  $(1)"
+	$(Q)cd $(TMPLIBDIR) && $(AR) x $(CURR_DIR)/$(1)
+endef
+
+# Include all subdir makefiles. Based on the configured features, subdir
+# makefiles will add their targets to the OBJS list which will all be
+# statically linked into the final flat executable. Alternatively, subdir
+# makefiles can specify a .a file/target themselves and add it to the LIBS
+# list.
+#
+# Also note that the following environment variables can be defined and will
+# take effect for each individual makefile/targets in makefile. This is useful
+# for defining local options for the compiler that may not be wanted globally:
+#   LOCAL_INCLUDES - auto prefixes with -I
+#   LOCAL_DEFS     - auto prefixes with -D
+#   LOCAL_OPTIONS
+#   LOCAL_CC       - compiler which module requires to use, this override the $(CC)
+#   LOCAL_AR       - Archive tool to use, this override the $(AR)
+#
+#   LOCAL_LIB      - name of lib to encapsulate source files into (if this is
+#                    blank, the sources are simply added to the final executable)
+#   LOCAL_SRCS     - name of sources to use to build the lib
+#   LOCAL_INSTALL  - extra install targets
+#
+# Parameters:
+#   $1: Makefile to include
+#   $2: Option to add to app or library object list (empty for library,
+#        otherwise app)
+#
+define includemkfile
+  $(eval LOCAL_INCLUDES :=)
+  $(eval LOCAL_DEFS     :=)
+  $(eval LOCAL_OPTIONS  :=)
+  $(eval LOCAL_LIB      :=)
+  $(eval LOCAL_SRCS     :=)
+  $(eval LOCAL_DIR      := $(dir $(1)))
+  $(eval LOCAL_DIR      := $(patsubst %/,%,$(LOCAL_DIR)))
+  $(eval LOCAL_INSTALL  :=)
+  #
+  # in order to override default $(CC) and $(AR), we specifies variables
+  # LOCAL_CC and LOCAL_AR here; if library wants to use its prefered
+  # toolchain instead of default $(CC) and $(AR), it should include
+  # LOCAL_CC and LOCAL_AR defininations in its mk file.
+  # 
+  # to override more toolchain commands, add LOCAL_XX here and add
+  # LOCAL_XX in library mk file
+  #
+  $(eval LOCAL_CC       :=)
+  $(eval LOCAL_AR       :=)
+  $(eval include $(1))
+  $(eval LOCAL_INCLUDES := $(addprefix -I,$(addprefix $(LOCAL_DIR)/,$(strip $(LOCAL_INCLUDES)))))
+  $(eval LOCAL_DEFS     := $(addprefix -D,$(strip $(LOCAL_DEFS))))
+  $(eval LOCAL_LIB      := $(addprefix $(LOCAL_DIR)/, $(strip $(LOCAL_LIB))))
+  $(eval LOCAL_SRCS     := $(addprefix $(LOCAL_DIR)/, $(strip $(LOCAL_SRCS))))
+  $(eval EXTRA_INSTALL  += $(LOCAL_INSTALL))
+  $(eval TMP_O          := $(LOCAL_SRCS:.c=.o))
+  $(eval TMP_O          := $(TMP_O:.cpp=.o))
+  $(if $(filter-out %.o,$(TMP_O)),$(error Makefile $(1) contains non .c or .cpp files in LOCAL_SRCS!))
+  $(eval TMP_O          := $(addprefix $(OUTDIR)/,$(filter %.o,$(TMP_O))))
+  $(if $(strip $(2)), $(eval APP_OBJS += $(TMP_O)), $(eval OBJS += $(TMP_O)))
+  $(foreach ofile,$(TMP_O),$(eval $(ofile)_FLAGS := $(LOCAL_INCLUDES) $(LOCAL_DEFS) $(LOCAL_OPTIONS)))
+  $(if $(filter-out %.a,$(LOCAL_LIB)),$(error Makefile $(1) contains non .a files in LOCAL_LIB!))
+  $(eval TMP_LIB        := $(addprefix $(OUTDIR)/,$(LOCAL_LIB)))
+  $(if $(strip $(2)),$(eval APP_LIBS += $(TMP_LIB)),$(eval LIBS += $(TMP_LIB)))
+  # Uncomment and remove space for debugging:
+  # $ (info $$1 is [${1}], $$2 is [${2}])
+endef
+
+# Include all .mk files underneath voice, excluding the explicitly-listed
+# directories inside MK_EXCLUDES (defined in make_defs). Note that app gets excluded in 
+# this list and is handled in the call just below. This is to distinguish between code built
+# for the shared library (if configured) and code built for the application.
+$(foreach mk, \
+      $(filter-out $(shell find $(MK_EXCLUDES) app -name "*.mk"), $(shell find * -name "*.mk")), \
+      $(eval $(call includemkfile,$(mk),)))
+$(foreach mk, \
+      $(filter-out $(shell find $(MK_EXCLUDES) -name "*.mk"), $(shell find app -name "*.mk")), \
+      $(eval $(call includemkfile,$(mk),1)))
+
+# Include any existing dependencies
+-include $(OBJS:%.o=%.d)
+
+define strip-symbols
+  $(if $(strip $(BRCM_VOICE_STRIP_SYMBOLS)),$(Q)$(STRIP) $(1))
+endef
+
+# Rule to build the executable
+$(EXE): $(LIBVOIP) $(APP_OBJS) $(APP_LIBS)
+	@echo "  CC    $@ with $(CC)"
+ifeq ($(strip $(BRCM_VOICE_BUILD_SO)),1)
+	$(Q)$(CC) $(NO_PIE) -MMD -MP $(CPPFLAGS) $(CFLAGS) $(OV_CFLAGS) -o $@ $(APP_OBJS) $(APP_LIBS) $(BCM_RPATH_LINK_OPTION) -Wl,--gc-sections $(BCM_LIB_PATH) $(VOICE_LDFLAGS)
+else
+	$(Q)$(CC) $(NO_PIE) -MMD -MP $(CPPFLAGS) $(CFLAGS) $(OV_CFLAGS) -o $@ $(APP_OBJS) $(APP_LIBS) $(OBJS) $(LIBS:.a=/*.o) $(BCM_RPATH_LINK_OPTION) -Wl,--gc-sections $(BCM_LIB_PATH) $(VOICE_LDFLAGS)
+endif
+	$(call strip-symbols, $@)
+
+# Rule to build the voip library
+$(LIBVOIP): $(OBJS) $(LIBS)
+	@$(Q)rm -f $@
+	@echo "  LD    $@ with $(LD)"
+ifeq ($(strip $(BRCM_VOICE_BUILD_SO)),1)
+	$(Q)$(LD) -shared -soname $@ -o $@ $^
+	install -m 755 $(LIBVOIP) $(INSTALL_DIR)/lib
+else
+	$(foreach lib, $(LIBS), $(call extractlib,$(lib)))
+	touch $(LIBVOIP)
+endif
+
+# Dependencies for extra install targets
+EXTRA_INSTALL := $(strip $(EXTRA_INSTALL))
+ifneq ($(EXTRA_INSTALL),)
+  generic_exe_install: $(EXTRA_INSTALL)
+  $(EXTRA_INSTALL): $(LIBVOIP) $(APP_OBJS) $(APP_LIBS)
+endif
+
+# Building object files. This rule automatically generates dependencies at the
+# same time as compilation.
+# Note: Use CFLAGS_FIXED_TC for fixed toolchain (GCC 5.3) which doesn't support -ffile-prefix-map
+$(OUTDIR)/%.o: %.c
+	@[ -d $(@D) ] || mkdir -p $(@D)
+	@echo "  CC    $(<:.c=.o) with $(CC)"
+	$(Q)$(CC) -MMD -MP $(CPPFLAGS) $(if $(findstring $(FIXED_TOOLCHAIN),$(CC)),$(CFLAGS_FIXED_TC),$(CFLAGS)) $(OV_CFLAGS) $($@_FLAGS) -c -o $@ $<
+
+$(OUTDIR)/%.o: %.cpp
+	@[ -d $(@D) ] || mkdir -p $(@D)
+	@echo "  C++   $(<:.cpp=.o) with $(CC)"
+	$(Q)$(CC) -MMD -MP $(CPPFLAGS) $(if $(findstring $(FIXED_TOOLCHAIN),$(CC)),$(CFLAGS_FIXED_TC),$(CFLAGS)) $(OV_CFLAGS) $($@_FLAGS) -c -o $@ $<
+
+$(OUTDIR)/%.a: %.a
+	@[ -d $(@D) ] || mkdir -p $(@D)
+	@echo "  COPY  $<"
+	$(Q)cp -f $< $@

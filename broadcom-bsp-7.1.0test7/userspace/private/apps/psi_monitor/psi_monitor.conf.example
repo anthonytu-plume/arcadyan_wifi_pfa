@@ -1,0 +1,140 @@
+# ==============================================================================
+# Linux PSI (Pressure Stall Information) Memory Monitor Configuration
+#
+# Config File Loading Precedence:
+#   1. CLI custom argument : psi_monitor -c <filepath>
+#   2. Temporary runtime   : /tmp/psi_monitor.conf
+#   3. Dynamic writable    : /var/psi_monitor.conf
+#   4. System default      : /etc/psi_monitor.conf
+#
+# Hot Configuration Reload:
+#   Changes take effect immediately upon sending SIGHUP signal:
+#     - Using CLI tool     : psi_ctl reload
+#     - Using system signal: killall -SIGHUP psi_monitor
+# ==============================================================================
+
+
+# ------------------------------------------------------------------------------
+# 1. Feature Switches & General Settings
+# ------------------------------------------------------------------------------
+
+# [enable_drop_caches]
+# Active pagecache reclamation (1: Enable, 0: Disable)
+# Automatically drops clean pagecache via /proc/sys/vm/drop_caches upon detecting
+# memory pressure, freeing reclaimable memory without terminating processes.
+# Recommended: 1 (Enabled)
+enable_drop_caches=1
+
+# [enable_smart_kill]
+# Smart OOM Kill protection (1: Enable, 0: Disable)
+# Terminates the largest non-essential user process when critical memory depletion occurs.
+# Safety guarantees:
+#   - Never terminates kernel threads (PID <= 2, kswapd, bcm_* drivers) or whitelisted services.
+#   - Sends SIGTERM first (500ms grace period), escalating to SIGKILL only if needed.
+#   - Enforces a 5-second cooldown period between kills to allow memory settling.
+# Recommended: 0 (Disabled by default to avoid unintended termination of unlisted customer apps; enable for customized deployments)
+enable_smart_kill=0
+
+# [enable_ipc_broadcast]
+# UNIX Domain Socket IPC server (1: Enable, 0: Disable)
+# Acts as an IPC server on /var/run/psi_monitor.sock and broadcasts real-time
+# JSON event notifications to connected subscriber clients.
+# Integration examples:
+#   - Video/IPTV: dynamically degrade bitrate/resolution under memory pressure.
+#   - TR-069/USP (obuspa): report memory pressure alarms & stall stats to Cloud EMS.
+#   - Application self-trimming: flush internal caches & release buffers (httpd, sqlite, samba).
+#   - Live monitoring: subscribe to real-time events via 'psi_ctl ipc'.
+# IPC JSON event formats:
+#   - Pressure Alarm   : {"event":"PSI_PRESSURE_CHANGE","prev_level":"NORMAL","current_level":"WARNING","stall_ms":34,"mem_avail_pct":8,"timestamp":1787808638}
+#   - Pressure Recovery: {"event":"PSI_RECOVERED","prev_level":"WARNING","current_level":"NORMAL","stall_ms":0,"mem_avail_pct":63,"timestamp":1787808644}
+# Recommended: 1 (Enabled)
+enable_ipc_broadcast=1
+
+# [enable_mem_sampling]
+# Periodic memory sampling (1: Enable, 0: Disable)
+# Periodically writes Top RAM apps, vmalloc, and Slab stats in JSON format
+# to /var/psi_monitor/log/mem_sample for external analysis (e.g. memory leak detection).
+# Recommended: 1 for telemetry/diagnostics, 0 for minimal footprint production.
+enable_mem_sampling=0
+
+# [sample_interval_sec]
+# Memory sampling interval in seconds (Minimum: 60)
+# Sets the time interval between consecutive memory sampling scans.
+# Recommended: 300 (5 minutes)
+sample_interval_sec=300
+
+# [enable_mem_report]
+# Detailed memory snapshot report on alarm (1: Enable, 0: Disable)
+# Captures a comprehensive diagnostic report to /var/psi_monitor/log/mem_report_*.log
+# whenever a WARNING or CRITICAL memory pressure event triggers.
+# Features:
+#   - Complete breakdown of system memory, Top 20 kernel modules, Top 20 Slab caches, Top 20 Apps.
+#   - Automatic log rotation (retains up to 10 latest reports, ~80KB max).
+#   - Rate-limited: captures at most once every 30 seconds.
+# Recommended: 1 (Enabled by default for high visibility and instant root-cause diagnostics with bounded ~80KB overhead)
+enable_mem_report=1
+
+# [verbose]
+# Verbose debug logging (1: Enable, 0: Disable)
+# Prints kernel PSI pressure tables (/proc/pressure/memory) to console
+# and syslog during startup, alarm triggers, and recovery events.
+# Recommended: 0 (Disabled for production, 1 for troubleshooting)
+verbose=0
+
+
+# ------------------------------------------------------------------------------
+# 2. Kernel PSI Pressure Triggers & Thresholds
+# ------------------------------------------------------------------------------
+
+# [warning_trigger]
+# Early warning kernel PSI trigger rule: "some <stall_us> <window_us>"
+# Format:
+#   - some      : Tracks stall when at least one task is delayed by memory reclaim.
+#   - stall_us  : Cumulative stall threshold in microseconds (25000 = 25ms).
+#   - window_us : Observation sliding window in microseconds (1000000 = 1s).
+# Recommended: some 25000 1000000 (2.5% stall rate over 1-second window)
+warning_trigger=some 25000 1000000
+
+# [critical_trigger]
+# Critical level kernel PSI trigger rule: "full <stall_us> <window_us>"
+# Format:
+#   - full      : Tracks severe stall when all non-idle tasks are stalled simultaneously.
+#   - stall_us  : Cumulative full stall threshold in microseconds (50000 = 50ms).
+#   - window_us : Observation sliding window in microseconds (1000000 = 1s).
+# Recommended: full 50000 1000000 (5.0% full stall rate over 1-second window)
+critical_trigger=full 50000 1000000
+
+# [safe_recovery_percent]
+# Safe memory recovery threshold percentage (Formula: MemAvailable / MemTotal * 100)
+# Requires available memory to stay above this percentage before clearing alarm ([PSI CLEARED]).
+# Recommended: 15 (15%)
+safe_recovery_percent=15
+
+# [critical_mem_percent]
+# Critical memory depletion threshold percentage for Smart OOM Kill
+# Activates Smart OOM Kill only when full stall occurs AND MemAvailable drops below this percentage.
+# Recommended: 5 (5%)
+critical_mem_percent=5
+
+
+# ------------------------------------------------------------------------------
+# 3. Process Protection Whitelist & Priority Kill Candidates
+# ------------------------------------------------------------------------------
+
+# [whitelist]
+# Protected process whitelist (comma-separated, case-insensitive)
+# Processes listed here will NEVER be terminated by Smart OOM Kill under any circumstances.
+# Notes:
+#   - Kernel threads (PID <= 2, kswapd, bcm_* drivers) are protected automatically.
+#   - Supports multiple 'whitelist=' lines (automatically merged, max 32 entries).
+# Recommended: Core system management and voice/broadband daemons.
+whitelist=smd, mcpd, obuspa, serdes_vi, dhcpd, ssk, eponapp, omcid, wdtd, init, psi_monitor
+whitelist=devinfo_md, sysmgmt_md, bcm_msgd, consoled, tr69c, httpd, voice_md, wifi_md, gpon_md
+
+# [kill_candidates]
+# Priority kill candidates (comma-separated, case-insensitive)
+# Targeted first during critical OOM rescue before considering other non-whitelisted processes.
+# Notes:
+#   - Supports multiple 'kill_candidates=' lines (automatically merged, max 32 entries).
+# Recommended: Non-essential diagnostic tools, throughput testers, or heavy background services.
+kill_candidates=iperf3, tcpdump, top, samba, smbd

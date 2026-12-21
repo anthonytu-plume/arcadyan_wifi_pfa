@@ -1,0 +1,413 @@
+// SPDX-License-Identifier: GPL-2.0+
+/*
+ * Copyright 2022 Broadcom Ltd.
+ */
+
+/ {
+	compatible = "brcm,bcm6776", "brcm,bcmbca";
+#if defined(CONFIG_ARMV7_LPAE)
+	#address-cells = <2>;
+	#size-cells = <2>;
+#else
+	#address-cells = <0x1>;
+	#size-cells = <0x1>;
+#endif
+	clocks: clocks {
+		bootph-all;
+
+		periph_clk: periph-clk {
+			compatible = "fixed-clock";
+			#clock-cells = <0>;
+			clock-frequency = <200000000>;
+			bootph-all;
+		};
+
+		hsspi_pll: hsspi-pll {
+			compatible = "fixed-factor-clock";
+			#clock-cells = <0>;
+			clocks = <&periph_clk>;
+			clock-mult = <1>;
+			clock-div = <1>;
+			bootph-all;
+		};
+
+		uart_clk: uart-clk {
+			compatible = "fixed-factor-clock";
+			#clock-cells = <0>;
+			clocks = <&periph_clk>;
+			clock-div = <4>;
+			clock-mult = <1>;
+			bootph-all;
+		};
+
+		wdt_clk: wdt-clk {
+			compatible = "fixed-factor-clock";
+			#clock-cells = <0>;
+			clocks = <&periph_clk>;
+			clock-div = <4>;
+			clock-mult = <1>;
+			bootph-all;
+		};
+	};
+
+	soc: soc {
+		bootph-all;
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+#if defined(CONFIG_ARMV7_LPAE)
+		ranges = <0x0 0x0 0x80000000 0x80000000>;
+#else
+		ranges = <0x0 0x80000000 0x80000000>;
+#endif
+
+		ubus_sys: ubus_sys {
+			bootph-all;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			ranges;
+
+			compatible = "brcm,bca-ubus4";
+			reg = <0x3000000 0x80 0x3000200 0x80>;
+			reg-names = "ubus_systop", "ubus_registration";
+			flags = <0x0>;
+
+			ubus_mst_sys: ubus_mst {
+				bootph-all;
+				reg-names = "BIU", "PER", "PCIE0", "PCIE1",
+					"SPU", "USB", "CNP0", "CNP1",
+					"WIFI0", "WIFI1", "MLO0", "MLO1";
+				reg = <0x3020000 0x4000>, // BIU
+						<0x3010000 0x4000>, //PER
+						<0x3030000 0x4000>, // PCIE0
+						<0x3038000 0x4000>, // PCIE1
+						<0x3040000 0x4000>, // SPU/CRYPTO
+						<0x3048000 0x4000>, // USB
+						<0x3050000 0x4000>, // CNP0
+						<0x3058000 0x4000>, // CNP1
+						<0x3060000 0x4000>, // WIFI0
+						<0x3068000 0x4000>, // WIFI1
+						<0x3070000 0x4000>, // ML00
+						<0x3078000 0x4000>; // ML01
+			};
+		};
+
+		ubus_dcm_sys: ubus_dcm_sys {
+			bootph-all;
+			compatible = "brcm,bca-ubus4-dcm";
+			reg = <0x3000080 0x80>;
+			reg-names = "ubus_dcm_clk";
+			flags = <0x0>;
+		};
+
+		crossbow {
+			compatible = "brcm,crossbow";
+			reg-names = "crossbow-base";
+			reg = <0x8000000 0x22A0000>;
+			ethsw = <&switch0>;
+		};
+
+		mpm {
+			compatible = "brcm,mpm";
+			reg = <0xA120000 0x10000>;
+		};
+
+		ethphytop:ethphytop {
+			compatible = "brcm,eth-phy-top";
+			reg = <0x0bc00000 0x2000>;
+			status = "okay";
+		};
+
+		serdes {
+			compatible = "brcm,serdes1";
+			reg	= <0x0bc03000 0x1000>;	/* serdes_reg */
+		};
+
+		swblks {
+			compatible = "brcm,swblks";
+
+			reg-names = "bcast-ctrl";
+			reg = <0xbc001b0 0x4>;
+		};
+
+		xport {
+			compatible = "brcm,xport";
+			reg = <0x0a2a0000 0x4000>;  /* XPORT base */
+		};
+#if defined(CONFIG_BCMBCA_IKOS)
+		mdio_bus: mdio_bus {
+			compatible = "simple-bus";
+			bus-type = "DSL_ETHSW";
+
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			/* Port PHY mapping:
+			 *    xport.0     (vp0) port_xphy <-------> phy_M2M0
+			 *    xport.1     (vp1) port_sgmii0 <-----> phy_M2M1
+			 *    xport.2     (vp2) port_sgmii1 <-----> phy_M2M2
+			 */
+			phy_M2M0:phy_M2M0 {
+				compatible = "brcm,bcaphy";
+				reg = <1>;
+				phy-type = "MAC2MAC";
+				status = "okay";
+			};
+
+			phy_M2M1:phy_M2M1 {
+				compatible = "brcm,bcaphy";
+				reg = <2>;
+				phy-type = "MAC2MAC";
+				status = "okay";
+			};
+			phy_M2M2:phy_M2M2 {
+				compatible = "brcm,bcaphy";
+				reg = <3>;
+				phy-type = "MAC2MAC";
+				status = "okay";
+			};
+		};
+
+		switch0:switch0 {
+			compatible = "brcm,enet";
+			label = "bcmsw";
+			sw-type = "CB2_SW";
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				port_xphy {
+					reg = <0>;              /* VP0 */
+					mac-type = "XPORT";
+					mac-index = <0>;
+					phy-mode = "xfi";
+					phy-handle = <&phy_M2M0>;
+					status = "okay";
+				};
+				port_sgmii0 {
+					reg = <1>;              /* VP1 */
+					mac-type = "XPORT";
+					mac-index = <1>;
+					phy-mode = "serdes";
+					phy-handle = <&phy_M2M1>;
+					status = "okay";
+				};
+				port_sgmii1 {
+					reg = <2>;              /* VP2 */
+					mac-type = "XPORT";
+					mac-index = <2>;
+					phy-mode = "serdes";
+					phy-handle = <&phy_M2M2>;
+					status = "okay";
+				};
+			};
+		};
+
+		mdio2:mdio2 {
+			compatible = "brcm,mdio2";
+			reg = <0xbc08000 0x10>;
+		};
+#else // !CONFIG_BCMBCA_IKOS
+		mdio_bus: mdio_bus {
+			compatible = "simple-bus";
+			bus-type = "DSL_ETHSW";
+
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			/* Port PHY mapping:
+			 *    xport.0     (vp0) port_xphy <-------> phy_xphy
+			 */
+			phy_xphy:phy_xphy {
+				compatible = "brcm,bcaphy";
+				phy-type = "EXT3";
+				reg = <1>;
+				status = "okay";
+			};
+		};
+
+		switch0:switch0 {
+			compatible = "brcm,enet";
+			label = "bcmsw";
+			sw-type = "CB2_SW";
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				port_xphy {
+					reg = <0>;              /* VP0 */
+					mac-type = "XPORT";
+					mac-index = <0>;
+					phy-mode = "xfi";
+					phy-handle = <&phy_xphy>;
+					status = "okay";
+				};
+			};
+		};
+
+		mdio2:mdio2 {
+			compatible = "brcm,mdio2";
+			reg = <0xbc08000 0x10>;
+		};
+#endif //!CONFIG_BCMBCA_IKOS
+		periph: bus@0xff800000 {
+			compatible = "simple-bus";
+			#address-cells = <0x1>;
+			#size-cells = <0x1>;
+			ranges = <0x0 0x7f800000 0x400000>;
+			bootph-all;
+
+			uart0: serial@12000 {
+				bootph-all;
+				compatible = "arm,pl011", "arm,primecell";
+				reg = <0x12000 0x1000>;
+				clocks = <&uart_clk>;
+				clock = <50000000>;
+				status = "disabled";
+			};
+
+			wdt1: watchdog@480 {
+				compatible = "brcm,bcm6345-wdt";
+				reg = <0x480 0x14>;
+				clocks = <&wdt_clk>;
+				bootph-all;
+			};
+
+			wdt2: watchdog@4c0 {
+				compatible = "brcm,bcm6345-wdt";
+				reg = <0x4c0 0x14>;
+				clocks = <&wdt_clk>;
+				status = "disabled";
+			};
+
+			wdt-reboot {
+				compatible = "wdt-reboot";
+				wdt = <&wdt1>;
+			};
+
+			pmc {
+				bootph-all;
+				compatible = "brcm,bca-pmc-3-2";
+				reg-names = "pmc", "procmon", "maestro","dtcm", "itcm";
+				reg = <0x301018 0x5080>,
+					<0x320000 0x300>,
+					<0x300400 0x1d0>,
+					<0x380000 0x1000>,
+					<0x3c0000 0x4000>;
+			};
+
+			strap: strap@2600 {
+				bootph-all;
+				compatible = "brcm,strap";
+				reg = <0x2600 0x4>;
+				boot-select-0=<0 1>;
+				boot-select-1=<1 1>;
+				boot-select-2=<2 1>;
+				boot-select-3=<3 1>;
+				boot-select-4=<4 1>;
+				boot-select-5=<5 1>;
+				bootrom-boot=<12 1>;
+			};
+
+			hsspi: hsspi@1000 {
+				pinctrl-0 = <&spim_group_pins>;
+				pinctrl-names = "default";
+				#address-cells = <0x1>;
+				#size-cells = <0x0>;
+				bootph-all;
+				compatible = "brcm,bcmbca-hsspi";
+				reg-names = "hsspi", "spim-ctrl";
+				reg = <0x1000 0x600>, <0x2610 0x4>;
+				clocks = <&hsspi_pll>, <&hsspi_pll>;
+				clock-names = "hsspi", "pll";
+				spi-max-frequency = <50000000>;
+				num-cs = <0x8>;
+				cs-gpios = <0x0 0x0>;
+				status = "disabled";
+			};
+
+			nand_controller: nand-controller@1800 {
+				pinctrl-0 = <&nand_data_pins &nand_ctrl_pins>;
+				pinctrl-names = "default";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				compatible = "brcm,nand-bcm63138", "brcm,brcmnand-v7.1", "brcm,brcmnand";
+				reg = <0x1800 0x600>, <0x2000 0x14>;
+				nand-cache = <0x1c00 0x200>;
+				reg-names = "nand", "nand-int-base";
+				status = "disabled";
+
+				nandcs: nand@0 {
+					compatible = "brcm,nandcs";
+					reg = <0>;
+				};
+			};
+			sdhci: sdhci@20000 {
+				compatible = "brcm,bcm63xx-sdhci",
+						"brcm,sdhci-bcmbca";
+				reg-names = "sdhci-base", "sdhci-boot";
+				reg = <0x20000 0x100>,
+					<0x20500 0x40>;
+				bus-width = <8>;
+				mmc-ddr-1_8v;
+				mmc-hs200-1_8v;
+				bootph-all;
+			};
+#if defined(CONFIG_RNG_SHIM)
+			rng_shim: rngshim {
+				compatible = "brcm,rng-shim";
+				bootph-all;
+			};
+#else
+			trng: trng@3800 {
+				compatible = "brcm,bcmbca-trng";
+				reg = <0x3800 0x0800>;
+				bootph-all;
+			};
+#endif
+
+#if defined(CONFIG_BCMBCA_PRPL)
+			bootcount:bootcount {
+				bootph-all;
+				compatible = "u-boot,bootcount";
+				reg = <0x262c 0x4>;
+				single-word = "true";
+			};
+			misc_io {
+				bootph-all;
+				compatible = "brcm,misc-io";
+				reg-names = "force-inactive";
+				reg = <0x2708 0x4>;
+			};
+#endif
+
+			boot_state@2628 {
+				bootph-all;
+				compatible = "brcm,bcmbca-bootstate-v2";
+				reg-names = "reset_reason", "reset_status", "fbr";
+				reg = <0x2628 0x04>,
+					<0x5a01c 0x04>,
+					<0x2624 0x04>;
+			};
+			pinctrl: pinctrl@554 {
+				compatible = "brcm,bcmbca-pinctrl";
+				reg = <0x554 0x14>;
+				gpio-mux = <4>;
+			};
+
+			gpioc: gpioc {
+				compatible = "brcm,bca-gpio";
+				gpio-controller;
+				#gpio-cells = <2>;
+				reg = <0x500 0x20>, <0x520 0x20>;
+				reg-names = "gpio-dir", "gpio-data";
+				ngpios = <108>;
+				gpio-ranges = <&pinctrl 0 0 108>;
+			};
+		};
+	};
+};
+
+#include "bcm6776-pinctrl.dtsi"

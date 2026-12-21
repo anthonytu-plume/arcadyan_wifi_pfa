@@ -1,0 +1,46 @@
+########################################
+# call_msg: ..\..\ONU\Common\SyncE\MSG\onu_merlin_pi_stepper_status_read
+########################################
+# load atm file: ..\..\ONU\Common\D6S__SerDes\ATM\General\onu_general.csv, val_select:val
+########################################
+# cfg_class: synce_pi_stepper_read
+########################################
+# pre_order
+MOV @(0x80110650{0x1}<<8),pi_step_accum_get_int
+MOV @(0x80110650{0x1}<<4),tx_pi_retard_two_step_int
+MOV @(0x80110650{0x1}<<3),tx_pi_advance_two_step_int
+MOV @(0x80110650{0x1}<<2),tx_pi_retard_one_step_int
+MOV @(0x80110650{0x1}<<1),tx_pi_advance_one_step_int
+MOV @(0x80110650{0x1}),tx_pi_ext_pd_en_int
+# unorder
+# post_order
+########################################
+# end of cfg_class: synce_pi_stepper_read
+########################################
+MOV 6,__RETC
+MOV pi_step_accum_get_int,__RV0
+MOV tx_pi_retard_two_step_int,__RV1
+MOV tx_pi_advance_two_step_int,__RV2
+MOV tx_pi_retard_one_step_int,__RV3
+MOV tx_pi_advance_one_step_int,__RV4
+MOV tx_pi_ext_pd_en_int,__RV5
+# load atm file: ..\..\ONU\Common\D6S__SerDes\ATM\General\onu_general.csv, val_select:val
+########################################
+# cfg_class: synce_pi_stepper_clean
+########################################
+# pre_order
+MOV 0x1,@(0x80110650{0x1}<<8)
+MOV 0x1,@(0x80110650{0x1}<<4)
+MOV 0x1,@(0x80110650{0x1}<<3)
+MOV 0x1,@(0x80110650{0x1}<<2)
+MOV 0x1,@(0x80110650{0x1}<<1)
+MOV 0x1,@(0x80110650{0x1})
+# unorder
+# post_order
+########################################
+# end of cfg_class: synce_pi_stepper_clean
+########################################
+HALT 0
+########################################
+# end of call_msg: onu_merlin_pi_stepper_status_read
+########################################

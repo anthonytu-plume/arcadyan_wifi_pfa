@@ -1,0 +1,444 @@
+<?xml version="1.0"?>
+<xmlMandatorySingleRootNode copyright="Broadcom Corporation, 2012" >
+
+
+
+
+<object name="InternetGatewayDevice." shortObjectName="FakeParentObject" specSource="Broadcom" profile="Unspecified" requirements="P" supportLevel="Present" />
+  <description source="BROADCOM">This is a fake object node for the DataModelDesigner to draw the object hierarchy properly.  It will not be inserted into the data model.   The Short Object Name must be FakeParentObject. </description>
+
+
+
+
+<object name="InternetGatewayDevice.Device." shortObjectName="FakeParentObject" specSource="Broadcom" profile="Unspecified" requirements="P" supportLevel="Present" />
+  <description source="BROADCOM">This is a fake object node for the DataModelDesigner to draw the object hierarchy properly.  It will not be inserted into the data model.   The Short Object Name must be FakeParentObject. </description>
+
+
+
+
+<object name="InternetGatewayDevice.Device.IP." shortObjectName="FakeParentObject" specSource="TR181" profile="Device2_Baseline:1" requirements="P" supportLevel="Present" />
+  <description source="TRx">IP object that contains the Interface, ActivePort, and Diagnostics objects.</description>
+
+
+
+
+<object name="InternetGatewayDevice.Device.IP.Interface.{i}." shortObjectName="Dev2IpInterfaceObject" specSource="TR181" profile="Device2_IPInterface:1" requirements="PC" supportLevel="DynamicInstances" oid="1401" lockZone="0" />
+  <description source="TRx">IP interface table (a stackable interface object as described in [Section 4.2/TR-181i2]). This table models the layer 3 IP interface.&#10;&#10;Each IP interface can be attached to the IPv4 and/or IPv6 stack. The interface's IP addresses and prefixes are listed in the IPv4Address, IPv6Address and IPv6Prefix tables.&#10;&#10;Note that support for manipulating Loopback interfaces is OPTIONAL, so the implementation MAY choose not to create (or allow the ACS to create) Interface instances of type Loopback.&#10;&#10;When the ACS administratively disables the interface, i.e. sets Enable to false, the interface's automatically-assigned IP addresses and prefixes MAY be retained. When the ACS administratively enables the interface, i.e. sets Enable to true, these IP addresses and prefixes MUST be refreshed. It's up to the implementation to decide exactly what this means: it SHOULD take all reasonable steps to refresh everything but if it is unable, for example, to refresh a prefix that still has a significant lifetime, it might well choose to retain rather than discard it.&#10;&#10;Any Tunneled IP interface instances instantiated by the CPE MUST NOT have any statistics, writable parameters, IP addresses or IPv6 prefixes. Any read-only parameters, e.g. Status, MUST return the same information as for the corresponding Tunnel interface. The reason for these rules is that Tunneled IP interfaces exist only in order to be the targets of references (within the data model) and do not model any concepts over and above those already modeled by the Tunnel IP interfaces.&#10;&#10;At most one entry in this table (regardless of whether or not it is enabled) can exist with a given value for Alias, or with a given value for Name. On creation of a new table entry, the CPE MUST choose initial values for Alias and Name such that the new entry does not conflict with any existing entries.</description>
+
+  <parameter name="Enable" type="boolean" specSource="TR181" profile="Device2_IPInterface:1" requirements="W" supportLevel="ReadWrite" defaultValue="false" />
+    <description source="TRx">Enables or disables the interface (regardless of IPv4Enable and IPv6Enable).&#10;&#10;This parameter is based on ifAdminStatus from [RFC2863].</description>
+    <description source="BROADCOM">REPORT_PROFILE: Device2_IPInterface:1, Device2_IPv6Interface:1 </description>
+
+  <parameter name="IPv4Enable" type="boolean" specSource="TR181" profile="Device2_IPInterface:2" requirements="W" supportLevel="ReadWrite" />
+    <description source="TRx">if set to true, attaches this interface to the IPv4 stack. If set to false, detaches this interface from the IPv4 stack.&#10;&#10;Once detached from the IPv4 stack, the interface will now no longer be able to pass IPv4 packets, and will be operationally down (unless also attached to an enabled IPv6 stack).&#10;&#10;For an IPv4 capable device, if IPv4Enable is not present this interface SHOULD be permanently attached to the IPv4 stack.&#10;&#10;Note that IPv4Enable is independent of Enable, and that to administratively enable an interface for IPv4 it is necessary for both Enable and IPv4Enable to be true.&#10;&#10;This parameter is based on ifAdminStatus from [RFC2863].</description>
+
+  <parameter name="IPv6Enable" type="boolean" specSource="TR181" profile="Device2_IPv6Interface:1" requirements="W" supportLevel="ReadWrite" />
+    <description source="TRx">If set to true, attaches this interface to the IPv6 stack. If set to false, detaches this interface from the IPv6 stack.&#10;&#10;Once detached from the IPv6 stack, the interface will now no longer be able to pass IPv6 packets, and will be operationally down (unless also attached to an enabled IPv4 stack).&#10;&#10;For an IPv6 capable device, if IPv6Enable is not present this interface SHOULD be permanently attached to the IPv6 stack.&#10;&#10;Note that IPv6Enable is independent of Enable, and that to administratively enable an interface for IPv6 it is necessary for both Enable and IPv6Enable to be true.</description>
+
+  <parameter name="ULAEnable" type="boolean" specSource="TR181" profile="Device2_IPv6Interface:1" requirements="W" supportLevel="ReadWrite" defaultValue="false" />
+    <description source="TRx">Controls whether or not ULAs [RFC4193] are generated and used on this interface.</description>
+
+  <parameter name="X_BROADCOM_COM_ULARandom" type="boolean" specSource="Broadcom" profile="Unspecified" supportLevel="ReadWrite" defaultValue="false" />
+    <description source="BROADCOM">This flag indicates whether ULA prefix is randomly generated or not.</description>
+
+  <parameter name="Status" type="string" specSource="TR181" profile="Device2_IPInterface:1" requirements="R" supportLevel="ReadOnly" defaultValue="Down" validValuesArray="ifOperStatusValues" />
+    <description source="TRx">The current operational state of the interface (see [Section 4.2.2/TR-181i2]). Enumeration of:&#10;&#10;    * Up&#10;    * Down&#10;    * Unknown&#10;    * Dormant&#10;    * NotPresent&#10;    * LowerLayerDown&#10;    * Error (OPTIONAL) &#10;&#10;When Enable is false then Status SHOULD normally be Down (or NotPresent or Error if there is a fault condition on the interface).&#10;&#10;When Enable is changed to true then Status SHOULD change to Up if and only if the interface is able to transmit and receive network traffic; it SHOULD change to Dormant if and only if the interface is operable but is waiting for external actions before it can transmit and receive network traffic (and subsequently change to Up if still operable when the expected actions have completed); it SHOULD change to LowerLayerDown if and only if the interface is prevented from entering the Up state because one or more of the interfaces beneath it is down; it SHOULD remain in the Error state if there is an error or other fault condition detected on the interface; it SHOULD remain in the NotPresent state if the interface has missing (typically hardware) components; it SHOULD change to Unknown if the state of the interface can not be determined for some reason.&#10;&#10;This parameter is based on ifOperStatus from [RFC2863].</description>
+    <description source="BROADCOM">REPORT_PROFILE: Device2_IPInterface:1, Device2_IPv6Interface:1 </description>
+
+  <parameter name="Alias" type="string" specSource="TR181" profile="Device2_IPInterface:1" requirements="W" supportLevel="ReadWrite" defaultValue="cpe-ipintf" maxLength="64" autoGenerateAlias="true" notifySskAliasChanged="true" />
+    <description source="TRx">A non-volatile handle used to reference this instance. Alias provides a mechanism for an ACS to label this instance for future reference.&#10;&#10;If the CPE supports the Alias-based Addressing feature as defined in [Section 3.6.1/TR-069a4] and described in [Appendix II/TR-069a4], the following mandatory constraints MUST be enforced:&#10;&#10;    * Its value MUST NOT be empty.&#10;    * Its value MUST start with a letter.&#10;    * If its instance object is created by the CPE, the initial value MUST start with a &quot;cpe-&quot; prefix.&#10;    * The CPE MUST NOT change the parameter value. </description>
+    <description source="BROADCOM">REPORT_PROFILE: Device2_IPInterface:1, Device2_IPv6Interface:1 </description>
+
+  <parameter name="Name" type="string" specSource="TR181" profile="Device2_IPInterface:1" requirements="R" supportLevel="ReadOnly" maxLength="64" alwaysWriteToConfigFile="true" />
+    <description source="TRx">The textual name of the interface as assigned by the CPE.</description>
+    <description source="BROADCOM">REPORT_PROFILE: Device2_IPInterface:1, Device2_IPv6Interface:1 </description>
+
+  <parameter name="LastChange" type="unsignedInt" specSource="TR181" profile="Device2_IPInterface:1" requirements="R" mayDenyActiveNotification="true" denyActiveNotification="true" supportLevel="ReadOnly" />
+    <description source="TRx">The accumulated time in seconds since the interface entered its current operational state.</description>
+    <description source="BROADCOM">REPORT_PROFILE: Device2_IPInterface:1, Device2_IPv6Interface:1 </description>
+
+  <parameter name="X_BROADCOM_COM_LastChange" type="unsignedInt" specSource="Broadcom" profile="Unspecified" supportLevel="ReadWrite" defaultValue="0" hideParameterFromAcs="true" neverWriteToConfigFile="true" />
+    <description source="BROADCOM">A timestamp, in seconds, of the last status change.  Used to calculate the TR181 LastChange value.</description>
+
+  <parameter name="LowerLayers" type="string" specSource="TR181" profile="Device2_IPInterface:1" requirements="W" supportLevel="ReadWrite" defaultValue=""  notifySskLowerLayersChanged="true" />
+    <description source="TRx">Comma-separated list (maximum length 1024) of strings. Each list item MUST be the path name of an interface object that is stacked immediately below this interface object. If the referenced object is deleted, the corresponding item MUST be removed from the list. See [Section 4.2.1/TR-181i2].&#10;&#10;LowerLayers MUST be an empty string and read-only when Type is Loopback, Tunnel, or Tunneled.</description>
+    <description source="BROADCOM">REPORT_PROFILE: Device2_IPInterface:1, Device2_IPv6Interface:1 </description>
+
+  <parameter name="Router" type="string" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="" maxLength="256" />
+    <description source="TRx">The value MUST be the path name of a row in the Routing.Router table. If the referenced object is deleted, the parameter value MUST be set to an empty string. The Router instance that is associated with this IP Interface entry.</description>
+
+  <parameter name="Reset" type="boolean" specSource="TR181" profile="Device2_IPInterface:1" requirements="W" supportLevel="ReadWrite" defaultValue="false" neverWriteToConfigFile="true" bbfProtocol="cwmp"/>
+    <description source="TRx">When set to true, the device MUST tear down the existing IP connection represented by this object and establish a new one.&#10;&#10;The device MUST initiate the reset after completion of the current CWMP session. The device MAY delay resetting the connection in order to avoid interruption of a user service such as an ongoing voice call.&#10;&#10;Reset on a disabled interface is a no-op (not an error).&#10;&#10;The value of this parameter is not part of the device configuration and is always false when read.</description>
+    <description source="BROADCOM">REPORT_PROFILE: Device2_IPInterface:1, Device2_IPv6Interface:1 </description>
+
+  <parameter name="MaxMTUSize" type="unsignedInt" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="1500" minValue="64" maxValue="65535" />
+    <description source="TRx">The maximum transmission unit (MTU); the largest allowed size of an IP packet (including IP headers, but excluding lower layer headers such as Ethernet, PPP, or PPPoE headers) that is allowed to be transmitted by or through this device.</description>
+
+  <parameter name="Type" type="string" specSource="TR181" profile="Device2_IPInterface:1" requirements="R" supportLevel="ReadOnly" defaultValue="Normal" validValuesArray="ipInterfaceTypeValues" />
+    <description source="TRx">IP interface type. Enumeration of:&#10;&#10;    * Normal&#10;    * Loopback&#10;    * Tunnel&#10;    * Tunneled &#10;&#10;For Loopback, Tunnel, and Tunneled IP interface objects, the LowerLayers parameter MUST be an empty string.</description>
+    <description source="BROADCOM">REPORT_PROFILE: Device2_IPInterface:1, Device2_IPv6Interface:1 </description>
+
+  <parameter name="Loopback" type="boolean" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="false" />
+    <description source="TRx">When set to true, the IP interface becomes a loopback interface and the CPE MUST set Type to Loopback. In this case, the CPE MUST also set LowerLayers to an empty string and fail subsequent attempts at setting LowerLayers until the interface is no longer a loopback.&#10;&#10;Support for manipulating loopback interfaces is OPTIONAL.</description>
+
+  <parameter name="IPv4AddressNumberOfEntries" type="unsignedInt" specSource="TR181" profile="Device2_IPInterface:1" requirements="R" supportLevel="ReadOnly" alwaysWriteToConfigFile="true" countPersistentForConfigFile="true" />
+    <description source="TRx">The number of entries in the IPv4Address table.</description>
+
+  <parameter name="IPv6AddressNumberOfEntries" type="unsignedInt" specSource="TR181" profile="Device2_IPv6Interface:1" requirements="R" supportLevel="ReadOnly" alwaysWriteToConfigFile="true" countPersistentForConfigFile="true" />
+    <description source="TRx">The number of entries in the IPv6Address table.</description>
+
+  <parameter name="IPv6PrefixNumberOfEntries" type="unsignedInt" specSource="TR181" profile="Device2_IPv6Interface:1" requirements="R" supportLevel="ReadOnly" alwaysWriteToConfigFile="true" countPersistentForConfigFile="true" />
+    <description source="TRx">If true, enables auto-IP on the interface [RFC3927]. This mechanism is only used with IPv4.&#10;&#10;When auto-IP is enabled on an interface, an IPv4Address object will dynamically be created and configured with auto-IP parameter values. The exact conditions under which an auto-IP address is created (e.g. always when enabled or only in absence of dynamic IP addressing) is implementation specific.</description>
+
+  <parameter name="AutoIPEnable" type="boolean" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="false" />
+    <description source="TRx">If true, enables auto-IP on the interface [RFC3927]. This mechanism is only used with IPv4.&#10;&#10;When auto-IP is enabled on an interface, an IPv4Address object will dynamically be created and configured with auto-IP parameter values. The exact conditions under which an auto-IP address is created (e.g. always when enabled or only in absence of dynamic IP addressing) is implementation specific.</description>
+
+  <parameter name="X_BROADCOM_COM_IPv4ServiceStatus" type="string" specSource="Broadcom" profile="Unspecified" requirements="R" supportLevel="ReadOnly" defaultValue="ServiceDown" validValuesArray="ipv4ServiceStatusValues" />
+    <description source="BROADCOM">Broadcom internal state machine needed to manage the starting of various services before and after the IP.Interface gets its IPv4 address.</description>
+
+  <parameter name="X_BROADCOM_COM_IPv6ServiceStatus" type="string" specSource="Broadcom" profile="Unspecified" requirements="R" supportLevel="ReadOnly" defaultValue="ServiceDown" validValuesArray="ipv6ServiceStatusValues" />
+    <description source="BROADCOM">Broadcom internal state machine needed to manage the starting of various services before and after the IP.Interface gets its IPv4 address.</description>
+
+  <parameter name="X_BROADCOM_COM_Upstream" type="boolean" specSource="Broadcom" profile="Unspecified" requirements="R" supportLevel="ReadOnly" defaultValue="false" />
+    <description source="BROADCOM">Upstream TRUE means WAN interface.  This param mirrors the upstream param in the lowest layer of the interface stack.</description>
+
+  <parameter name="X_BROADCOM_COM_GroupName" type="string" specSource="Broadcom" profile="Unspecified" requirements="W" supportLevel="ReadWrite" maxLength="64" />
+    <description source="BROADCOM">The textual group name of the interface as assigned by the user from WEB UI.</description>
+
+  <parameter name="X_BROADCOM_COM_BridgeService" type="boolean" specSource="Broadcom" profile="Unspecified" supportLevel="ReadWrite" defaultValue="false" />
+    <description source="BROADCOM">Indicates if this IP Interface is a Bridged WAN service, so not really IP.  But it is more convenient for CMS code to have an IP interface even for bridged service.</description>
+
+  <parameter name="X_BROADCOM_COM_ProxyBridge" type="boolean" specSource="Broadcom" profile="Unspecified" supportLevel="ReadWrite" defaultValue="false" />
+    <description source="BROADCOM">Indicates if this IP Interface is a proxy bridge, which is a mode to enable use a bridge interface to include the real wan interface, and use the bridge interface as the WAN port.</description>
+
+  <parameter name="X_BROADCOM_COM_BridgeName" type="string" specSource="Broadcom" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="" maxLength="64" />
+    <description source="BROADCOM">The Linux interface name which this bridge service is attached to, e.g. &quot;br0&quot;</description>
+
+  <parameter name="X_BROADCOM_COM_BridgeNeedsIpAddr" type="boolean" specSource="Broadcom" profile="Unspecified" supportLevel="ReadWrite" defaultValue="false" />
+    <description source="BROADCOM">Indicates that this Bridge WAN service requires an IP addr before it is considered UP.</description>
+
+  <parameter name="X_BROADCOM_COM_FirewallEnabled" type="boolean" specSource="Broadcom" profile="Unspecified" supportLevel="ReadWrite" defaultValue="false" />
+    <description source="BROADCOM">Indicates if a stateful firewall is enabled for all traffic from this IP interface to the modem.  If TRUE, all inbound local traffic that is not responding to an outbound packet or listed in the firewall exception table will be blocked.</description>
+
+  <parameter name="X_BROADCOM_COM_IGMPEnabled" type="boolean" specSource="Broadcom" profile="X_BROADCOM_COM_IGMP:1" supportLevel="ReadWrite" defaultValue="false" />
+    <description source="BROADCOM">Indicates whether IGMP proxy is enabled on this WAN interface (only applies if this is a WAN/Upstream interface) </description>
+
+  <parameter name="X_BROADCOM_COM_IGMP_SOURCEEnabled" type="boolean" specSource="Broadcom" profile="X_BROADCOM_COM_IGMP:1" supportLevel="ReadWrite" defaultValue="false" />
+    <description source="BROADCOM">Indicates whether this WAN interface is allowed to forward IPv4 multicast packets (only applies if this is a WAN/Upstream interface) </description>
+
+  <parameter name="X_BROADCOM_COM_MLDEnabled" type="boolean" specSource="Broadcom" profile="X_BROADCOM_COM_MLD:1" supportLevel="ReadWrite" defaultValue="false" />
+    <description source="BROADCOM">Indicates whether MLD proxy is enabled on this WAN interface (only applies if this is a WAN/Upstream interface) </description>
+
+  <parameter name="X_BROADCOM_COM_MLD_SOURCEEnabled" type="boolean" specSource="Broadcom" profile="X_BROADCOM_COM_MLD:1" supportLevel="ReadWrite" defaultValue="false" />
+    <description source="BROADCOM">Indicates whether this WAN interface is allowed to forward IPv6 multicast packets (only applies if this is a WAN/Upstream interface) </description>
+
+  <parameter name="X_BROADCOM_COM_Mflag_Upstream" type="boolean" specSource="Broadcom" profile="Unspecified" supportLevel="ReadOnly" defaultValue="false" />
+    <description source="BROADCOM">Mflag received from RouterAdvertisement at upstream interface</description>
+
+  <parameter name="X_BROADCOM_COM_PCPMode" type="unsignedInt" specSource="Broadcom" profile="Unspecified" supportLevel="ReadWrite" defaultValue="0" />
+    <description source="BROADCOM">PCP mode: 0(Disable), 1(DSLITE), 2(NAT444).</description>
+
+  <parameter name="X_BROADCOM_COM_PCPServer" type="string" specSource="Broadcom" profile="Unspecified" supportLevel="ReadWrite" defaultValue="" />
+    <description source="BROADCOM">This is the IP address of PCP Server.</description>
+
+
+
+
+<object name="InternetGatewayDevice.Device.IP.Interface.{i}.IPv4Address.{i}." shortObjectName="Dev2Ipv4AddressObject" specSource="TR181" profile="Device2_IPInterface:1" requirements="PC" supportLevel="DynamicInstances" />
+  <description source="TRx">IPv4 address table. Entries are auto-created and auto-deleted as IP addresses are added and deleted via DHCP, auto-IP, or IPCP. Static entries are created and configured by the ACS.&#10;&#10;At most one entry in this table (regardless of whether or not it is enabled) can exist with a given value for Alias. On creation of a new table entry, the CPE MUST choose an initial value for Alias such that the new entry does not conflict with any existing entries.&#10;&#10;At most one enabled entry in this table can exist with the same values for IPAddress and SubnetMask.</description>
+
+  <parameter name="Enable" type="boolean" specSource="TR181" profile="Device2_IPInterface:1" requirements="W" supportLevel="ReadWrite" defaultValue="false" />
+    <description source="TRx">Enables or disables this IPv4 address.</description>
+
+  <parameter name="Status" type="string" specSource="TR181" profile="Device2_IPInterface:2" requirements="R" supportLevel="ReadOnly" defaultValue="Disabled" validValuesArray="status4eValues" />
+    <description source="TRx">The status of this IPv4Address table entry. Enumeration of:&#10;&#10;    * Disabled&#10;    * Enabled&#10;    * Error_Misconfigured&#10;    * Error (OPTIONAL) &#10;&#10;The Error_Misconfigured value indicates that a necessary configuration value is undefined or invalid.&#10;&#10;The Error value MAY be used by the CPE to indicate a locally defined error condition.</description>
+
+  <parameter name="Alias" type="string" specSource="TR181" profile="Unspecified" requirements="W" mayDenyActiveNotification="true" denyActiveNotification="true" supportLevel="ReadWrite" defaultValue="cpe-ipintfv4addr" maxLength="64" autoGenerateAlias="true" />
+    <description source="TRx">A non-volatile handle used to reference this instance. Alias provides a mechanism for an ACS to label this instance for future reference.&#10;&#10;If the CPE supports the Alias-based Addressing feature as defined in [Section 3.6.1/TR-069a4] and described in [Appendix II/TR-069a4], the following mandatory constraints MUST be enforced:&#10;&#10;    * Its value MUST NOT be empty.&#10;    * Its value MUST start with a letter.&#10;    * If its instance object is created by the CPE, the initial value MUST start with a &quot;cpe-&quot; prefix.&#10;    * The CPE MUST NOT change the parameter value. &#10;&#10;This parameter can only be modified if AddressingType is Static.</description>
+
+  <parameter name="IPAddress" type="string" specSource="TR181" profile="Device2_IPInterface:1" requirements="W" supportLevel="ReadWrite" maxLength="15" />
+    <description source="TRx">[IPv4Address] IPv4 address.&#10;&#10;This parameter can only be modified if the AddressingType is Static.</description>
+
+  <parameter name="SubnetMask" type="string" specSource="TR181" profile="Device2_IPInterface:1" requirements="W" supportLevel="ReadWrite" defaultValue="" maxLength="15" />
+    <description source="TRx">[IPv4Address] Subnet mask.&#10;&#10;This parameter can only be modified if the AddressingType is Static.</description>
+
+  <parameter name="AddressingType" type="string" specSource="TR181" profile="Device2_IPInterface:1" requirements="R" supportLevel="ReadOnly" defaultValue="Static" validValuesArray="ipv4AddressOriginValues" />
+    <description source="TRx"> 	Addressing method used to assign the IP address. Enumeration of:&#10;&#10;    * DHCP&#10;    * IKEv2 (Assigned by IKEv2 [RFC5996])&#10;    * AutoIP&#10;    * IPCP&#10;    * Static </description>
+
+
+
+
+<object name="InternetGatewayDevice.Device.IP.Interface.{i}.IPv6Address.{i}." shortObjectName="Dev2Ipv6AddressObject" specSource="TR181" profile="Device2_IPv6Interface:1" requirements="PC" supportLevel="DynamicInstances" />
+  <description source="TRx">This table contains the IP interface's IPv6 unicast addresses. There MUST be an entry for each such address, including anycast addresses.&#10;&#10;There are several ways in which entries can be added to and deleted from this table, including:&#10;&#10;    * Automatically via SLAAC [RFC4862], which covers generation of link-local addresses (for all types of device) and global addresses (for non-router devices).&#10;    * Automatically via DHCPv6 [RFC3315], which covers generation of any type of address (subject to the configured DHCP server policy).&#10;    * Manually via a GUI or some other local management interface.&#10;    * Manually via factory default configuration.&#10;    * By the ACS. &#10;&#10;This table MUST NOT include entries for the Subnet-Router anycast address [Section 2.6.1/RFC4291]. Such entries would be identical to others but with a zero interface identifier, and would add no value.&#10;&#10;A loopback interface will always have address ::1 [Section 2.5.3/RFC4291] and MAY also have link-local address fe80::1.&#10;&#10;This object is based on ipAddressTable from [RFC4293].&#10;&#10;At most one entry in this table (regardless of whether or not it is enabled) can exist with a given value for Alias. On creation of a new table entry, the CPE MUST choose an initial value for Alias such that the new entry does not conflict with any existing entries.&#10;&#10;At most one enabled entry in this table can exist with a given value for IPAddress.</description>
+
+  <parameter name="Enable" type="boolean" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="false" />
+    <description source="TRx">Enables or disables this IPv6 entry.</description>
+
+  <parameter name="Status" type="string" specSource="TR181" profile="Unspecified" requirements="R" supportLevel="ReadOnly" defaultValue="Disabled" validValuesArray="status4eValues" />
+    <description source="TRx">The status of this IPv6Address table entry. Enumeration of:&#10;&#10;    * Disabled&#10;    * Enabled&#10;    * Error_Misconfigured&#10;    * Error (OPTIONAL) &#10;&#10;The Error_Misconfigured value indicates that a necessary configuration value is undefined or invalid.&#10;&#10;The Error value MAY be used by the CPE to indicate a locally defined error condition.</description>
+
+  <parameter name="IPAddressStatus" type="string" specSource="TR181" profile="Unspecified" requirements="R" supportLevel="ReadOnly" defaultValue="Invalid" validValuesArray="ipv6AddrStatusValues" />
+    <description source="TRx">The status of IPAddress, indicating whether it can be used for communication. See also PreferredLifetime and ValidLifetime. Enumeration of:&#10;&#10;    * Preferred (Valid address that can appear as the destination or source address of a packet)&#10;    * Deprecated (Valid but deprecated address that is not intended to be used as a source address)&#10;    * Invalid (Invalid address that is not intended to appear as the destination or source address of a packet)&#10;    * Inaccessible (Valid address that is not accessible because the interface to which it is assigned is not operational)&#10;    * Unknown (Address status cannot be determined for some reason)&#10;    * Tentative (The uniqueness of the address on the link is being verified)&#10;    * Duplicate (Invalid address that has been determined to be non-unique on the link)&#10;    * Optimistic (Valid address that is available for use, subject to restrictions, while its uniqueness on a link is being verified) &#10;&#10;This parameter is based on ipAddressStatus and ipAddressStatusTC from [RFC4293].</description>
+
+  <parameter name="Alias" type="string" specSource="TR181" profile="Unspecified" requirements="W" mayDenyActiveNotification="true" denyActiveNotification="true" supportLevel="ReadWrite" defaultValue="cpe-ipintfv6addr" maxLength="64" autoGenerateAlias="true" />
+    <description source="TRx">A non-volatile handle used to reference this instance. Alias provides a mechanism for an ACS to label this instance for future reference.&#10;&#10;If the CPE supports the Alias-based Addressing feature as defined in [Section 3.6.1/TR-069a4] and described in [Appendix II/TR-069a4], the following mandatory constraints MUST be enforced:&#10;&#10;    * Its value MUST NOT be empty.&#10;    * Its value MUST start with a letter.&#10;    * If its instance object is created by the CPE, the initial value MUST start with a &quot;cpe-&quot; prefix.&#10;    * The CPE MUST NOT change the parameter value. &#10;&#10;This parameter can only be modified if Origin is Static.</description>
+
+  <parameter name="IPAddress" type="string" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="" />
+    <description source="TRx"> 	[IPv6Address] IPv6 address.&#10;&#10;This parameter can only be modified if the Origin is Static.&#10;&#10;This parameter is based on ipAddressAddr from [RFC4293].</description>
+
+  <parameter name="Origin" type="string" specSource="TR181" profile="Unspecified" requirements="R" supportLevel="ReadOnly" defaultValue="Static" validValuesArray="ipv6OriginValues" />
+    <description source="TRx">Mechanism via which the IP address was assigned. Enumeration of:&#10;&#10;    * AutoConfigured (Automatically generated. For example, a link-local address as specified by SLAAC [Section 5.3/RFC4862], a global address as specified by SLAAC [Section 5.5/RFC4862], or generated via CPE logic (e.g. from delegated prefix as specified by [RFC3633]), or from ULA /48 prefix as specified by [RFC4193])&#10;    * DHCPv6 (Assigned by DHCPv6 [RFC3315])&#10;    * IKEv2 (Assigned by IKEv2 [RFC5996])&#10;    * WellKnown (Specified by a standards organization, e.g. the ::1 loopback address, which is defined in [RFC4291])&#10;    * Static (For example, present in the factory default configuration (but not WellKnown), created by the ACS, or created by some other management entity (e.g. via a GUI)) &#10;&#10;This parameter is based on ipOrigin from [RFC4293].</description>
+
+  <parameter name="Prefix" type="string" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="" />
+    <description source="TRx">The value MUST be the path name of a row in the IPv6Prefix table. If the referenced object is deleted, the parameter value MUST be set to an empty string. IPv6 address prefix.&#10;&#10;Some addresses, e.g. addresses assigned via the DHCPv6 IA_NA option, are not associated with a prefix, and some WellKnown prefixes might not be modeled. In both of these cases Prefix will be an empty string.&#10;&#10;This parameter can only be modified if the Origin is Static.&#10;&#10;This parameter is based on ipAddressPrefix from [RFC4293].</description>
+
+  <parameter name="PreferredLifetime" type="dateTime" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="9999-12-31T23:59:59Z" />
+    <description source="TRx">The time at which this address will cease to be preferred (i.e. will become deprecated), or 0001-01-01T00:00:00Z if not known. For an infinite lifetime, the parameter value MUST be 9999-12-31T23:59:59Z.&#10;&#10;This parameter can only be modified if the Origin is Static.</description>
+
+  <parameter name="ValidLifetime" type="dateTime" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="9999-12-31T23:59:59Z" />
+    <description source="TRx">The time at which this address will cease to be valid (i.e. will become invalid), or 0001-01-01T00:00:00Z if unknown. For an infinite lifetime, the parameter value MUST be 9999-12-31T23:59:59Z.&#10;&#10;This parameter can only be modified if the Origin is Static.</description>
+
+  <parameter name="X_BROADCOM_COM_Plt" type="int" specSource="Broadcom" profile="Unspecified" supportLevel="ReadWrite" defaultValue="0" minValue="-1" maxValue="2147483647" />
+    <description source="BROADCOM">preferred lifetime interval (ex: 86400 second)&#10;A value of -1 indicates infinity. </description>
+
+  <parameter name="X_BROADCOM_COM_Vlt" type="int" specSource="Broadcom" profile="Unspecified" supportLevel="ReadWrite" defaultValue="0" minValue="-1" maxValue="2147483647" />
+    <description source="BROADCOM">valid lifetime interval (ex: 86400 second)&#10;A value of -1 indicates infinity. </description>
+
+  <parameter name="Anycast" type="boolean" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="false" />
+    <description source="TRx">Indicates whether this is an anycast address [Section 2.6/RFC4291]. Anycast addresses are syntactically identical to unicast addresses and so need to be configured explicitly.&#10;&#10;This parameter can only be modified if the Origin is Static.&#10;&#10;This parameter is based on ipAddressType from [RFC4293].</description>
+
+
+
+
+<object name="InternetGatewayDevice.Device.IP.Interface.{i}.IPv6Prefix.{i}." shortObjectName="Dev2Ipv6PrefixObject" specSource="TR181" profile="Device2_IPv6Interface:1" requirements="PC" supportLevel="DynamicInstances" />
+  <description source="TRx">This table contains the interface's IPv6 prefixes. There MUST be an entry for each such prefix, not only for prefixes learned from router advertisements.&#10;&#10;There are several ways in which entries can be added to and deleted from this table, including:&#10;&#10;    * Automatically via [RFC4861] Router Advertisements. See also RouterAdvertisement.&#10;    * Automatically via DHCPv6 [RFC3315] prefix delegation [RFC3633]. See also DHCPv6.Client.&#10;    * Automatically via internal CPE logic, e.g. creation of child prefixes derived from a parent prefix.&#10;    * Manually via a GUI or some other local management interface.&#10;    * Manually via factory default configuration.&#10;    * By the ACS. &#10;&#10;The CPE MAY choose not to create IPv6Prefix entries for WellKnown prefixes or for the ULA /48 prefix [RFC4193]. If an IPv6Prefix entry exists for the ULA /48 prefix, it MUST be on a downstream interface (i.e. an interface for which the physical layer interface object has Upstream = false).&#10;&#10;This object is based on ipAddressPrefixTable from [RFC4293].&#10;&#10;At most one entry in this table (regardless of whether or not it is enabled) can exist with a given value for Alias. On creation of a new table entry, the CPE MUST choose an initial value for Alias such that the new entry does not conflict with any existing entries.&#10;&#10;At most one enabled entry in this table can exist with a given value for Prefix.</description>
+
+  <parameter name="Enable" type="boolean" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="false" />
+    <description source="TRx">Enables or disables this IPv6Prefix entry.</description>
+
+  <parameter name="Status" type="string" specSource="TR181" profile="Unspecified" requirements="R" supportLevel="ReadOnly" defaultValue="Disabled" validValuesArray="status3eValues" />
+    <description source="TRx">The status of this IPv6Prefix table entry. Enumeration of:&#10;&#10;    * Disabled&#10;    * Enabled&#10;    * Error (OPTIONAL) &#10;&#10;The Error value MAY be used by the CPE to indicate a locally defined error condition.</description>
+
+  <parameter name="PrefixStatus" type="string" specSource="TR181" profile="Unspecified" requirements="R" supportLevel="ReadOnly" defaultValue="Invalid" validValuesArray="ipv6PrefixStatusValues" />
+    <description source="TRx">The status of Prefix, indicating whether it can be used for communication. See also PreferredLifetime and ValidLifetime. Enumeration of:&#10;&#10;    * Preferred (Valid prefix)&#10;    * Deprecated (Valid but deprecated prefix)&#10;    * Invalid (Invalid prefix)&#10;    * Inaccessible (Valid prefix that is not accessible because the interface to which it is assigned is not operational)&#10;    * Unknown (Prefix status cannot be determined for some reason) &#10;&#10;This parameter is based on ipAddressStatus and ipAddressStatusTC from [RFC4293].</description>
+
+  <parameter name="Alias" type="string" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="cpe-ipintfv6prefix" maxLength="64" autoGenerateAlias="true" />
+    <description source="TRx">A non-volatile handle used to reference this instance. Alias provides a mechanism for an ACS to label this instance for future reference.&#10;&#10;If the CPE supports the Alias-based Addressing feature as defined in [Section 3.6.1/TR-069a4] and described in [Appendix II/TR-069a4], the following mandatory constraints MUST be enforced:&#10;&#10;    * Its value MUST NOT be empty.&#10;    * Its value MUST start with a letter.&#10;    * If its instance object is created by the CPE, the initial value MUST start with a &quot;cpe-&quot; prefix.&#10;    * The CPE MUST NOT change the parameter value. &#10;&#10;This parameter can only be modified if Origin is Static.</description>
+
+  <parameter name="Prefix" type="string" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="" />
+    <description source="TRx">[IPv6Prefix] IPv6 address prefix.&#10;&#10;This parameter can only be modified if the Origin is Static.&#10;&#10;This parameter is based on ipAddressPrefixPrefix from [RFC4293].</description>
+
+  <parameter name="Origin" type="string" specSource="TR181" profile="Unspecified" requirements="R" supportLevel="ReadOnly" defaultValue="Static" validValuesArray="ipv6PrefixOriginValues" />
+    <description source="TRx">Mechanism via which the prefix was assigned or most recently updated. Enumeration of:&#10;&#10;    * AutoConfigured (Generated via internal CPE logic (e.g. the ULA /48 prefix) or derived from an internal prefix that is not modeled in any IPv6Prefix table)&#10;    * PrefixDelegation (Delegated via DHCPv6 [RFC3633] or some other protocol, e.g. IPv6rd [RFC5969]. Also see StaticType)&#10;    * RouterAdvertisement (Discovered via router advertisement [RFC4861] Prefix Information Option)&#10;    * WellKnown (Specified by a standards organization, e.g. fe80::/10 for link-local addresses, or ::1/128 for the loopback address, both of which are defined in [RFC4291])&#10;    * Static (Created by the ACS, by some other management entity (e.g. via a GUI), or present in the factory default configuration (but not WellKnown). Unrelated to any shorter length prefix that might exist on the CPE. Also see StaticType. Can be used for RA (Prefix Information), DHCPv6 address assignment (IA_NA) or DHCPv6 prefix delegation (IA_PD))&#10;    * Child (Derived from an associated AutoConfigured or PrefixDelegation parent prefix. Also see StaticType, ParentPrefix and ChildPrefixBits. Can be used for RA (Prefix Information), DHCPv6 address assignment (IA_NA) or DHCPv6 prefix delegation (IA_PD)) &#10;&#10;Note that:&#10;&#10;    * PrefixDelegation and RouterAdvertisement prefixes can exist only on upstream interfaces (i.e. interfaces for which the physical layer interface object has Upstream = true),&#10;    * AutoConfigured and WellKnown prefixes can exist on any interface, and&#10;    * Static and Child prefixes can exist only on downstream interfaces (i.e. interfaces for which the physical layer interface object has Upstream = false). &#10;&#10;Also note that a Child prefix's ParentPrefix will always be an AutoConfigured, PrefixDelegation, or RouterAdvertisement prefix.&#10;&#10;This parameter is based on ipAddressOrigin from [RFC4293].</description>
+
+  <parameter name="StaticType" type="string" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="Static" validValuesArray="ipv6PrefixStaticValues" />
+    <description source="TRx">Static prefix sub-type. For a Static prefix, this can be set to PrefixDelegation or Child, thereby creating an unconfigured prefix of the specified type that will be populated in preference to creating a new instance. This allows the ACS to pre-create &quot;prefix slots&quot; with known path names that can be referenced from elsewhere in the data model before they have been populated. Enumeration of:&#10;&#10;    * Static (Prefix is a &quot;normal&quot; Static prefix)&#10;    * Inapplicable (Prefix is not Static, so this parameter does not apply)&#10;    * PrefixDelegation (Prefix will be populated when a PrefixDelegation prefix needs to be created)&#10;    * Child (Prefix will be populated when a Child prefix needs to be created. In this case, the ACS needs also to set ParentPrefix and might want to set ChildPrefixBits (if parent prefix is not set, or goes away, then the child prefix will become operationally disabled)) &#10;&#10;This mechanism works as follows:&#10;&#10;    * When this parameter is set to PrefixDelegation or Child, the instance becomes a &quot;prefix slot&quot; of the specified type.&#10;    * Such an instance can be administratively enabled (Enable = true) but will remain operationally disabled (Status = Disabled) until it has been populated.&#10;    * When a new prefix of of type T is needed, the CPE will look for a matching unpopulated instance, i.e. an instance with (Origin,StaticType,Prefix) = (Static,T,&quot;&quot;). If the CPE finds at least one such instance it will choose one and populate it. If already administratively enabled it will immediately become operationally enabled. If the CPE finds no such instances, it will create and populate a new instance with (Origin,StaticType) = (T,T). If the CPE finds more than one such instance, the algorithm via which it chooses which instance to populate is implementation-specific.&#10;    * When a prefix that was populated via this mechanism becomes invalid, the CPE will reset Prefix to an empty string. This does not affect the value of the Enable parameter. &#10;&#10;The prefix StaticType can only be modified if Origin is Static.</description>
+
+  <parameter name="ParentPrefix" type="string" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="" />
+    <description source="TRx">The value MUST be the path name of a row in the IP.Interface.{i}.IPv6Prefix table. If the referenced object is deleted, the parameter value MUST be set to an empty string. Indicates the parent prefix from which this prefix was derived. The parent prefix is relevant only for Child prefixes and for Static Child prefixes (both of which will always be on downstream interfaces), i.e. for Origin=Child and for (Origin,StaticType) = (Static,Child) prefixes.&#10;&#10;This parameter can only be modified if Origin is Static (which makes sense only for a prefix whose StaticType is already or will be changed to Child).</description>
+
+  <parameter name="ChildPrefixBits" type="string" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="" />
+    <description source="TRx">[IPv6Prefix] A prefix that specifies the length of Static Child prefixes and how they are derived from their ParentPrefix. It will be used if and only if it is not an empty string and is longer than the parent prefix (if it is not used, derivation of such prefixes is implementation-specific). Any bits to the right of the parent prefix are set to the bits in this prefix.&#10;&#10;For example, for a parent prefix of fedc::/56, if this parameter had the value 123:4567:89ab:cdef::/64, the child /64 would be fedc:0:0:ef::/64. For a parent prefix of fedc::/60, the child /64 would be fedc:0:0:f::/64.&#10;&#10;This parameter can only be modified if Origin is Static.</description>
+
+  <parameter name="OnLink" type="boolean" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="false" />
+    <description source="TRx"> 	On-link flag [Section 4.6.2/RFC4861] as received (in the RA) for RouterAdvertisement. Indicates whether this prefix can be used for on-link determination.&#10;&#10;This parameter can only be modified if Origin is Static.&#10;&#10;This parameter is based on ipAddressPrefixOnLinkFlag from [RFC4293].</description>
+
+  <parameter name="Autonomous" type="boolean" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="false" />
+    <description source="TRx"> 	Autonomous address configuration flag [Section 4.6.2/RFC4861] as received (in the RA) for RouterAdvertisement. Indicates whether this prefix can be used for generating global addresses as specified by SLAAC [RFC4862].&#10;&#10;This parameter can only be modified if Origin is Static.&#10;&#10;This parameter is based on ipAddressPrefixAutonomousFlag from [RFC4293].</description>
+
+  <parameter name="PreferredLifetime" type="dateTime" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="9999-12-31T23:59:59Z" />
+    <description source="TRx">This parameter is based on ipAddressPrefixAdvPreferredLifetime from [RFC4293]. The time at which this prefix will cease to be preferred (i.e. will become deprecated), or 0001-01-01T00:00:00Z if not known. For an infinite lifetime, the parameter value MUST be 9999-12-31T23:59:59Z.&#10;&#10;This parameter can only be modified if Origin is Static.</description>
+
+  <parameter name="ValidLifetime" type="dateTime" specSource="TR181" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="9999-12-31T23:59:59Z" />
+    <description source="TRx">This parameter is based on ipAddressPrefixAdvValidLifetime from [RFC4293]. The time at which this prefix will cease to be valid (i.e. will become invalid), or 0001-01-01T00:00:00Z if not known. For an infinite lifetime, the parameter value MUST be 9999-12-31T23:59:59Z.&#10;&#10;This parameter can only be modified if Origin is Static.</description>
+
+  <parameter name="X_BROADCOM_COM_Plt" type="int" specSource="Broadcom" profile="Unspecified" supportLevel="ReadWrite" defaultValue="0" minValue="-1" maxValue="2147483647" />
+    <description source="BROADCOM">preferred lifetime interval (ex: 86400 second)&#10;A value of -1 indicates infinity. </description>
+
+  <parameter name="X_BROADCOM_COM_Vlt" type="int" specSource="Broadcom" profile="Unspecified" supportLevel="ReadWrite" defaultValue="0" minValue="-1" maxValue="2147483647" />
+    <description source="BROADCOM">valid lifetime interval (ex: 86400 second)&#10;A value of -1 indicates infinity. </description>
+
+  <parameter name="X_BROADCOM_COM_UniqueLocalFlag" type="boolean" specSource="Broadcom" profile="Unspecified" supportLevel="ReadWrite" defaultValue="false" />
+
+  <parameter name="X_BROADCOM_COM_Prefix_Old" type="string" specSource="Broadcom" profile="Unspecified" supportLevel="ReadWrite" defaultValue="" />
+
+  <parameter name="X_BROADCOM_COM_Vlt_Old" type="int" specSource="Broadcom" profile="Unspecified" supportLevel="ReadWrite" defaultValue="0" minValue="-1" maxValue="2147483647" />
+
+  <parameter name="X_BROADCOM_COM_ExclAddr" type="unsignedInt" specSource="Broadcom" profile="Unspecified" supportLevel="ReadWrite" defaultValue="0" />
+
+  <parameter name="X_BROADCOM_COM_ExclLen" type="int" specSource="Broadcom" profile="Unspecified" supportLevel="ReadWrite" defaultValue="0" />
+
+
+
+
+<object name="InternetGatewayDevice.Device.IP.Interface.{i}.Stats." shortObjectName="Dev2IpStatsObject" specSource="TR181" profile="Device2_IPInterface:1" requirements="P" supportLevel="Present" />
+  <description source="TRx">Throughput statistics for this interface.&#10;&#10;The CPE MUST reset the interface's Stats parameters (unless otherwise stated in individual object or parameter descriptions) either when the interface becomes operationally down due to a previous administrative down (i.e. the interface's Status parameter transitions to a down state after the interface is disabled) or when the interface becomes administratively up (i.e. the interface's Enable parameter transitions from false to true). Administrative and operational interface status is discussed in [Section 4.2.2/TR-181i2].</description>
+
+  <parameter name="BytesSent" type="unsignedLong" specSource="TR181" profile="Device2_IPInterface:1" requirements="R" mayDenyActiveNotification="true" denyActiveNotification="true" supportLevel="ReadOnly" />
+    <description source="TRx">The total number of bytes transmitted out of the interface, including framing characters. </description>
+
+  <parameter name="BytesReceived" type="unsignedLong" specSource="TR181" profile="Device2_IPInterface:1" requirements="R" mayDenyActiveNotification="true" denyActiveNotification="true" supportLevel="ReadOnly" />
+    <description source="TRx">The total number of bytes received on the interface, including framing characters. </description>
+
+  <parameter name="PacketsSent" type="unsignedLong" specSource="TR181" profile="Device2_IPInterface:1" requirements="R" mayDenyActiveNotification="true" denyActiveNotification="true" supportLevel="ReadOnly" />
+    <description source="TRx">The total number of packets transmitted out of the interface. </description>
+
+  <parameter name="PacketsReceived" type="unsignedLong" specSource="TR181" profile="Device2_IPInterface:1" requirements="R" mayDenyActiveNotification="true" denyActiveNotification="true" supportLevel="ReadOnly" />
+    <description source="TRx">The total number of packets received on the interface. </description>
+
+  <parameter name="ErrorsSent" type="unsignedInt" specSource="TR181" profile="Device2_IPInterface:1" requirements="R" mayDenyActiveNotification="true" denyActiveNotification="true" supportLevel="ReadOnly" />
+    <description source="TRx">The total number of outbound packets that could not be transmitted because of errors. </description>
+
+  <parameter name="ErrorsReceived" type="unsignedInt" specSource="TR181" profile="Device2_IPInterface:1" requirements="R" mayDenyActiveNotification="true" denyActiveNotification="true" supportLevel="ReadOnly" />
+    <description source="TRx">The total number of inbound packets that contained errors preventing them from being delivered to a higher-layer protocol. </description>
+
+  <parameter name="UnicastPacketsSent" type="unsignedLong" specSource="TR181" profile="Device2_IPInterface:1" requirements="R" mayDenyActiveNotification="true" denyActiveNotification="true" supportLevel="ReadOnly" />
+    <description source="TRx">The total number of packets requested for transmission which were not addressed to a multicast or broadcast address at this layer, including those that were discarded or not sent. </description>
+
+  <parameter name="UnicastPacketsReceived" type="unsignedLong" specSource="TR181" profile="Device2_IPInterface:1" requirements="R" mayDenyActiveNotification="true" denyActiveNotification="true" supportLevel="ReadOnly" />
+    <description source="TRx">The total number of received packets, delivered by this layer to a higher layer, which were not addressed to a multicast or broadcast address at this layer. </description>
+
+  <parameter name="DiscardPacketsSent" type="unsignedInt" specSource="TR181" profile="Device2_IPInterface:1" requirements="R" mayDenyActiveNotification="true" denyActiveNotification="true" supportLevel="ReadOnly" />
+    <description source="TRx">The total number of outbound packets which were chosen to be discarded even though no errors had been detected to prevent their being transmitted. One possible reason for discarding such a packet could be to free up buffer space. </description>
+
+  <parameter name="DiscardPacketsReceived" type="unsignedInt" specSource="TR181" profile="Device2_IPInterface:1" requirements="R" mayDenyActiveNotification="true" denyActiveNotification="true" supportLevel="ReadOnly" />
+    <description source="TRx">The total number of inbound packets which were chosen to be discarded even though no errors had been detected to  prevent their being delivered. One possible reason for discarding such a packet could be to free up buffer space. </description>
+
+  <parameter name="X_BROADCOM_COM_MulticastBytesSent" type="unsignedLong" specSource="Broadcom" profile="Unspecified" requirements="R" mayDenyActiveNotification="true" denyActiveNotification="true" supportLevel="ReadOnly" />
+    <description source="TRx">The total number of bytes that higher-level protocols requested for transmission and which were addressed to a multicast address at this layer, including those that were discarded or not sent.</description>
+
+  <parameter name="X_BROADCOM_COM_MulticastBytesReceived" type="unsignedLong" specSource="Broadcom" profile="Unspecified" requirements="R" mayDenyActiveNotification="true" denyActiveNotification="true" supportLevel="ReadOnly" />
+    <description source="TRx">The total number of received bytes, delivered by this layer to a higher layer, which were addressed to a multicast address at this layer.</description>
+
+  <parameter name="MulticastPacketsSent" type="unsignedLong" specSource="TR181" profile="Device2_IPInterface:1" requirements="R" mayDenyActiveNotification="true" denyActiveNotification="true" supportLevel="ReadOnly" />
+    <description source="TRx">The total number of packets that higher-level protocols requested for transmission and which were addressed to a multicast address at this layer, including those that were discarded or not sent. </description>
+
+  <parameter name="MulticastPacketsReceived" type="unsignedLong" specSource="TR181" profile="Device2_IPInterface:1" requirements="R" mayDenyActiveNotification="true" denyActiveNotification="true" supportLevel="ReadOnly" />
+    <description source="TRx">The total number of received packets, delivered by this layer to a higher layer, which were addressed to a multicast address at this layer. </description>
+
+  <parameter name="BroadcastPacketsSent" type="unsignedLong" specSource="TR181" profile="Device2_IPInterface:1" requirements="R" supportLevel="ReadOnly" />
+    <description source="TRx">The total number of packets that higher-level protocols requested for transmission and which were addressed to a broadcast address at this layer, including those that were discarded or not sent. Note that IPv6 does not define broadcast addresses, so IPv6 packets will never cause this counter to increment. </description>
+
+  <parameter name="BroadcastPacketsReceived" type="unsignedLong" specSource="TR181" profile="Device2_IPInterface:1" requirements="R" supportLevel="ReadOnly" />
+    <description source="TRx">The total number of received packets, delivered by this layer to a higher layer, which were addressed to a broadcast address at this layer. Note that IPv6 does not define broadcast addresses, so IPv6 packets will never cause this counter to increment. </description>
+
+  <parameter name="UnknownProtoPacketsReceived" type="unsignedInt" specSource="TR181" profile="Device2_IPInterface:1" requirements="R" mayDenyActiveNotification="true" denyActiveNotification="true" supportLevel="ReadOnly" />
+    <description source="TRx">The total number of packets received via the interface which were discarded because of an unknown or unsupported  protocol. </description>
+
+
+<vsaInfo>
+
+<validstringarray name="ifOperStatusValues" />
+  <element>Up</element>
+  <element>Down</element>
+  <element>Unknown</element>
+  <element>Dormant</element>
+  <element>NotPresent</element>
+  <element>LowerLayerDown</element>
+  <element>Error</element>
+
+<validstringarray name="ipInterfaceTypeValues" />
+  <element>Normal</element>
+  <element>Loopback</element>
+  <element>Tunnel</element>
+  <element>Tunneled</element>
+
+<validstringarray name="ipv4ServiceStatusValues" />
+  <element>ServiceDown</element>
+  <element>ServiceStarting</element>
+  <element>ServiceUp</element>
+
+<validstringarray name="ipv4AddressOriginValues" />
+  <element>DHCP</element>
+  <element>IKEv2</element>
+  <element>AutoIP</element>
+  <element>IPCP</element>
+  <element>Static</element>
+  <element>X_BROADCOM_COM_NAS</element>
+
+<validstringarray name="ipv6ServiceStatusValues" />
+  <element>ServiceDown</element>
+  <element>ServiceStarting</element>
+  <element>ServiceUp</element>
+
+<validstringarray name="ipv6AddrStatusValues" />
+  <element>Preferred</element>
+  <element>Deprecated</element>
+  <element>Invalid</element>
+  <element>Inaccessible </element>
+  <element>Unknown</element>
+  <element>Tentative</element>
+  <element>Duplicate</element>
+  <element>Optimistic</element>
+
+<validstringarray name="ipv6OriginValues" />
+  <element>AutoConfigured</element>
+  <element>DHCPv6</element>
+  <element>IKEv2</element>
+  <element>WellKnown</element>
+  <element>Static</element>
+  <element>X_BROADCOM_COM_NAS</element>
+
+<validstringarray name="ipv6PrefixStatusValues" />
+  <element>Preferred</element>
+  <element>Deprecated</element>
+  <element>Invalid</element>
+  <element>Inaccessible</element>
+  <element>Unknown</element>
+
+<validstringarray name="ipv6PrefixOriginValues" />
+  <element>AutoConfigured</element>
+  <element>PrefixDelegation</element>
+  <element>RouterAdvertisement</element>
+  <element>WellKnown</element>
+  <element>Static</element>
+  <element>Child</element>
+  <element>X_BROADCOM_COM_NAS</element>
+
+<validstringarray name="ipv6PrefixStaticValues" />
+  <element>Static</element>
+  <element>Inapplicable</element>
+  <element>PrefixDelegation</element>
+  <element>Child</element>
+
+<validstringarray name="ipv6ForwardOriginValues" />
+  <element>DHCPv6</element>
+  <element>OSPF</element>
+  <element>RA</element>
+  <element>RIPng</element>
+  <element>Static</element>
+  <element>X_BROADCOM_COM_NAS</element>
+
+<validstringarray name="status3eValues" />
+  <element>Disabled</element>
+  <element>Enabled</element>
+  <element>Error</element>
+
+<validstringarray name="status4eValues" />
+  <element>Disabled</element>
+  <element>Enabled</element>
+  <element>Error_Misconfigured</element>
+  <element>Error</element>
+
+</vsaInfo>
+
+
+
+<profileInfo>
+<profileInfo>
+<profile name="Device2_Baseline:1" /> 
+<profile name="Device2_Baseline:2" /> 
+<profile name="Device2_Baseline:3" /> 
+<profile name="Device2_IPInterface:1" /> 
+<profile name="Device2_IPInterface:2" /> 
+<profile name="Device2_IPv6Interface:1" /> 
+<profile name="X_BROADCOM_COM_DEV2_IPv6:1" /> 
+<profile name="X_BROADCOM_COM_GponWAN:1" /> 
+<profile name="X_BROADCOM_COM_IGMP:1" /> 
+<profile name="X_BROADCOM_COM_MLD:1" /> 
+<profile name="Unspecified" /> 
+</profileInfo>
+</profileInfo>
+
+
+</xmlMandatorySingleRootNode>

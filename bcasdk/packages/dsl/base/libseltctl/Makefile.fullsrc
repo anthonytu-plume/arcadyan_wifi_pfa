@@ -1,0 +1,34 @@
+# There are no OBJS at the top level directory, all src files are in the linux subdir
+OBJS :=
+
+all: $(LIB)
+
+
+# TODO: fix compiler warnings
+CFLAGS += -Werror -Wfatal-errors
+
+
+$(LIB):
+	mkdir -p $(OALDIR)
+	$(MAKE) -C $(OALDIR) -f $(mdir)/$(OALDIR)/Makefile
+	$(CC) -shared $(BCM_LD_FLAGS) -Wl,--whole-archive,-soname,$(notdir $@) -o $@ $(OALDIR)/oal.a -Wl,--no-whole-archive
+
+
+clean: 
+	rm -f *.o *.d $(LIB)
+	rm -f $(LIB_INSTALL_DIR)/$(LIB)
+	-mkdir -p $(OALDIR)
+	-$(MAKE) -C $(OALDIR) -f $(mdir)/$(OALDIR)/Makefile clean
+
+
+binaryonly_prepare:
+	-cp $(LIB) $(mdir)/$(SAVED)
+	-$(MAKE) -f $(name) clean
+	rm -rf $(mdir)/*.c $(mdir)/*.h $(mdir)/$(OALDIR) $(mdir)/Makefile.fullsrc
+	rm -f $(mdir)/linux/*.o.*.save
+
+
+# Generate and use dependencies.
+CFLAGS += -MD
+-include $(OBJS:%.o=%.d)
+

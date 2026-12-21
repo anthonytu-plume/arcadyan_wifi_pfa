@@ -1,0 +1,36 @@
+UBOOT_COMMON_DIR := $(dir $(firstword $(MAKEFILE_LIST)))
+
+nothing: default
+
+include $(PROFILE_FILE)
+
+export IMAGE_GOAL BRCM_CHIP_REV
+
+include $(UBOOT_COMMON_DIR)make.uboot.common
+
+ifeq ($(strip $(BUILD_SECURE_MONITOR)),y)
+export BCM_ARMTF=y
+endif
+
+export OPENSSL := openssl
+image_linux:
+ifneq ($(strip $(BCM_FLASH_LAYOUTS)),)
+	@echo "DEBUG:BCM_ARMTF: $(BCM_ARMTF), BCM_OPTEE: $(BCM_OPTEE)"
+	$(IMAGE_GOAL)BLD_COMMON_OPTS=n ;\
+	for i in $(BCM_FLASH_LAYOUTS) ; do \
+	   $(MAKE) -C bootloaders image_linux INCLUDE_ATF=$(BCM_ARMTF) INCLUDE_OPTEE=$(BCM_OPTEE) OPTIONS=$$i BLD_LOADER=$(LOADER_OPTS) BLD_COMMON=$$BLD_COMMON_OPTS $(EXTRA_UBOOT_BUILD_OPTS); \
+	   if [ "$$?" != "0" ]; then \
+		   echo "UBOOT build FAILED!"; \
+		   exit 1;\
+	   fi; \
+	done
+	$(move_uboot_binaries)
+else
+	@echo "no flash layout options specified -- skipping image build"
+endif
+
+prepare_linux_image:
+	$(IMAGE_GOAL)BLD_COMMON_OPTS=n; \
+	for i in $(BCM_FLASH_LAYOUTS) ; do \
+		$(MAKE) -C bootloaders prepare_linux_image INCLUDE_ATF=$(BCM_ARMTF) INCLUDE_OPTEE=$(BCM_OPTEE) OPTIONS=$$i BLD_LOADER=$(LOADER_OPTS) BLD_COMMON=$$BLD_COMMON_OPTS $(EXTRA_UBOOT_BUILD_OPTS) $(UBOOT_SRC); \
+	done

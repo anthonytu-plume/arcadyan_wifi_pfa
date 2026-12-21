@@ -1,0 +1,922 @@
+--- iperf_orig/src/iperf_api.c	2026-03-13 17:17:07.592041380 -0700
++++ iperf_beep/src/iperf_api.c	2026-03-13 17:53:27.586014163 -0700
+@@ -94,6 +94,12 @@
+ #include "spdt_api.h"
+ #include "bcm_net.h"
+ #endif
++
++#include <gio/gio.h>
++#include <glib/gprintf.h>
++#include <glib-unix.h>
++#include "beep.h"
++
+ /* Forwards. */
+ static int send_parameters(struct iperf_test *test);
+ static int get_parameters(struct iperf_test *test);
+@@ -106,6 +112,43 @@ static void print_interval_results(struc
+ static cJSON *JSON_read(int fd, int max_size);
+ static int JSONStream_Output(struct iperf_test *test, const char* event_name, cJSON* obj);
+ 
++int iperf_send_tcp_results_dbus(struct iperf_test *test,
++                   int streamID,
++                   double start_time,
++                   double end_time,
++                   iperf_size_t bytes_sent,
++                   iperf_size_t bytes_received,
++                   int stream_retrans);
++
++int iperf_send_udp_results_dbus(struct iperf_test *test,
++                   int streamID,
++                   double start_time,
++                   double end_time,
++                   iperf_size_t bytes_sent,
++                   iperf_size_t bytes_received,
++                   double jitter,
++                   int lost_packets,
++                   int total_packets,
++                   double lost_percent);
++
++int iperf_send_tcp_interval_results_dbus(struct iperf_test *test,
++                   int streamID,
++                   double start_time,
++                   double end_time,
++                   iperf_size_t bytes_sent,
++                   float duration,
++                   int stream_retrans);
++
++int iperf_send_udp_interval_results_dbus(struct iperf_test *test,
++                   int streamID,
++                   double start_time,
++                   double end_time,
++                   iperf_size_t bytes_sent,
++                   float duration,
++                   double jitter,
++                   int lost_packets,
++                   int total_packets,
++                   double lost_percent);
+ 
+ /*************************** Print usage functions ****************************/
+ 
+@@ -2088,9 +2131,10 @@ iperf_parse_arguments(struct iperf_test
+         i_errno = IESERVERONLY;
+         return -1;
+     }
++    /* In BEEP mode, allow client-only flags (e.g. -u) to be silently ignored
++     * when running as server, since callers may pass a combined argument string. */
+     if (test->role == 's' && client_flag) {
+-        i_errno = IECLIENTONLY;
+-        return -1;
++        client_flag = 0;
+     }
+ 
+ #if defined(HAVE_SSL)
+@@ -3656,6 +3700,8 @@ iperf_defaults(struct iperf_test *testp)
+     testp->on_connect = iperf_on_connect;
+     testp->on_test_finish = iperf_on_test_finish;
+ 
++    testp->dbusConnection = NULL;
++
+     TAILQ_INIT(&testp->server_output_list);
+ 
+     return 0;
+@@ -4394,6 +4440,7 @@ iperf_print_intermediate(struct iperf_te
+                             cJSON_AddItemToObject(json_interval, sum_name, iperf_json_printf("start: %f  end: %f  seconds: %f  bytes: %d  bits_per_second: %f  omitted: %b sender: %b", (double) start_time, (double) end_time, (double) irp->interval_duration, (int64_t) bytes, bandwidth * 8, test->omitting, stream_must_be_sender));
+                         else
+                             iperf_printf(test, report_sum_bw_format, mbuf, start_time, end_time, ubuf, nbuf, test->omitting?report_omitted:"");
++                        iperf_send_tcp_interval_results_dbus(test, -1, start_time, end_time, bytes, irp->interval_duration, retransmits);
+                     }
+                 } else {
+                     /* Interval sum, UDP. */
+@@ -4402,6 +4449,8 @@ iperf_print_intermediate(struct iperf_te
+                             cJSON_AddItemToObject(json_interval, sum_name, iperf_json_printf("start: %f  end: %f  seconds: %f  bytes: %d  bits_per_second: %f  packets: %d  omitted: %b sender: %b", (double) start_time, (double) end_time, (double) irp->interval_duration, (int64_t) bytes, bandwidth * 8, (int64_t) total_packets, test->omitting, stream_must_be_sender));
+                         else
+                             iperf_printf(test, report_sum_bw_udp_sender_format, mbuf, start_time, end_time, ubuf, nbuf, zbuf, total_packets, test->omitting?report_omitted:"");
++                        /* Sender */
++                        iperf_send_udp_interval_results_dbus(test, -1, start_time, end_time, bytes, irp->interval_duration, 0, 0, total_packets, 0);
+                     } else {
+                         avg_jitter /= test->num_streams;
+                         if (total_packets > 0) {
+@@ -4414,6 +4463,8 @@ iperf_print_intermediate(struct iperf_te
+                             cJSON_AddItemToObject(json_interval, sum_name, iperf_json_printf("start: %f  end: %f  seconds: %f  bytes: %d  bits_per_second: %f  jitter_ms: %f  lost_packets: %d  packets: %d  lost_percent: %f  omitted: %b sender: %b", (double) start_time, (double) end_time, (double) irp->interval_duration, (int64_t) bytes, bandwidth * 8, (double) avg_jitter * 1000.0, (int64_t) lost_packets, (int64_t) total_packets, (double) lost_percent, test->omitting, stream_must_be_sender));
+                         else
+                             iperf_printf(test, report_sum_bw_udp_format, mbuf, start_time, end_time, ubuf, nbuf, avg_jitter * 1000.0, lost_packets, total_packets, lost_percent, test->omitting?report_omitted:"");
++                        /* Receiver */
++                        iperf_send_udp_interval_results_dbus(test, -1, start_time, end_time, bytes, irp->interval_duration, avg_jitter * 1000.0, lost_packets, total_packets, lost_percent);
+                     }
+                 }
+             }
+@@ -4692,6 +4743,7 @@ iperf_print_results(struct iperf_test *t
+                         if ((sp->outoforder_packets - sp->omitted_outoforder_packets) > 0)
+                           iperf_printf(test, report_sum_outoforder, mbuf, start_time, sender_time, (sp->outoforder_packets - sp->omitted_outoforder_packets));
+                     }
++                    iperf_send_udp_results_dbus(test, sp->socket, start_time, end_time, bytes_sent, bytes_received, sp->jitter * 1000.0, (sp->cnt_error - sp->omitted_cnt_error), (sp->packet_count - sp->omitted_packet_count), lost_percent);
+                 }
+ 
+                 if (sp->diskfile_fd >= 0) {
+@@ -4736,6 +4788,8 @@ iperf_print_results(struct iperf_test *t
+                         else {
+                             iperf_printf(test, report_bw_format, sp->socket, mbuf, start_time, receiver_time, ubuf, nbuf, report_receiver);
+                         }
++                    /* Summary, TCP. */
++                    iperf_send_tcp_results_dbus(test, sp->socket, start_time, end_time, bytes_sent, bytes_received, sp->result->stream_retrans);
+                 }
+                 else {
+                     /*
+@@ -4844,6 +4898,7 @@ iperf_print_results(struct iperf_test *t
+                     else {
+                         iperf_printf(test, report_sum_bw_format, mbuf, start_time, receiver_time, ubuf, nbuf, report_receiver);
+                     }
++                iperf_send_tcp_results_dbus(test, -1, start_time, end_time, total_sent, total_received, total_retransmits);
+             } else {
+                 /* Summary sum, UDP. */
+                 avg_jitter /= test->num_streams;
+@@ -4895,6 +4950,7 @@ iperf_print_results(struct iperf_test *t
+                         iperf_printf(test, report_sum_bw_udp_format, mbuf, start_time, receiver_time, ubuf, nbuf, avg_jitter * 1000.0, lost_packets, receiver_total_packets, lost_percent, report_receiver);
+                     }
+                 }
++                iperf_send_udp_results_dbus(test, -1, start_time, end_time, total_sent, total_received, avg_jitter * 1000.0, lost_packets, total_packets, lost_percent);
+             }
+         }
+ 
+@@ -5091,6 +5147,7 @@ print_interval_results(struct iperf_test
+ 	    else
+ 		iperf_printf(test, report_bw_format, sp->socket, mbuf, st, et, ubuf, nbuf, irp->omitted?report_omitted:"");
+ 	}
++	iperf_send_tcp_interval_results_dbus(test, sp->socket, st, et, irp->bytes_transferred, irp->interval_duration, irp->interval_retrans);
+     } else {
+ 	/* Interval, UDP. */
+ 	if (sp->sender) {
+@@ -5098,6 +5155,8 @@ print_interval_results(struct iperf_test
+ 		cJSON_AddItemToArray(json_interval_streams, iperf_json_printf("socket: %d  start: %f  end: %f  seconds: %f  bytes: %d  bits_per_second: %f  packets: %d  omitted: %b sender: %b", (int64_t) sp->socket, (double) st, (double) et, (double) irp->interval_duration, (int64_t) irp->bytes_transferred, bandwidth * 8, (int64_t) irp->interval_packet_count, irp->omitted, sp->sender));
+ 	    else
+ 		iperf_printf(test, report_bw_udp_sender_format, sp->socket, mbuf, st, et, ubuf, nbuf, zbuf, irp->interval_packet_count, irp->omitted?report_omitted:"");
++	    /* Sender */
++	    iperf_send_udp_interval_results_dbus(test, sp->socket, st, et, irp->bytes_transferred, irp->interval_duration, 0, 0, irp->interval_packet_count, 0);
+ 	} else {
+ 	    if (irp->interval_packet_count > 0) {
+ 		lost_percent = 100.0 * irp->interval_cnt_error / irp->interval_packet_count;
+@@ -5109,6 +5168,8 @@ print_interval_results(struct iperf_test
+ 		cJSON_AddItemToArray(json_interval_streams, iperf_json_printf("socket: %d  start: %f  end: %f  seconds: %f  bytes: %d  bits_per_second: %f  jitter_ms: %f  lost_packets: %d  packets: %d  lost_percent: %f  omitted: %b sender: %b", (int64_t) sp->socket, (double) st, (double) et, (double) irp->interval_duration, (int64_t) irp->bytes_transferred, bandwidth * 8, (double) irp->jitter * 1000.0, (int64_t) irp->interval_cnt_error, (int64_t) irp->interval_packet_count, (double) lost_percent, irp->omitted, sp->sender));
+ 	    else
+ 		iperf_printf(test, report_bw_udp_format, sp->socket, mbuf, st, et, ubuf, nbuf, irp->jitter * 1000.0, irp->interval_cnt_error, irp->interval_packet_count, lost_percent, irp->omitted?report_omitted:"");
++	    /* Receiver */
++	    iperf_send_udp_interval_results_dbus(test, sp->socket, st, et, irp->bytes_transferred, irp->interval_duration, irp->jitter * 1000.0, irp->interval_cnt_error, irp->interval_packet_count, lost_percent);
+ 	}
+     }
+ 
+@@ -6007,3 +6068,232 @@ iperf_set_control_keepalive(struct iperf
+     return 0;
+ }
+ #endif //HAVE_TCP_KEEPALIVE
++
++static double unit_atof_ignore_suffix(const char *s)
++{
++   double    n;
++   char      suffix = '\0';
++
++   assert(s != NULL);
++
++   /* scan the number and any suffices */
++	sscanf(s, "%lf%c", &n, &suffix);
++   return n;
++}
++
++int
++iperf_send_tcp_results_dbus(struct iperf_test *test,
++                   int streamID,
++                   double start_time,
++                   double end_time,
++                   iperf_size_t bytes_sent,
++                   iperf_size_t bytes_received,
++                   int stream_retrans)
++{
++   char bytes_sent_buf[UNIT_LEN];
++   char bytes_received_buf[UNIT_LEN];
++   char sbw_buff[UNIT_LEN];
++   char cbw_buff[UNIT_LEN];
++   double bandwidth;
++   GError *error = NULL;
++   GVariant *resault = NULL;
++
++   if (test->num_streams > 1 && streamID != -1)
++   {
++      return 0;
++   }
++   unit_snprintf(bytes_sent_buf, UNIT_LEN, (double) bytes_sent, 'M');
++   bandwidth = (double) bytes_sent / (double) end_time;
++   unit_snprintf(sbw_buff, UNIT_LEN, bandwidth, 'm');
++
++   unit_snprintf(bytes_received_buf, UNIT_LEN, (double) bytes_received, 'M');
++	bandwidth = (double) bytes_received / (double) end_time;
++   unit_snprintf(cbw_buff, UNIT_LEN, bandwidth, 'm');
++
++   resault = g_variant_new ("(ddddi)",
++                                       unit_atof_ignore_suffix(sbw_buff),
++                                       unit_atof_ignore_suffix(cbw_buff),
++                                       unit_atof_ignore_suffix(bytes_sent_buf),
++                                       unit_atof_ignore_suffix(bytes_received_buf),
++                                       stream_retrans);
++
++   g_dbus_connection_emit_signal((GDBusConnection *)test->dbusConnection,
++                NULL,
++                IPERF_OBJ_PATH,
++                IPERF_INTERFACE,
++                SIGNAL_IPERF_RESULTS,
++                g_variant_new("(iv)", RESAULT_END, resault),
++                &error);
++
++   g_assert_no_error(error);
++   return 0;
++}
++
++int
++iperf_send_tcp_interval_results_dbus(struct iperf_test *test,
++                   int streamID,
++                   double start_time,
++                   double end_time,
++                   iperf_size_t bytes_sent,
++                   float duration,
++                   int stream_retrans)
++{
++   char bytes_sent_buf[UNIT_LEN];
++   char bw_buff[UNIT_LEN];
++   double bandwidth;
++   GError *error = NULL;
++   GVariant *resault = NULL;
++   int sender_retrans = -1;
++
++   if (test->num_streams > 1 && streamID != -1)
++   {
++      return 0;
++   }
++   unit_snprintf(bytes_sent_buf, UNIT_LEN, (double) bytes_sent, 'M');
++   if (duration > 0.0) {
++	   bandwidth = (double) bytes_sent / (double) duration;
++   }
++    else
++   {
++	   bandwidth = 0.0;
++   }
++   unit_snprintf(bw_buff, UNIT_LEN, bandwidth, 'm');
++
++   if (test->mode == SENDER && test->sender_has_retransmits)
++   {
++      sender_retrans = stream_retrans;
++   }
++
++   resault = g_variant_new ("(ddi)",
++                                       unit_atof_ignore_suffix(bw_buff),
++                                       unit_atof_ignore_suffix(bytes_sent_buf),
++                                       sender_retrans);
++
++   g_dbus_connection_emit_signal((GDBusConnection *)test->dbusConnection,
++                NULL,
++                IPERF_OBJ_PATH,
++                IPERF_INTERFACE,
++                SIGNAL_IPERF_RESULTS,
++                g_variant_new("(iv)", RESAULT_INTERVAL, resault),
++                &error);
++
++   g_assert_no_error(error);
++   return 0;
++}
++
++
++int
++iperf_send_udp_results_dbus(struct iperf_test *test,
++                   int streamID,
++                   double start_time,
++                   double end_time,
++                   iperf_size_t bytes_sent,
++                   iperf_size_t bytes_received,
++                   double jitter,
++                   int lost_packets,
++                   int total_packets,
++                   double lost_percent)
++{
++   char bytes_sent_buf[UNIT_LEN];
++   char bytes_received_buf[UNIT_LEN];
++   char sbw_buff[UNIT_LEN];
++   char cbw_buff[UNIT_LEN];
++   double bandwidth;
++   GError *error = NULL;
++   GVariant *resault = NULL;
++
++   if (test->num_streams > 1 && streamID != -1)
++   {
++      return 0;
++   }
++   unit_snprintf(bytes_sent_buf, UNIT_LEN, (double) bytes_sent, 'M');
++	bandwidth = (double) bytes_sent / (double) end_time;
++   unit_snprintf(sbw_buff, UNIT_LEN, bandwidth, 'm');
++
++   unit_snprintf(bytes_received_buf, UNIT_LEN, (double) bytes_received, 'M');
++	bandwidth = (double) bytes_received / (double) end_time;
++   unit_snprintf(cbw_buff, UNIT_LEN, bandwidth, 'm');
++
++   resault = g_variant_new ("(dddddiid)",
++                                       unit_atof_ignore_suffix(sbw_buff),
++                                       unit_atof_ignore_suffix(cbw_buff),
++                                       unit_atof_ignore_suffix(bytes_sent_buf),
++                                       unit_atof_ignore_suffix(bytes_received_buf),
++                                       jitter,
++                                       lost_packets,
++                                       total_packets,
++                                       lost_percent);
++
++   g_dbus_connection_emit_signal((GDBusConnection *)test->dbusConnection,
++                NULL,
++                IPERF_OBJ_PATH,
++                IPERF_INTERFACE,
++                SIGNAL_IPERF_RESULTS,
++                g_variant_new("(iv)", RESAULT_END, resault),
++                &error);
++
++   g_assert_no_error(error);
++   return 0;
++}
++
++int
++iperf_send_udp_interval_results_dbus(struct iperf_test *test,
++                   int streamID,
++                   double start_time,
++                   double end_time,
++                   iperf_size_t bytes_sent,
++                   float duration,
++                   double jitter,
++                   int lost_packets,
++                   int total_packets,
++                   double lost_percent)
++{
++   char bytes_sent_buf[UNIT_LEN];
++   char bw_buff[UNIT_LEN];
++   double bandwidth;
++   GError *error = NULL;
++   GVariant *resault = NULL;
++
++   if (test->num_streams > 1 && streamID != -1)
++   {
++      return 0;
++   }
++   unit_snprintf(bytes_sent_buf, UNIT_LEN, (double) bytes_sent, 'M');
++   if (duration > 0.0) {
++	   bandwidth = (double) bytes_sent / (double) duration;
++   }
++    else
++   {
++	   bandwidth = 0.0;
++   }
++   unit_snprintf(bw_buff, UNIT_LEN, bandwidth, 'm');
++
++   if (test->mode == SENDER)
++   {
++      resault = g_variant_new ("(ddi)",
++                                          unit_atof_ignore_suffix(bw_buff),
++                                          unit_atof_ignore_suffix(bytes_sent_buf),
++                                          total_packets);
++   }
++   else
++   {
++      resault = g_variant_new ("(dddiid)",
++                                          unit_atof_ignore_suffix(bw_buff),
++                                          unit_atof_ignore_suffix(bytes_sent_buf),
++                                          jitter,
++                                          lost_packets,
++                                          total_packets,
++                                          lost_percent);
++   }
++
++   g_dbus_connection_emit_signal((GDBusConnection *)test->dbusConnection,
++                NULL,
++                IPERF_OBJ_PATH,
++                IPERF_INTERFACE,
++                SIGNAL_IPERF_RESULTS,
++                g_variant_new("(iv)", RESAULT_INTERVAL, resault),
++                &error);
++
++   g_assert_no_error(error);
++   return 0;
++}
+--- iperf_orig/src/iperf_client_api.c	2026-03-13 17:17:07.590041207 -0700
++++ iperf_beep/src/iperf_client_api.c	2026-03-13 17:20:50.037359991 -0700
+@@ -661,6 +661,7 @@ iperf_run_client(struct iperf_test * tes
+         return -1;
+     }
+ 
++    DBG(("(%s:%d) Enter =====>\n\n", __func__, __LINE__));
+     if (test->logfile)
+         if (iperf_open_logfile(test) < 0)
+             return -1;
+@@ -977,5 +978,7 @@ exit:
+     if (test->hwoffl)
+         iperf_hw_uninit(test, 0);
+ #endif
++
++    DBG(("(%s:%d)rc=%d <======Exit\n\n", __func__, __LINE__, -1));
+     return -1;
+ }
+--- iperf_orig/src/iperf.h	2026-03-13 17:17:07.590041207 -0700
++++ iperf_beep/src/iperf.h	2026-03-13 17:17:25.556601559 -0700
+@@ -437,6 +437,8 @@ struct iperf_test
+     char *server_output_text;
+     cJSON *json_server_output;
+ 
++    void *dbusConnection;
++
+     /* Server output (use on server side only) */
+     TAILQ_HEAD(iperf_textlisthead, iperf_textline) server_output_list;
+ 
+@@ -497,4 +499,31 @@ extern int gerror; /* error value from g
+ /* In Reverse mode, maximum number of packets to wait for "accept" response - to handle out of order packets */
+ #define MAX_REVERSE_OUT_OF_ORDER_PACKETS 2
+ 
++/* !!! comment next line to disable the the Debug prints !!! */
++//#define BCM_DBG
++#ifdef BCM_DBG
++#define DBG(x) printf x
++#else
++#define DBG(x)
++#endif
++#define BCM_UNIQUE_NS          "com.broadcom."
++#define BCM_UNIQUE_NS_PATH     "/com/broadcom/"
++#define IPERF_BUS_NAME BCM_UNIQUE_NS"iperf3"
++#define IPERF_OBJ_PATH BCM_UNIQUE_NS_PATH"iperf3"
++#define IPERF_INTERFACE BCM_UNIQUE_NS"iperf3"
++#define SIGNAL_IPERF_RESULTS  "Iper3fResults"
++
++enum
++{
++   MODE_TCP,
++   MODE_UDP,
++};
++
++enum
++{
++   RESAULT_INTERVAL,
++   RESAULT_END,
++};
++
++
+ #endif /* !__IPERF_H */
+--- iperf_orig/src/iperf_server_api.c	2026-03-13 17:17:07.590041207 -0700
++++ iperf_beep/src/iperf_server_api.c	2026-03-13 17:20:57.569014277 -0700
+@@ -661,6 +661,7 @@ iperf_run_server(struct iperf_test *test
+     int64_t timeout_us;
+     int64_t rcv_timeout_us;
+ 
++    DBG(("(%s:%d) Enter =====>\n\n", __func__, __LINE__));
+     if (test->logfile) {
+         if (iperf_open_logfile(test) < 0)
+             return -2;
+--- iperf_orig/src/main.c	2026-03-13 17:17:07.591041293 -0700
++++ iperf_beep/src/main.c	2026-03-13 17:27:47.685605895 -0700
+@@ -47,6 +47,44 @@
+ #include "net.h"
+ #include "units.h"
+ 
++#include <gio/gio.h>
++#include <glib/gprintf.h>
++#include <glib-unix.h>
++#include "beep.h"
++
++#define IPERF_INTERFACE_XML_STRING  "<interface name='"IPERF_INTERFACE"'>"
++
++int _argc;
++char **_argv = NULL;
++guint owner_id = 0;
++int isRunning = 1;
++static int isClientOrServerRunning = 0;
++GMainLoop *main_loop = NULL;
++GDBusConnection *iperf_connection = NULL;
++static GThread *event_thread = NULL;
++static GThread *service_thread = NULL;
++static GMainLoop *event_thread_loop = NULL;
++static GMainLoop *service_thread_loop = NULL;
++static int default_arg_mode = 1;
++
++/* Introspection data for the service we are exporting */
++static const gchar introspection_xml[] =
++"<node>"
++IPERF_INTERFACE_XML_STRING
++"    <method name='RunWithArgs'>"
++"      <arg direction='in' type='s' name='args'/>"
++"    </method>"
++"    <method name='Stop'>"
++"    </method>"
++"  </interface>"
++"</node>";
++
++static guint registration_id = 0;
++static GDBusNodeInfo   *introspection_data = NULL;
++
++void ServiceStop(void);
++static gboolean real_main(void);
++
+ #ifdef CONFIG_BCM_SPDTEST
+ #include "spdt_api.h"
+ 
+@@ -60,8 +98,8 @@ static int run(struct iperf_test *test);
+ 
+ 
+ /**************************************************************************/
+-int
+-main(int argc, char **argv)
++static gboolean
++real_main(void)
+ {
+     struct iperf_test *test;
+ 
+@@ -120,12 +158,14 @@ main(int argc, char **argv)
+     test = iperf_new_test();
+     if (!test)
+         iperf_errexit(NULL, "create new test error - %s", iperf_strerror(i_errno));
+-    iperf_defaults(test);	/* sets defaults */
++    iperf_defaults(test);
++    test->dbusConnection = iperf_connection;
++    isClientOrServerRunning = 1;
+ #ifdef CONFIG_BCM_SPDTEST
+     g_test = test;
+ #endif
+ 
+-    if (iperf_parse_arguments(test, argc, argv) < 0) {
++    if (iperf_parse_arguments(test, _argc, _argv) < 0) {
+         iperf_err(test, "parameter error - %s", iperf_strerror(i_errno));
+         fprintf(stderr, "\n");
+         usage();
+@@ -136,8 +176,9 @@ main(int argc, char **argv)
+         iperf_errexit(test, "error - %s", iperf_strerror(i_errno));
+ 
+     iperf_free_test(test);
+-
+-    return 0;
++    isClientOrServerRunning = 0;
++    isRunning = 0;
++    return FALSE;
+ }
+ 
+ 
+@@ -246,3 +287,364 @@ error:
+     iperf_errexit(test, "error - %s", iperf_strerror(i_errno));
+     return -1;
+ }
++
++void ServiceStop(void) {
++#ifdef HAVE_THREAD
++    Sig_Interupt( 1 );
++#else
++   exit(1);
++#endif
++}
++
++static void iperf_signal_handler (GDBusConnection  *connection __attribute__((unused)),
++        const gchar      *sender_name __attribute__((unused)),
++        const gchar      *object_path __attribute__((unused)),
++        const gchar      *interface_name __attribute__((unused)),
++        const gchar      *signal_name,
++        GVariant         *parameters __attribute__((unused)),
++        gpointer         user_data __attribute__((unused)))
++{
++    g_print("========>iperf received signal %s from sender %s\n", signal_name, sender_name);
++    if (strcmp(signal_name, SIGNAL_PMD_TERMINATION) == 0)
++    {
++        if(isClientOrServerRunning)
++        {
++            ServiceStop();
++        }
++        isRunning = 0;
++    }
++}
++
++static int createArgv(char *inputStr, char ***argv)
++{
++    int ret = 0;
++    int new_argc = 0;
++    char **new_argv;
++    char *ptr;
++    int count = 0;
++    char *inputStr_backup = NULL;
++    char *saveptr=NULL;
++
++    if(!inputStr)
++        return ret;
++
++    inputStr_backup = (char*)malloc(strlen(inputStr)+1);
++    strcpy(inputStr_backup, inputStr);
++
++    ptr = strtok_r (inputStr," ", &saveptr);
++    while (ptr != NULL)
++    {
++        new_argc++;
++        ptr = strtok_r (NULL, " ", &saveptr);
++    }
++
++    if(new_argc == 0)
++        goto out;
++
++    new_argv = (char**)malloc(sizeof(char*) * (new_argc));
++
++    saveptr=NULL;
++    ptr = strtok_r (inputStr_backup," ", &saveptr);
++    while (ptr != NULL && count < new_argc)
++    {
++        new_argv[count] = (char*)malloc(strlen(ptr)+1);
++        strcpy(new_argv[count], ptr);
++        ptr = strtok_r (NULL, " ", &saveptr);
++        count++;
++    }
++
++    *argv = new_argv;
++    ret = count;
++
++out:
++    if(inputStr_backup != NULL)
++        free(inputStr_backup);
++    return ret;
++}
++
++static void freeArgv(void)
++{
++    int i;
++
++    if (_argv != NULL)
++    {
++        for(i=0; i < _argc; i++)
++        {
++            if(_argv[i] != NULL)
++                free(_argv[i]);
++        }
++        free(_argv);
++        _argv = NULL;
++    }
++    _argc = 0;
++}
++
++gpointer iperf_event_thread(gpointer user_data __attribute__((unused)))
++{
++    GMainContext *thread_context = NULL;
++
++    thread_context = g_main_context_new ();
++
++    g_dbus_connection_signal_subscribe (iperf_connection,
++                                        PMD_BUS_NAME,
++                                        PMD_INTERFACE,
++                                        SIGNAL_PMD_TERMINATION,
++                                        PMD_OBJECT_PATH,
++                                        NULL,
++                                        G_DBUS_SIGNAL_FLAGS_NONE,
++                                        iperf_signal_handler,
++                                        NULL,
++                                        NULL);
++    event_thread_loop = g_main_loop_new (thread_context, FALSE);
++
++    g_main_loop_run (event_thread_loop);
++
++    if (event_thread_loop)
++    {
++        g_main_loop_unref (event_thread_loop);
++        event_thread_loop = NULL;
++    }
++
++    g_main_context_unref (thread_context);
++
++    g_thread_exit (NULL);
++    return NULL;
++}
++
++static gpointer iperf_service_thread(gpointer user_data __attribute__((unused)))
++{
++    GMainContext *thread_context = NULL;
++    GSource      *service_thread_source  = NULL;
++
++    thread_context = g_main_context_new ();
++
++    service_thread_source = g_timeout_source_new (500);
++    g_source_set_name (service_thread_source, "service thread Timeout");
++    g_source_set_callback (service_thread_source, (GSourceFunc)real_main, NULL, NULL);
++    g_source_set_priority (service_thread_source, G_PRIORITY_HIGH);
++
++    g_source_attach (service_thread_source, thread_context);
++    g_source_unref (service_thread_source);
++
++    service_thread_loop = g_main_loop_new (thread_context, FALSE);
++
++    g_main_loop_run(service_thread_loop);
++
++    if (service_thread_loop)
++    {
++        g_main_loop_unref (service_thread_loop);
++        service_thread_loop = NULL;
++    }
++
++    g_main_context_unref (thread_context);
++
++    if(!default_arg_mode)
++        freeArgv();
++
++    g_thread_exit(NULL);
++    return NULL;
++}
++
++static void
++process_method_call (GDBusConnection       *connection  __attribute__((unused)),
++        const gchar           *sender,
++        const gchar           *object_path __attribute__((unused)),
++        const gchar           *interface_name __attribute__((unused)),
++        const gchar           *method_name,
++        GVariant              *parameters,
++        GDBusMethodInvocation *invocation,
++        gpointer               user_data __attribute__((unused)))
++{
++    char *input_args = NULL;
++    GError *error = NULL;
++
++    if(strcmp(method_name, "RunWithArgs") == 0)
++    {
++        if(isClientOrServerRunning)
++            return;
++
++        g_variant_get (parameters, "(s)", &input_args);
++
++        freeArgv();
++
++        _argc = createArgv(input_args, &_argv);
++
++        if(_argv != NULL && _argc > 0)
++        {
++            service_thread = g_thread_try_new ("service_thread", iperf_service_thread, NULL, &error);
++        }
++        default_arg_mode = 0;
++        g_assert_no_error (error);
++    }
++    else if(strcmp(method_name, "Stop") == 0)
++    {
++        ServiceStop();
++    }
++
++    if (input_args != NULL)
++        g_free (input_args);
++    g_dbus_method_invocation_return_value (invocation, g_variant_new("()"));
++}
++
++static const GDBusInterfaceVTable interface_vtable =
++{
++    process_method_call, NULL, NULL, { NULL}
++};
++
++static void
++on_bus_acquired (GDBusConnection *connection,
++        const gchar     *name  __attribute__((unused)),
++        gpointer         user_data  __attribute__((unused)))
++{
++    GError *error = NULL;
++
++    iperf_connection = connection;
++
++    registration_id = g_dbus_connection_register_object(connection,
++            IPERF_OBJ_PATH,
++            introspection_data->interfaces[0],
++            &interface_vtable,
++            NULL,
++            NULL,
++            NULL);
++    g_assert (registration_id > 0);
++
++    event_thread = g_thread_try_new ("event_thread", iperf_event_thread,
++                                     NULL, &error);
++    g_assert_no_error (error);
++}
++
++static void
++on_name_acquired (GDBusConnection *connection  __attribute__((unused)),
++        const gchar     *name,
++        gpointer         user_data  __attribute__((unused)))
++{
++    DBG(("\nAcquired the name %s\n\n", name));
++}
++
++static void
++on_name_lost (GDBusConnection *connection __attribute__((unused)),
++        const gchar     *name,
++        gpointer         user_data  __attribute__((unused)))
++{
++    DBG(("\nLost the name %s\n\n", name));
++    exit(1);
++}
++
++static gboolean sigterm_handler(gpointer user_data __attribute__((unused)))
++{
++    g_print ("iperf received SIGTERM. Terminating....\n");
++    if(isClientOrServerRunning)
++    {
++        ServiceStop();
++    }
++    isRunning = 0;
++
++    return TRUE;
++}
++
++static gboolean iperf_loop(gpointer user_data __attribute__((unused)))
++{
++    if (!isRunning)
++    {
++        g_main_loop_quit (main_loop);
++    }
++    return isRunning;
++}
++
++static int iperf_stack(void)
++{
++    GSource *iperf_source = NULL;
++    GSource *sigterm_source = NULL;
++
++    introspection_data = g_dbus_node_info_new_for_xml (introspection_xml, NULL);
++
++    g_assert(introspection_data != NULL);
++
++    owner_id = g_bus_own_name (G_BUS_TYPE_SYSTEM,
++            IPERF_BUS_NAME,
++            G_BUS_NAME_OWNER_FLAGS_NONE,
++            on_bus_acquired,
++            on_name_acquired,
++            on_name_lost,
++            NULL,
++            NULL);
++
++    iperf_source = g_timeout_source_new(100);
++    g_source_set_name (iperf_source, "main loop");
++    g_source_set_callback(iperf_source, (GSourceFunc)iperf_loop, NULL, NULL);
++
++    g_source_attach (iperf_source, NULL);
++    g_source_unref (iperf_source);
++
++    main_loop = g_main_loop_new (NULL, FALSE);
++
++    sigterm_source = g_unix_signal_source_new (SIGTERM);
++    g_source_set_name (sigterm_source, "SIGTERM handling");
++    g_source_set_callback (sigterm_source, (GSourceFunc)sigterm_handler, NULL, NULL);
++    g_source_set_priority (sigterm_source, G_PRIORITY_HIGH);
++
++    g_source_attach (sigterm_source, NULL);
++    g_source_unref (sigterm_source);
++
++    g_main_loop_run (main_loop);
++
++    if (event_thread_loop)
++    {
++        g_main_loop_quit (event_thread_loop);
++        g_thread_join (event_thread);
++        event_thread_loop = NULL;
++    }
++
++    if (service_thread_loop)
++    {
++        g_main_loop_quit (service_thread_loop);
++        g_thread_join (service_thread);
++        service_thread_loop = NULL;
++    }
++
++    g_main_loop_unref (main_loop);
++
++    if (event_thread)
++    {
++        g_thread_unref (event_thread);
++        event_thread = NULL;
++    }
++
++    if (service_thread)
++    {
++        g_thread_unref (service_thread);
++        service_thread = NULL;
++    }
++
++    return 0;
++}
++
++static int beep_init(void)
++{
++    DBG(("#### [%s:%d] ####\n", __func__, __LINE__));
++    signal(SIGPIPE, SIG_IGN);
++    return 0;
++}
++
++static void beep_exit(void)
++{
++    DBG(("#### [%s:%d] ####\n", __func__, __LINE__));
++    g_bus_unown_name (owner_id);
++}
++
++int main(int argc, char **argv)
++{
++    int rv = 0;
++
++    rv = beep_init();
++
++    if (!rv)
++    {
++        rv = iperf_stack();
++    }
++
++    beep_exit();
++
++    return rv;
++}

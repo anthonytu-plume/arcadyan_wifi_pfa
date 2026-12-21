@@ -1,0 +1,15 @@
+--- git.orig/source/syscfg/lib/syscfg_lib.c
++++ git/source/syscfg/lib/syscfg_lib.c
+@@ -1917,9 +1917,9 @@ static int backup_file (const char *bkupFile, const char *localFile)
+         return -1;
+   }
+   ssize_t nwritten = write(fd_to, mem, Stat.st_size);
+-  if (msync(mem, Stat.st_size, MS_SYNC)) {
+-      ulog_error(ULOG_SYSTEM, UL_SYSCFG, "msync call failed during db backup");
+-      fprintf(stderr, "%s msync FAILED, errno:%d\n", __func__, errno);
++  if (fsync(fd_to) < 0) {
++      ulog_error(ULOG_SYSTEM, UL_SYSCFG, "fsync call failed during db backup");
++      fprintf(stderr, "%s fsync FAILED, errno:%d\n", __func__, errno);
+   }
+ 
+   if(nwritten < Stat.st_size)

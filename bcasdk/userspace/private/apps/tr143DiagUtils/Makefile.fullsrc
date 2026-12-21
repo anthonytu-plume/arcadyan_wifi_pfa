@@ -1,0 +1,81 @@
+OBJS = downloadDiag.o uploadDiag.o echoCfgServer.o echoCfgClient.o serverSelect.o
+EID_FILE = eid_tr143_diag.txt
+
+TR143_LIB := -ltr143_utils -lpthread
+ifneq ($(strip $(BUILD_SPDTEST)),)
+	TR143_LIB += -lbcm_spdt -lbdmf
+        CFLAGS += -DBRCM_SPDTEST
+endif
+
+
+save_binaries:
+	-cp $(EXE_DOWNLOADDIAG) $(mdir)/$(SAVED_DOWNLOADDIAG)
+	-cp $(EXE_UPLOADDIAG) $(mdir)/$(SAVED_UPLOADDIAG)
+	-cp $(EXE_UDPECHO) $(mdir)/$(SAVED_UDPECHO)
+	-cp $(EXE_UDPECHOCLIENT) $(mdir)/$(SAVED_UDPECHOCLIENT)
+	-cp $(EXE_SERVERSELECTION) $(mdir)/$(SAVED_SERVERSELECTION)
+	-$(MAKE) -f $(name) clean
+
+# delete source files from source dir (does not know about multi-arch or mdir)
+delete_binaries:
+	rm -f *.c *.h Makefile.fullsrc
+
+
+
+ifneq ($(strip $(BUILD_BRCM_CMS)),)
+MDM_CORE_LIBS := $(CMS_CORE_LIBS)
+endif
+ifneq ($(strip $(BUILD_BRCM_BDK)),)
+MDM_CORE_LIBS := $(patsubst -lmdm_cbk_%,,$(CMS_CORE_LIBS))
+MDM_CORE_LIBS := $(patsubst -lbcm_%_hal,,$(MDM_CORE_LIBS))
+MDM_CORE_LIBS += -lmdm_cbk_diag
+endif
+LIBS = $(MDM_CORE_LIBS) -lcms_msg $(CMS_COMMON_LIBS) -lgen_util
+
+
+#
+# Private apps and libs are allowed to link with libraries from the
+# private and public directories.
+#
+# WARNING: Do not modify this section unless you understand the
+# license implications of what you are doing.
+#
+ALLOWED_LIB_DIRS := /lib:/private/lib:/public/lib
+
+
+# treat all warnings as errors
+CFLAGS += -Werror -Wfatal-errors
+
+CFLAGS +=$(SSP_TYP_COMPILER_OPTS)
+LIBS += $(SSP_TYP_LIBS)
+TR143_LIB += $(SSP_TYP_LIBS)
+
+#
+# Implicit rule will make the .c into a .o
+# Implicit rule is $(CC) -c $(CPPFLAGS) $(CFLAGS)
+# See Section 10.2 of Gnu Make manual
+# 
+$(EXE_DOWNLOADDIAG): downloadDiag.o
+	$(CC) $(BCM_LD_FLAGS) -o $@ downloadDiag.o $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH) $(TR143_LIB) $(LIBS) 
+
+$(EXE_UPLOADDIAG): uploadDiag.o
+	$(CC) $(BCM_LD_FLAGS) -o $@ uploadDiag.o $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH) $(TR143_LIB) $(LIBS)
+
+$(EXE_UDPECHO): echoCfgServer.o
+	$(CC) $(BCM_LD_FLAGS) -o $@ echoCfgServer.o $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH) $(LIBS)
+
+$(EXE_UDPECHOCLIENT): echoCfgClient.o
+	$(CC) $(BCM_LD_FLAGS) -o $@ echoCfgClient.o $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH) $(LIBS)
+
+$(EXE_SERVERSELECTION): serverSelect.o
+	$(CC) $(BCM_LD_FLAGS) -o $@ serverSelect.o $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH) $(LIBS)
+
+
+# Generate and use dependencies.
+CFLAGS += -MD
+#-include $(OBJS:%.o=%.d)
+
+
+# For debugging the Makefile
+shell:
+	bash -i

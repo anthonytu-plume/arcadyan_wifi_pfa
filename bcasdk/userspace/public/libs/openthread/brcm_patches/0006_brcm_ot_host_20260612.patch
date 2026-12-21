@@ -1,0 +1,35 @@
+diff --git a/src/core/api/instance_api.cpp b/src/core/api/instance_api.cpp
+old mode 100644
+new mode 100755
+index e4a97f5..38cd0ff
+--- a/src/core/api/instance_api.cpp
++++ b/src/core/api/instance_api.cpp
+@@ -66,7 +66,7 @@
+ #endif // !defined(OPENTHREAD_BUILD_DATETIME)
+ 
+ #if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
+-#define BRCM_DAEMON_VERSION "v_1.1"
++#define BRCM_DAEMON_VERSION "v_1.2"
+ #endif
+ 
+ using namespace ot;
+diff --git a/src/posix/platform/system.cpp b/src/posix/platform/system.cpp
+old mode 100644
+new mode 100755
+index 971185d..e3de7b4
+--- a/src/posix/platform/system.cpp
++++ b/src/posix/platform/system.cpp
+@@ -217,6 +217,13 @@ bool BrcmDbfwLogFileOpen(char *p_nodeName)
+     {
+         VerifyOrDie(mkdir(BRCM_LOGDUMPFILE_FOLDER, 0755) == 0, OT_EXIT_ERROR_ERRNO);
+     }
++
++    snprintf(BrcmHciBcsTimelinFilename, sizeof(BrcmHciBcsTimelinFilename), "%s/%s", BRCM_LOGDUMPFILE_FOLDER, dir_name_date_time);
++    if (stat(BrcmHciBcsTimelinFilename, &st_folder) == -1)
++    {
++        VerifyOrDie(mkdir(BrcmHciBcsTimelinFilename, 0755) == 0, OT_EXIT_ERROR_ERRNO);
++    }
++
+     for (i=0; i < BRCM_LOGDUMPFILE_MAXCOUNT; i++)
+     {
+         snprintf(BrcmHciBcsTimelinFilename, BRCM_LOGDUMPFILE_MAXPATH, "%s/%s/%s_%s_%s_%05d.bin", BRCM_LOGDUMPFILE_FOLDER, dir_name_date_time, RadioUrl, BRCM_BCSDUMPFILE_PREFIX, filename,i);

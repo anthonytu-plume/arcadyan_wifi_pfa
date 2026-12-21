@@ -1,0 +1,51 @@
+diff --git a/tee-supplicant/Makefile b/tee-supplicant/Makefile
+index 4992f59..cbf02ca 100644
+--- a/tee-supplicant/Makefile
++++ b/tee-supplicant/Makefile
+@@ -49,6 +49,10 @@ TEES_CFLAGS	:= $(addprefix -I, $(TEES_INCLUDES)) $(CFLAGS) \
+ 		   -DTEE_FS_PARENT_PATH=\"$(CFG_TEE_FS_PARENT_PATH)\" \
+ 		   -DTEEC_LOAD_PATH=\"$(CFG_TEE_CLIENT_LOAD_PATH)\" \
+ 
++ifeq ($(findstring _$(strip $(BRCM_CHIP))_,_68880_6837_68375_),_$(strip $(BRCM_CHIP))_)
++TEES_CFLAGS += -DCONFIG_BRCM_SMC_BASED
++endif
++
+ ifeq ($(CFG_GP_SOCKETS),y)
+ TEES_CFLAGS	+= -DCFG_GP_SOCKETS=1
+ endif
+diff --git a/tee-supplicant/src/rpmb.c b/tee-supplicant/src/rpmb.c
+index f90a57d..2eb8e8c 100644
+--- a/tee-supplicant/src/rpmb.c
++++ b/tee-supplicant/src/rpmb.c
+@@ -160,7 +160,11 @@ static int mmc_rpmb_fd(uint16_t dev_id)
+ 
+ 	DMSG("dev_id = %u", dev_id);
+ 	if (fd < 0) {
++#if CONFIG_BRCM_SMC_BASED
++		snprintf(path, sizeof(path), "/dev/vfbio-lvm%u", dev_id);
++#else
+ 		snprintf(path, sizeof(path), "/dev/mmcblk%urpmb", dev_id);
++#endif
+ 		fd = open(path, O_RDWR);
+ 		if (fd < 0) {
+ 			EMSG("Could not open %s (%s)", path, strerror(errno));
+@@ -899,6 +903,10 @@ out:
+ static uint32_t rpmb_get_dev_info(uint16_t dev_id, struct rpmb_dev_info *info)
+ {
+ 	TEEC_Result res = TEEC_SUCCESS;
++#if CONFIG_BRCM_SMC_BASED
++	info->rpmb_size_mult = 16;
++	info->rel_wr_sec_c = 8;
++#else
+ 	uint8_t rpmb_size_mult = 0;
+ 	uint8_t rel_wr_sec_c = 0;
+ 
+@@ -915,7 +923,7 @@ static uint32_t rpmb_get_dev_info(uint16_t dev_id, struct rpmb_dev_info *info)
+ 	if (res != TEEC_SUCCESS)
+ 		return res;
+ 	info->rel_wr_sec_c = rel_wr_sec_c;
+-
++#endif
+ 	info->ret_code = RPMB_CMD_GET_DEV_INFO_RET_OK;
+ 
+ 	return res;

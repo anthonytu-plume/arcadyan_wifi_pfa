@@ -1,0 +1,113 @@
+#
+# In most cases, you only need to modify this first section.
+#
+
+EXE   = exampleEE
+PACKAGE_NAME = exampleEE
+BEEP_TAR_GZ = $(BEEP_TAR_GZ_PREFIX)$(PACKAGE_NAME)$(BEEP_TAR_GZ_SUFIX)
+EENAME = ExampleEE
+
+FULL_SOURCE_OBJS = main.o
+BINARY_ONLY_OBJS = 
+
+OBJS = $(FULL_SOURCE_OBJS) $(BINARY_ONLY_OBJS)
+
+all dynamic install : conditional_build
+
+clean: generic_clean
+	rm -f $(USERSPACE_DL_MODULES_BEEP_DIR)/$(BEEP_TAR_GZ_PREFIX)*$(EENAME)*$(BEEP_TAR_GZ_SUFIX) $(USERSPACE_DL_MODULES_BEEP_DIR)/Packages
+
+binaryonly_dist_clean: clean generic_binaryonly_dist_clean
+	rm -f Makefile.fullsrc
+
+#
+# Set our CommEngine directory (by splitting the pwd into two words
+# at /userspace and taking the first word only).
+# Then include the common defines under CommEngine.
+# You do not need to modify this part.
+#
+CURR_DIR := $(shell pwd)
+BUILD_DIR:=$(subst /userspace, /userspace,$(CURR_DIR))
+BUILD_DIR:=$(subst $(eval) ,,$(wordlist 2,$(words $(BUILD_DIR)),x $(BUILD_DIR)))
+
+include $(BUILD_DIR)/make.common
+
+
+LIBS  = 
+
+
+#
+# Private apps and libs are allowed to include from private and public.
+#
+# WARNING: Do not modify this section unless you understand the
+# license implications of what you are doing.
+#
+ALLOWED_INCLUDE_PATHS := -I. -I..\
+                         -I$(BUILD_DIR)/userspace/public/include  \
+                         -I$(BUILD_DIR)/userspace/public/include/$(OALDIR) \
+                         -I$(BUILD_DIR)/userspace/private/include  \
+                         -I$(BUILD_DIR)/userspace/private/include/$(OALDIR) \
+                         -I$(BCM_FSBUILD_DIR)/public/include \
+                         -I$(BCM_FSBUILD_DIR)/private/include
+
+
+#
+# Private apps and libs are allowed to link with libraries from the
+# private and public directories.
+#
+# WARNING: Do not modify this section unless you understand the
+# license implications of what you are doing.
+#
+ALLOWED_LIB_DIRS := /lib:/lib/private:/lib/public
+
+CFLAGS += -I$(BCM_FSBUILD_DIR)/public/lib/glib-2.0/include -I$(BCM_FSBUILD_DIR)/public/include/glib-2.0
+CFLAGS += -I$(BCM_FSBUILD_DIR)/public/include/gio-unix-2.0
+
+LIBS += -L$(INSTALL_DIR)/lib  -lpthread -lssl -lcrypto -lpcre2-8
+LIBS += -L$(INSTALL_DIR)/lib/public -lexpat -lffi -ldbus-1 -ljson-c
+ifneq ($(findstring uclibc, $(TOOLCHAIN_PREFIX)),)
+LIBS += -lintl
+endif
+LIBS += -lgio-2.0 -lglib-2.0 -lgmodule-2.0 -lgobject-2.0 -lgthread-2.0 -lz
+ifeq ($(strip $(BUILD_LIBCURL_WITH_HTTP2)),y)
+LIBS   += -lnghttp2
+endif
+
+
+ifeq ($(strip $(DEBUG)),true)
+CFLAGS += -DDEBUGSSL
+endif
+
+# treat all warnings as errors
+CUSTOM_CFLAGS += -Werror -Wfatal-errors
+
+
+ifneq ($(strip $(BUILD_MODSW_EXAMPLEEE)),)
+conditional_build: $(BEEP_TAR_GZ)
+
+else
+conditional_build:
+	@echo "skipping  $(EXE)  (not configured)"
+endif
+
+#
+# Implicit rule will make the .c into a .o
+# Implicit rule is $(CC) -c $(CPPFLAGS) $(CFLAGS)
+# See Section 10.2 of Gnu Make manual
+# 
+$(EXE): $(OBJS)
+	$(CC) $(BCM_LD_FLAGS) -o $@ $(OBJS)  $(LIBS)
+
+$(BEEP_TAR_GZ): $(EXE)
+	mkdir -p $(USERSPACE_DL_MODULES_BEEP_DIR)
+	$(STRIP) $(EXE)
+
+
+# Generate and use dependencies.
+CFLAGS += -MD
+-include $(OBJS:%.o=%.d)
+
+
+# For debugging the Makefile
+shell:
+	bash -i

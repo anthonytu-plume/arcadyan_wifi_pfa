@@ -1,0 +1,34 @@
+--- mdns_orig/mdns.h	2024-02-28 17:48:31.761765256 -0800
++++ mdns_new/mdns.h	2024-02-28 17:46:04.222180175 -0800
+@@ -1317,10 +1317,14 @@
+ 
+ 		// TXT strings are unlikely to be shared, just make then raw. Also need one byte for
+ 		// termination, thus the <= check
+-		size_t string_length = record.data.txt.key.length + record.data.txt.value.length + 1;
++		size_t string_length = 0;
+ 		if (!data)
+ 			return 0;
+ 		remain = capacity - MDNS_POINTER_DIFF(data, buffer);
++		if (record.data.txt.value.str != NULL)
++		    string_length = record.data.txt.key.length + record.data.txt.value.length + 1;
++		else
++		    string_length = record.data.txt.key.length;
+ 		if ((remain <= string_length) || (string_length > 0x3FFF))
+ 			return 0;
+ 
+@@ -1328,9 +1332,12 @@
+ 		*strdata++ = (unsigned char)string_length;
+ 		memcpy(strdata, record.data.txt.key.str, record.data.txt.key.length);
+ 		strdata += record.data.txt.key.length;
+-		*strdata++ = '=';
+-		memcpy(strdata, record.data.txt.value.str, record.data.txt.value.length);
+-		strdata += record.data.txt.value.length;
++		if (record.data.txt.value.str != NULL)
++		{
++			*strdata++ = '=';
++			memcpy(strdata, record.data.txt.value.str, record.data.txt.value.length);
++			strdata += record.data.txt.value.length;
++		}
+ 
+ 		data = strdata;
+ 	}

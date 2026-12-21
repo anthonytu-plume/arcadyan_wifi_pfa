@@ -1,0 +1,198 @@
+Subject: [PATCH] fix jansson api confilict
+
+---
+ json-c.sym                   |  4 ++--
+ json_object.c                |  2 +-
+ json_object.h                |  9 ++++++++-
+ json_object_iterator.c       |  2 +-
+ json_object_iterator.h       |  8 +++++++-
+ json_tokener.c               | 12 ++++++------
+ tests/test1.c                |  2 +-
+ tests/test_deep_copy.c       |  2 +-
+ tests/test_object_iterator.c |  2 +-
+ tests/test_set_serializer.c  |  2 +-
+ 10 files changed, 29 insertions(+), 16 deletions(-)
+
+diff --git a/json-c.sym b/json-c.sym
+index a348204..acf04d7 100644
+--- a/json-c.sym
++++ b/json-c.sym
+@@ -71,7 +71,7 @@ JSONC_0.14 {
+     json_object_from_fd;
+     json_object_from_fd_ex;
+     json_object_from_file;
+-    json_object_get;
++    jsc_json_object_get;
+     json_object_get_array;
+     json_object_get_boolean;
+     json_object_get_double;
+@@ -89,7 +89,7 @@ JSONC_0.14 {
+     json_object_iter_end;
+     json_object_iter_equal;
+     json_object_iter_init_default;
+-    json_object_iter_next;
++    jsc_json_object_iter_next;
+     json_object_iter_peek_name;
+     json_object_iter_peek_value;
+     json_object_new_array;
+diff --git a/json_object.c b/json_object.c
+index 9198257..670c843 100644
+--- a/json_object.c
++++ b/json_object.c
+@@ -280,7 +280,7 @@ static int json_escape_str(struct printbuf *pb, const char *str, size_t len, int
+ 
+ /* reference counting */
+ 
+-struct json_object *json_object_get(struct json_object *jso)
++struct json_object *jsc_json_object_get(struct json_object *jso)
+ {
+ 	if (!jso)
+ 		return jso;
+diff --git a/json_object.h b/json_object.h
+index a54541c..aba4cc8 100644
+--- a/json_object.h
++++ b/json_object.h
+@@ -140,7 +140,7 @@ extern "C" {
+  * @see json_object_object_get()
+  * @see json_object_array_get_idx()
+  */
+-JSON_EXPORT struct json_object *json_object_get(struct json_object *obj);
++JSON_EXPORT struct json_object *jsc_json_object_get(struct json_object *obj);
+ 
+ /**
+  * Decrement the reference count of json_object and free if it reaches zero.
+@@ -1061,6 +1061,13 @@ JSON_EXPORT json_c_shallow_copy_fn json_c_shallow_copy_default;
+ 
+ JSON_EXPORT int json_object_deep_copy(struct json_object *src, struct json_object **dst,
+                                       json_c_shallow_copy_fn *shallow_copy);
++
++/**
++ * Backward compatibility macro for external applications.
++ * Internally uses jsc_json_object_get().
++ */
++#define json_object_get(obj) jsc_json_object_get(obj)
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/json_object_iterator.c b/json_object_iterator.c
+index 1c2b3f2..9e1fb14 100644
+--- a/json_object_iterator.c
++++ b/json_object_iterator.c
+@@ -93,7 +93,7 @@ struct json_object_iterator json_object_iter_end(const struct json_object *obj)
+ /**
+  * ****************************************************************************
+  */
+-void json_object_iter_next(struct json_object_iterator *iter)
++void jsc_json_object_iter_next(struct json_object_iterator *iter)
+ {
+ 	JASSERT(NULL != iter);
+ 	JASSERT(kObjectEndIterValue != iter->opaque_);
+diff --git a/json_object_iterator.h b/json_object_iterator.h
+index a9b1433..3b8e1fc 100644
+--- a/json_object_iterator.h
++++ b/json_object_iterator.h
+@@ -151,7 +151,7 @@ JSON_EXPORT struct json_object_iterator json_object_iter_end(const struct json_o
+  *         of json_object_iter_end() for the same JSON Object
+  *         instance.
+  */
+-JSON_EXPORT void json_object_iter_next(struct json_object_iterator *iter);
++JSON_EXPORT void jsc_json_object_iter_next(struct json_object_iterator *iter);
+ 
+ /** Returns a const pointer to the name of the pair referenced
+  *  by the given iterator.
+@@ -221,6 +221,12 @@ json_object_iter_peek_value(const struct json_object_iterator *iter);
+ JSON_EXPORT json_bool json_object_iter_equal(const struct json_object_iterator *iter1,
+                                              const struct json_object_iterator *iter2);
+ 
++/**
++ * Backward compatibility macro for external applications.
++ * Internally uses jsc_json_object_iter_next().
++ */
++#define json_object_iter_next(iter) jsc_json_object_iter_next(iter)
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/json_tokener.c b/json_tokener.c
+index 6527270..080bc03 100644
+--- a/json_tokener.c
++++ b/json_tokener.c
+@@ -404,11 +404,11 @@ struct json_object *json_tokener_parse_ex(struct json_tokener *tok, const char *
+ 			break;
+ 
+ 		case json_tokener_state_finish:
+-			if (tok->depth == 0)
+-				goto out;
+-			obj = json_object_get(current);
+-			json_tokener_reset_level(tok, tok->depth);
+-			tok->depth--;
++		if (tok->depth == 0)
++			goto out;
++		obj = jsc_json_object_get(current);
++		json_tokener_reset_level(tok, tok->depth);
++		tok->depth--;
+ 			goto redo_char;
+ 
+ 		case json_tokener_state_inf: /* aka starts with 'i' (or 'I', or "-i", or "-I") */
+@@ -1207,7 +1207,7 @@ out:
+ 
+ 	if (tok->err == json_tokener_success)
+ 	{
+-		json_object *ret = json_object_get(current);
++		json_object *ret = jsc_json_object_get(current);
+ 		int ii;
+ 
+ 		/* Partially reset, so we parse additional objects on subsequent calls. */
+diff --git a/tests/test1.c b/tests/test1.c
+index 6682120..ad27aa6 100644
+--- a/tests/test1.c
++++ b/tests/test1.c
+@@ -291,7 +291,7 @@ int main(int argc, char **argv)
+ 	json_object_object_add(my_object, "baz", json_object_new_string("bang"));
+ 
+ 	json_object *baz_obj = json_object_new_string("fark");
+-	json_object_get(baz_obj);
++	jsc_json_object_get(baz_obj);
+ 	json_object_object_add(my_object, "baz", baz_obj);
+ 	json_object_object_del(my_object, "baz");
+ 
+diff --git a/tests/test_deep_copy.c b/tests/test_deep_copy.c
+index 34ef1fe..1894d71 100644
+--- a/tests/test_deep_copy.c
++++ b/tests/test_deep_copy.c
+@@ -162,7 +162,7 @@ int main(int argc, char **argv)
+ 
+ 	printf("PASSED - comparison of string output\n");
+ 
+-	json_object_get(dst1);
++	jsc_json_object_get(dst1);
+ 	assert(-1 == json_object_deep_copy(src1, &dst1, NULL));
+ 	assert(errno == EINVAL);
+ 	json_object_put(dst1);
+diff --git a/tests/test_object_iterator.c b/tests/test_object_iterator.c
+index da5192a..18d4ccc 100644
+--- a/tests/test_object_iterator.c
++++ b/tests/test_object_iterator.c
+@@ -32,7 +32,7 @@ int main(int atgc, char **argv)
+ 	{
+ 		printf("%s\n", json_object_iter_peek_name(&it));
+ 		printf("%s\n", json_object_to_json_string(json_object_iter_peek_value(&it)));
+-		json_object_iter_next(&it);
++		jsc_json_object_iter_next(&it);
+ 	}
+ 
+ 	json_object_put(new_obj);
+diff --git a/tests/test_set_serializer.c b/tests/test_set_serializer.c
+index b5c1979..66644e9 100644
+--- a/tests/test_set_serializer.c
++++ b/tests/test_set_serializer.c
+@@ -57,7 +57,7 @@ int main(int argc, char **argv)
+ 	my_object = json_object_new_object();
+ 	printf("Check that the custom serializer isn't free'd until the last json_object_put:\n");
+ 	json_object_set_serializer(my_object, custom_serializer, &userdata, freeit);
+-	json_object_get(my_object);
++	jsc_json_object_get(my_object);
+ 	json_object_put(my_object);
+ 	printf("my_object.to_string(custom serializer)=%s\n",
+ 	       json_object_to_json_string(my_object));

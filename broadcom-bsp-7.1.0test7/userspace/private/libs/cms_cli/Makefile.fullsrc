@@ -1,0 +1,48 @@
+OBJS := cli.o
+
+ifneq ($(strip $(BUILD_CLI_CMD)), )
+OBJS += cli_cmd.o cli_cmdwan.o \
+       cli_cmddebug.o \
+       cli_util.o \
+       cli2_cmd.o cli2_util.o \
+       cli_qos.o cli_intfGroup.o cli2_intfGroup.o
+
+ifneq ($(strip $(BUILD_DM_TR104_V2)),)
+    OBJS += cli2_voice.o
+else
+    OBJS += cli_voice.o
+endif
+endif
+
+ifneq ($(strip $(BRCM_BUILD_PWWRAP)),)
+CFLAGS += -DPWWRAP
+endif
+
+ifneq ($(strip $(CMS_BYPASS_LOGIN)),)
+CFLAGS += -DCMS_BYPASS_LOGIN
+endif
+
+ifneq ($(strip $(BUILD_NEO_BDK)),)
+CFLAGS += -DBUILD_NEO_BDK
+LIBS += -lamxutils
+endif
+
+CFLAGS += -Werror -Wfatal-errors
+CFLAGS += $(SSP_TYP_COMPILER_OPTS)
+
+BCM_LD_FLAGS += -L$(BCM_FSINSTALL_DIR)/lib $(SSP_TYP_LIBS) -L$(BCM_FSINSTALL_DIR)/libS  -L$(CURR_DIR)/../wlcsm
+
+$(LIB): $(OBJS)
+	$(CC) -shared $(BCM_LD_FLAGS) -Wl,--whole-archive,-soname,$(notdir $@) -o $@ $(OBJS) -Wl,--no-whole-archive $(LIBS)
+
+
+binaryonly_prepare:
+	-cp $(LIB) $(mdir)/$(SAVED)
+	-$(MAKE) -f $(name) clean
+	rm -f $(mdir)/*.c $(mdir)/*.h $(mdir)/Makefile.fullsrc
+
+
+# Generate and use dependencies.
+CFLAGS += -MD
+-include $(OBJS:%.o=%.d)
+

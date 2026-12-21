@@ -1,0 +1,247 @@
+#include "inc/68460.dtsi"
+#include "../bcm_voice.dtsi"
+
+/* List of changes (compared to BCM968460RGW_0P02)
+ * - Replaced DDR3 2Gb 16-bit with 2x4Gb 8-bit (MT41K512M8DA-093)
+ * - PCIe0 as dual-lane (bifurcation)
+ * - RGMII 1G removed
+ * - XMC connectors added
+ * - BCM43217 & BCM4352 Wi-Fi on board removed
+ * - Added GPIO Expander U41 (0X27) for WLAN Wi-Fi Power Enables
+ * - WAN PMD circuit removed, replaced with SFP
+ */
+
+/ {
+    memory_controller {
+        memcfg = <(BP_DDR_SPEED_800_11_11_11 | \
+                   BP_DDR_TOTAL_SIZE_1024MB  | \
+                   BP_DDR_DEVICE_WIDTH_16     | \
+                   BP_DDR_TOTAL_WIDTH_16BIT   | \
+                   BP_DDR_CONFIG_DEBUG)>;
+    };
+};
+
+/ {
+    model = "968460XMC";
+
+    wan_serdes {
+            status = "okay";
+            trx = <&xfp_sfp>;
+    };
+
+    xfp_sfp: xfp_sfp {
+        compatible = "brcm,sfp";
+        pinctrl-names = "idle", "active";
+        pinctrl-0 = <>;
+        pinctrl-1 = <&pon_lbe_p_pin_67 &b_rogue_onu_in_pin_14>;
+        tx-sd;
+        i2c-bus = <&i2c0>;
+        tx-power-gpio = <&gpioc 40 GPIO_ACTIVE_HIGH>;
+        los-gpio = <&gpioc 15 GPIO_ACTIVE_HIGH>;
+    };
+
+    buttons {
+        compatible = "brcm,buttons";
+        reset_button {
+            ext_irq = <&bca_extintr 19 GPIO_ACTIVE_LOW (BCA_EXTINTR_TYPE_LOW_LEVEL | BCA_EXTINTR_TYPE_SENSE_EDGE)>;
+            press {
+                print = "Button Press -- Hold for 5s to do restore to default";
+   	 };
+            hold {
+                rst_to_dflt = <5>;
+            };
+            release {
+                reset = <0>;
+            };	
+        };
+    };
+
+};
+
+&mdio {
+        phy1:1 {
+                status = "okay";
+        };
+
+        phy2:2 {
+                status = "okay";
+        };
+
+        phy3:3 {
+                status = "okay";
+        };
+
+        phy4:4 {
+                status = "okay";
+        };
+};
+
+&switch0 {
+        ports {
+                port_gphy0 {
+                        status = "okay";
+                };
+
+                port_gphy1 {
+                        status = "okay";
+                };
+
+                port_gphy2 {
+                        status = "okay";
+                };
+
+                port_gphy3 {
+                        status = "okay";
+                };
+
+                port_wan {
+                        status = "okay";
+                };
+        };
+};
+
+&led_ctrl {
+    led0: sw_led_0-pin_18 {
+              active_low;
+              status = "okay";
+              label = "INET";
+          };
+    led1: sw-led_2-pin_22 {
+              active_low;
+              status = "okay";
+              label = "ALARM";
+          };
+    led2: sw-led_3-pin_24 {
+              active_low;
+              status = "okay";
+              label = "WAN_LINK";
+          };
+};
+
+&legacy_leds {
+    wan-data-led = <&led2>;
+};
+
+&nand {
+	status = "okay";
+};
+&uart0 {
+	status = "okay";
+};
+&wdt {
+	status = "okay";
+};
+&i2c0 {
+    pinctrl-names = "default";
+    pinctrl-0 = <&i2c_scl_pin_68 &i2c_sda_pin_69>;
+	status = "okay";
+
+    /* GPIO expansion U41 for WLAN daughter card I2C control
+     * I2C Address: 0x27 (per BCM968460XMC HW Design Spec)
+     * 
+     * Pin Assignment (from schematic "WLAN WiFi Power Enables"):
+     * P0:IO0 - DB_A_PRESENT        (Input)  - Daughter board A present detect
+     * P0:IO1 - PCIE01_WIFI_PWR_L   (Output) - PCIe0/1 WiFi power enable (active low)
+     * P0:IO2 - WLAN1A_3V3_PSN_EN   (Output) - WLAN1A 3.3V power supply enable (active high)
+     * P0:IO3 - WLAN1A_5V0_PS_EN    (Output) - WLAN1A 5.0V power supply enable (active high)
+     * P0:IO4 - WLAN1B_3V3_PSN_EN   (Output) - WLAN1B 3.3V power supply enable (active high)
+     * P0:IO5 - WLAN1B_5V0_PSN_EN   (Output) - WLAN1B 5.0V power supply enable (active high)
+     */
+    gpio_expander: pca9555@27 {
+        compatible = "nxp,pca9555";
+        reg = <0x27>;
+        gpio-controller;
+        #gpio-cells = <2>;
+        polarity = <0x00>;
+        gpio-line-names =
+            /* Port 0 (P0:IO0-7) */
+            "DB_A_PRESENT", "PCIE01_WIFI_PWR_L",
+            "WLAN1A_3V3_PSN_EN", "WLAN1A_5V0_PS_EN",
+            "WLAN1B_3V3_PSN_EN", "WLAN1B_5V0_PSN_EN",
+            "", "",
+            /* Port 1 (P1:IO0-7) */
+            "", "", "", "",
+            "", "", "", "";
+    };
+};
+&usb_ctrl {
+    pinctrl-names = "default";
+    pinctrl-0 = <&usb0_pwr_pins &usb1_pwr_pins>;
+	status = "okay";
+};
+&usb0_ehci {
+	status = "okay";
+};
+&usb1_ehci {
+	status = "okay";
+};
+&usb0_ohci {
+	status = "okay";
+};
+&usb1_ohci {
+	status = "okay";
+};
+&hsspi {
+	status = "okay";
+};
+
+#if defined(CONFIG_BCM_PCIE_HCD) || defined(CONFIG_BCM_PCIE_HCD_MODULE)
+/**********************************************************************/
+/* GPIO: Add one define per PCIE (individual or shared) regulator     */
+/*       - Skip if no GPIO regulators in use                          */
+/**********************************************************************/
+#define PCIE_REG_GPIOC          gpio_expander     /* U41 PCA9555 @ 0x27 */
+
+/* Master GPIO control - shared PCIe0/1 WiFi power enable */
+#define PCIE0_REG_GPIO_EN0      1                 /* PCIE01_WIFI_PWR_L */
+#define PCIE0_REG_GPIO_NAME_EN0 "vreg-pcie01"
+#define PCIE0_REG_POLARITY_EN0  GPIO_ACTIVE_LOW   /* enable is active low */
+
+/* Individual GPIO controls - order enforces 3.3V-before-5V on power-up
+ * (driver reverses this same array on power-down), module 1B then 1A */
+#define PCIE0_REG_GPIO_EN1      4                 /* WLAN1B_3V3_PSN_EN */
+#define PCIE0_REG_GPIO_NAME_EN1 "vreg-33-pcie0-1b"
+#define PCIE0_REG_POLARITY_EN1  GPIO_ACTIVE_HIGH
+
+#define PCIE0_REG_GPIO_EN2      5                 /* WLAN1B_5V0_PSN_EN */
+#define PCIE0_REG_GPIO_NAME_EN2 "vreg-50-pcie0-1b"
+#define PCIE0_REG_POLARITY_EN2  GPIO_ACTIVE_HIGH
+
+#define PCIE0_REG_GPIO_EN3      2                 /* WLAN1A_3V3_PSN_EN */
+#define PCIE0_REG_GPIO_NAME_EN3 "vreg-33-pcie0-1a"
+#define PCIE0_REG_POLARITY_EN3  GPIO_ACTIVE_HIGH
+
+#define PCIE0_REG_GPIO_EN4      3                 /* WLAN1A_5V0_PS_EN */
+#define PCIE0_REG_GPIO_NAME_EN4 "vreg-50-pcie0-1a"
+#define PCIE0_REG_POLARITY_EN4  GPIO_ACTIVE_HIGH
+
+#include "../bcm_pcie_regulator.dtsi"
+
+/**********************************************************************/
+/* PCIe: Add status = "okay" for each PCIe slots of this board        */
+/**********************************************************************/
+/* XMC connectors P1 for WiFi 7/8 support - PCIe interfaces
+ * Default hardware configuration (R4713-R4716 @ A&C):
+ * - PCIe0: Dual lane (bifurcated to 2x1 lane) for WiFi 7/8 modules
+ */
+&pcie0 {
+	brcm,dual-lane;
+	status = "okay";
+};
+
+/* PCIe1 unused with default resistor stuffing (R4713-R4716 @ A&C, dual-lane
+ * PCIe0 bifurcation). Only relevant if re-stuffed @ B&C for single-lane
+ * PCIe0+PCIe1 mode, per BCM968460XMC HW Design Spec stuff-option table.
+ */
+&pcie1 {
+	status = "disabled";
+};
+#endif // defined(CONFIG_BCM_PCIE_HCD) || defined(CONFIG_BCM_PCIE_HCD_MODULE)
+
+&bcm_voice{
+	sliclist = "NOSLIC", "LE9641_ZSI_BB";
+};
+
+&phy_wan_serdes {
+    status = "okay";
+};

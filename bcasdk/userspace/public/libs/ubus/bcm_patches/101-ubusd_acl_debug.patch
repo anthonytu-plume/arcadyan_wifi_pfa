@@ -1,0 +1,25 @@
+--- a/ubusd_acl.c	2023-11-28 20:52:58.000000000 +0800
++++ b/ubusd_acl.c	2025-01-17 04:47:54.531218661 +0800
+@@ -192,7 +192,21 @@
+ 
+ 	group = getgrgid(cred.gid);
+ 	if (!group) {
+-		ULOG_ERR("Failed getgrgid(): %m\n");
++		int c;
++		FILE *file;
++		ULOG_ERR("Failed getgrgid(): errno=%m\n");
++		ULOG_ERR("Failed getgrgid(): cred.gid=%d\n", cred.gid);
++		ULOG_ERR("dumping /etc/group...\n");
++		file = fopen("/etc/group", "r");
++		if (file) {
++			while ((c = fgetc(file)) != EOF)
++				ULOG_ERR("%c", c);
++			fclose(file);
++		}
++		else
++		{
++			ULOG_ERR("Failed to open /etc/group, errno=%m\n");
++		}
+ 		return -1;
+ 	}
+ 

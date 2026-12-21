@@ -1,0 +1,436 @@
+/*
+ * This file contains the 10700 channel tuning LUT tables
+ *
+ * This file is AUTO-GENERATED. DON'T EDIT !!
+ *
+ * Copyright 2026 Broadcom
+ *
+ * This program is the proprietary software of Broadcom and/or
+ * its licensors, and may only be used, duplicated, modified or distributed
+ * pursuant to the terms and conditions of a separate, written license
+ * agreement executed between you and Broadcom (an "Authorized License").
+ * Except as set forth in an Authorized License, Broadcom grants no license
+ * (express or implied), right to use, or waiver of any kind with respect to
+ * the Software, and Broadcom expressly reserves all rights in and to the
+ * Software and all intellectual property rights therein.  IF YOU HAVE NO
+ * AUTHORIZED LICENSE, THEN YOU HAVE NO RIGHT TO USE THIS SOFTWARE IN ANY
+ * WAY, AND SHOULD IMMEDIATELY NOTIFY BROADCOM AND DISCONTINUE ALL USE OF
+ * THE SOFTWARE.
+ *
+ * Except as expressly set forth in the Authorized License,
+ *
+ * 1. This program, including its structure, sequence and organization,
+ * constitutes the valuable trade secrets of Broadcom, and you shall use
+ * all reasonable efforts to protect the confidentiality thereof, and to
+ * use this information only in connection with your use of Broadcom
+ * integrated circuit products.
+ *
+ * 2. TO THE MAXIMUM EXTENT PERMITTED BY LAW, THE SOFTWARE IS PROVIDED
+ * "AS IS" AND WITH ALL FAULTS AND BROADCOM MAKES NO PROMISES,
+ * REPRESENTATIONS OR WARRANTIES, EITHER EXPRESS, IMPLIED, STATUTORY, OR
+ * OTHERWISE, WITH RESPECT TO THE SOFTWARE.  BROADCOM SPECIFICALLY
+ * DISCLAIMS ANY AND ALL IMPLIED WARRANTIES OF TITLE, MERCHANTABILITY,
+ * NONINFRINGEMENT, FITNESS FOR A PARTICULAR PURPOSE, LACK OF VIRUSES,
+ * ACCURACY OR COMPLETENESS, QUIET ENJOYMENT, QUIET POSSESSION OR
+ * CORRESPONDENCE TO DESCRIPTION. YOU ASSUME THE ENTIRE RISK ARISING
+ * OUT OF USE OR PERFORMANCE OF THE SOFTWARE.
+ *
+ * 3. TO THE MAXIMUM EXTENT PERMITTED BY LAW, IN NO EVENT SHALL
+ * BROADCOM OR ITS LICENSORS BE LIABLE FOR (i) CONSEQUENTIAL, INCIDENTAL,
+ * SPECIAL, INDIRECT, OR EXEMPLARY DAMAGES WHATSOEVER ARISING OUT OF OR
+ * IN ANY WAY RELATING TO YOUR USE OF OR INABILITY TO USE THE SOFTWARE EVEN
+ * IF BROADCOM HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGES; OR (ii)
+ * ANY AMOUNT IN EXCESS OF THE AMOUNT ACTUALLY PAID FOR THE SOFTWARE ITSELF
+ * OR U.S. $1, WHICHEVER IS GREATER. THESE LIMITATIONS SHALL APPLY
+ * NOTWITHSTANDING ANY FAILURE OF ESSENTIAL PURPOSE OF ANY LIMITED REMEDY.
+ *
+ *
+ * <<Broadcom-WL-IPTag/Proprietary:>>
+ *
+ * LUT description:
+ * RF0_lut_access1 = rest of LUT address  (max 0xFF, lut_addr)
+ * RF0_lut_access6 = LUT address MSB (lut_addr)
+ * RF0_lut_access2 = APT selection
+ * RF0_lut_access3 = value (chan_tune_lut_10700_Xg)
+*
+ * Generation Command: init chip to TX, then run 10700_generate_fwfiles_tuning_lut
+ *
+ * FILE-CSTYLED
+ * PA0			: A2A HP DAC v2.1
+ * PA1			: N/A
+ * PA2			: A2A HP DAC v2.1
+ * PA3			: A2A MP DAC v2.1
+ * PA4			: A3A HP DAC v3.0
+ * PA5			: A3A MP DAC v3.0
+ * PA6			: A4A HP DAC v4.1
+ * PA6		BR1	: A4A HP DAC v4.1 for BR1
+ * PA6		BR2	: A4A HP DAC v4.4 for BR2
+ * PA6		BR4	: A4A HP DAC v4.5 for BR4
+ * PA6	MR1		: A4B HP DAC v4.1
+ * PA6	MR1	BR1	: A4B HP DAC v4.1 for BR1
+ * PA6	MR1	BR2	: A4B HP DAC v4.4 for BR2
+ * PA6	MR1	BR4	: A4B HP DAC v4.5 for BR4
+ * PA6	MR2		: A4A HP DAC v4.1 with TSSI v2.1
+ * PA6	MR2	BR1	: A4A HP DAC v4.1 with TSSI v2.1 for BR1
+ * PA6	MR2	BR2	: A4A HP DAC v4.4 with TSSI v2.1 for BR2
+ * PA6	MR2	BR4	: A4A HP DAC v4.5 with TSSI v2.1 for BR4
+ * PA6	MR3		: A4B HP DAC v4.1 with TSSI v3.0
+ * PA6	MR3	BR1	: A4B HP DAC v4.1 with TSSI v3.0 for BR1
+ * PA6	MR3	BR2	: A4B HP DAC v4.4 with TSSI v3.0 for BR2
+ * PA6	MR3	BR4	: A4B HP DAC v4.5 with TSSI v3.0 for BR4
+ * PA7			: A4A MP DAC v4.0
+ * PA7		BR1	: A4A MP DAC v4.1 for BR1
+ * PA7		BR2	: A4A MP DAC v4.2 for BR2
+ * PA7	MR1		: A4B MP DAC v4.0
+ * PA7	MR1	BR1	: A4B MP DAC v4.1 for BR1
+ * PA7	MR1	BR2	: A4B MP DAC v4.2 for BR2
+ * PA7	MR2		: A4A MP DAC v4.0 with TSSI v2.1
+ * PA7	MR2	BR1	: A4A MP DAC v4.1 with TSSI v2.1 for BR1
+ * PA7	MR2	BR2	: A4A MP DAC v4.2 with TSSI v2.1 for BR2
+ * PA7	MR3		: A4B MP DAC v4.0 with TSSI v3.0
+ * PA7	MR3	BR1	: A4B MP DAC v4.1 with TSSI v3.0 for BR1
+ * PA7	MR3	BR2	: A4B MP DAC v4.2 with TSSI v3.0 for BR2
+ */
+
+#include <phy_ac_rfem_reg_10700.h>
+#include <typedefs.h>
+#include <phy_ac_rfem.h>
+#include <bcmdefs.h>
+#include <radio_10700_rev3.h>
+
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw20_rev3)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0x48,0xb0,0xc0,0x00},
+	{66,0x00,0x60,0x80,0xe0,0x00},
+	{146,0x00,0x60,0xa0,0xa0,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw40_rev3)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0x48,0xb0,0xc0,0x00},
+	{66,0x00,0x60,0x80,0xe0,0x00},
+	{146,0x00,0x60,0xa0,0xa0,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw80_rev3)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0x48,0xb0,0xc0,0x00},
+	{66,0x00,0x60,0x80,0xe0,0x00},
+	{146,0x00,0x60,0xa0,0xa0,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw160_rev3)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0x48,0xb0,0xc0,0x00},
+	{66,0x00,0x60,0x80,0xe0,0x00},
+	{146,0x00,0x60,0xa0,0xa0,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw20_rev3_pa2)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0x48,0xb0,0xc0,0x00},
+	{66,0x00,0x60,0x80,0xe0,0x00},
+	{146,0x00,0x60,0xa0,0xa0,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw40_rev3_pa2)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0x48,0xb0,0xc0,0x00},
+	{66,0x00,0x60,0x80,0xe0,0x00},
+	{146,0x00,0x60,0xa0,0xa0,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw80_rev3_pa2)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0x48,0xb0,0xc0,0x00},
+	{66,0x00,0x60,0x80,0xe0,0x00},
+	{146,0x00,0x60,0xa0,0xa0,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw160_rev3_pa2)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0x48,0xb0,0xc0,0x00},
+	{66,0x00,0x60,0x80,0xe0,0x00},
+	{146,0x00,0x60,0xa0,0xa0,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw20_rev3_pa3)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0x48,0xb0,0xc0,0x00},
+	{66,0x00,0x60,0x80,0xe0,0x00},
+	{146,0x00,0x60,0xa0,0xa0,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw40_rev3_pa3)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0x48,0xb0,0xc0,0x00},
+	{66,0x00,0x60,0x80,0xe0,0x00},
+	{146,0x00,0x60,0xa0,0xa0,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw80_rev3_pa3)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0x48,0xb0,0xc0,0x00},
+	{66,0x00,0x60,0x80,0xe0,0x00},
+	{146,0x00,0x60,0xa0,0xa0,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw160_rev3_pa3)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0x48,0xb0,0xc0,0x00},
+	{66,0x00,0x60,0x80,0xe0,0x00},
+	{146,0x00,0x60,0xa0,0xa0,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw20_rev3_pa4)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0x88,0x88,0xb0,0x00},
+	{66,0x00,0xb0,0x70,0x88,0x00},
+	{146,0x00,0xb0,0x98,0x90,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw40_rev3_pa4)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0x88,0x88,0xb0,0x00},
+	{66,0x00,0xb0,0x70,0x88,0x00},
+	{146,0x00,0xb0,0x98,0x90,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw80_rev3_pa4)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0x88,0x88,0xb0,0x00},
+	{66,0x00,0xb0,0x70,0x88,0x00},
+	{146,0x00,0xb0,0x98,0x90,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw160_rev3_pa4)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0x88,0x88,0xb0,0x00},
+	{66,0x00,0xb0,0x70,0x88,0x00},
+	{146,0x00,0xb0,0x98,0x90,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw20_rev3_pa5)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0x88,0x88,0xb0,0x00},
+	{66,0x00,0xb0,0x80,0x90,0x00},
+	{146,0x00,0xb8,0x98,0xa0,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw40_rev3_pa5)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0x88,0x88,0xb0,0x00},
+	{66,0x00,0xb0,0x80,0x90,0x00},
+	{146,0x00,0xb8,0x98,0xa0,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw80_rev3_pa5)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0x88,0x88,0xb0,0x00},
+	{66,0x00,0xb0,0x80,0x90,0x00},
+	{146,0x00,0xb8,0x98,0xa0,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw160_rev3_pa5)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0x88,0x88,0xb0,0x00},
+	{66,0x00,0xb0,0x80,0x90,0x00},
+	{146,0x00,0xb8,0x98,0xa0,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw20_rev3_pa6)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0xb0,0xb0,0xb0,0x00},
+	{66,0x00,0x70,0x78,0x90,0x00},
+	{146,0x00,0x90,0x78,0x70,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw40_rev3_pa6)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0xb0,0xb0,0xb0,0x00},
+	{66,0x00,0x70,0x78,0x90,0x00},
+	{146,0x00,0x90,0x78,0x70,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw80_rev3_pa6)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0xb0,0xb0,0xb0,0x00},
+	{66,0x00,0x70,0x78,0x90,0x00},
+	{146,0x00,0x90,0x78,0x70,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw160_rev3_pa6)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0xb0,0xb0,0xb0,0x00},
+	{66,0x00,0x70,0x78,0x90,0x00},
+	{146,0x00,0x90,0x78,0x70,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw20_rev3_pa6_br2)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0xb0,0xb0,0xd0,0x00},
+	{52,0x00,0xb0,0xb0,0xd0,0x00},
+	{100,0x00,0x90,0x90,0xb0,0x00},
+	{120,0x00,0x90,0x98,0x90,0x00},
+	{149,0x00,0x90,0x98,0x70,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw40_rev3_pa6_br2)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0xb0,0xb0,0xd0,0x00},
+	{52,0x00,0xb0,0xb0,0xd0,0x00},
+	{100,0x00,0x90,0x90,0xb0,0x00},
+	{120,0x00,0x90,0x98,0x90,0x00},
+	{149,0x00,0x90,0x98,0x70,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw80_rev3_pa6_br2)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0xb0,0xb0,0xd0,0x00},
+	{52,0x00,0xb0,0xb0,0xd0,0x00},
+	{100,0x00,0x90,0x90,0xb0,0x00},
+	{120,0x00,0x90,0x98,0x90,0x00},
+	{149,0x00,0x90,0x98,0x70,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw160_rev3_pa6_br2)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0xb0,0xb0,0xb0,0x00},
+	{66,0x00,0x90,0xa0,0x90,0x00},
+	{146,0x00,0x90,0x78,0x70,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw20_rev3_pa7)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0xb0,0x78,0xd0,0x00},
+	{66,0x00,0x80,0x80,0x80,0x00},
+	{146,0x00,0x70,0x70,0x70,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw40_rev3_pa7)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0xb0,0x78,0xd0,0x00},
+	{66,0x00,0x80,0x80,0x80,0x00},
+	{146,0x00,0x70,0x70,0x70,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw80_rev3_pa7)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0xb0,0x78,0xd0,0x00},
+	{66,0x00,0x80,0x80,0x80,0x00},
+	{146,0x00,0x70,0x70,0x70,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw160_rev3_pa7)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0xb0,0x78,0xd0,0x00},
+	{66,0x00,0x80,0x80,0x80,0x00},
+	{146,0x00,0x70,0x70,0x70,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw20_rev3_pa7_br1)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0x88,0x88,0xb0,0x00},
+	{52,0x00,0xb0,0x78,0xd0,0x00},
+	{66,0x00,0x80,0x80,0x80,0x00},
+	{146,0x00,0x70,0x70,0x70,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw40_rev3_pa7_br1)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0x88,0x88,0xb0,0x00},
+	{52,0x00,0xb0,0x78,0xd0,0x00},
+	{66,0x00,0x80,0x80,0x80,0x00},
+	{146,0x00,0x70,0x70,0x70,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw80_rev3_pa7_br1)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0x88,0x88,0xb0,0x00},
+	{52,0x00,0xb0,0x78,0xd0,0x00},
+	{66,0x00,0x80,0x80,0x80,0x00},
+	{146,0x00,0x70,0x70,0x70,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw160_rev3_pa7_br1)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0x88,0x88,0xb0,0x00},
+	{52,0x00,0xb0,0x78,0xd0,0x00},
+	{66,0x00,0x80,0x80,0x80,0x00},
+	{146,0x00,0x70,0x70,0x70,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw20_rev3_pa7_br2)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0xb0,0x88,0xd0,0x00},
+	{52,0x00,0xb0,0x88,0xd0,0x00},
+	{100,0x00,0x80,0x90,0xc0,0x00},
+	{120,0x00,0x80,0x90,0xc0,0x00},
+	{147,0x00,0x70,0x70,0x70,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw40_rev3_pa7_br2)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0xb0,0x88,0xd0,0x00},
+	{52,0x00,0xb0,0x88,0xd0,0x00},
+	{100,0x00,0x80,0x90,0xc0,0x00},
+	{120,0x00,0x80,0x90,0xc0,0x00},
+	{147,0x00,0x70,0x70,0x70,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw80_rev3_pa7_br2)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0xb0,0x88,0xd0,0x00},
+	{52,0x00,0xb0,0x88,0xd0,0x00},
+	{100,0x00,0x80,0x90,0xc0,0x00},
+	{120,0x00,0x80,0x90,0xc0,0x00},
+	{147,0x00,0x70,0x70,0x70,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint8 BCMATTACHDATA(chan_tune_lut_10700_bw160_rev3_pa7_br2)[][NUM_COLS_CHAN_TUNING_LUT_10700_REV3] = {
+	{34,0x00,0xb0,0x88,0xd0,0x00},
+	{52,0x00,0xb0,0x88,0xd0,0x00},
+	{100,0x00,0x80,0x90,0xc0,0x00},
+	{120,0x00,0x80,0x90,0xc0,0x00},
+	{147,0x00,0x70,0x70,0x70,0x00},
+	{0xFF,0x00,0x00,0x00,0x00,0x00}
+};
+const uint16 BCMATTACHDATA(lut_addr_10700_rev3)[] = {
+	0x05,0,
+	0x09,0,
+	0x0D,0,
+	0x11,0,
+	0x15,0,
+	0xFFFF,0
+};
+const uint8 *BCMATTACHDATA(chan_tune_lut_10700_perbw_rev3)[RFEM_MAX_BW_NUM] = {
+                    chan_tune_lut_10700_bw20_rev3[0], /* 20MHz */
+                    chan_tune_lut_10700_bw40_rev3[0], /* 40MHz */
+                    chan_tune_lut_10700_bw80_rev3[0], /* 80MHz */
+                    chan_tune_lut_10700_bw160_rev3[0], /* 160MHz */
+                    NULL, /* 320MHz */
+};
+const uint8 *BCMATTACHDATA(chan_tune_lut_10700_perbw_rev3_pa2)[RFEM_MAX_BW_NUM] = {
+                    chan_tune_lut_10700_bw20_rev3_pa2[0], /* 20MHz */
+                    chan_tune_lut_10700_bw40_rev3_pa2[0], /* 40MHz */
+                    chan_tune_lut_10700_bw80_rev3_pa2[0], /* 80MHz */
+                    chan_tune_lut_10700_bw160_rev3_pa2[0], /* 160MHz */
+                    NULL, /* 320MHz */
+};
+const uint8 *BCMATTACHDATA(chan_tune_lut_10700_perbw_rev3_pa3)[RFEM_MAX_BW_NUM] = {
+                    chan_tune_lut_10700_bw20_rev3_pa3[0], /* 20MHz */
+                    chan_tune_lut_10700_bw40_rev3_pa3[0], /* 40MHz */
+                    chan_tune_lut_10700_bw80_rev3_pa3[0], /* 80MHz */
+                    chan_tune_lut_10700_bw160_rev3_pa3[0], /* 160MHz */
+                    NULL, /* 320MHz */
+};
+const uint8 *BCMATTACHDATA(chan_tune_lut_10700_perbw_rev3_pa4)[RFEM_MAX_BW_NUM] = {
+                    chan_tune_lut_10700_bw20_rev3_pa4[0], /* 20MHz */
+                    chan_tune_lut_10700_bw40_rev3_pa4[0], /* 40MHz */
+                    chan_tune_lut_10700_bw80_rev3_pa4[0], /* 80MHz */
+                    chan_tune_lut_10700_bw160_rev3_pa4[0], /* 160MHz */
+                    NULL, /* 320MHz */
+};
+const uint8 *BCMATTACHDATA(chan_tune_lut_10700_perbw_rev3_pa5)[RFEM_MAX_BW_NUM] = {
+                    chan_tune_lut_10700_bw20_rev3_pa5[0], /* 20MHz */
+                    chan_tune_lut_10700_bw40_rev3_pa5[0], /* 40MHz */
+                    chan_tune_lut_10700_bw80_rev3_pa5[0], /* 80MHz */
+                    chan_tune_lut_10700_bw160_rev3_pa5[0], /* 160MHz */
+                    NULL, /* 320MHz */
+};
+const uint8 *BCMATTACHDATA(chan_tune_lut_10700_perbw_rev3_pa6)[RFEM_MAX_BW_NUM] = {
+                    chan_tune_lut_10700_bw20_rev3_pa6[0], /* 20MHz */
+                    chan_tune_lut_10700_bw40_rev3_pa6[0], /* 40MHz */
+                    chan_tune_lut_10700_bw80_rev3_pa6[0], /* 80MHz */
+                    chan_tune_lut_10700_bw160_rev3_pa6[0], /* 160MHz */
+                    NULL, /* 320MHz */
+};
+const uint8 *BCMATTACHDATA(chan_tune_lut_10700_perbw_rev3_pa6_br2)[RFEM_MAX_BW_NUM] = {
+                    chan_tune_lut_10700_bw20_rev3_pa6_br2[0], /* 20MHz */
+                    chan_tune_lut_10700_bw40_rev3_pa6_br2[0], /* 40MHz */
+                    chan_tune_lut_10700_bw80_rev3_pa6_br2[0], /* 80MHz */
+                    chan_tune_lut_10700_bw160_rev3_pa6_br2[0], /* 160MHz */
+                    NULL, /* 320MHz */
+};
+const uint8 *BCMATTACHDATA(chan_tune_lut_10700_perbw_rev3_pa7)[RFEM_MAX_BW_NUM] = {
+                    chan_tune_lut_10700_bw20_rev3_pa7[0], /* 20MHz */
+                    chan_tune_lut_10700_bw40_rev3_pa7[0], /* 40MHz */
+                    chan_tune_lut_10700_bw80_rev3_pa7[0], /* 80MHz */
+                    chan_tune_lut_10700_bw160_rev3_pa7[0], /* 160MHz */
+                    NULL, /* 320MHz */
+};
+const uint8 *BCMATTACHDATA(chan_tune_lut_10700_perbw_rev3_pa7_br1)[RFEM_MAX_BW_NUM] = {
+                    chan_tune_lut_10700_bw20_rev3_pa7_br1[0], /* 20MHz */
+                    chan_tune_lut_10700_bw40_rev3_pa7_br1[0], /* 40MHz */
+                    chan_tune_lut_10700_bw80_rev3_pa7_br1[0], /* 80MHz */
+                    chan_tune_lut_10700_bw160_rev3_pa7_br1[0], /* 160MHz */
+                    NULL, /* 320MHz */
+};
+const uint8 *BCMATTACHDATA(chan_tune_lut_10700_perbw_rev3_pa7_br2)[RFEM_MAX_BW_NUM] = {
+                    chan_tune_lut_10700_bw20_rev3_pa7_br2[0], /* 20MHz */
+                    chan_tune_lut_10700_bw40_rev3_pa7_br2[0], /* 40MHz */
+                    chan_tune_lut_10700_bw80_rev3_pa7_br2[0], /* 80MHz */
+                    chan_tune_lut_10700_bw160_rev3_pa7_br2[0], /* 160MHz */
+                    NULL, /* 320MHz */
+};

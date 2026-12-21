@@ -1,0 +1,349 @@
+/****************************************************************************
+**
+   <:copyright-BRCM:2021:DUAL/GPL:standard
+
+      Copyright (c) 2021 Broadcom
+      All Rights Reserved
+
+   Unless you and Broadcom execute a separate written software license
+   agreement governing use of this software, this software is licensed
+   to you under the terms of the GNU General Public License version 2
+   (the "GPL"), available at http://www.broadcom.com/licenses/GPLv2.php,
+   with the following added to such license:
+
+      As a special exception, the copyright holders of this software give
+      you permission to link this software with independent modules, and
+      to copy and distribute the resulting executable under terms of your
+      choice, provided that you also meet, for each linked independent
+      module, the terms and conditions of the license of that module.
+      An independent module is a module which is not derived from this
+      software.  The special exception does not apply to any modifications
+      of the software.
+
+   Not withstanding the above, under no circumstances may you combine
+   this software in any way with any other Broadcom software provided
+   under a license other than the GPL, without Broadcom's express prior
+   written consent.
+
+   :>
+**
+****************************************************************************/
+%define {
+    /**
+     * This object models an 802.11 connection from the perspective of a wireless end point. 
+     * Each EndPoint entry is associated with a particular SSID interface instance via the 
+     * SSIDReference parameter, and an associated active Profile instance via the 
+     * ProfileReference parameter.
+     */
+    select WiFi.EndPoint {
+        /**
+         * Enables or disables this end point.
+         */
+        %persistent bool Enable {
+            default false;
+        }
+
+        /**
+         * Indicates the status of this end point.
+         */
+        %read-only string Status {
+            on action validate call check_enum ["Disabled", "Enabled", "Error_Misconfigured", "Error"];
+            default "Disabled";
+        }
+
+        /**
+         * A non-volatile handle used to reference this instance. Alias provides a mechanism 
+         * for an ACS to label this instance for future reference.
+         */
+        %persistent %unique %key string Alias;
+
+        /**
+         * The value MUST be the path name of a row in the Profile table. If the referenced 
+         * object is deleted, the parameter value MUST be set to an empty string. This is 
+         * the currently active profile, which specifies the SSID and security settings 
+         * to be used by the end point.
+         */
+        %persistent string ProfileReference {
+            default "";
+        }
+
+        /**
+         * The value MUST be the path name of a row in the SSID table. If the referenced 
+         * object is deleted, the parameter value MUST be set to an empty string.
+         */
+        %persistent %read-only string SSIDReference {
+            default "";
+        }
+
+        /**
+         * Throughput statistics for this end point.
+         */
+        %read-only object Stats {
+            /**
+             * The data transmit rate in kbps that was most recently used for transmission 
+             * from the access point to the end point device.
+             */
+            %volatile %read-only uint32 LastDataDownlinkRate {
+                on action validate call check_range { min = 1000, max = 600000 };
+                default 1000;
+            }
+
+            /**
+             * The data transmit rate in kbps that was most recently used for transmission 
+             * from the end point to the access point device.
+             */
+            %volatile %read-only uint32 LastDataUplinkRate {
+                on action validate call check_range { min = 1000, max = 600000 };
+                default 1000;
+            }
+
+            /**
+             * An indicator of radio signal strength of the downlink from the access point 
+             * to the end point, measured in dBm, as an average of the last 100 packets 
+             * received from the device.
+             */
+            %volatile %read-only int32 SignalStrength {
+                on action validate call check_range { min = -200, max = 0 };
+                default -200;
+            }
+
+            /**
+             * The number of packets that had to be re-transmitted, from the last 100 packets 
+             * sent to the access point. Multiple re-transmissions of the same packet count as one.
+             */
+            %volatile %read-only uint32 Retransmissions {
+                on action validate call check_range { min = 0, max = 100 };
+                default 0;
+            }
+        }
+
+        /**
+         * This object contains security related parameters that apply to a CPE acting as an Access Point.
+         */
+        %persistent object Security {
+            /**
+             * Comma-separated list of strings. Indicates which security modes this EndPoint 
+             * instance is capable of supporting.
+             */
+            %persistent %read-only string ModesSupported;
+        }
+
+        /**
+         * EndPoint Profile table.
+         */
+        %persistent object Profile[] {
+            counted with ProfileNumberOfEntries;
+            /**
+             * Enables or disables this Profile. When there are multiple WiFi EndPoint Profiles, 
+             * e.g. each instance supports a different SSID and/or different security configuration, 
+             * this parameter can be used to control which of the instances are currently enabled.
+             */
+            %persistent bool Enable {
+                default false;
+            }
+
+            /**
+             * Indicates the status of this Profile.
+             */
+            %read-only string Status {
+                on action validate call check_enum ["Active", "Available", "Error", "Disabled"];
+                default "Disabled";
+            }
+
+            /**
+             * A non-volatile handle used to reference this instance. Alias provides a mechanism 
+             * for an ACS to label this instance for future reference.
+             */
+            %persistent string Alias;
+
+            /**
+             * The profile identifier in use by the connection. The SSID is an identifier that 
+             * is attached to packets sent over the wireless LAN that functions as an ID for 
+             * joining a particular radio network (BSS).
+             */
+            %persistent string SSID;
+
+            /**
+             * Location of the profile. This value serves as a reminder from the user, describing 
+             * the location of the profile. For example: "Home", "Office", "Neighbor House", 
+             * "Airport", etc. An empty string is also valid.
+             */
+            %persistent string Location;
+
+            /**
+             * The profile Priority defines one of the criteria used by the End Point to automatically 
+             * select the "best" AP when several APs with known profiles are simultaneously available 
+             * for association. 0 is the highest priority.
+             */
+            %persistent uint32 Priority {
+                on action validate call check_range { min = 0, max = 255 };
+                default 0;
+            }
+
+            /**
+             * This object contains security related parameters that apply to a WiFi End Point profile.
+             */
+            %persistent object Security {
+                /**
+                 * Indicates which security mode is enabled.
+                 */
+                %persistent string ModeEnabled {
+                    on action validate call check_enum ["None", "WEP-64", "WEP-128", "WPA-Personal", "WPA2-Personal", "WPA3-Personal", "WPA-WPA2-Personal", "WPA3-Personal-Transition", "WPA2-Enterprise", "WPA-WPA2-Enterprise"];
+                    default "None";
+                }
+
+                /**
+                 * A WEP key expressed as a hexadecimal string. WEPKey is used only if ModeEnabled 
+                 * is set to WEP-64 or WEP-128.
+                 */
+                %persistent string WEPKey;
+
+                /**
+                 * A literal PreSharedKey (PSK) expressed as a hexadecimal string. PreSharedKey 
+                 * is only used if ModeEnabled is set to WPA-Personal or WPA2-Personal or WPA-WPA2-Personal.
+                 */
+                %persistent string PreSharedKey;
+
+                /**
+                 * A passphrase from which the PreSharedKey is to be generated, for WPA-Personal 
+                 * or WPA2-Personal or WPA-WPA2-Personal security modes.
+                 */
+                %persistent string KeyPassphrase;
+
+                /**
+                 * Management Frame Protection configuration applicable when ModeEnabled is set 
+                 * to WPA2-Personal or WPA2-Enterprise.
+                 */
+                %persistent string MFPConfig {
+                    default "Disabled";
+                }
+            }
+        }
+
+        /**
+         * This object contains parameters related to Wi-Fi Protected Setup for this end point.
+         */
+        %persistent object WPS {
+            /**
+             * Enables or disables WPS functionality for this end point.
+             */
+            %persistent bool Enable {
+                default true;
+            }
+
+            /**
+             * Comma-separated list of strings. Indicates the WPS configuration methods supported by the device.
+             */
+            %persistent %read-only string ConfigMethodsSupported;
+
+            /**
+             * Comma-separated list of strings. Indicates the WPS configuration methods enabled on the device.
+             */
+            %persistent string ConfigMethodsEnabled;
+
+            /**
+             * Indicates the current status of WPS in EndPoint.
+             */
+            %read-only string Status;
+
+            /**
+             * The Wi-Fi Simple Configuration version supported by the device.
+             */
+            %persistent %read-only string Version;
+
+            /**
+             * Represents the Device PIN used for PIN based pairing between WPS peers. This PIN is either a four 
+             * digit number or an eight digit number
+             */
+            %persistent uint32 PIN {
+                //Disable this check. looks like this range from BDK does not make senses
+                //on action validate call check_range { min = 4, max = 4 };
+            }
+        }
+
+        /**
+         * This object contains parameters related to WiFi QoS for different 802.11e access categories (priorities).
+         */
+        %persistent object AC[] {
+            /**
+             * This identifies the access category.
+             */
+            %persistent %read-only string AccessCategory;
+
+            /**
+             * A non-volatile handle used to reference this instance.
+             */
+            %persistent %unique %key string Alias;
+
+            /**
+             * Ack Policy, where False="Do Not Acknowledge" and True="Acknowledge"
+             */
+            %persistent bool AckPolicy;
+
+            /**
+             * Definition of the histogram intervals for counting the transmit queue length in packets.
+             */
+            %persistent string OutQLenHistogramIntervals;
+
+            /**
+             * The time between recording samples of the current transmit queue.
+             */
+            %persistent uint32 OutQLenHistogramSampleInterval;
+
+            /**
+             * This object contains statistics for different 802.11e access categories (priorities).
+             */
+            %read-only object Stats {
+                /**
+                 * The total number of bytes transmitted in this access category, including framing characters.
+                 */
+                %volatile %read-only uint64 BytesSent;
+
+                /**
+                 * The total number of bytes received in this access category, including framing characters.
+                 */
+                %volatile %read-only uint64 BytesReceived;
+
+                /**
+                 * The total number of packets transmitted in this access category.
+                 */
+                %volatile %read-only uint64 PacketsSent;
+
+                /**
+                 * The total number of packets received in this access category.
+                 */
+                %volatile %read-only uint64 PacketsReceived;
+
+                /**
+                 * The total number of outbound packets in this access category that could not be transmitted because of errors.
+                 */
+                %volatile %read-only uint32 ErrorsSent;
+
+                /**
+                 * The total number of inbound packets in this access category that contained errors preventing them from being delivered to a higher-layer protocol.
+                 */
+                %volatile %read-only uint32 ErrorsReceived;
+
+                /**
+                 * The total number of outbound packets in this access category which were chosen to be discarded even though no errors had been detected to prevent their being transmitted.
+                 */
+                %volatile %read-only uint32 DiscardPacketsSent;
+
+                /**
+                 * The total number of inbound packets in this access category which were chosen to be discarded even though no errors had been detected to prevent their being delivered.
+                 */
+                %volatile %read-only uint32 DiscardPacketsReceived;
+
+                /**
+                 * The total number of transmitted packets in this access category which were retransmissions.
+                 */
+                %volatile %read-only uint32 RetransCount;
+
+                /**
+                 * Histogram of the total length of the transmit queue of this access category in packets.
+                 */
+                %volatile %read-only string OutQLenHistogram;
+            }
+        }
+    }
+}

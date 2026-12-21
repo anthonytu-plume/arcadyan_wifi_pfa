@@ -1,0 +1,99 @@
+#!/usr/bin/env perl
+
+use strict;
+use warnings;
+use File::Basename;
+use File::Temp qw(tempfile);
+
+my $usage = q[
+Usage: gen_prpl_preload_itb <input_fit> <key> <output_fit>
+
+  input_fit   Full path to unsigned input FIT (e.g. obj/binaries/brcm_prpl_linux.itb.tmp)
+  key         Full path to RSA private key PEM file
+  output_fit  Full path for signed output FIT (e.g. obj/binaries/brcm_prpl_linux.itb)
+];
+
+die $usage unless @ARGV == 3;
+
+my ($input_fit, $key, $output_fit) = @ARGV;
+
+die "Input FIT not found: $input_fit\n" unless -f $input_fit;
+die "Key not found: $key\n"             unless -f $key;
+
+my $keyname    = basename($key);
+my $keydir     = dirname($key);
+my $input_dir  = dirname($input_fit);
+my $output_dir = dirname($output_fit);
+my $input_name = basename($input_fit);
+my $output_name= basename($output_fit);
+
+# Derive algorithm from key bit-width
+my $bits = `openssl rsa -in $key -text -noout 2>/dev/null | grep -o '[0-9]* bit' | grep -o '[0-9]*'`;
+chomp $bits;
+die "Cannot determine key size from $key\n" unless $bits =~ /^\d+$/;
+
+my $algo = "sha256,rsa$bits";
+
+print "gen_prpl_preload_itb: $input_name -> $output_name\n";
+print "  key:  $keyname ($bits-bit, $algo)\n";
+print "  keydir: $keydir\n";
+
+# Locate u-boot build directory dynamically
+my ($uboot_dir) = glob("u-boot-[0-9]*/");
+$uboot_dir =~ s{/$}{} if $uboot_dir;
+die "Cannot find u-boot-* directory in " . `pwd` unless $uboot_dir && -d $uboot_dir;
+
+my $binman   = "$uboot_dir/tools/binman/binman";
+my $pylibfdt = "obj/uboot/scripts/dtc/pylibfdt";
+my $pytools  = "$uboot_dir/tools";
+my $toolpath = "obj/uboot/tools";
+
+die "binman not found: $binman\n" unless -f $binman;
+
+# Generate binman DTS into a temp file
+my ($tmp_fh, $tmp_dts) = tempfile("sign_fit_prpl_XXXXXX", SUFFIX => ".dts", TMPDIR => 1);
+
+print $tmp_fh <<DTS;
+/dts-v1/;
+
+/ {
+    binman {
+
+        multiple-images;
+
+        image-signed {
+            filename = "$output_name";
+
+            pre-load {
+                content = <&prebuilt_fit>;
+                algo-name = "$algo";
+                padding-name = "pss";
+                key-name = "$keyname";
+                version = <1>;
+                header-size = <4096>;
+            };
+
+            prebuilt_fit: blob-ext {
+                filename = "$input_name";
+            };
+        };
+    };
+};
+DTS
+
+close($tmp_fh);
+
+my $cmd = "PYTHONPATH=$pylibfdt:$pytools " .
+          "$binman --toolpath $toolpath build " .
+          "-d $tmp_dts " .
+          "-I $input_dir " .
+          "-a pre-load-key-path=$keydir " .
+          "-O $output_dir";
+
+print "  Running: $cmd\n";
+my $ret = system($cmd);
+unlink $tmp_dts;
+
+die "binman failed (exit " . ($ret >> 8) . ")\n" if $ret != 0;
+
+print "  Output: $output_fit\n";

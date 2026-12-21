@@ -1,0 +1,98 @@
+From: BCA SDK Team <bca-sdk@broadcom.com>
+Date: Thu, 20 Aug 2026 00:00:00 +0000
+Subject: [PATCH] brcm: allow http url for telemetry on broadcom broadband platforms
+
+In telemetry 1.9.5, curl handling was refactored into multicurlinterface.c.
+This patch allows non-HTTPS (http://) URLs on Broadcom broadband platforms
+by:
+1. Allowing http:// URLs in getRemoteConfigURL() (xconfclient.c).
+2. Skipping WAN interface binding for http:// URLs in configure_wan_interface().
+3. Disabling mTLS certificate selection logic when the request URL uses http://.
+
+Signed-off-by: BCA SDK Team <bca-sdk@broadcom.com>
+---
+ source/protocol/http/multicurlinterface.c | 24 ++++++++++++++++++------
+ source/xconf-client/xconfclient.c         |  9 +++++++++
+ 2 files changed, 27 insertions(+), 6 deletions(-)
+
+diff --git a/source/protocol/http/multicurlinterface.c b/source/protocol/http/multicurlinterface.c
+index 47baa89c..6fee5ad2 100644
+--- a/source/protocol/http/multicurlinterface.c
++++ b/source/protocol/http/multicurlinterface.c
+@@ -594,9 +594,16 @@ static void release_pool_handle(int idx)
+ }
+ 
+ #if defined(ENABLE_RDKB_SUPPORT) && !defined(RDKB_EXTENDER)
+-static void configure_wan_interface(CURL *easy)
++static void configure_wan_interface(CURL *easy, const char *url)
+ {
+     T2Debug("%s ++in\n", __FUNCTION__);
++#if defined(_PLATFORM_BCM_BROADBAND_)
++    if (url != NULL && (strlen(url) > 8) && (0 == strncmp(url, "http://", 7)))
++    {
++        CURL_SETOPT_CHECK(easy, CURLOPT_INTERFACE, NULL);
++        return;
++    }
++#endif
+ #if defined(WAN_FAILOVER_SUPPORTED) || defined(FEATURE_RDKB_CONFIGURABLE_WAN_INTERFACE)
+     char *paramVal = NULL;
+     char waninterface[256];
+@@ -683,9 +689,15 @@ T2ERROR http_pool_get(const char *url, char **response_data, bool enable_file_ou
+     CURL_SETOPT_CHECK(easy, CURLOPT_WRITEDATA, (void *) response);
+ 
+ #if defined(ENABLE_RDKB_SUPPORT) && !defined(RDKB_EXTENDER)
+-    configure_wan_interface(easy);
++    configure_wan_interface(easy, url);
+ #endif
+     bool mtls_enable = isMtlsEnabled();
++#if defined(_PLATFORM_BCM_BROADBAND_)
++    if (url != NULL && (strlen(url) > 8) && (0 == strncmp(url, "http://", 7)))
++    {
++        mtls_enable = false;
++    }
++#endif
+     char *pCertFile = NULL;
+     char *pCertPC = NULL;
+ #ifdef LIBRDKCERTSEL_BUILD
+@@ -992,7 +1004,7 @@ T2ERROR http_pool_post(const char *url, const char *payload)
+     CURL_SETOPT_CHECK(easy, CURLOPT_POSTFIELDSIZE, strlen(payload));
+ 
+ #if defined(ENABLE_RDKB_SUPPORT) && !defined(RDKB_EXTENDER)
+-    configure_wan_interface(easy);
++    configure_wan_interface(easy, url);
+ #endif
+ 
+     // curl_easy_perform crashes without file output configuration. This can be removed once the root cause of the crash is identified and fixed.
+@@ -1022,6 +1034,12 @@ T2ERROR http_pool_post(const char *url, const char *payload)
+ 
+     // Certificate handling - check if mTLS is enabled
+     bool mtls_enable = isMtlsEnabled();
++#if defined(_PLATFORM_BCM_BROADBAND_)
++    if (url != NULL && (strlen(url) > 8) && (0 == strncmp(url, "http://", 7)))
++    {
++        mtls_enable = false;
++    }
++#endif
+     char *pCertFile = NULL;
+     char *pCertPC = NULL;
+ #ifdef LIBRDKCERTSEL_BUILD
+diff --git a/source/xconf-client/xconfclient.c b/source/xconf-client/xconfclient.c
+index 65e2d196..215e1103 100644
+--- a/source/xconf-client/xconfclient.c
++++ b/source/xconf-client/xconfclient.c
+@@ -855,6 +855,15 @@ T2ERROR getRemoteConfigURL(char **configURL)
+                     ret = T2ERROR_SUCCESS;
+                     break;
+                 }
++#if defined(_PLATFORM_BCM_BROADBAND_)
++                else if ((strlen(paramVal) > 8) && (0 == strncmp(paramVal, "http://", 7)))  // allow http
++                {
++                    T2Info("Setting config URL base location to : %s\n", paramVal);
++                    *configURL = paramVal;
++                    ret = T2ERROR_SUCCESS;
++                    break;
++                }
++#endif
+                 else
+                 {
+                     T2Error("URL doesn't start with https or is invalid !!! URL value received : %s .\n", paramVal);

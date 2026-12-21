@@ -1,0 +1,60 @@
+#!/usr/bin/env perl
+
+use strict;
+use warnings;
+use bytes;
+
+use Getopt::Long;
+use FindBin qw($Bin);
+use lib qw($Bin $Bin/../PerlLib);
+
+
+sub shell {
+
+    #if (defined $_[1]) {
+    #print "$_[0]\n";
+    #}
+    my $res = `$_[0]`;
+    ( $? == 0 ) or die "ERROR: $!";
+    #print "$res";
+    return $res;
+}
+sub asn1_int {
+     my $txt = shift;
+     my $d = shift;
+     if ($txt =~ m/\W*l=\s+(\b[0-9]+\b).*\bINTEGER\b.*:\b([0-9A-F]*)\b/g) {
+	$d->{"d"} = $2;
+	return 0;
+     }
+     return 1;
+}
+sub fdump {
+    my $in   = shift;
+    my $data = shift;
+    open( my $fhndl, "+>", "$in" ) or die "$0: Failed to create $in $!";
+    binmode $fhndl;
+
+    print $fhndl $data;
+    close($fhndl) or die "$0: Failed to close $!";
+}
+
+my %args = ();
+GetOptions(\%args,'in:s','out:s');
+my $der = `cat $args{in}|openssl asn1parse -inform der -dump`;
+my @rs = split(/\n/, $der); 
+my $t = undef;  
+my $i = 0;
+my @a;
+foreach (@rs) {
+    $a[$i] = {"d",""};
+    if (!asn1_int($_, $a[$i])) {
+        $t .= $a[$i]->{d};
+    }
+    $i++;
+}
+print " DER: $der \n";
+print "RS ". $t . "\n";
+fdump($args{out}, pack('H*', $t));
+
+
+

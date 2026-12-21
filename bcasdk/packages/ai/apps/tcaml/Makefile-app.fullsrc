@@ -1,0 +1,98 @@
+EXE  := tcamld
+
+ALLOWED_INCLUDE_PATHS := -I$(BCM_FSBUILD_DIR)/private/include \
+						 -I$(BCM_FSBUILD_DIR)/public/include \
+						 -I$(BCM_FSBUILD_DIR)/bcmdrivers/include \
+						 -I$(BCM_FSBUILD_DIR)/shared/opensource/include/bcm963xx
+
+
+BCM_LD_FLAGS += -L$(BCM_FSBUILD_DIR)/private/lib
+
+EXTRA_FLAGS	:= $(filter-out -fPIC,$(CFLAGS)) -O3
+EXTRA_FLAGS	+= -fno-omit-frame-pointer -funwind-tables
+ifneq ($(ARCH),aarch64)
+EXTRA_FLAGS	+= -DUSER_ARCH_ARM32
+endif
+EXTRA_FLAGS += $(ALLOWED_INCLUDE_PATHS)
+CFLAGS		= -Wall -Werror -Wno-unused-function -Wno-missing-braces \
+		      -Wno-missing-field-initializers -Wno-dangling-else
+CFLAGS		+= -D_GNU_SOURCE -DSYSCONFDIR="\"/etc\""
+CFLAGS      += -DCONFIG_CPU_LITTLE_ENDIAN
+CPPFLAGS    += -std=c++17
+CPPFLAGS	+= -Wno-write-strings
+LDFLAGS		:= $(BCM_LD_FLAGS) -L$(BCM_FSBUILD_DIR)/public/lib -L$(INSTALL_DIR)/lib 
+LIB_PATH    := $(CMS_LIB_PATH)
+VPATH 		:= $(TCAML_SRC_PATH)/app
+
+export VPATH LIB_PATH LDFLAGS CPPFLAGS CFLAGS EXTRA_FLAGS
+
+MODEL_INSTALL_DIR := $(INSTALL_DIR)$(MODEL_DIR)
+
+# Wire contract shared with qoed (plain C header that lives with tcamld)
+HEADER_INSTALL_DIR := $(BCM_FSBUILD_DIR)/private/include
+IPC_DEFS_HEADER := $(TCAML_SRC_PATH)/app/tcaml_ipc_defs.h
+
+.PHONY: install_header install_tflite install_model install_exe install clean save_binaries install_bstm_model
+
+$(MODEL_INSTALL_DIR):
+	install -m 777 -d $(MODEL_INSTALL_DIR)
+
+all:
+	$(MAKE) app_$@ -f $(TCAML_SRC_PATH)/Makefile
+
+TCAML_INSTALL_TFLITE := $(strip $(BUILD_DEC))
+ifeq ($(strip $(BUILD_TCAMLD_USES_LITERT)),)
+TCAML_INSTALL_TFLITE += $(strip $(BUILD_TCAMLD_USES_TFLITE_BSTORM))
+endif
+ifneq ($(strip $(TCAML_INSTALL_TFLITE)),)
+
+install_tflite: $(MODEL_INSTALL_DIR)
+	install -m 644 ../../$(TCAML_LIB_PATH)/$(TFLITE_MODEL_FILE) $(MODEL_INSTALL_DIR)/$(TFLITE_MODEL_FILE)
+
+else
+
+install_tflite:
+
+endif
+
+ifneq ($(strip $(BUILD_TCAMLD_USES_LITERT)),)
+install_npu_model: $(MODEL_INSTALL_DIR)
+	install -m 644 $(NPU_MODEL_PATH) $(MODEL_INSTALL_DIR)/$(MODEL_FILE)
+else
+install_npu_model:
+endif
+
+ifeq ($(strip $(BUILD_TCAMLD_USES_LITERT)),)
+ifneq ($(strip $(BUILD_TCAMLD_USES_TFLITE_BSTORM))$(strip $(BUILD_TCAMLD_USES_BSTORM)),)
+
+install_bstm_model: $(MODEL_INSTALL_DIR)
+	install -m 644 ../../$(TCAML_LIB_PATH)/$(BSTORM_MODEL_FILE) $(MODEL_INSTALL_DIR)/$(BSTORM_MODEL_FILE)
+
+else
+install_bstm_model:
+
+endif
+else
+install_bstm_model:
+endif
+
+install_model: install_tflite install_bstm_model install_npu_model $(MODEL_INSTALL_DIR)
+	install -m 644 ../../$(TCAML_LIB_PATH)/$(MODEL_CONF_FILE) $(MODEL_INSTALL_DIR)/$(MODEL_CONF_FILE)
+
+install_exe: all
+	mkdir -p $(EXE_INSTALL_DIR)
+	install -p -m 755 -t $(EXE_INSTALL_DIR) $(EXE)
+
+install_header:
+	mkdir -p $(HEADER_INSTALL_DIR)
+	install -p -m 444 -t $(HEADER_INSTALL_DIR) $(IPC_DEFS_HEADER)
+
+install: install_model install_exe install_header
+	$(MAKE) app_$@ -f $(TCAML_SRC_PATH)/Makefile
+
+clean:
+	rm -f $(HEADER_INSTALL_DIR)/tcaml_ipc_defs.h
+	$(MAKE) app_$@ -f $(TCAML_SRC_PATH)/Makefile
+
+save_binaries:
+	-cp $(EXE) $(mdir)/$(SAVED)

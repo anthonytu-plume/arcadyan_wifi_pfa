@@ -1,0 +1,2485 @@
+diff -rupN -x .git -x '*.orig' -x '*.o' -x '*.Po' -x '\.deps*' -x iperf3 -x '*.lo' -x '*.orig' -x iperf_config.h -x 'libiperf.*' -x t_timer -x Makefile -x stamp-h1 -x t_units -x t_uuid -x version.h orig/src/iperf_api.c modified/src/iperf_api.c
+--- orig/src/iperf_api.c	2025-11-14 23:03:08.000000000 +0100
++++ modified/src/iperf_api.c	2026-08-10 15:10:27.871131489 +0200
+@@ -90,6 +90,10 @@
+ #include "iperf_auth.h"
+ #endif /* HAVE_SSL */
+ 
++#ifdef CONFIG_BCM_SPDTEST
++#include "spdt_api.h"
++#include "bcm_net.h"
++#endif
+ /* Forwards. */
+ static int send_parameters(struct iperf_test *test);
+ static int get_parameters(struct iperf_test *test);
+@@ -127,6 +131,32 @@ void warning(const char *str)
+ 
+ /************** Getter routines for some fields inside iperf_test *************/
+ 
++#define ARRAY_SIZE(x) (sizeof(x) / sizeof((x)[0]))
++static int streams[SPDT_NUM_OF_STREAMS] = {
++    [0 ... SPDT_NUM_OF_STREAMS-1] = HW_FD_NOT_INITIALIZED
++};
++
++
++
++
++void iperf_set_stream_socket(int8_t hw_fd, int s)
++{
++    streams[hw_fd] = s;
++}
++
++int iperf_socket_to_stream(int s)
++{
++    int i;
++
++    for(i = 0; i < ARRAY_SIZE(streams); i++)
++    {
++        if (s == streams[i])
++            return i;
++    }
++
++    return s;
++}
++
+ int
+ iperf_get_verbose(struct iperf_test *ipt)
+ {
+@@ -913,7 +943,25 @@ set_protocol(struct iperf_test *test, in
+ void
+ iperf_on_new_stream(struct iperf_stream *sp)
+ {
+-    connect_msg(sp);
++#ifdef CONFIG_BCM_SPDTEST
++    if (sp->test->hwoffl)
++    {
++        /* Save connetion addresses in stream context */
++        int rc;
++        spdt_conn_params_t conn_addr;
++        int8_t hw_fd = iperf_socket_to_stream(sp->socket);;
++
++        rc = spdt_get_conn_params(hw_fd, &conn_addr);
++        if (rc)
++        {
++            printf("HWOFFL:Failed to retreive connection addresses rc=%d\n", rc);
++        }
++
++        memcpy(&sp->remote_addr, &conn_addr.server_addr, sizeof(struct sockaddr_storage));
++        memcpy(&sp->local_addr, &conn_addr.local_addr, sizeof(struct sockaddr_storage));
++    }
++#endif 
++    connect_msg(sp);   
+ }
+ 
+ void
+@@ -1038,12 +1086,192 @@ iperf_on_connect(struct iperf_test *test
+     }
+ }
+ 
++#ifdef CONFIG_BCM_SPDTEST
++void iperf_hw_disconnect_sock(struct iperf_test *test, int hw_fd)
++{
++    if (!spdt_get_stream_status(hw_fd))
++    {
++        return;
++    }
++    if (test->protocol->id == Pudp)
++    {
++        if (test->mode == SENDER)
++            spdt_send_stop(hw_fd);
++        else
++            spdt_recv_stop(hw_fd);
++        
++        spdt_disconnect(hw_fd);
++    }
++    else
++    {
++        /* Finished test with TCP sender already disconnected.
++        * Disconnect socket in case of a signal received (done == 2) */
++        if (test->role == 's' || !(test->mode == SENDER && test->protocol->id == Ptcp && test->done == 1))
++            spdt_disconnect(hw_fd);
++    }
++}
++
++void iperf_hw_uninit(struct iperf_test *test, int finish)
++{
++    struct iperf_stream *sp;
++    int hw_fd;
++    SLIST_FOREACH(sp, &test->streams, streams) 
++    {
++        if (sp->socket < 0)
++            continue;
++
++        hw_fd = iperf_socket_to_stream(sp->socket);
++        sp->socket = -1;
++        if (!spdt_get_stream_status(hw_fd))
++        {
++            iperf_set_stream_socket(hw_fd, HW_FD_NOT_INITIALIZED);
++            continue;
++        }
++        if (hw_fd >= 0)
++        {
++            iperf_set_stream_socket(hw_fd, HW_FD_NOT_INITIALIZED);
++            iperf_hw_disconnect_sock(test, hw_fd);
++        }
++        if (finish)
++            spdt_uninit(hw_fd);
++    }
++
++    if (finish)
++    {
++        hw_fd = iperf_socket_to_stream(HW_FD_CREATED);
++        if (hw_fd >= 0)
++        {
++            spdt_uninit(hw_fd);
++            iperf_set_stream_socket(hw_fd, HW_FD_NOT_INITIALIZED);
++        }
++    }
++}
++#endif
++
+ void
+ iperf_on_test_finish(struct iperf_test *test)
+ {
+ }
+ 
+ 
++void
++iperf_on_hw_test_finish(struct iperf_test *test)
++{
++#ifdef CONFIG_BCM_SPDTEST
++    if (test->hwoffl && test->role != 's')
++        iperf_hw_uninit(test, 1);
++#endif
++}
++
++#ifdef CONFIG_BCM_SPDTEST
++int
++iperf_set_hw_offload(struct iperf_test *test)
++{
++    struct protocol *tcp, *udp;
++    
++    /*replace the tcp callbacks */
++    tcp = get_protocol(test, Ptcp);
++    if (!tcp)
++    {
++        printf("Failed to update TCP to HW offload");
++        return -1;
++    }
++
++    if (test->role == 'c')
++    {
++        tcp->connect = iperf_tcp_hwoffl_connect;
++        tcp->recv = iperf_tcp_hwoffl_recv;
++        tcp->send = iperf_tcp_hwoffl_send;
++    }
++    else if (test->role == 's')
++    {
++        tcp->accept = iperf_tcp_hwoffl_accept;
++        tcp->recv = iperf_tcp_hwoffl_recv;
++        tcp->send = iperf_tcp_hwoffl_send;
++    }
++
++    udp = get_protocol(test, Pudp);
++    if (!udp)
++    {
++        printf("Failed to update UDP to HW offload");
++        return -1;
++    }
++
++    udp->connect = iperf_udp_hwoffl_connect;
++    udp->recv = iperf_udp_hwoffl_recv;
++    udp->send = iperf_udp_hwoffl_send;
++
++    printf("BROADCOM iPerf3 %s Offload Enabled\n", 
++        (HW_OFFLOAD_MODE == test->hwoffl ? "Hardware" : "Software") );
++
++    return 0;
++}
++
++void
++iperf_udp_detect_max_rate(struct iperf_test *test)
++{
++    struct addrinfo *result = NULL;
++    int rc = -1;
++    char dst_ip[INET6_ADDRSTRLEN] = {0};
++    char ifc_ip[INET6_ADDRSTRLEN] = {0};
++    int max_kbps_us, max_kbps_ds, max_rate;
++    iperf_size_t ifc_max_rate, max_rate_per_stream;
++
++    if (test->server_hostname)
++        rc = getaddrinfo(test->server_hostname, NULL, NULL, &result);
++    else if (test->bind_address)
++        rc = getaddrinfo(test->bind_address, NULL, NULL, &result);
++    if (rc)
++        goto exit;
++
++    rc = getnameinfo(result->ai_addr, sizeof(struct sockaddr_storage), dst_ip, NI_MAXHOST, NULL, 0,
++        NI_NUMERICHOST);
++    if (rc)
++        goto exit;
++
++    rc = bcmNet_getRouteInfoToServer(dst_ip, test->ifc_name, ifc_ip, &max_kbps_us, &max_kbps_ds);
++    if (rc)
++        goto exit;
++
++    if (test->mode == SENDER)
++        max_rate = max_kbps_us;
++    else
++        max_rate = max_kbps_ds;
++
++    printf("Max detected rate <%d kbps>\n", max_rate);
++
++    ifc_max_rate = 1000.0 * max_rate;
++    max_rate_per_stream = ifc_max_rate / test->num_streams;
++
++    /* Total rate of all streams must not exceed the interface max rate limit */
++    if (!test->settings->rate || (!test->ignore_max_rate && test->settings->rate * test->num_streams > ifc_max_rate))
++        test->settings->rate = max_rate_per_stream;
++
++exit:
++    if (result)
++        freeaddrinfo(result);
++
++    if (rc)
++    {
++        if (!test->settings->rate)
++        {
++            /* Failed to detect the rate and bitrate was set to 0 - set default of 1G */
++            test->settings->rate = UDP_HW_RATE;
++            if (test->role == 'c')
++                warning("Getting interface max rate failed. Using UDP HW default rate\n");
++        }
++        ifc_max_rate = UDP_HW_RATE;
++        ifc_max_rate *= 10;
++        if (!test->ignore_max_rate && test->num_streams > 1 && (test->settings->rate * test->num_streams) > ifc_max_rate)
++        {
++            test->settings->rate = ifc_max_rate / test->num_streams; /* limit total rate to 10Gbit/s */
++        }
++        if (test->role == 'c')
++            warning("Getting interface max rate failed. Using recieved bitrate\n");
++    }
++}
++
++#endif
+ /******************************************************************************/
+ 
+ /*
+@@ -1099,6 +1327,11 @@ iperf_parse_arguments(struct iperf_test
+ {
+     static struct option longopts[] =
+     {
++#ifdef CONFIG_BCM_SPDTEST
++        {"hwoffl", optional_argument, NULL, 'H'},
++        {"legacy", no_argument, NULL, 'o'},
++        {"ignore-max-rate", no_argument, NULL, OPT_IGNORE_MAX_RATE},
++#endif
+         {"port", required_argument, NULL, 'p'},
+         {"format", required_argument, NULL, 'f'},
+         {"interval", required_argument, NULL, 'i'},
+@@ -1217,8 +1450,28 @@ iperf_parse_arguments(struct iperf_test
+     FILE *ptr_file;
+ #endif /* HAVE_SSL */
+ 
++    test->bind_address = NULL;
++    test->server_hostname = NULL;
++
++#ifdef CONFIG_BCM_SPDTEST
++    while ((flag = getopt_long(argc, argv, "p:f:i:HoD1VJvsc:ub:t:n:k:l:P:Rw:B:M:N46S:L:ZO:F:A:T:C:dI:mhX:", longopts, NULL)) != -1) {
++        switch (flag) {
++            case 'H':
++                test->hwoffl = HW_OFFLOAD_MODE;
++                if (optarg && *optarg == 's') {
++                    test->hwoffl = SW_OFFLOAD_MODE;
++                }
++                break;
++            case 'o':
++                test->legacy = 1;
++                break;
++            case OPT_IGNORE_MAX_RATE:
++                test->ignore_max_rate = 1;
++                break;
++#else
+     while ((flag = getopt_long(argc, argv, "p:f:i:D1VJvsc:ub:t:n:k:l:P:Rw:B:M:N46S:L:ZO:F:A:T:C:dI:mhX:", longopts, NULL)) != -1) {
+         switch (flag) {
++#endif
+             case 'p':
+ 		portno = atoi(optarg);
+ 		if (portno < 1 || portno > 65535) {
+@@ -1792,6 +2045,48 @@ iperf_parse_arguments(struct iperf_test
+         }
+     }
+ 
++#ifdef CONFIG_BCM_SPDTEST
++    /* check if there are options which not supported while running HW offload */
++    if (test->hwoffl)
++    {
++        optind = 1;
++        while ((flag = getopt_long(argc, argv, "p:f:i:HoD1VJvsc:ub:t:n:k:l:P:Rw:B:M:N46S:L:ZO:F:A:T:C:dI:hX:", longopts, NULL)) != -1) {
++            switch (flag) {
++             /* cases not supported by both tcp and udp */
++            case OPT_BIDIRECTIONAL:
++                iperf_err(test, "HW offload does not support bidirectional traffic\n");
++                exit(0);
++                break;
++            case 'k':
++            case 'n':
++                iperf_err(test, "HW offload does not support '%c' option\n", flag);
++                exit(0);
++                break;
++            /* cases not supported by tcp */
++            case 'l':
++                if (iperf_get_test_protocol_id(test) == Ptcp) {
++                    iperf_err(test, "TCP HW offload does not support '%c' option\n", flag);
++                    exit(0);
++                }
++                break;
++            default:
++                break;
++            }
++        }
++    }
++
++    if (iperf_get_test_protocol_id(test) == Pudp && test->hwoffl == SW_OFFLOAD_MODE)
++    {
++        i_errno = IEUDPSOFTWARE;
++        return -1;
++    }
++
++    if (test->hwoffl)
++    {
++        iperf_set_hw_offload(test);
++    }
++#endif
++
+     /* Check flag / role compatibility. */
+     if (test->role == 'c' && server_flag) {
+         i_errno = IESERVERONLY;
+@@ -1889,12 +2184,23 @@ iperf_parse_arguments(struct iperf_test
+ 
+     if (blksize == 0) {
+ 	if (test->protocol->id == Pudp)
++#ifdef CONFIG_BCM_SPDTEST
++    if (test->hwoffl)
++	    blksize = DEFAULT_HW_UDP_BLKSIZE;
++    else
++#endif
+ 	    blksize = 0;	/* try to dynamically determine from MSS */
+ 	else if (test->protocol->id == Psctp)
+ 	    blksize = DEFAULT_SCTP_BLKSIZE;
+ 	else
+ 	    blksize = DEFAULT_TCP_BLKSIZE;
+     }
++#ifdef CONFIG_BCM_SPDTEST
++    if (test->hwoffl && test->protocol->id == Pudp && blksize < MIN_HW_UDP_BLKSIZE) {
++        i_errno = IEBLOCKSIZE;
++        return -1;
++    }
++#endif
+     if ((test->protocol->id != Pudp && blksize <= 0)
+ 	|| blksize > MAX_BLOCKSIZE) {
+ 	i_errno = IEBLOCKSIZE;
+@@ -1930,6 +2236,17 @@ iperf_parse_arguments(struct iperf_test
+         // if failing to read file stat, it should fallback to default duration mode
+     }
+ 
++#ifdef CONFIG_BCM_SPDTEST
++    if (test->hwoffl)
++    {
++        if (test->protocol->id == Pudp && rate_flag)
++        {
++            iperf_udp_detect_max_rate(test);
++            printf("Using rate <%lld bps>\n", test->settings->rate);
++        }
++    }
++#endif
++
+     if ((test->settings->bytes != 0 || test->settings->blocks != 0) && ! duration_flag)
+         test->duration = 0;
+ 
+@@ -2574,6 +2891,16 @@ get_parameters(struct iperf_test *test)
+ 	    test->settings->blksize = j_p->valueint;
+ 	if ((j_p = iperf_cJSON_GetObjectItemType(j, "bandwidth", cJSON_Number)) != NULL)
+ 	    test->settings->rate = j_p->valueint;
++#ifdef CONFIG_BCM_SPDTEST
++    if (test->hwoffl)
++    {
++        if (test->protocol->id == Pudp && test->settings->rate == 0)
++        {
++            iperf_udp_detect_max_rate(test);
++            printf("Using rate <%lld bps>\n", test->settings->rate);
++        }
++    }
++#endif
+ 	if ((j_p = iperf_cJSON_GetObjectItemType(j, "fqrate", cJSON_Number)) != NULL)
+ 	    test->settings->fqrate = j_p->valueint;
+ 	if ((j_p = iperf_cJSON_GetObjectItemType(j, "pacing_timer", cJSON_Number)) != NULL)
+@@ -2707,8 +3034,14 @@ send_results(struct iperf_test *test)
+ 		    cJSON_AddNumberToObject(j_stream, "retransmits", retransmits);
+ 		    cJSON_AddNumberToObject(j_stream, "jitter", sp->jitter);
+ 		    cJSON_AddNumberToObject(j_stream, "errors", sp->cnt_error);
++#ifdef CONFIG_BCM_SPDTEST
++            if (!test->legacy)
++#endif
+                     cJSON_AddNumberToObject(j_stream, "omitted_errors", sp->omitted_cnt_error);
+ 		    cJSON_AddNumberToObject(j_stream, "packets", sp->packet_count);
++#ifdef CONFIG_BCM_SPDTEST
++            if (!test->legacy)
++#endif
+                     cJSON_AddNumberToObject(j_stream, "omitted_packets", sp->omitted_packet_count);
+ 
+ 		    iperf_time_diff(&sp->result->start_time, &sp->result->start_time, &temp_time);
+@@ -2852,7 +3185,13 @@ get_results(struct iperf_test *test)
+                                     if (j_omitted_packets != NULL) {
+                                         sp->omitted_cnt_error = omitted_cerror;
+                                         sp->peer_omitted_packet_count = omitted_pcount;
+-                                    } else {
++#ifdef CONFIG_BCM_SPDTEST
++                                    } else if (test->legacy) {
++                                        /* Legacy protocol: no omitted fields sent */
++                                        sp->peer_omitted_packet_count = 0;
++                                        sp->omitted_cnt_error = 0;
++#endif
++                                    } else
+                                         sp->peer_omitted_packet_count = sp->omitted_packet_count;
+                                         if (sp->peer_omitted_packet_count > 0) {
+                                             /* -1 indicates unknown error count since it includes the omitted count */
+@@ -2860,7 +3199,6 @@ get_results(struct iperf_test *test)
+                                         } else {
+                                             sp->omitted_cnt_error = sp->cnt_error;
+                                         }
+-                                    }
+ 				    /*
+ 				     * We have to handle the possibility that
+ 				     * start_time and end_time might not be
+@@ -2882,6 +3220,11 @@ get_results(struct iperf_test *test)
+ 				    sp->result->stream_retrans = retransmits;
+                                     if (j_omitted_packets != NULL) {
+                                         sp->peer_omitted_packet_count = omitted_pcount;
++#ifdef CONFIG_BCM_SPDTEST
++                                    } else if (test->legacy) {
++                                        /* Legacy protocol: no omitted fields sent */
++                                        sp->peer_omitted_packet_count = 0;
++#endif
+                                     } else {
+                                         sp->peer_omitted_packet_count = sp->peer_packet_count;
+                                     }
+@@ -2970,7 +3313,7 @@ JSON_read(int fd, int max_size)
+      * Then read the JSON into a buffer and parse it.  Return a parsed JSON
+      * structure, NULL if there was an error.
+      */
+-    rc = Nread(fd, (char*) &nsize, sizeof(nsize), Ptcp);
++    rc = Nread_no_select(fd, (char*) &nsize, sizeof(nsize), Ptcp);
+     if (rc == sizeof(nsize)) {
+         hsize = ntohl(nsize);
+         if (hsize > 0 && (max_size == 0 || hsize <= max_size)) {
+@@ -2979,7 +3322,7 @@ JSON_read(int fd, int max_size)
+ 	    if (strsize) {
+ 	        str = (char *) calloc(sizeof(char), strsize);
+ 	        if (str != NULL) {
+-	            rc = Nread(fd, str, hsize, Ptcp);
++	            rc = Nread_no_select(fd, str, hsize, Ptcp);
+ 	            if (rc >= 0) {
+                         /*
+                         * We should be reading in the number of bytes corresponding to the
+@@ -3087,7 +3430,11 @@ connect_msg(struct iperf_stream *sp)
+     char ipl[INET6_ADDRSTRLEN], ipr[INET6_ADDRSTRLEN];
+     int lport, rport;
+ 
++#ifdef CONFIG_BCM_SPDTEST
++    if (sp->remote_addr.ss_family == AF_INET) {            
++#else    
+     if (getsockdomain(sp->socket) == AF_INET) {
++#endif
+         inet_ntop(AF_INET, (void *) &((struct sockaddr_in *) &sp->local_addr)->sin_addr, ipl, sizeof(ipl));
+ 	mapped_v4_to_regular_v4(ipl);
+         inet_ntop(AF_INET, (void *) &((struct sockaddr_in *) &sp->remote_addr)->sin_addr, ipr, sizeof(ipr));
+@@ -3610,16 +3957,59 @@ iperf_reset_stats(struct iperf_test *tes
+         sp->omitted_outoforder_packets = sp->outoforder_packets;
+ 	sp->jitter = 0;
+ 	rp = sp->result;
++#ifdef CONFIG_BCM_SPDTEST
++        if (test->hwoffl)
++        {
++            /* In case of HW offload, need to fetch counters per stream */
++            spdt_stat_t spd_stat = {};
++            int8_t hw_fd = iperf_socket_to_stream(sp->socket);;
++
++            spdt_stats_get(hw_fd, SPDT_STATS_GET_CURRENT, &spd_stat);
++            if (test->protocol->id == Ptcp)
++            {
++                tcp_spdt_rep_t *spd_report;
++                spd_report = &(spd_stat.proto_ext.tcp_speed_rep);
++
++                if (test->mode == SENDER) {
++                    rp->bytes_sent_omit = (iperf_size_t)spd_report->num_bytes;
++                }else{
++                    rp->bytes_received_omit = (iperf_size_t)spd_report->num_bytes;
++                }
++            }
++            else if (test->protocol->id == Pudp)
++            {
++                udp_spdt_iperf3_stat_t *spd_report;
++                spd_report = &(spd_stat.proto_ext.udp_iperf3);
++
++                if (test->mode == SENDER) {
++                    rp->bytes_sent_omit = (iperf_size_t)(spd_report->tx.bytes);
++                } else {
++                    rp->bytes_received_omit = (iperf_size_t)(spd_report->rx.bytes);
++                }
++            }
++        }
++        else
++        {
++            rp->bytes_sent_omit = rp->bytes_sent;
++            rp->bytes_received = 0;
++            if (test->sender_has_retransmits == 1) {
++                struct iperf_interval_results ir; /* temporary results structure */
++                save_tcpinfo(sp, &ir);
++                rp->stream_prev_total_retrans = get_total_retransmits(&ir);
++            }
++        }
++#else
+         rp->bytes_sent_omit = rp->bytes_sent;
+         rp->bytes_received = 0;
++    	if (test->sender_has_retransmits == 1) {
++    	    struct iperf_interval_results ir; /* temporary results structure */
++    	    save_tcpinfo(sp, &ir);
++    	    rp->stream_prev_total_retrans = get_total_retransmits(&ir);
++    	}
++#endif
++    	rp->stream_retrans = 0;
++    	rp->start_time = now;
+         rp->bytes_sent_this_interval = rp->bytes_received_this_interval = 0;
+-	if (test->sender_has_retransmits == 1) {
+-	    struct iperf_interval_results ir; /* temporary results structure */
+-	    save_tcpinfo(sp, &ir);
+-	    rp->stream_prev_total_retrans = get_total_retransmits(&ir);
+-	}
+-	rp->stream_retrans = 0;
+-	rp->start_time = now;
+     }
+ }
+ 
+@@ -3648,6 +4038,50 @@ iperf_stats_callback(struct iperf_test *
+     temp.pmtu = 0;
+     SLIST_FOREACH(sp, &test->streams, streams) {
+         rp = sp->result;
++#ifdef CONFIG_BCM_SPDTEST
++        if (test->hwoffl)
++        {
++            /* In case of HW offload, need to fetch counters per stream */
++            spdt_stat_t spd_stat = {};
++            int8_t hw_fd = iperf_socket_to_stream(sp->socket);;
++
++            if (!spdt_get_stream_status(hw_fd))
++                continue;
++
++            spdt_stats_get(hw_fd, SPDT_STATS_GET_CURRENT, &spd_stat);
++            if (test->protocol->id == Ptcp)
++            {
++                tcp_spdt_rep_t *spd_report;
++                spd_report = &(spd_stat.proto_ext.tcp_speed_rep);
++
++                if (test->mode == SENDER) {
++                    rp->bytes_sent_this_interval = (iperf_size_t)spd_report->num_bytes - rp->bytes_sent;
++                    rp->bytes_sent = (iperf_size_t)spd_report->num_bytes;
++                } else {
++                    rp->bytes_received_this_interval = (iperf_size_t)spd_report->num_bytes - rp->bytes_received;
++                    rp->bytes_received = (iperf_size_t)spd_report->num_bytes;
++                }
++            }
++            else if (test->protocol->id == Pudp)
++            {
++                udp_spdt_iperf3_stat_t *spd_report;
++                spd_report = &(spd_stat.proto_ext.udp_iperf3);
++
++                if (test->mode == SENDER) {
++                    rp->bytes_sent_this_interval = (iperf_size_t)(spd_report->tx.bytes);
++                    rp->bytes_sent += rp->bytes_sent_this_interval;
++                    sp->packet_count += (int)(spd_report->tx.packets);
++                } else {
++                    rp->bytes_received_this_interval = (iperf_size_t)(spd_report->rx.bytes);
++                    rp->bytes_received += rp->bytes_received_this_interval;
++                    sp->packet_count += (int)(spd_report->rx.packets);
++                }
++                sp->cnt_error += (int)(spd_report->error_cnt_pkts); 
++                sp->outoforder_packets += (int)(spd_report->out_of_order_pkts);
++                sp->jitter = (double)(spd_report->jitter);
++            }
++        }
++#endif
+ 	temp.bytes_transferred = sp->sender ? rp->bytes_sent_this_interval : rp->bytes_received_this_interval;
+ 
+         // Total bytes transferred this interval
+@@ -3664,10 +4098,14 @@ iperf_stats_callback(struct iperf_test *
+         memcpy(&temp.interval_end_time, &rp->end_time, sizeof(struct iperf_time));
+         iperf_time_diff(&temp.interval_start_time, &temp.interval_end_time, &temp_time);
+         temp.interval_duration = iperf_time_in_secs(&temp_time);
+-	if (test->protocol->id == Ptcp) {
++        if (
++#ifdef CONFIG_BCM_SPDTEST
++            !test->hwoffl &&
++#endif
++	    test->protocol->id == Ptcp) {
+ 	    if ( has_tcpinfo()) {
+ 		save_tcpinfo(sp, &temp);
+-		if (test->sender_has_retransmits == 1) {
++        if (test->mode == SENDER && test->sender_has_retransmits) {
+ 		    long total_retrans = get_total_retransmits(&temp);
+ 		    temp.interval_retrans = total_retrans - rp->stream_prev_total_retrans;
+ 		    rp->stream_retrans += temp.interval_retrans;
+@@ -3678,11 +4116,6 @@ iperf_stats_callback(struct iperf_test *
+ 			rp->stream_max_snd_cwnd = temp.snd_cwnd;
+ 		    }
+ 
+-		    temp.snd_wnd = get_snd_wnd(&temp);
+-		    if (temp.snd_wnd > rp->stream_max_snd_wnd) {
+-			rp->stream_max_snd_wnd = temp.snd_wnd;
+-		    }
+-
+ 		    temp.rtt = get_rtt(&temp);
+ 		    if (temp.rtt > rp->stream_max_rtt) {
+ 			rp->stream_max_rtt = temp.rtt;
+@@ -3694,6 +4127,7 @@ iperf_stats_callback(struct iperf_test *
+ 		    rp->stream_sum_rtt += temp.rtt;
+ 		    rp->stream_count_rtt++;
+ 
++            // remove these ? 
+ 		    temp.rttvar = get_rttvar(&temp);
+ 		    temp.pmtu = get_pmtu(&temp);
+ 		    temp.reorder = get_reorder(&temp);
+@@ -3701,6 +4135,11 @@ iperf_stats_callback(struct iperf_test *
+ 		}
+ 	    }
+ 	} else {
++        if (test->protocol->id == Ptcp && has_tcpinfo())
++        {
++            temp.snd_cwnd = 0;
++            temp.interval_retrans = 0;
++        }
+ 	    if (irp == NULL) {
+ 		temp.interval_packet_count = sp->packet_count;
+ 		temp.interval_outoforder_packets = sp->outoforder_packets;
+@@ -3997,7 +4436,6 @@ iperf_print_intermediate(struct iperf_te
+ static void
+ iperf_print_results(struct iperf_test *test)
+ {
+-
+     cJSON *json_summary_streams = NULL;
+ 
+     int lower_mode, upper_mode;
+@@ -4142,7 +4580,7 @@ iperf_print_results(struct iperf_test *t
+                 }
+ 
+                 bytes_sent = sp->result->bytes_sent - sp->result->bytes_sent_omit;
+-                bytes_received = sp->result->bytes_received;
++                bytes_received = sp->result->bytes_received - sp->result->bytes_received_omit;
+                 total_sent += bytes_sent;
+                 total_received += bytes_received;
+ 
+@@ -4804,6 +5242,10 @@ iperf_new_stream(struct iperf_test *test
+     } else
+         sp->diskfile_fd = -1;
+ 
++#ifdef CONFIG_BCM_SPDTEST
++    if (!test->hwoffl)
++    {
++#endif
+     /* Initialize stream */
+     if (test->repeating_payload)
+         fill_with_repeating_pattern(sp->buffer, test->settings->blksize);
+@@ -4817,6 +5259,9 @@ iperf_new_stream(struct iperf_test *test
+         free(sp);
+         return NULL;
+     }
++#ifdef CONFIG_BCM_SPDTEST
++    }    
++#endif    
+     iperf_add_stream(test, sp);
+ 
+     return sp;
+@@ -5069,13 +5514,14 @@ iperf_got_sigend(struct iperf_test *test
+     if (test->role == 'c' ||
+       (test->role == 's' && test->state == TEST_RUNNING)) {
+ 
+-	test->done = 1;
++	test->done = 2; /* Indication of the exit by a signal */
+ 	cpu_util(test->cpu_util);
+ 	test->stats_callback(test);
+ 	iperf_set_test_state(test, DISPLAY_RESULTS); /* change local state only */
+ 	if (test->on_test_finish)
+ 	    test->on_test_finish(test);
+ 	test->reporter_callback(test);
++    iperf_on_hw_test_finish(test);
+     }
+ 
+     if (test->ctrl_sck >= 0) {
+diff -rupN -x .git -x '*.orig' -x '*.o' -x '*.Po' -x '\.deps*' -x iperf3 -x '*.lo' -x '*.orig' -x iperf_config.h -x 'libiperf.*' -x t_timer -x Makefile -x stamp-h1 -x t_units -x t_uuid -x version.h orig/src/iperf_api.h modified/src/iperf_api.h
+--- orig/src/iperf_api.h	2025-11-14 23:03:08.000000000 +0100
++++ modified/src/iperf_api.h	2026-08-10 15:10:27.633130566 +0200
+@@ -59,17 +59,28 @@ typedef uint_fast64_t iperf_size_t;
+ typedef atomic_uint_fast64_t atomic_iperf_size_t;
+ #endif // __IPERF_H
+ 
++#define  HW_FD_NOT_INITIALIZED (-1)
++#define  HW_FD_CREATED (-2)
++
+ /* default settings */
+ #define Ptcp SOCK_STREAM
+ #define Pudp SOCK_DGRAM
+ #define Psctp 12
+-#define DEFAULT_UDP_BLKSIZE 1460 /* default is dynamically set, else this */
++#define DEFAULT_UDP_BLKSIZE 1400 /* default is dynamically set, else this */
++#ifdef CONFIG_BCM_SPDTEST
++#define DEFAULT_HW_UDP_BLKSIZE 1400
++#define MIN_HW_UDP_BLKSIZE 32
++#endif
+ #define DEFAULT_TCP_BLKSIZE (128 * 1024)  /* default read/write block size */
+ #define DEFAULT_SCTP_BLKSIZE (64 * 1024)
+ #define DEFAULT_PACING_TIMER 1000
+ #define DEFAULT_NO_MSG_RCVD_TIMEOUT 120000
+ #define MIN_NO_MSG_RCVD_TIMEOUT 100
+ 
++#ifndef SPDT_NUM_OF_STREAMS
++#define SPDT_NUM_OF_STREAMS (4)
++#endif
++
+ #define WARN_STR_LEN 128
+ 
+ /* short option equivalents, used to support options that only have long form */
+@@ -106,6 +117,7 @@ typedef atomic_uint_fast64_t atomic_iper
+ #define OPT_SKIP_RX_COPY 32
+ #define OPT_JSON_STREAM_FULL_OUTPUT 33
+ #define OPT_SERVER_MAX_DURATION 34
++#define OPT_IGNORE_MAX_RATE 35 /* undocumented: bypass iperf_udp_detect_max_rate cap */
+ 
+ /* states */
+ #define TEST_START 1
+@@ -364,6 +376,7 @@ void iperf_on_new_stream(struct iperf_st
+ void iperf_on_test_start(struct iperf_test *);
+ void iperf_on_connect(struct iperf_test *);
+ void iperf_on_test_finish(struct iperf_test *);
++void iperf_on_hw_test_finish(struct iperf_test *test);
+ 
+ extern jmp_buf env;
+ 
+@@ -444,6 +457,7 @@ enum {
+     IECNTLKA = 36,          // Control connection Keepalive period should be larger than the full retry period (interval * count)
+     IEMAXSERVERTESTDURATIONEXCEEDED = 37, // Client's duration exceeds server's maximum duration
+     IEUNITVAL = 38,         // Invalid unit value or suffix
++    IEUDPSOFTWARE = 39,     // No UDP driver mode
+     /* Test errors */
+     IENEWTEST = 100,        // Unable to create a new test (check perror)
+     IEINITTEST = 101,       // Test initialization failed (check perror)
+@@ -517,6 +531,7 @@ enum {
+     /* Timer errors */
+     IENEWTIMER = 300,       // Unable to create new timer (check perror)
+     IEUPDATETIMER = 301,    // Unable to update timer (check perror)
++    IESETMARK = 302,    // Unable to set socket SO_MARK
+ };
+ 
+ 
+@@ -525,4 +540,11 @@ enum {
+ #endif
+ 
+ 
++#ifdef CONFIG_BCM_SPDTEST
++void iperf_hw_disconnect_sock(struct iperf_test *test, int sock);
++void iperf_hw_uninit(struct iperf_test *test, int finish);
++int iperf_socket_to_stream(int s);
++void iperf_set_stream_socket(int8_t hw_fd, int s);
++#endif
++
+ #endif /* !__IPERF_API_H */
+diff -rupN -x .git -x '*.orig' -x '*.o' -x '*.Po' -x '\.deps*' -x iperf3 -x '*.lo' -x '*.orig' -x iperf_config.h -x 'libiperf.*' -x t_timer -x Makefile -x stamp-h1 -x t_units -x t_uuid -x version.h orig/src/iperf_client_api.c modified/src/iperf_client_api.c
+--- orig/src/iperf_client_api.c	2025-11-14 23:03:08.000000000 +0100
++++ modified/src/iperf_client_api.c	2026-08-10 15:10:27.620130515 +0200
+@@ -46,6 +46,11 @@
+ #include "net.h"
+ #include "timer.h"
+ 
++#ifdef CONFIG_BCM_SPDTEST
++#include "spdt_api.h"
++#include "iperf_tcp.h"
++#endif
++
+ #if defined(HAVE_TCP_CONGESTION)
+ #if !defined(TCP_CA_NAME_MAX)
+ #define TCP_CA_NAME_MAX 16
+@@ -52,6 +57,8 @@
+ #endif /* TCP_CA_NAME_MAX */
+ #endif /* HAVE_TCP_CONGESTION */
+ 
++#define SAFE_TCP_MSS 1448
++
+ void *
+ iperf_client_worker_run(void *s) {
+     struct iperf_stream *sp = (struct iperf_stream *) s;
+@@ -78,8 +80,10 @@ iperf_client_worker_run(void *s) {
+     pthread_setcanceltype(PTHREAD_CANCEL_ASYNCHRONOUS, NULL);
+     pthread_setcancelstate(PTHREAD_CANCEL_ENABLE, NULL);
+ 
+-    while (! (test->done) && ! (sp->done)) {
++    while (! (sp->done)) {
+         if (sp->sender) {
++            if (test->done)
++                break;
+             if (iperf_send_mt(sp) < 0) {
+                 goto cleanup_and_fail;
+             }
+@@ -125,6 +129,22 @@ iperf_create_streams(struct iperf_test *
+         if (s < 0)
+             return -1;
+ 
++#ifdef CONFIG_BCM_SPDTEST
++        if (test->hwoffl)
++            goto hwoffl_bypass;
++#endif
++
++#ifdef HAVE_TCP_DISCARD
++        if((test->protocol->id == Ptcp) && test->zerocopy
++                && (test->mode == RECEIVER)) {
++            int opt=1;
++            if (setsockopt(s, IPPROTO_TCP, TCP_DISCARD, &opt, sizeof(opt)) < 0)
++                printf("Error: not able to set TCP_DISCARD \n");
++            else
++                printf("Configured TCP_DISCARD option \n");
++        }
++#endif
++
+ #if defined(HAVE_TCP_CONGESTION)
+ 	if (test->protocol->id == Ptcp) {
+ 	    if (test->congestion) {
+@@ -164,7 +184,19 @@ iperf_create_streams(struct iperf_test *
+ 	    }
+ 	}
+ #endif /* HAVE_TCP_CONGESTION */
++#ifdef CONFIG_BCM_SPDTEST
++    if (!test->hwoffl) {
++#endif   
++	if (sender)
++	    FD_SET(s, &test->write_set);
++	else
++	    FD_SET(s, &test->read_set);
++	if (s > test->max_fd) test->max_fd = s;
+ 
++#ifdef CONFIG_BCM_SPDTEST
++    }
++hwoffl_bypass:
++#endif
+         sp = iperf_new_stream(test, s, sender);
+         if (!sp)
+             return -1;
+@@ -348,17 +380,37 @@ iperf_handle_message_client(struct iperf
+             }
+             else if (iperf_create_streams(test, test->mode) < 0)
+                 return -1;
++            
++#if CONFIG_BCM_SPDTEST
++            if (test->hwoffl && test->legacy && test->mode != SENDER && iperf_init_test(test) < 0)
++                return -1;
++#endif
+             break;
+         case TEST_START:
++#if CONFIG_BCM_SPDTEST
++            if (test->hwoffl && (test->mode == SENDER) && (test->protocol->id == Ptcp)) {
++                if (iperf_start_tcp_hwoffl_sender(test) < 0)
++                    return -1;
++            }
++            if ((!test->legacy || !test->hwoffl || test->mode == SENDER) && iperf_init_test(test) < 0)
++#else
+             if (iperf_init_test(test) < 0)
++#endif
+                 return -1;
+             if (create_client_timers(test) < 0)
+                 return -1;
+             if (create_client_omit_timer(test) < 0)
+                 return -1;
+-	    if (test->mode)
++#ifdef CONFIG_BCM_SPDTEST
++        if (!test->hwoffl)
++        {
++#endif             
++        if (test->mode)
+ 		if (iperf_create_send_timers(test) < 0)
+ 		    return -1;
++#ifdef CONFIG_BCM_SPDTEST
++        }
++#endif        
+             break;
+         case TEST_RUNNING:
+             break;
+@@ -370,12 +422,12 @@ iperf_handle_message_client(struct iperf
+             if (test->on_test_finish)
+                 test->on_test_finish(test);
+             iperf_client_end(test);
++            iperf_on_hw_test_finish(test);
+             break;
+         case IPERF_DONE:
+             break;
+         case SERVER_TERMINATE:
+             i_errno = IESERVERTERM;
+-
+ 	    /*
+ 	     * Temporarily be in DISPLAY_RESULTS phase so we can get
+ 	     * ending summary statistics.
+@@ -385,6 +437,12 @@ iperf_handle_message_client(struct iperf
+ 	    test->state = DISPLAY_RESULTS;
+ 	    test->reporter_callback(test);
+ 	    test->state = oldstate;
++           /* Free streams */
++           if (test->on_test_finish)
++           {
++               test->on_test_finish(test);
++           }
++           iperf_on_hw_test_finish(test);
+             return -1;
+         case ACCESS_DENIED:
+             i_errno = IEACCESSDENIED;
+@@ -437,6 +495,15 @@ iperf_connect(struct iperf_test *test)
+         return -1;
+     }
+ 
++#ifdef CONFIG_BCM_SPDTEST
++    // Give control socket a high priority
++    uint32_t mark = spdt_get_system_priority(1);
++    if (test->hwoffl && setsockopt(test->ctrl_sck, SOL_SOCKET, SO_MARK, &mark, sizeof(mark))) {
++        i_errno = IESETMARK;
++        return -1;
++    }
++#endif
++
+     // set TCP_NODELAY for lower latency on control messages
+     int flag = 1;
+     if (setsockopt(test->ctrl_sck, IPPROTO_TCP, TCP_NODELAY, (char *) &flag, sizeof(int))) {
+@@ -469,11 +536,12 @@ iperf_connect(struct iperf_test *test)
+ 
+     len = sizeof(opt);
+     if (getsockopt(test->ctrl_sck, IPPROTO_TCP, TCP_MAXSEG, &opt, &len) < 0) {
+-        test->ctrl_sck_mss = 0;
++        test->ctrl_sck_mss = test->settings->mss ?: SAFE_TCP_MSS;
+     }
+     else {
+-        if (opt > 0 && opt <= MAX_UDP_BLOCKSIZE) {
++        if (opt > 0 && opt <= SAFE_TCP_MSS) {
+             test->ctrl_sck_mss = opt;
++            // do not set mss, as server may have a lower limit
+         }
+         else {
+             char str[WARN_STR_LEN];
+@@ -482,11 +550,13 @@ iperf_connect(struct iperf_test *test)
+             warning(str);
+ 
+             test->ctrl_sck_mss = 0;
++            test->settings->mss = test->settings->mss ?: SAFE_TCP_MSS;
+         }
+     }
+ 
+     if (test->verbose) {
+ 	printf("Control connection MSS %d\n", test->ctrl_sck_mss);
++        printf("Data connection MSS %d\n", test->settings->mss);
+     }
+ 
+     /*
+@@ -542,12 +612,15 @@ iperf_client_end(struct iperf_test *test
+         iperf_err(NULL, "No test\n");
+         return -1;
+     }
++
++#ifndef CONFIG_BCM_SPDTEST    
+     struct iperf_stream *sp;
+ 
+     /* Close all stream sockets */
+     SLIST_FOREACH(sp, &test->streams, streams) {
+         close(sp->socket);
+     }
++#endif
+ 
+     /* show final summary */
+     test->reporter_callback(test);
+@@ -596,11 +669,11 @@ iperf_run_client(struct iperf_test * tes
+ 
+     if (test->affinity != -1)
+ 	if (iperf_setaffinity(test, test->affinity) != 0)
+-	    return -1;
++            goto exit;
+ 
+     if (test->json_output)
+ 	if (iperf_json_start(test) < 0)
+-	    return -1;
++            goto exit;
+ 
+     if (test->json_output) {
+ 	cJSON_AddItemToObject(test->json_start, "version", cJSON_CreateString(version));
+@@ -627,6 +700,10 @@ iperf_run_client(struct iperf_test * tes
+     last_receive_blocks = 0;
+ 
+     startup = 1;
++#ifdef CONFIG_BCM_SPDTEST
++    if (test->hwoffl)
++        startup = 0;
++#endif
+     while (test->state != IPERF_DONE) {
+ 	memcpy(&read_set, &test->read_set, sizeof(fd_set));
+ 	memcpy(&write_set, &test->write_set, sizeof(fd_set));
+@@ -734,6 +811,17 @@ iperf_run_client(struct iperf_test * tes
+                     goto cleanup_and_fail;
+                 }
+ 
++                /* Remove stream sockets from fd_sets so the main loop's
++                 * select() only wakes on the control socket, not on every
++                 * data packet (worker threads handle I/O now). */
++                SLIST_FOREACH(sp, &test->streams, streams) {
++                    if (sp->sender) {
++                        FD_CLR(sp->socket, &test->write_set);
++                    } else {
++                        FD_CLR(sp->socket, &test->read_set);
++                    }
++                }
++
+ 	    }
+ 
+             /* Run the timers. */
+@@ -790,6 +878,19 @@ iperf_run_client(struct iperf_test * tes
+ 		test->done = 1;
+ 		cpu_util(test->cpu_util);
+ 		test->stats_callback(test);
++#ifdef CONFIG_BCM_SPDTEST
++                if (test->mode == SENDER && test->hwoffl)
++                {
++                    struct iperf_stream *sp;
++
++                    /* WAR: It's possible that the stream will cause the termination packet to be lost.
++                     * Hence, first stop the stream and then send the TEST_END */
++                    SLIST_FOREACH(sp, &test->streams, streams) 
++                    {
++                        test->protocol->id == Pudp ? spdt_send_stop(sp->socket) : spdt_disconnect(sp->socket);
++                    } 
++                }
++#endif
+ 		if (iperf_set_send_state(test, TEST_END) != 0)
+                     goto cleanup_and_fail;
+ 	    }
+@@ -829,7 +930,7 @@ iperf_run_client(struct iperf_test * tes
+ 
+     if (test->json_output) {
+ 	if (iperf_json_finish(test) < 0)
+-	    return -1;
++	    goto exit;
+     } else {
+ 	iperf_printf(test, "\n");
+ 	iperf_printf(test, "%s", report_done);
+@@ -872,11 +973,22 @@ iperf_run_client(struct iperf_test * tes
+     }
+     i_errno = i_errno_save;
+ 
++    if(test->on_test_finish)
++    {
++        test->on_test_finish(test);
++    }
+     iperf_client_end(test);
++    iperf_on_hw_test_finish(test);
+     if (test->json_output) {
+         cJSON_AddStringToObject(test->json_top, "error", iperf_strerror(i_errno));
+         iperf_json_finish(test);
+     }
+     iflush(test);
+     return -1;
++exit:
++#ifdef CONFIG_BCM_SPDTEST
++    if (test->hwoffl)
++        iperf_hw_uninit(test, 0);
++#endif
++    return -1;
+ }
+diff -rupN -x .git -x '*.orig' -x '*.o' -x '*.Po' -x '\.deps*' -x iperf3 -x '*.lo' -x '*.orig' -x iperf_config.h -x 'libiperf.*' -x t_timer -x Makefile -x stamp-h1 -x t_units -x t_uuid -x version.h orig/src/iperf_error.c modified/src/iperf_error.c
+--- orig/src/iperf_error.c	2025-11-14 23:03:08.000000000 +0100
++++ modified/src/iperf_error.c	2026-08-10 15:10:27.876131508 +0200
+@@ -193,7 +193,12 @@ iperf_strerror(int int_errno)
+             snprintf(errstr, len, "number of parallel streams too large (maximum = %d)", MAX_STREAMS);
+             break;
+         case IEBLOCKSIZE:
++#ifdef CONFIG_BCM_SPDTEST
++            snprintf(errstr, len, "bad block size (maximum = %d bytes, minimum for UDP with HW offload = %d bytes)",
++                MAX_BLOCKSIZE, MIN_HW_UDP_BLKSIZE);
++#else
+             snprintf(errstr, len, "block size too large (maximum = %d bytes)", MAX_BLOCKSIZE);
++#endif
+             break;
+         case IEBUFSIZE:
+             snprintf(errstr, len, "socket buffer size too large (maximum = %d bytes)", MAX_TCP_BUFFER);
+@@ -343,6 +348,10 @@ iperf_strerror(int int_errno)
+         case IEACCESSDENIED:
+             snprintf(errstr, len, "the server is busy running a test. try again later");
+             break;
++        case IESETMARK:
++            snprintf(errstr, len, "unable to set socket SO_MARK");
++            perr = 1;
++            break;
+         case IESETNODELAY:
+             snprintf(errstr, len, "unable to set TCP/SCTP NODELAY");
+             perr = 1;
+@@ -393,6 +402,10 @@ iperf_strerror(int int_errno)
+             snprintf(errstr, len, "send timeout value is incorrect or not in range");
+             perr = 1;
+             break;
++        case IEUDPSOFTWARE:
++            snprintf(errstr, len, "UDP client in driver mode not supported");
++            perr = 1;
++            break;
+         case IEUDPFILETRANSFER:
+             snprintf(errstr, len, "cannot transfer file using UDP");
+         case IEUNITVAL:
+diff -rupN -x .git -x '*.orig' -x '*.o' -x '*.Po' -x '\.deps*' -x iperf3 -x '*.lo' -x '*.orig' -x iperf_config.h -x 'libiperf.*' -x t_timer -x Makefile -x stamp-h1 -x t_units -x t_uuid -x version.h orig/src/iperf.h modified/src/iperf.h
+--- orig/src/iperf.h	2025-11-14 23:03:08.000000000 +0100
++++ modified/src/iperf.h	2026-08-10 15:10:27.910131640 +0200
+@@ -136,6 +136,7 @@ struct iperf_stream_result
+     atomic_iperf_size_t bytes_received_this_interval;
+     atomic_iperf_size_t bytes_sent_this_interval;
+     atomic_iperf_size_t bytes_sent_omit;
++    atomic_iperf_size_t bytes_received_omit;
+     long stream_prev_total_retrans;
+     long stream_retrans;
+     long stream_reorder;
+@@ -295,6 +296,14 @@ enum debug_level {
+ 
+ struct iperf_test
+ {
++#ifdef CONFIG_BCM_SPDTEST
++#define HW_OFFLOAD_MODE     1
++#define SW_OFFLOAD_MODE     2
++    int       hwoffl;                            /* 'H' stands for HW offload*/
++    int       legacy;                            /* 'o' using legacy iperf3 on the other side */
++    char      ifc_name[IFNAMSIZ];
++    int       ignore_max_rate;                   /* undocumented: bypass iperf_udp_detect_max_rate cap */
++#endif    
+     pthread_mutex_t print_mutex;
+ 
+     char      role;                             /* 'c' lient or 's' erver */
+@@ -441,6 +450,9 @@ struct iperf_test
+ #define SEC_TO_mS 1000
+ #define SEC_TO_US 1000000LL
+ #define UDP_RATE (1024 * 1024) /* 1 Mbps */
++#ifdef CONFIG_BCM_SPDTEST
++#define UDP_HW_RATE (UDP_RATE * 1024) /* 1 Gbps */
++#endif
+ #define OMIT 0 /* seconds */
+ #define DURATION 10 /* seconds */
+ 
+diff -rupN -x .git -x '*.orig' -x '*.o' -x '*.Po' -x '\.deps*' -x iperf3 -x '*.lo' -x '*.orig' -x iperf_config.h -x 'libiperf.*' -x t_timer -x Makefile -x stamp-h1 -x t_units -x t_uuid -x version.h orig/src/iperf_locale.c modified/src/iperf_locale.c
+--- orig/src/iperf_locale.c	2025-11-14 23:03:08.000000000 +0100
++++ modified/src/iperf_locale.c	2026-08-10 15:10:27.628130547 +0200
+@@ -160,6 +160,9 @@ const char usage_longstr[] = "Usage: ipe
+                            "  --use-pkcs1-padding       use pkcs1 padding at your own risk\n"
+ #endif //HAVE_SSL
+                            "Client specific:\n"
++#ifdef CONFIG_BCM_SPDTEST
++                           "  -H, --hwoffl    [s]       run client in HW offload mode, 's' to force SW offload mode\n"
++#endif
+                            "  -c, --client <host>[%%<dev>] run in client mode, connecting to <host>\n"
+                            "                              (option <dev> equivalent to `--bind-dev <dev>`)\n"
+ #if defined(HAVE_SCTP_H)
+diff -rupN -x .git -x '*.orig' -x '*.o' -x '*.Po' -x '\.deps*' -x iperf3 -x '*.lo' -x '*.orig' -x iperf_config.h -x 'libiperf.*' -x t_timer -x Makefile -x stamp-h1 -x t_units -x t_uuid -x version.h orig/src/iperf_server_api.c modified/src/iperf_server_api.c
+--- orig/src/iperf_server_api.c	2025-11-14 23:03:08.000000000 +0100
++++ modified/src/iperf_server_api.c	2026-08-10 15:10:27.806131237 +0200
+@@ -59,6 +59,10 @@
+ #include "iperf_util.h"
+ #include "iperf_locale.h"
+
++#ifdef CONFIG_BCM_SPDTEST
++#include "spdt_api.h"
++#endif
++
+ #if defined(HAVE_TCP_CONGESTION)
+ #if !defined(TCP_CA_NAME_MAX)
+ #define TCP_CA_NAME_MAX 16
+@@ -167,6 +171,19 @@ iperf_accept(struct iperf_test *test)
+     if (test->ctrl_sck == -1) {
+         /* Server free, accept new client */
+         test->ctrl_sck = s;
++#ifdef CONFIG_BCM_SPDTEST
++    // Give control socket a high prioirity
++    uint32_t mark;
++
++    if (test->hwoffl)
++    {
++        mark = spdt_get_system_priority(1);
++        if (setsockopt(test->ctrl_sck, SOL_SOCKET, SO_MARK, &mark, sizeof(mark))) {
++            i_errno = IESETMARK;
++            return -1;
++        }
++    }
++#endif
+         // set TCP_NODELAY for lower latency on control messages
+         int flag = 1;
+         if (setsockopt(test->ctrl_sck, IPPROTO_TCP, TCP_NODELAY, (char *) &flag, sizeof(int))) {
+@@ -234,6 +247,31 @@ iperf_accept(struct iperf_test *test)
+         return ret;
+ }
+ 
++#ifdef CONFIG_BCM_SPDTEST
++void iperf_client_abrupt_termination(struct iperf_test *test)
++{
++    struct iperf_stream *sp;
++
++    test->state = IPERF_DONE;
++	test->done = 1;
++    cpu_util(test->cpu_util);
++    test->stats_callback(test);
++
++    SLIST_FOREACH(sp, &test->streams, streams) {
++       if (!(test->hwoffl && test->protocol->id == Ptcp)) {
++           FD_CLR(sp->socket, &test->read_set);
++           FD_CLR(sp->socket, &test->write_set);
++       }
++    }
++    test->reporter_callback(test);
++    /* closing hwoffl should be after reporter_callback because it used hw_fd id on the report */
++    iperf_hw_uninit(test, 1);
++
++    if (test->on_test_finish)
++         test->on_test_finish(test);
++    iperf_on_hw_test_finish(test);
++}
++#endif
+ 
+ /**************************************************************************/
+ int
+@@ -252,6 +290,11 @@ iperf_handle_message_server(struct iperf
+             iperf_err(test, "the client has unexpectedly closed the connection");
+             i_errno = IECTRLCLOSE;
+             iperf_set_test_state(test, IPERF_DONE);
++#ifdef CONFIG_BCM_SPDTEST
++            if (test->hwoffl) {
++                iperf_client_abrupt_termination(test);
++            }
++#endif
+             return 0;
+         } else {
+             i_errno = IERECVMESSAGE;
+@@ -271,12 +314,26 @@ iperf_handle_message_server(struct iperf
+             cpu_util(test->cpu_util);
+             test->stats_callback(test);
+             SLIST_FOREACH(sp, &test->streams, streams) {
++#ifdef CONFIG_BCM_SPDTEST
++                if (!(test->hwoffl && test->protocol->id == Ptcp)) {
++#endif
+                 FD_CLR(sp->socket, &test->read_set);
+                 FD_CLR(sp->socket, &test->write_set);
++#ifdef CONFIG_BCM_SPDTEST
++                }
++                if (!(test->hwoffl && test->protocol->id == Ptcp))
++#endif
+                 close(sp->socket);
+             }
++
+             test->reporter_callback(test);
+-            if (iperf_set_send_state(test, EXCHANGE_RESULTS) != 0)
++
++#ifdef CONFIG_BCM_SPDTEST
++            /* closing hwoffl should be after reporter_callback because it used hw_fd id on the report */
++            if (test->hwoffl)
++                iperf_hw_uninit(test, 1);
++#endif
++	        if (iperf_set_send_state(test, EXCHANGE_RESULTS) != 0)
+                 return -1;
+             if (iperf_exchange_results(test) < 0)
+                 return -1;
+@@ -284,12 +341,22 @@ iperf_handle_message_server(struct iperf
+                 return -1;
+             if (test->on_test_finish)
+                 test->on_test_finish(test);
++#ifdef CONFIG_BCM_SPDTEST
++            if (test->hwoffl)
++                iperf_on_hw_test_finish(test);
++#endif
+             break;
+         case IPERF_DONE:
+             break;
+         case CLIENT_TERMINATE:
++        {           
++#ifdef CONFIG_BCM_SPDTEST
++            if (test->hwoffl) {
++                iperf_client_abrupt_termination(test);
++            }
++#endif
+             i_errno = IECLIENTTERM;
+-
++        }
+ 	    // Temporarily be in DISPLAY_RESULTS phase so we can get
+ 	    // ending summary statistics.
+ 	    signed char oldstate = test->state;
+@@ -300,11 +367,18 @@ iperf_handle_message_server(struct iperf
+ 
+             // XXX: Remove this line below!
+ 	    iperf_err(test, "the client has terminated");
+-            SLIST_FOREACH(sp, &test->streams, streams) {
+-                FD_CLR(sp->socket, &test->read_set);
+-                FD_CLR(sp->socket, &test->write_set);
+-                close(sp->socket);
+-            }
++#ifdef CONFIG_BCM_SPDTEST
++        if (!test->hwoffl)
++        {
++#endif
++        SLIST_FOREACH(sp, &test->streams, streams) {
++            FD_CLR(sp->socket, &test->read_set);
++            FD_CLR(sp->socket, &test->write_set);
++            close(sp->socket);
++        }
++#ifdef CONFIG_BCM_SPDTEST
++        }
++#endif
+             iperf_set_test_state(test, IPERF_DONE);
+             break;
+         default:
+@@ -326,9 +400,16 @@ server_timer_proc(TimerClientData client
+         return;
+     test->done = 1;
+     /* Free streams */
++#ifdef CONFIG_BCM_SPDTEST
++    if (test->hwoffl)
++        iperf_hw_uninit(test, 1);
++#endif
+     while (!SLIST_EMPTY(&test->streams)) {
+         sp = SLIST_FIRST(&test->streams);
+         SLIST_REMOVE_HEAD(&test->streams, streams);
++#ifdef CONFIG_BCM_SPDTEST
++        if (!(test->hwoffl && test->protocol->id == Ptcp))
++#endif
+         close(sp->socket);
+         iperf_free_stream(sp);
+     }
+@@ -443,7 +524,11 @@ create_server_omit_timer(struct iperf_te
+ 
+     return 0;
+ }
+-
++#ifdef CONFIG_BCM_SPDTEST
++extern void spdt_uninit(uint8_t stream_idx);
++extern int iperf_socket_to_stream(int s);
++extern int spdt_get_stream_status(uint8_t stream_idx);
++#endif
+ static void
+ cleanup_server(struct iperf_test *test)
+ {
+@@ -482,11 +567,48 @@ cleanup_server(struct iperf_test *test)
+     /* Close open streams */
+     SLIST_FOREACH(sp, &test->streams, streams) {
+ 	if (sp->socket > -1) {
++#ifdef CONFIG_BCM_SPDTEST
++            if (test->hwoffl)
++            {
++                int hw_fd = iperf_socket_to_stream(sp->socket);
++                if (!spdt_get_stream_status(hw_fd))
++                {
++                    iperf_set_stream_socket(hw_fd, HW_FD_NOT_INITIALIZED);
++                    continue;
++                }
++                if (hw_fd >= 0)
++                {
++                    iperf_set_stream_socket(hw_fd, HW_FD_NOT_INITIALIZED);
++                    iperf_hw_disconnect_sock(test, hw_fd);
++                }
++                spdt_uninit(hw_fd);
++            
++                hw_fd = iperf_socket_to_stream(HW_FD_CREATED);
++                if (hw_fd >= 0)
++                {
++                    spdt_uninit(hw_fd);
++                    iperf_set_stream_socket(hw_fd, HW_FD_NOT_INITIALIZED);
++                }   
++            }
++
++#endif
++#ifdef CONFIG_BCM_SPDTEST
++            if (!(test->hwoffl && test->protocol->id == Ptcp)) {
++#endif
+             FD_CLR(sp->socket, &test->read_set);
+             FD_CLR(sp->socket, &test->write_set);
++#ifdef CONFIG_BCM_SPDTEST
++            }
++            if (!(test->hwoffl && test->protocol->id == Ptcp))
++#endif
+             close(sp->socket);
++#ifdef CONFIG_BCM_SPDTEST
++            if (test->hwoffl)
++                sp->socket = -1;
++#endif
++            // unconditional set to -1 has been added in 3.20
+             sp->socket = -1;
+-	}
++       }
+     }
+ 
+     /* Close open test sockets */
+@@ -738,6 +860,13 @@ iperf_run_server(struct iperf_test *test
+                         return -1;
+                     }
+ 
++
++#ifdef CONFIG_BCM_SPDTEST
++		    /* for hwoffl tcp the socket create in the driver, so userspace should refer to that socket number */
++                    if (test->hwoffl && test->protocol->id == Ptcp)
++                        goto hwoffl_bypass;
++#endif
++
+                     if (!is_closed(s)) {
+ 
+ #if defined(HAVE_TCP_USER_TIMEOUT)
+@@ -816,6 +945,10 @@ iperf_run_server(struct iperf_test *test
+ 		    }
+ #endif /* HAVE_TCP_CONGESTION */
+ 
++#ifdef CONFIG_BCM_SPDTEST
++hwoffl_bypass:
++#endif
++
+                         if (rec_streams_accepted != streams_to_rec) {
+                             flag = 0;
+                             ++rec_streams_accepted;
+@@ -831,7 +964,10 @@ iperf_run_server(struct iperf_test *test
+                                 return -1;
+                             }
+ 
+-                            if (s > test->max_fd) test->max_fd = s;
++#ifdef CONFIG_BCM_SPDTEST
++                            if (!(test->hwoffl && test->protocol->id == Ptcp))
++#endif
++                                if (s > test->max_fd) test->max_fd = s;
+ 
+                             if (test->on_new_stream)
+                                 test->on_new_stream(sp);
+@@ -895,16 +1031,43 @@ iperf_run_server(struct iperf_test *test
+ 			cleanup_server(test);
+                         return -1;
+ 		    }
++
++#ifdef CONFIG_BCM_SPDTEST
++		    if (!(test->hwoffl && test->protocol->id == Ptcp))
++		    {
++#endif
+ 		    if (test->mode != RECEIVER)
+ 			if (iperf_create_send_timers(test) < 0) {
+ 			    cleanup_server(test);
+ 			    return -1;
+ 			}
++#ifdef CONFIG_BCM_SPDTEST
++                    }
++#endif
++
+ 		    if (iperf_set_send_state(test, TEST_RUNNING) != 0) {
+ 			cleanup_server(test);
+                         return -1;
+ 		    }
+ 
++#ifdef CONFIG_BCM_SPDTEST
++                    if (test->hwoffl && test->mode == SENDER) {
++                        if (test->protocol->id == Pudp) {
++                            if (iperf_start_udp_hwoffl_sender(test) < 0) {
++                                cleanup_server(test);
++                                return -1;
++                            }
++                        } else if (test->protocol->id == Ptcp) {
++                            if (iperf_start_tcp_hwoffl_sender(test) < 0) {
++                                cleanup_server(test);
++                                return -1;
++                            }
++                        }
++                    }
++
++                    if (!test->hwoffl) {
++#endif
++
+                     /* Create and spin up threads */
+                     pthread_attr_t attr;
+                     if (pthread_attr_init(&attr) != 0) {
+@@ -930,7 +1093,9 @@ iperf_run_server(struct iperf_test *test
+                         i_errno = IEPTHREADATTRDESTROY;
+                         cleanup_server(test);
+                     };
+-
++#ifdef CONFIG_BCM_SPDTEST
++                    }
++#endif
+                     /* Reset receive-progress baseline after workers are ready */
+                     last_receive_blocks = test->blocks_received;
+                     iperf_time_now(&last_receive_time);
+diff -rupN -x .git -x '*.orig' -x '*.o' -x '*.Po' -x '\.deps*' -x iperf3 -x '*.lo' -x '*.orig' -x iperf_config.h -x 'libiperf.*' -x t_timer -x Makefile -x stamp-h1 -x t_units -x t_uuid -x version.h orig/src/iperf_tcp.c modified/src/iperf_tcp.c
+--- orig/src/iperf_tcp.c	2025-11-14 23:03:08.000000000 +0100
++++ modified/src/iperf_tcp.c	2026-08-10 15:10:27.718130896 +0200
+@@ -49,6 +49,12 @@
+ #include "flowlabel.h"
+ #endif /* HAVE_FLOWLABEL */
+ 
++#ifdef CONFIG_BCM_SPDTEST
++extern uint8_t g_hw_fd;
++extern int g_connected;
++extern int g_fd_valid;
++#include "spdt_api.h"
++#endif
+ /* iperf_tcp_recv
+  *
+  * receives the data for TCP
+@@ -65,8 +71,15 @@ iperf_tcp_recv(struct iperf_stream *sp)
+     sock_opt = 0;
+ #endif /* HAVE_MSG_TRUNC */
+ 
++#if 0
+     r = Nrecv_no_select(sp->socket, sp->buffer, sp->settings->blksize, Ptcp, sock_opt);
+ 
++#else
++    if (sp->test->zerocopy && (sp->test->state == TEST_RUNNING))
++        r = recv(sp->socket, sp->buffer, sp->settings->blksize, MSG_TRUNC);
++    else
++        r = Nrecv_no_select(sp->socket, sp->buffer, sp->settings->blksize, Ptcp, sock_opt);
++#endif
+ 
+     if (r < 0)
+         return r;
+@@ -116,6 +129,88 @@ iperf_tcp_send(struct iperf_stream *sp)
+     return r;
+ }
+ 
++#ifdef CONFIG_BCM_SPDTEST
++/* iperf_tcp_hwoffl_accept
++ *
++ * accept a new TCP stream connection for tcp hwoffl 
++ */
++int
++iperf_tcp_hwoffl_accept(struct iperf_test *test)
++{
++    int rc;
++    /* spdt_accept will return the hw_fd of the accept stream */
++    uint8_t hw_fd = g_hw_fd;
++    char    cookie[COOKIE_SIZE];
++    signed char rbuf = ACCESS_DENIED;
++    uint32_t len;
++
++    if ((rc = spdt_accept(&hw_fd, test->listener, NULL)) < 0) {
++        i_errno = IESTREAMCONNECT;
++        goto error;
++    }
++
++    iperf_set_stream_socket(hw_fd, hw_fd);
++
++    rc = spdt_msg_receive(hw_fd, cookie, COOKIE_SIZE, &len);
++    if (rc)
++    {
++        printf("spdt_msg_recv failed\n");
++        i_errno = IESTREAMCONNECT;
++        goto error;
++    }
++
++    if (strcmp(test->cookie, cookie) != 0)
++    {
++        rc = spdt_msg_send(hw_fd, &rbuf, sizeof(rbuf));
++        if (rc < 0)
++            iperf_err(test, "failed to send access denied from busy server to new connecting client, errno = %d\n", errno);
++
++        i_errno = IESTREAMCONNECT;
++        goto error;
++    }
++
++    if (test->mode != SENDER)
++    {
++        spdt_rx_params_t rx_params = {};
++
++        rc = spdt_recv_start(hw_fd, &rx_params);
++        if (rc)
++        {
++            printf("spdt_recv_start failed\n");
++            i_errno = IESTREAMCONNECT;
++            goto error;
++        }
++    }
++
++    return hw_fd;
++
++error:
++    spdt_disconnect(hw_fd);
++    spdt_uninit(hw_fd);
++    return -1;
++}
++
++int iperf_start_tcp_hwoffl_sender(struct iperf_test *test)
++{
++    int8_t hw_fd = -1;
++    struct iperf_stream *sp;
++    int rc = 0;
++
++    SLIST_FOREACH(sp, &test->streams, streams) {
++        spdt_tx_params_t tx_params = {};
++
++        hw_fd = iperf_socket_to_stream(sp->socket);
++        rc = spdt_send_start(hw_fd, &tx_params);
++        if (rc) {
++            printf("spdt_send_start failed\n");
++            i_errno = IESTREAMCONNECT;
++            return rc;
++        }
++    }
++
++    return rc;
++}
++#endif
+ 
+ /* iperf_tcp_accept
+  *
+@@ -192,7 +287,12 @@ iperf_tcp_listen(struct iperf_test *test
+      *
+      * It's not clear whether this is a requirement or a convenience.
+      */
++#ifdef CONFIG_BCM_SPDTEST
++    /* for hwoffl need to configure mss, so need reopen new socket as other specified parameters */
++    if (test->hwoffl || test->no_delay || test->mptcp || test->settings->mss || test->settings->socket_bufsize) {
++#else
+     if (test->no_delay || test->mptcp || test->settings->mss || test->settings->socket_bufsize) {
++#endif
+ 	struct addrinfo hints, *res;
+ 	char portstr[6];
+ 	int proto = 0;
+@@ -313,6 +413,69 @@ iperf_tcp_listen(struct iperf_test *test
+ 	}
+ #endif /* IPV6_V6ONLY */
+ 
++#ifdef CONFIG_BCM_SPDTEST
++        if (test->hwoffl)
++        {
++            uint8_t hw_fd[SPDT_NUM_OF_STREAMS];
++            int rc;
++            int i, j;
++			spdt_conn_params_t params = {};
++
++            if (test->num_streams > SPDT_NUM_OF_STREAMS)
++            {
++                printf("Number of streams (%d) exceeds HW offload maximum (%d) for this chip\n",
++                       test->num_streams, SPDT_NUM_OF_STREAMS);
++                i_errno = IESTREAMCONNECT;
++                return -1;
++            }
++
++            memcpy(&params.local_addr, res->ai_addr, res->ai_addrlen);
++
++            for (i = 0; i < test->num_streams; i++)
++            {
++                rc = spdt_init(SPDT_IPERF3_TCP, &hw_fd[i]);
++                if (rc)
++                {
++                    for (j = 0; j < i; j++)
++                    {
++                        spdt_disconnect(hw_fd[j]);
++                        spdt_uninit(hw_fd[j]);
++                    }
++                    i_errno = IESTREAMCONNECT;
++                    return -1;
++                }
++
++                g_hw_fd = hw_fd[i];
++                g_fd_valid = 1;
++                g_connected = 0;
++               
++                if (test->settings->tos)
++                    params.tos = test->settings->tos;
++
++                params.force_swoffl_mode = (SW_OFFLOAD_MODE == test->hwoffl ? 1 : 0);
++
++                params.priority = spdt_get_system_priority(0);
++
++                rc = spdt_listen(hw_fd[i], s, test->mode == SENDER ? SPDT_DIR_TX : SPDT_DIR_RX, &params);
++                if (rc)
++                {
++                    printf("spdt_listen failed, stream %u\n", i);
++                    spdt_uninit(hw_fd[i]);
++                    for (j = 0; j < i; j++)
++                    {
++                        spdt_disconnect(hw_fd[j]);
++                        spdt_uninit(hw_fd[j]);
++                    }
++                    g_fd_valid = 0;
++                    g_connected = 0;
++                    i_errno = IESTREAMCONNECT;
++                    return -1;
++                }
++                g_fd_valid = 0;
++                g_connected = 1;
++            }
++        }
++#endif
+         if (bind(s, (struct sockaddr *) res->ai_addr, res->ai_addrlen) < 0) {
+ 	    saved_errno = errno;
+             close(s);
+@@ -379,6 +542,135 @@ iperf_tcp_listen(struct iperf_test *test
+ }
+ 
+ 
++#ifdef CONFIG_BCM_SPDTEST
++int 
++iperf_tcp_hwoffl_recv(struct iperf_stream *sp)
++{
++    return 0;
++}
++
++int
++iperf_tcp_hwoffl_send(struct iperf_stream *sp)
++{
++    usleep(1000);
++    return 0;
++}
++
++int
++iperf_tcp_hwoffl_connect(struct iperf_test *test)
++{
++    int8_t hw_fd;
++    spdt_conn_params_t params = {};
++    struct addrinfo hints, *local_res, *server_res;
++    char portstr[6];
++    int rc, connected = 0;
++
++    memset(&hints, 0, sizeof(hints));
++
++    rc = spdt_init(SPDT_IPERF3_TCP, &hw_fd);
++    if (rc)
++    {
++        printf("spdt_init failed\n");
++        i_errno = IESTREAMCONNECT;
++        return -1;  
++    }
++
++    g_hw_fd = hw_fd;
++    g_connected = 0;
++    g_fd_valid = 1;
++
++    memset(&params.local_addr, 0, sizeof(params.local_addr));
++
++    if (test->bind_address) 
++    {
++        memset(&hints, 0, sizeof(hints));
++        hints.ai_family = test->settings->domain;
++        hints.ai_socktype = SOCK_STREAM;
++        if (getaddrinfo(test->bind_address, NULL, &hints, &local_res) != 0) {
++            i_errno = IESTREAMCONNECT;
++            goto error;
++        }
++        /* convert to sockaddr_storage */
++
++        memcpy(&params.local_addr, local_res->ai_addr, local_res->ai_addrlen);
++
++        /*may free addrinfo now */
++        freeaddrinfo(local_res);
++    }
++
++    /* get server's address */
++    memset(&hints, 0, sizeof(hints));
++    hints.ai_family = test->settings->domain;
++    hints.ai_socktype = SOCK_STREAM;
++    snprintf(portstr, sizeof(portstr), "%d", test->server_port);
++    if (getaddrinfo(test->server_hostname, portstr, &hints, &server_res) != 0) {
++        spdt_uninit(hw_fd);
++        i_errno = IESTREAMCONNECT;
++        goto error;
++    }
++
++     /* convert to sockaddr_storage */
++    memset(&params.server_addr, 0, sizeof(params.server_addr));
++    memcpy(&params.server_addr, server_res->ai_addr, server_res->ai_addrlen);
++
++    /*may free addrinfo now */
++    freeaddrinfo(server_res);
++
++    if (test->settings->tos)
++        params.tos = test->settings->tos;
++
++    if (test->settings->rate)
++        params.rate = test->settings->rate  * test->num_streams;
++
++    params.force_swoffl_mode = (SW_OFFLOAD_MODE == test->hwoffl ? 1 : 0);
++
++    params.priority = spdt_get_system_priority(0);
++
++    /* try to connect */
++    rc = spdt_connect(hw_fd, test->mode == SENDER ? SPDT_DIR_TX : SPDT_DIR_RX, &params);
++    if (rc)
++    {
++        printf("spdt_connect failed\n");
++        spdt_uninit(hw_fd);
++        i_errno = IESTREAMCONNECT;
++        goto error;
++    }
++    connected = 1;
++    g_connected = 1;
++
++    if (test->mode != SENDER)
++    {
++        spdt_rx_params_t rx_params = {};
++
++        rc = spdt_recv_start(hw_fd, &rx_params);
++        if (rc)
++        {
++            printf("spdt_recv_start failed\n");
++            i_errno = IESTREAMCONNECT;
++            goto error;
++        }    
++    }
++
++    /*send cookie via OOB channel */
++    rc = spdt_oob_send(hw_fd, test->cookie, COOKIE_SIZE);
++    if (rc)
++    {
++        printf("spdt_oob_send failed\n");
++        i_errno = IESTREAMCONNECT;
++        goto error;
++    }
++
++    g_fd_valid = 0;
++    return hw_fd;
++
++error:
++    g_fd_valid = 0;
++    if (connected)
++        spdt_disconnect(hw_fd);
++    spdt_uninit(hw_fd);
++    return -1;
++}
++#endif
+ /* iperf_tcp_connect
+  *
+  * connect to a TCP stream listener
+diff -rupN -x .git -x '*.orig' -x '*.o' -x '*.Po' -x '\.deps*' -x iperf3 -x '*.lo' -x '*.orig' -x iperf_config.h -x 'libiperf.*' -x t_timer -x Makefile -x stamp-h1 -x t_units -x t_uuid -x version.h orig/src/iperf_tcp.h modified/src/iperf_tcp.h
+--- orig/src/iperf_tcp.h	2025-11-14 23:03:08.000000000 +0100
++++ modified/src/iperf_tcp.h	2026-08-10 15:10:27.670130709 +0200
+@@ -59,5 +59,12 @@ int iperf_tcp_listen(struct iperf_test *
+ 
+ int iperf_tcp_connect(struct iperf_test *);
+ 
++#ifdef CONFIG_BCM_SPDTEST
++int iperf_tcp_hwoffl_connect(struct iperf_test *);
++int iperf_tcp_hwoffl_accept(struct iperf_test *);
++int iperf_tcp_hwoffl_recv(struct iperf_stream *);
++int iperf_tcp_hwoffl_send(struct iperf_stream *);
++int iperf_start_tcp_hwoffl_sender(struct iperf_test *);
++#endif
+ 
+ #endif
+diff -rupN -x .git -x '*.orig' -x '*.o' -x '*.Po' -x '\.deps*' -x iperf3 -x '*.lo' -x '*.orig' -x iperf_config.h -x 'libiperf.*' -x t_timer -x Makefile -x stamp-h1 -x t_units -x t_uuid -x version.h orig/src/iperf_udp.c modified/src/iperf_udp.c
+--- orig/src/iperf_udp.c	2025-11-14 23:03:08.000000000 +0100
++++ modified/src/iperf_udp.c	2026-08-10 15:10:27.734130958 +0200
+@@ -47,6 +47,15 @@
+ #include "net.h"
+ #include "cjson.h"
+ 
++#include "iperf_config.h"
++#include <netinet/in.h>
++#include <netdb.h>
++
++
++#ifdef CONFIG_BCM_SPDTEST
++#include "spdt_api.h"
++#endif
++
+ /* iperf_udp_recv
+  *
+  * receives the data for UDP
+@@ -372,6 +381,10 @@ iperf_udp_buffercheck(struct iperf_test
+     return rc;
+ }
+ 
++int8_t g_hw_fd = -1;
++int g_connected = 0;
++int g_fd_valid = 0;
++int g_srv_hw_fd_count = 0;
+ /*
+  * iperf_udp_accept
+  *
+@@ -385,6 +398,13 @@ iperf_udp_accept(struct iperf_test *test
+     socklen_t len;
+     int       sz, s;
+     int	      rc;
++#ifdef CONFIG_BCM_SPDTEST
++    int8_t hw_fd = -1, connected_hw_fd;
++    spdt_conn_params_t params = {};
++    spdt_stream_options_t options = {};
++    struct addrinfo hints, *res;
++    char portstr[6];
++#endif
+ 
+     /*
+      * Get the current outstanding socket.  This socket will be used to handle
+@@ -455,6 +475,43 @@ iperf_udp_accept(struct iperf_test *test
+ 	}
+     }
+ 
++#ifdef CONFIG_BCM_SPDTEST
++    if (!test->hwoffl)
++        goto start_listen;
++
++    if (g_srv_hw_fd_count > SPDT_NUM_OF_STREAMS)
++        goto start_listen;
++
++    hw_fd = g_hw_fd;
++    g_hw_fd = -1;
++    options.proto.udp_options.has_sock_fd = 1;
++    options.proto.udp_options.sock_fd = s;
++    rc = spdt_set_options(hw_fd, &options);
++    if (rc)
++    {
++        g_fd_valid = 0;
++        spdt_uninit(hw_fd);
++        i_errno = IESTREAMCONNECT;
++        return -1;
++    }
++
++    memset(&params.server_addr, 0, sizeof(params.server_addr));
++    memcpy(&params.server_addr, &sa_peer, len);
++
++    rc = spdt_connect(hw_fd, test->mode == SENDER ? SPDT_DIR_TX: SPDT_DIR_RX, &params);
++    g_fd_valid = 0;
++    if (rc)
++    {
++        spdt_uninit(hw_fd);
++        i_errno = IESTREAMCONNECT;
++        return -1;
++    }
++
++    iperf_set_stream_socket(hw_fd, s);
++    connected_hw_fd = hw_fd;
++start_listen:
++#endif
++
+     /*
+      * Create a new "listening" socket to replace the one we were using before.
+      */
+@@ -468,12 +525,95 @@ iperf_udp_accept(struct iperf_test *test
+     FD_SET(test->prot_listener, &test->read_set);
+     test->max_fd = (test->max_fd < test->prot_listener) ? test->prot_listener : test->max_fd;
+ 
++#ifdef CONFIG_BCM_SPDTEST
++    if (!test->hwoffl)
++    {
++        /* Let the client know we're ready "accept" another UDP "stream" */
++        buf = UDP_CONNECT_REPLY;
++        if (write(s, &buf, sizeof(buf)) < 0) {
++            i_errno = IESTREAMWRITE;
++            return -1;
++        }
++        return s;
++    }
++
++    if (g_srv_hw_fd_count == SPDT_NUM_OF_STREAMS)
++        g_srv_hw_fd_count++;
++
++    if (g_srv_hw_fd_count > SPDT_NUM_OF_STREAMS)
++        goto send_oob;
++
++    /* Prepare for the socket creation */
++    snprintf(portstr, 6, "%d", test->server_port);
++    memset(&hints, 0, sizeof(hints));
++
++    if (test->settings->domain == AF_UNSPEC && !test->bind_address)
++        hints.ai_family = AF_INET;
++    else
++        hints.ai_family = test->settings->domain;
++    hints.ai_socktype = SOCK_DGRAM;
++    hints.ai_flags = AI_PASSIVE;
++    if ((gerror = getaddrinfo(test->bind_address, portstr, &hints, &res)) != 0)
++    {
++        i_errno = IESTREAMLISTEN;
++        return -1;
++    }
++
++    memcpy(&options.proto.udp_options.conn_params.local_addr, res->ai_addr, res->ai_addrlen);
++    freeaddrinfo(res);
++
++    /* If spdt_init fails it mean no more resources. Ignore the listen part. */
++    rc = spdt_init(SPDT_IPERF3_UDP, &hw_fd);
++    if (rc)
++    {
++        i_errno = IESTREAMCONNECT;
++        return -1;
++    }
++    iperf_set_stream_socket(hw_fd, HW_FD_CREATED);
++
++    g_hw_fd = hw_fd;
++    g_connected = 0;
++    g_fd_valid = 1;
++
++    if (test->settings->tos)
++        options.proto.udp_options.conn_params.tos = test->settings->tos;
++    options.proto.udp_options.has_sock_fd = 1;
++    options.proto.udp_options.has_srv_sock_fd = 1;
++    options.proto.udp_options.protocol = SPDT_IPERF3_UDP;
++    options.proto.udp_options.sock_fd = test->prot_listener;
++    options.proto.udp_options.dir = test->mode == SENDER ? SPDT_DIR_TX : SPDT_DIR_RX;
++    options.proto.udp_options.conn_params.force_swoffl_mode = (SW_OFFLOAD_MODE == test->hwoffl ? 1 : 0);
++    options.proto.udp_options.conn_params.priority = spdt_get_system_priority(0);
++    rc = spdt_set_options(hw_fd, &options);
++    if (rc)
++    {
++        spdt_uninit(hw_fd);
++        g_fd_valid = 0;
++        i_errno = IESTREAMCONNECT;
++        return -1;
++    }
++    g_srv_hw_fd_count++;
++
++send_oob:
++    /* Let the client know we're ready "accept" another UDP "stream" */
++    buf = 987654321;		/* this can be pretty much anything */
++    rc = spdt_msg_send(connected_hw_fd, (char *)&buf, sizeof(buf));
++    if (rc < 0)
++    {
++        printf("%s:%d Failed to send start indication to the server, rc = %d\n", __FUNCTION__, __LINE__, rc);
++        g_fd_valid = 0;
++        i_errno = IESTREAMWRITE;
++        spdt_uninit(hw_fd);
++        return -1;
++    }
++#else
+     /* Let the client know we're ready "accept" another UDP "stream" */
+     buf = UDP_CONNECT_REPLY;
+     if (write(s, &buf, sizeof(buf)) < 0) {
+         i_errno = IESTREAMWRITE;
+         return -1;
+     }
++#endif
+ 
+     return s;
+ }
+@@ -499,6 +639,68 @@ iperf_udp_listen(struct iperf_test *test
+     /*
+      * The caller will put this value into test->prot_listener.
+      */
++#ifdef CONFIG_BCM_SPDTEST
++    if (test->hwoffl)
++    {
++        int rc;
++        int8_t hw_fd;
++        spdt_stream_options_t options = {};
++        struct addrinfo hints, *res;
++        char portstr[6];
++
++        snprintf(portstr, 6, "%d", test->server_port);
++        memset(&hints, 0, sizeof(hints));
++
++        if (test->settings->domain == AF_UNSPEC && !test->bind_address)
++            hints.ai_family = AF_INET;
++        else
++            hints.ai_family = test->settings->domain;
++        hints.ai_socktype = SOCK_DGRAM;
++        hints.ai_flags = AI_PASSIVE;
++        if ((gerror = getaddrinfo(test->bind_address, portstr, &hints, &res)) != 0)
++        {
++            i_errno = IESTREAMLISTEN;
++            return -1;
++        }
++
++        memcpy(&options.proto.udp_options.conn_params.local_addr, res->ai_addr, res->ai_addrlen);
++        freeaddrinfo(res);
++
++        g_srv_hw_fd_count = 0;
++        rc = spdt_init(SPDT_IPERF3_UDP, &hw_fd);
++        if (rc)
++        {
++            i_errno = IESTREAMCONNECT;
++            return -1;
++        }
++        iperf_set_stream_socket(hw_fd, HW_FD_CREATED);
++
++        g_hw_fd = hw_fd;
++        g_fd_valid = 1;
++        g_connected = 0;
++
++        if (test->settings->tos)
++            options.proto.udp_options.conn_params.tos = test->settings->tos;
++
++        options.proto.udp_options.has_sock_fd = 1;
++        options.proto.udp_options.has_srv_sock_fd = 1;
++        options.proto.udp_options.protocol = SPDT_IPERF3_UDP;
++        options.proto.udp_options.sock_fd = s;
++        options.proto.udp_options.dir = test->mode == SENDER ? SPDT_DIR_TX : SPDT_DIR_RX;
++        options.proto.udp_options.conn_params.force_swoffl_mode = (SW_OFFLOAD_MODE == test->hwoffl ? 1 : 0);
++        options.proto.udp_options.conn_params.priority = spdt_get_system_priority(0);
++        rc = spdt_set_options(hw_fd, &options);
++        if (rc)
++        {
++            spdt_uninit(hw_fd);
++            g_fd_valid = 0;
++            i_errno = IESTREAMCONNECT;
++            return -1;
++        }
++        g_srv_hw_fd_count++;
++    }
++#endif
++
+     return s;
+ }
+ 
+@@ -630,5 +832,235 @@ iperf_udp_connect(struct iperf_test *tes
+ int
+ iperf_udp_init(struct iperf_test *test)
+ {
++    int rc = 0;
++ #ifdef CONFIG_BCM_SPDTEST
++    int8_t hw_fd = -1;
++    struct iperf_stream *sp;
++
++    if (!test->hwoffl)
++        return 0;
++
++    if ((test->mode == SENDER) && (test->role == 'c'))
++    {
++        return iperf_start_udp_hwoffl_sender(test);
++    }
++
++    SLIST_FOREACH(sp, &test->streams, streams) {
++        hw_fd = iperf_socket_to_stream(sp->socket);
++        if (test->mode != SENDER)
++        {
++            spdt_rx_params_t rx_params = {};
++
++            rc = spdt_recv_start(hw_fd, &rx_params);
++            if (rc)
++            {
++                printf("spdt_recv_start failed\n");
++                i_errno = IESTREAMCONNECT;
++                return rc;
++            }
++        }
++    }
++#endif
++
++    return rc;
++}
++
++#ifdef CONFIG_BCM_SPDTEST
++int 
++iperf_udp_hwoffl_recv(struct iperf_stream *sp)
++{
+     return 0;
+ }
++
++int
++iperf_udp_hwoffl_send(struct iperf_stream *sp)
++{
++    usleep(1000);
++    return 0;
++}
++
++int
++iperf_udp_hwoffl_connect(struct iperf_test *test)
++{
++    int8_t hw_fd = -1;
++    spdt_conn_params_t params = {};
++    struct addrinfo hints, *local_res, *server_res;
++    char portstr[6];
++    int rc, connected = 0;
++    int buf;
++    uint32_t i, max_len_wait_for_reply, received;
++
++    memset(&hints, 0, sizeof(hints));
++
++    rc = spdt_init(SPDT_IPERF3_UDP, &hw_fd);
++    if (rc)
++    {
++        printf("spdt_init failed\n");
++        i_errno = IESTREAMCONNECT;
++        return -1;  
++    }
++    iperf_set_stream_socket(hw_fd, HW_FD_CREATED);
++
++    /* 
++     * Workaround:
++     * If the process terminates at this point, hw_fd (stream index) will not be freed. This
++     * causes a leak of index in the driver. Store the hw_fd here to release it in the surprise
++     * termination handler.
++     */
++    g_hw_fd = hw_fd;
++    g_connected = 0;
++    g_fd_valid = 1;
++
++    memset(&params.local_addr, 0, sizeof(params.local_addr));
++
++    if (test->bind_address) 
++    {
++        memset(&hints, 0, sizeof(hints));
++        hints.ai_family = test->settings->domain;
++        hints.ai_socktype = SOCK_DGRAM;
++        if (getaddrinfo(test->bind_address, NULL, &hints, &local_res) != 0) {
++            i_errno = IESTREAMCONNECT;
++            goto error;
++        }
++        /* convert to sockaddr_storage */
++
++        memcpy(&params.local_addr, local_res->ai_addr, local_res->ai_addrlen);
++
++        /*may free addrinfo now */
++        freeaddrinfo(local_res);
++    }
++
++    /* get server's address */
++    memset(&hints, 0, sizeof(hints));
++    hints.ai_family = test->settings->domain;
++    hints.ai_socktype = SOCK_DGRAM;
++    snprintf(portstr, sizeof(portstr), "%d", test->server_port);
++    if (getaddrinfo(test->server_hostname, portstr, &hints, &server_res) != 0) {
++        i_errno = IESTREAMCONNECT;
++        goto error;
++    }
++
++     /* convert to sockaddr_storage */
++    memset(&params.server_addr, 0, sizeof(params.server_addr));
++    memcpy(&params.server_addr, server_res->ai_addr, server_res->ai_addrlen);
++
++    /*may free addrinfo now */
++    freeaddrinfo(server_res);
++
++    if (test->settings->tos)
++       params.tos = test->settings->tos;
++
++    /* For WLAN we use priority 0 since we want data to be in the BE ring which is queue 0 */
++    if (!memcmp(test->ifc_name, "wl", 2))
++        params.priority = 0;
++    else
++        params.priority = spdt_get_system_priority(0);
++
++    /* try to connect */
++    rc = spdt_connect(hw_fd, test->mode == SENDER ? SPDT_DIR_TX: SPDT_DIR_RX, &params);
++    if (rc)
++    {
++        printf("spdt_connect failed\n");
++        i_errno = IESTREAMCONNECT;
++        goto error;
++    }
++    connected = 1;
++    g_connected = 1;
++
++    /*
++     * Write multiple OOB packets. Mainly the OOB is intended for letting
++     * the server we are here. The server learns our address by obtaining 
++     * its peer's address. The extra packets are for givin the kernel CT
++     * the chance to establish the connection before we create the HW
++     * flows.
++     */
++    buf = 123456789;		/* this can be pretty much anything */
++    rc = spdt_msg_send(hw_fd, (char *)&buf, sizeof(buf));
++    if (rc < 0)
++    {
++        printf("%s:%d Failed to send start indication to the server (packet 1), rc = %d\n", __FUNCTION__, __LINE__, rc);
++        i_errno = IESTREAMWRITE;
++        goto error;
++    }
++
++    /*
++     * Wait until the server replies back to us with the "accept" response.
++     */
++    i = 0;
++    max_len_wait_for_reply = sizeof(buf);
++    /* In reverse mode allow few packets to have the "accept" response - to handle out of order packets */
++    if (test->reverse)
++        max_len_wait_for_reply += MAX_REVERSE_OUT_OF_ORDER_PACKETS * test->settings->blksize;
++
++    do
++    {
++        rc = spdt_msg_receive(hw_fd, (char *)&buf, sizeof(buf), &received);
++        if (rc)
++        {
++            i_errno = IESTREAMREAD;
++            goto error;
++        }
++        if (test->debug)
++        {
++            printf("Connect received for Socket %d, sz=%d, buf=%x, i=%d, max_len_wait_for_reply=%d\n",
++                hw_fd, received, buf, i, max_len_wait_for_reply);
++        }
++        i += received;
++    } while (buf != UDP_CONNECT_REPLY && buf != LEGACY_UDP_CONNECT_REPLY && i < max_len_wait_for_reply);
++
++    if (buf != UDP_CONNECT_REPLY  && buf != LEGACY_UDP_CONNECT_REPLY)
++    {
++        i_errno = IESTREAMREAD;
++        goto error;
++    }
++
++    /* 
++     * Workaround:
++     * At this state the fd will be returned and stored in the streams list. Which will close it
++     * if process terminates. So reset values here to prevent double free
++     */
++    g_fd_valid = 0;
++
++    return hw_fd;
++
++error:
++    g_fd_valid = 0;
++    if (connected)
++    {
++        if (hw_fd > -1)
++        {
++        iperf_set_stream_socket(hw_fd, -1);
++        iperf_hw_disconnect_sock(test, hw_fd);
++        }
++    }
++    if (hw_fd > -1)
++    spdt_uninit(hw_fd);
++
++    return -1;
++}
++
++int
++iperf_start_udp_hwoffl_sender(struct iperf_test *test)
++{
++    int8_t hw_fd = -1;
++    struct iperf_stream *sp;
++    int rc = 0;
++
++    SLIST_FOREACH(sp, &test->streams, streams) {
++        spdt_tx_params_t tx_params = {};
++        hw_fd = iperf_socket_to_stream(sp->socket);
++        tx_params.proto.udp.data_buf_len = test->settings->blksize;
++        tx_params.proto.udp.total_bytes_to_send = test->settings->bytes;
++        tx_params.proto.udp.kbps = (uint32_t)(test->settings->rate / 1000);
++        rc = spdt_send_start(hw_fd, &tx_params);
++        if (rc) {
++            printf("spdt_send_start failed\n");
++            i_errno = IESTREAMCONNECT;
++            return rc;
++        }
++    }
++
++    return rc;
++}
++#endif
++
+diff -rupN -x .git -x '*.orig' -x '*.o' -x '*.Po' -x '\.deps*' -x iperf3 -x '*.lo' -x '*.orig' -x iperf_config.h -x 'libiperf.*' -x t_timer -x Makefile -x stamp-h1 -x t_units -x t_uuid -x version.h orig/src/iperf_udp.h modified/src/iperf_udp.h
+--- orig/src/iperf_udp.h	2025-11-14 23:03:08.000000000 +0100
++++ modified/src/iperf_udp.h	2026-08-10 15:10:27.583130372 +0200
+@@ -60,5 +60,11 @@ int iperf_udp_connect(struct iperf_test
+ 
+ int iperf_udp_init(struct iperf_test *);
+ 
++#ifdef CONFIG_BCM_SPDTEST
++int iperf_udp_hwoffl_recv(struct iperf_stream *sp);
++int iperf_udp_hwoffl_send(struct iperf_stream *sp);
++int iperf_udp_hwoffl_connect(struct iperf_test *test);
++int iperf_start_udp_hwoffl_sender(struct iperf_test *test);
++#endif
+ 
+ #endif
+diff -rupN -x .git -x '*.orig' -x '*.o' -x '*.Po' -x '\.deps*' -x iperf3 -x '*.lo' -x '*.orig' -x iperf_config.h -x 'libiperf.*' -x t_timer -x Makefile -x stamp-h1 -x t_units -x t_uuid -x version.h orig/src/main.c modified/src/main.c
+--- orig/src/main.c	2025-11-14 23:03:08.000000000 +0100
++++ modified/src/main.c	2026-08-10 15:10:27.900131601 +0200
+@@ -47,6 +47,14 @@
+ #include "net.h"
+ #include "units.h"
+ 
++#ifdef CONFIG_BCM_SPDTEST
++#include "spdt_api.h"
++
++extern int8_t g_hw_fd;
++extern int g_connected;
++extern int g_fd_valid;
++static struct iperf_test *g_test = NULL;
++#endif
+ 
+ static int run(struct iperf_test *test);
+ 
+@@ -113,6 +121,9 @@ main(int argc, char **argv)
+     if (!test)
+         iperf_errexit(NULL, "create new test error - %s", iperf_strerror(i_errno));
+     iperf_defaults(test);	/* sets defaults */
++#ifdef CONFIG_BCM_SPDTEST
++    g_test = test;
++#endif
+ 
+     if (iperf_parse_arguments(test, argc, argv) < 0) {
+         iperf_err(test, "parameter error - %s", iperf_strerror(i_errno));
+@@ -137,6 +148,22 @@ static void __attribute__ ((noreturn))
+ sigend_handler(int sig)
+ {
+     signed_sig = sig;
++#ifdef CONFIG_BCM_SPDTEST
++    if (g_fd_valid)
++    {
++        g_fd_valid = 0;
++        if (g_connected)
++        {
++            iperf_set_stream_socket(g_hw_fd, -1);
++            iperf_hw_disconnect_sock(g_test, g_hw_fd);
++            g_connected = 0;
++        }
++        spdt_uninit(g_hw_fd);
++        g_hw_fd = -1;
++    }
++    if (g_test->hwoffl)
++        iperf_hw_uninit(g_test, 1);
++#endif
+     longjmp(sigend_jmp_buf, 1);
+ }
+ 
+@@ -159,27 +186,26 @@ run(struct iperf_test *test)
+ 		rc = daemon(1, 0);
+ 		if (rc < 0) {
+ 		    i_errno = IEDAEMON;
+-		    iperf_errexit(test, "error - %s", iperf_strerror(i_errno));
++                    goto error;
+ 		}
+ 	    }
+ 	    if (iperf_create_pidfile(test) < 0) {
+ 		i_errno = IEPIDFILE;
+-		iperf_errexit(test, "error - %s", iperf_strerror(i_errno));
++                goto error;
+ 	    }
+             for (;;) {
+ 		int rc;
+ 		rc = iperf_run_server(test);
+                 test->server_last_run_rc = rc;
+ 		if (rc < 0) {
+-		    iperf_err(test, "error - %s", iperf_strerror(i_errno));
+-                    if (test->json_output) {
++		    if (test->json_output) {
+                         if (iperf_json_finish(test) < 0)
+-                            return -1;
++                            goto error;
+                     }
+                     iflush(test);
+ 
+ 		    if (rc < -1) {
+-		        iperf_errexit(test, "exiting");
++                        goto error;
+ 		    }
+                 }
+                 iperf_reset_test(test);
+@@ -199,7 +225,7 @@ run(struct iperf_test *test)
+ 		iperf_errexit(test, "error - %s", iperf_strerror(i_errno));
+ 	    }
+ 	    if (iperf_run_client(test) < 0)
+-		iperf_errexit(test, "error - %s", iperf_strerror(i_errno));
++		goto error;
+ 	    iperf_delete_pidfile(test);
+             break;
+         default:
+@@ -211,4 +237,12 @@ run(struct iperf_test *test)
+     signal(SIGPIPE, SIG_DFL);
+ 
+     return 0;
++
++error:
++#ifdef CONFIG_BCM_SPDTEST
++    if (test->hwoffl)
++        iperf_hw_uninit(test, 0);
++#endif
++    iperf_errexit(test, "error - %s", iperf_strerror(i_errno));
++    return -1;
+ }
+diff -rupN -x .git -x '*.orig' -x '*.o' -x '*.Po' -x '\.deps*' -x iperf3 -x '*.lo' -x '*.orig' -x iperf_config.h -x 'libiperf.*' -x t_timer -x Makefile -x stamp-h1 -x t_units -x t_uuid -x version.h orig/src/net.c modified/src/net.c
+--- orig/src/net.c	2025-11-14 23:03:08.000000000 +0100
++++ modified/src/net.c	2026-08-10 15:10:27.848131400 +0200
+@@ -520,7 +520,6 @@ Nrecv_no_select(int fd, char *buf, size_
+     return count - nleft;
+ }
+ 
+-
+ /*
+  *                      N W R I T E
+  */

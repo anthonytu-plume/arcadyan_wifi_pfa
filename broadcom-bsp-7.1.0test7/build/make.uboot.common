@@ -1,0 +1,85 @@
+#
+# Common U-Boot build configurations shared by make.uboot and make.rdkbimage
+#
+
+INHERIT_HOSTTOOLS_DIR ?= $(HOSTTOOLS_DIR)
+
+INCLUDE_OPTEE ?= 0
+LOADER_OPTS ?= source
+
+comma := ,
+empty :=
+space := $(empty) $(empty)
+BCM_FLASH_LAYOUTS := $(subst $(empty)",,$(subst $(comma),$(space),$(BCM_FLASH_LAYOUT_OPTIONS)))
+
+ifeq ($(BCM_BLD_LOADER_BIN),y)
+LOADER_OPTS=$(BCM_PREBUILT_LOADER_PATH)
+endif
+
+ifeq ($(BCM_BLD_LOADER_NONE),y)
+LOADER_OPTS=
+endif
+
+EXTRA_UBOOT_BUILD_OPTS=
+
+ifeq ($(strip $(BRCM_FLASH_BUILD_NAND)),y)
+EXTRA_UBOOT_BUILD_OPTS += "BLD_NAND_PKGTB=1"
+endif
+
+ifeq ($(strip $(BRCM_FLASH_BUILD_NOR)),y)
+EXTRA_UBOOT_BUILD_OPTS += "BLD_NOR_PKGTB=1"
+endif
+
+ifeq ($(strip $(BRCM_FLASH_BUILD_EMMC)),y)
+EXTRA_UBOOT_BUILD_OPTS += "BLD_EMMC_PKGTB=1"
+endif
+
+ifneq ($(KCROSS_COMPILE),)
+EXTRA_UBOOT_BUILD_OPTS += "UBOOT_CROSS_COMPILE=$(KCROSS_COMPILE)"
+endif
+
+ifeq ($(strip $(BRCM_IKOS)),y)
+EXTRA_UBOOT_BUILD_OPTS += "BLD_IKOS=y"
+endif
+
+ifeq ($(strip $(BRCM_KERNEL_LPAE)),y)
+EXTRA_UBOOT_BUILD_OPTS += "BLD_LPAE=y"
+endif
+
+ifeq ($(strip $(BUILD_SECURE_MONITOR)),y)
+EXTRA_UBOOT_BUILD_OPTS += "BLD_ATF=y"
+endif
+
+ifeq ($(strip $(BRCM_ARMTF_HW_RNG_ACCESS)),y)
+EXTRA_UBOOT_BUILD_OPTS += "BLD_ARMTF_RNG=y"
+endif
+
+ifeq ($(strip $(BUILD_TPM2)),y)
+EXTRA_UBOOT_BUILD_OPTS += "BLD_TPM_UPDATE_IMG=y"
+endif
+
+ifneq ($(BRCM_SMC_SIZE),)
+EXTRA_UBOOT_BUILD_OPTS += "SMC_SIZE=$(BRCM_SMC_SIZE)"
+endif
+
+define move_uboot_binaries
+	-mv bootloaders/obj/binaries/brcm_full_linux.itb $(PROFILE_DIR)/bcm$(PROFILE)_uboot_linux.itb
+	-mv bootloaders/obj/binaries/brcm_uboot.itb $(PROFILE_DIR)/bcm$(PROFILE)_uboot.itb
+	-mv bootloaders/obj/binaries/brcm_linux.itb $(PROFILE_DIR)/bcm$(PROFILE)_linux.itb
+	-mv bootloaders/obj/binaries/*.pkgtb $(PROFILE_DIR)/
+	for i in bootloaders/obj/binaries/rootfs* bootloaders/obj/binaries/bootstrap_image*bin; do   \
+	   j=`basename $$i`; if [ -r "$$i" ]; then \
+	     mv $$i $(PROFILE_DIR)/bcm$(PROFILE)_uboot_$$j ; \
+	   fi; \
+	done
+	for i in bootloaders/obj/binaries/linux_raw*bin bootloaders/obj/binaries/*.swu; do   \
+	   j=`basename $$i`; if [ -r "$$i" ]; then \
+	     mv $$i $(PROFILE_DIR)/bcm$(PROFILE)_$$j ; \
+	   fi; \
+	done
+	if [ "$(BRCM_IKOS)" = "y" ] && [ -r "bootloaders/obj/binaries/fullimg.srec" ]; then \
+	   mv bootloaders/obj/binaries/fullimg.srec $(PROFILE_DIR)/bcm$(PROFILE)_fullimage.srec ; \
+	fi
+	@echo
+	@echo -e "Done! Image $(PROFILE) has been built in $(PROFILE_DIR)."
+endef

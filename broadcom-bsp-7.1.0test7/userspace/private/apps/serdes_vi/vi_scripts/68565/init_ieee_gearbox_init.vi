@@ -1,0 +1,222 @@
+########################################
+# call_msg: ..\\..\\ONU\\Common\\M8__SerDes\\MSG\init_ieee_gearbox_init
+########################################
+# Input Arguments:                            
+###############################################
+# __ARG0 : IEEE/AE mode Select(Ref.Clock = 50MHz)
+#     10  = EPON 10/10                         
+#     11  = EPON 10/1                          
+#     12  = EPON 2/1                           
+#     13  = EPON 1/1                           
+###############################################
+ 
+MOV __ARG0,pon_mode
+MOV 10,enum_epon_10g10g
+MOV 11,enum_epon_10g1g
+MOV 12,enum_epon_2g1g
+MOV 13,enum_epon_1g1g
+ 
+# START : 
+#################################### 
+ 
+CMP pon_mode,enum_epon_10g10g
+JNE _L_ifelse_0_0_else
+    #########        EPON 10g10g        #########    
+    # load atm file: ..\\..\\ONU\\Common\\M8__SerDes\\ATM\ONU__Gearbox_Init.csv, val_select:epon_10_10
+    ########################################
+    # cfg_class: gearbox_init_general
+    ########################################
+    # pre_order
+    MOV 0x0,@(0x8010404c{0x1}<<1)
+    MOV 0x0,@(0x8010404c{0x1}<<31)
+    MOV 0x1,@(0x8010404c{0x3}<<5)
+    MOV 0x0,@(0x8010404c{0x1}<<7)
+    MOV 0x1,@(0x8010404c{0x7}<<2)
+    MOV 0x1,@(0x80104048{0x1}<<24)
+    MOV 0x0,@(0x801040dc{0xff})
+    MOV 0x0,@(0x80104030{0x1}<<26)
+    # unorder
+    # post_order
+    ########################################
+    # end of cfg_class: gearbox_init_general
+    ########################################
+    ########################################
+    # cfg_class: gearbox_epon_10g10g_init
+    ########################################
+    # pre_order
+    MOV @(0x80110070{0xf}),rd_reg
+    MOV 0x0,@(0x80110074{0x1}<<7)
+    MOV 0x8,@(0x80110074{0xf})
+    MOV 0x0,@(0x80110064{0x1})
+    MOV @(0x80110064{0x1}),rd_reg
+    MOV 0x1,@(0x80110064{0x1})
+    MOV 0x0,@(0x80110068{0x1}<<1)
+    MOV 0x0,@(0x80110068{0x1})
+    MOV @(0x80110068{0xb}),rd_reg
+    MOV 0x1,@(0x80110068{0x1}<<1)
+    MOV 0x1,@(0x80110068{0x1})
+    # unorder
+    # post_order
+    MOV 0x1,@(0x8010404c{0x1}<<7)
+    ########################################
+    # end of cfg_class: gearbox_epon_10g10g_init
+    ########################################
+    JMP _L_ifelse_0_end
+_L_ifelse_0_0_else:
+CMP pon_mode,enum_epon_10g1g
+JNE _L_ifelse_0_1_else
+    #########        EPON 10g1g        #########    
+    # load atm file: ..\\..\\ONU\\Common\\M8__SerDes\\ATM\ONU__Gearbox_Init.csv, val_select:epon_10_1
+    ########################################
+    # cfg_class: gearbox_init_general
+    ########################################
+    # pre_order
+    MOV 0x0,@(0x8010404c{0x1}<<1)
+    MOV 0x0,@(0x8010404c{0x1}<<31)
+    MOV 0x1,@(0x8010404c{0x1}<<30)
+    MOV 0x0,@(0x8010404c{0x3}<<5)
+    MOV 0x0,@(0x8010404c{0x1}<<7)
+    MOV 0x0,@(0x8010404c{0x7}<<2)
+    MOV 0x1,@(0x80104048{0x1}<<24)
+    MOV 0x1,@(0x801040dc{0xff})
+    MOV 0x0,@(0x80104030{0x1}<<26)
+    # unorder
+    # post_order
+    ########################################
+    # end of cfg_class: gearbox_init_general
+    ########################################
+    ########################################
+    # cfg_class: gearbox_epon_1g10g_init
+    ########################################
+    # pre_order
+    MOV 0x0,@(0x8011004c{0x1}<<7)
+    MOV 0x4,@(0x8011004c{0x7})
+    MOV @(0x80110060{0x7}),rd_reg
+    MOV 0x0,@(0x8011003c{0x1})
+    MOV @(0x8011003c{0x1}),rd_reg
+    MOV 0x1,@(0x8011003c{0x1})
+    MOV 0x0,@(0x80110064{0x1})
+    MOV @(0x80110064{0x1}),rd_reg
+    MOV 0x1,@(0x80110064{0x1})
+    MOV 0x1,@(0x80110040{0x1}<<4)
+    MOV 0x0,@(0x80110040{0x1}<<2)
+    MOV 0x0,@(0x80110040{0x1}<<1)
+    MOV 0x0,@(0x80110040{0x1})
+    MOV @(0x80110040{0x1f}),rd_reg
+    MOV 0x1,@(0x80110040{0x1}<<1)
+    MOV 0x0,@(0x80110040{0x1})
+    MOV 0x0,@(0x80110068{0x1}<<1)
+    MOV 0x0,@(0x80110068{0x1})
+    MOV @(0x80110068{0xb}),rd_reg
+    MOV 0x0,@(0x80110068{0x1}<<1)
+    MOV 0x1,@(0x80110068{0x1})
+    # unorder
+    # post_order
+    MOV 0x1,@(0x8010404c{0x1}<<7)
+    ########################################
+    # end of cfg_class: gearbox_epon_1g10g_init
+    ########################################
+    JMP _L_ifelse_0_end
+_L_ifelse_0_1_else:
+CMP pon_mode,enum_epon_2g1g
+JNE _L_ifelse_0_2_else
+    #########        EPON 2g1g        #########    
+    # load atm file: ..\\..\\ONU\\Common\\M8__SerDes\\ATM\ONU__Gearbox_Init.csv, val_select:epon_2_1
+    ########################################
+    # cfg_class: gearbox_init_general
+    ########################################
+    # pre_order
+    MOV 0x0,@(0x8010404c{0x1}<<1)
+    MOV 0x0,@(0x8010404c{0x1}<<31)
+    MOV 0x1,@(0x8010404c{0x1}<<30)
+    MOV 0x0,@(0x8010404c{0x3}<<5)
+    MOV 0x0,@(0x8010404c{0x1}<<7)
+    MOV 0x0,@(0x8010404c{0x7}<<2)
+    MOV 0x1,@(0x80104048{0x1}<<24)
+    MOV 0x1,@(0x801040dc{0xff})
+    MOV 0x0,@(0x80104030{0x1}<<26)
+    # unorder
+    # post_order
+    ########################################
+    # end of cfg_class: gearbox_init_general
+    ########################################
+    ########################################
+    # cfg_class: gearbox_epon_init
+    ########################################
+    # pre_order
+    MOV 0x0,@(0x80110044{0x1}<<7)
+    MOV 0x8,@(0x80110044{0xf})
+    MOV @(0x80110048{0xf}),rd_reg
+    MOV 0x0,@(0x8011004c{0x1}<<7)
+    MOV 0x4,@(0x8011004c{0x7})
+    MOV 0x0,@(0x8011003c{0x1})
+    MOV @(0x8011003c{0x1}),rd_Reg
+    MOV 0x1,@(0x8011003c{0x1})
+    MOV 0x1,@(0x80110040{0x1}<<2)
+    MOV 0x0,@(0x80110040{0x1}<<1)
+    MOV 0x0,@(0x80110040{0x1})
+    MOV @(0x80110040{0x1f}),rd_reg
+    MOV 0x1,@(0x80110040{0x1}<<1)
+    MOV 0x1,@(0x80110040{0x1})
+    # unorder
+    # post_order
+    MOV 0x1,@(0x8010404c{0x1}<<7)
+    ########################################
+    # end of cfg_class: gearbox_epon_init
+    ########################################
+    JMP _L_ifelse_0_end
+_L_ifelse_0_2_else:
+CMP pon_mode,enum_epon_1g1g
+JNE _L_ifelse_0_3_else
+    #########        EPON 1g1g        #########    
+    # load atm file: ..\\..\\ONU\\Common\\M8__SerDes\\ATM\ONU__Gearbox_Init.csv, val_select:epon_1_1
+    ########################################
+    # cfg_class: gearbox_init_general
+    ########################################
+    # pre_order
+    MOV 0x0,@(0x8010404c{0x1}<<1)
+    MOV 0x0,@(0x8010404c{0x1}<<31)
+    MOV 0x1,@(0x8010404c{0x1}<<30)
+    MOV 0x0,@(0x8010404c{0x3}<<5)
+    MOV 0x0,@(0x8010404c{0x1}<<7)
+    MOV 0x0,@(0x8010404c{0x7}<<2)
+    MOV 0x1,@(0x80104048{0x1}<<24)
+    MOV 0x1,@(0x801040dc{0xff})
+    MOV 0x0,@(0x80104030{0x1}<<26)
+    # unorder
+    # post_order
+    ########################################
+    # end of cfg_class: gearbox_init_general
+    ########################################
+    ########################################
+    # cfg_class: gearbox_epon_init
+    ########################################
+    # pre_order
+    MOV 0x0,@(0x80110044{0x1}<<7)
+    MOV 0x8,@(0x80110044{0xf})
+    MOV @(0x80110048{0xf}),rd_reg
+    MOV 0x0,@(0x8011004c{0x1}<<7)
+    MOV 0x4,@(0x8011004c{0x7})
+    MOV 0x0,@(0x8011003c{0x1})
+    MOV @(0x8011003c{0x1}),rd_Reg
+    MOV 0x1,@(0x8011003c{0x1})
+    MOV 0x0,@(0x80110040{0x1}<<2)
+    MOV 0x0,@(0x80110040{0x1}<<1)
+    MOV 0x0,@(0x80110040{0x1})
+    MOV @(0x80110040{0x1f}),rd_reg
+    MOV 0x1,@(0x80110040{0x1}<<1)
+    MOV 0x1,@(0x80110040{0x1})
+    # unorder
+    # post_order
+    MOV 0x1,@(0x8010404c{0x1}<<7)
+    ########################################
+    # end of cfg_class: gearbox_epon_init
+    ########################################
+    JMP _L_ifelse_0_end
+_L_ifelse_0_3_else:
+    HALT -1
+_L_ifelse_0_end:
+HALT 0
+########################################
+# end of call_msg: init_ieee_gearbox_init
+########################################

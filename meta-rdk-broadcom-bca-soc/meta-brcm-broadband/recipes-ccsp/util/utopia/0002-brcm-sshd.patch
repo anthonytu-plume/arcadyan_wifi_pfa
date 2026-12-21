@@ -1,0 +1,34 @@
+--- git.orig/source/scripts/init/service.d/service_sshd.sh
++++ git/source/scripts/init/service.d/service_sshd.sh
+@@ -78,8 +78,8 @@ SELF_NAME="`basename "$0"`"
+ 
+ PID_FILE=/var/run/dropbear.pid
+ PMON=/etc/utopia/service.d/pmon.sh
++mkdir -p /tmp/.dropbear
+ if [ -f /etc/mount-utils/getConfigFile.sh ];then
+-      mkdir -p /tmp/.dropbear
+      . /etc/mount-utils/getConfigFile.sh
+ fi
+ 
+@@ -261,8 +261,10 @@ do_start() {
+    fi
+    DROPBEAR_PARAMS_1="/tmp/.dropbear/dropcfg1$$"
+    DROPBEAR_PARAMS_2="/tmp/.dropbear/dropcfg2$$"
+-   getConfigFile $DROPBEAR_PARAMS_1
+-   getConfigFile $DROPBEAR_PARAMS_2
++   DROPBEAR_PARAMS_3="/tmp/.dropbear/dropcfg3$$"
++   dropbearkey -t rsa -f $DROPBEAR_PARAMS_1
++   dropbearkey -t dss -f $DROPBEAR_PARAMS_2
++   dropbearkey -t ecdsa -f $DROPBEAR_PARAMS_3
+ 
+    if ([ "$BOX_TYPE" = "XB6" -a "$MANUFACTURE" = "Arris" ] || [ "$MODEL_NUM" = "INTEL_PUMA" ] || [ "$BOX_TYPE" = "VNTXER5" ] || [ "$BOX_TYPE" = "SCER11BEL" -a "$LANIPV6Support" != "true" ] || [ "$BOX_TYPE" = "SCXF11BFL" ]) ;then
+        dropbear -E -s -b /etc/sshbanner.txt -a -r $DROPBEAR_PARAMS_1 -r $DROPBEAR_PARAMS_2 $LISTEN_PARAMS -P $PID_FILE $USE_DEVKEYS 2>>$CONSOLEFILE
+@@ -286,7 +288,7 @@ do_start() {
+ 	      echo_t "dropbear -E -s -K 60 -b /etc/sshbanner.txt ${commandString} -r ${DROPBEAR_PARAMS_1} -r ${DROPBEAR_PARAMS_2} -a -P ${PID_FILE}"
+           dropbear -E -s -b /etc/sshbanner.txt $commandString -r $DROPBEAR_PARAMS_1 -r $DROPBEAR_PARAMS_2 -a -P $PID_FILE -K 60 $USE_DEVKEYS 2>>$CONSOLEFILE
+        else
+-	      dropbear -E -s -b /etc/sshbanner.txt -a -r $DROPBEAR_PARAMS_1 -r $DROPBEAR_PARAMS_2 -p [$CM_IP]:22 -P $PID_FILE $USE_DEVKEYS 2>>$CONSOLEFILE
++          dropbear -R -E  -a -r $DROPBEAR_PARAMS_1 -r $DROPBEAR_PARAMS_2 -r $DROPBEAR_PARAMS_3 -p [$CM_IP]:22 -P $PID_FILE -B 2>>$CONSOLEFILE
+        fi
+    fi
+ 

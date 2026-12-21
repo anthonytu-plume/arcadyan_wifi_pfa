@@ -1,0 +1,201 @@
+--- git.orig/source/service_udhcpc/service_udhcpc.c
++++ git/source/service_udhcpc/service_udhcpc.c
+@@ -965,9 +965,39 @@ STATIC int handle_leasefail (udhcpc_scri
+ }
+ #endif //FEATURE_RDKB_WAN_MANAGER
+ 
++// Convert ascii character to hex value
++static char ascii2hex(char ascii)
++{
++    if ('0' <= ascii && ascii <= '9')
++    {
++        return (ascii - '0');
++    }
++    if ('a' <= ascii && ascii <= 'f')
++    {
++        return (ascii - 'a' + 10);
++    }
++    if ('A' <= ascii && ascii <= 'F')
++    {
++        return (ascii - 'A' + 10);
++    }
++    return 0;
++}
++
++#define UDHCPC_FILENAME_LENGTH 64
++#define UDHCPC_CONFIG_DIR "/tmp/udhcpc"
++#define UDHCPC_OPTION_FILENAME "option.env"
++#define UDHCPC_OPTION122_FILENAME "option122.out"
++#define UDHCPC_MAX_BUFSIZE 2048
++
+ STATIC int handle_wan (udhcpc_script_t *pinfo)
+ {
+ #ifdef FEATURE_RDKB_WAN_MANAGER
++    char dirname[UDHCPC_FILENAME_LENGTH] = {0};
++    char buffer[UDHCPC_MAX_BUFSIZE] = {0};
++    char cmd[64] = {0};
++    FILE *out = NULL;
++    char *pBuf = buffer;
++
+     /**
+      * This argument is used when state moves to bound/renew.
+      */
+@@ -1009,6 +1039,141 @@ STATIC int handle_wan (udhcpc_script_t *
+     OnboardLog("[%s][%d] DHCP Server ID  = %s \n", __FUNCTION__, __LINE__, data.dhcpServerId);
+     OnboardLog("[%s][%d] DHCP State      = %s \n", __FUNCTION__, __LINE__, data.dhcpState);
+ 
++    OnboardLog("interface: %s \n",getenv("interface"));
++    OnboardLog("ip: %s \n",getenv("ip"));
++    OnboardLog("subnet: %s \n",getenv("subnet"));
++    OnboardLog("broadcast: %s \n",getenv("broadcast"));
++    OnboardLog("lease: %s \n",getenv("lease"));
++    OnboardLog("router: %s \n",getenv("router"));
++    OnboardLog("hostname: %s \n",getenv("hostname"));
++    OnboardLog("domain: %s \n",getenv("domain"));
++    OnboardLog("siaddr: %s \n",getenv("siaddr"));
++    OnboardLog("sname: %s \n",getenv("sname"));
++    OnboardLog("serverid: %s \n",getenv("serverid"));
++    OnboardLog("tftp: %s \n",getenv("tftp"));
++    OnboardLog("timezone: %s \n",getenv("timezone"));
++    OnboardLog("dns: %s \n",getenv("dns"));
++    OnboardLog("boot_file: %s \n",getenv("boot_file"));
++    OnboardLog("hostname: %s \n",getenv("hostname"));
++    OnboardLog("logsvr: %s \n",getenv("logsvr"));
++    OnboardLog("opt4: %s \n",getenv("opt4"));
++    OnboardLog("opt122: %s \n",getenv("opt122"));
++
++    snprintf(pBuf, sizeof(buffer) - (pBuf - buffer), "interface=%s\n", getenv("interface"));
++    pBuf += strlen(pBuf);
++
++    snprintf(pBuf, sizeof(buffer) - (pBuf - buffer), "ip=%s\n", data.ip);
++    pBuf += strlen(pBuf);
++
++    snprintf(pBuf, sizeof(buffer) - (pBuf - buffer), "subnet=%s\n", data.mask);
++    pBuf += strlen(pBuf);
++
++    snprintf(pBuf, sizeof(buffer) - (pBuf - buffer), "router=%s\n", data.gateway);
++    pBuf += strlen(pBuf);
++
++    snprintf(pBuf, sizeof(buffer) - (pBuf - buffer), "dns=%s\n", data.dnsServer);
++    pBuf += strlen(pBuf);
++
++    snprintf(pBuf, sizeof(buffer) - (pBuf - buffer), "lease=%d\n", data.leaseTime);
++    pBuf += strlen(pBuf);
++
++    snprintf(pBuf, sizeof(buffer) - (pBuf - buffer), "siaddr=%s\n", getenv("siaddr"));
++    pBuf += strlen(pBuf);
++
++    snprintf(pBuf, sizeof(buffer) - (pBuf - buffer), "boot_file=%s\n", getenv("boot_file"));
++    pBuf += strlen(pBuf);
++
++    snprintf(pBuf, sizeof(buffer) - (pBuf - buffer), "sname=%s\n", getenv("sname"));
++    pBuf += strlen(pBuf);
++
++    snprintf(pBuf, sizeof(buffer) - (pBuf - buffer), "domain=%s\n", getenv("domain"));
++    pBuf += strlen(pBuf);
++
++    snprintf(pBuf, sizeof(buffer) - (pBuf - buffer), "hostname=%s\n", getenv("hostname"));
++    pBuf += strlen(pBuf);
++
++    snprintf(pBuf, sizeof(buffer) - (pBuf - buffer), "logsvr=%s\n", getenv("logsvr"));
++    pBuf += strlen(pBuf);
++
++    snprintf(dirname, sizeof(dirname), "%s", UDHCPC_CONFIG_DIR);
++
++    if(0 != mkdir(dirname, 0777))
++    {
++        OnboardLog("Error: Unable to open %s\n", dirname);
++    }
++    else
++    {
++        snprintf(dirname, sizeof(dirname), "%s/%s", UDHCPC_CONFIG_DIR, getenv("interface"));
++        if(0 != mkdir(dirname, 0777))
++        {
++            OnboardLog("Error: Unable to open %s\n", dirname);
++        }
++        else
++        {
++            char filename[UDHCPC_FILENAME_LENGTH] = {0};
++
++            // option.env
++            snprintf(filename, sizeof(filename), "%s/%s/%s", UDHCPC_CONFIG_DIR, getenv("interface"), UDHCPC_OPTION_FILENAME);
++            if (!(out = fopen(filename, "w")))
++            {
++                OnboardLog("Error: Unable to open %s", filename);
++            }
++            else
++            {
++                fwrite(buffer, strlen(buffer), 1, out);
++                fclose(out);
++                // encrypt file
++                snprintf(cmd, sizeof(cmd), "dhcpe %s", filename);
++                if (system(cmd) != 0)
++                {
++                    OnboardLog("[%s][%d] Failed to issue the system command to encrypt option data\n", __FUNCTION__,__LINE__);
++                }
++            }
++          
++            // option122.out
++            char *opt122 = getenv("opt122");
++            int optlen = 0;
++            if (opt122)
++            {
++                if (sizeof(buffer) > strlen(opt122) / 2)
++                {
++                    optlen = strlen(opt122) / 2;
++                }
++
++                // Add option 122 header
++                buffer[0] = 122;
++                buffer[1] = optlen;
++
++                // Convert to hex to binary and copy into buffer
++                for (int i = 0; i < optlen; i++)
++                {
++                    buffer[i + 2] = (ascii2hex(opt122[i * 2]) << 4) | ascii2hex(opt122[(i * 2) + 1]);
++                }
++            }
++            if (optlen)
++            {
++                snprintf(filename, sizeof(filename), "%s/%s/%s", UDHCPC_CONFIG_DIR, getenv("interface"), UDHCPC_OPTION122_FILENAME);
++                if (!(out = fopen(filename, "w")))
++                {
++                    OnboardLog("Error: Unable to open %s", filename);
++                }
++                else
++                {
++                    int buflen = optlen + 2;
++
++                    fwrite(buffer, buflen, 1, out);
++                    fclose(out);
++                    // encrypt file
++                    snprintf(cmd, sizeof(cmd), "dhcpe %s", filename);
++                    if (system(cmd) != 0)
++                    {
++                        OnboardLog("[%s][%d] Failed to issue the system command to encrypt option data\n", __FUNCTION__,__LINE__);
++                    }
++                }
++            }
++        }
++    }
++
+     ret = send_dhcp_data_to_wanmanager(&data);
+     if (ret != 0)
+     {
+@@ -1559,6 +1724,16 @@ int service_udhcpc_main(int argc, char *
+         return -1;
+     }    
+     init_udhcpc_script_info(&info,argv[1]);
++
++#if 0 // Enable for debugging
++    char *pStr = NULL;
++    int cnt = 0;
++    do {
++        pStr = __environ[cnt++];
++        OnboardLog("%d: '%s'\n", cnt, pStr);
++    } while (pStr != NULL);
++#endif
++
+     if (!strcmp (argv[1],"deconfig"))
+     {
+         handle_defconfig(&info);

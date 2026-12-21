@@ -1,0 +1,39 @@
+diff --git a/source/MeshAgentSsp/cosa_mesh_apis.c b/source/MeshAgentSsp/cosa_mesh_apis.c
+index 2f0d288..2c6a45f 100644
+--- a/source/MeshAgentSsp/cosa_mesh_apis.c
++++ b/source/MeshAgentSsp/cosa_mesh_apis.c
+@@ -5886,6 +5886,9 @@ static void *Mesh_sysevent_handler(void *data)
+     async_id_t wifi_dynamic_profile_asyncid;
+     async_id_t mesh_firewall_restart_asyncid;
+ 
++#if defined(_PLATFORM_RASPBERRYPI_) || defined(_PLATFORM_TURRIS_) || defined(_PLATFORM_BANANAPI_R4_)
++    async_id_t lease_resync_asyncid;
++#endif
+     sysevent_set_options(sysevent_fd,     sysevent_token, meshSyncMsgArr[MESH_WIFI_RESET].sysStr,                     TUPLE_FLAG_EVENT);
+     sysevent_setnotification(sysevent_fd, sysevent_token, meshSyncMsgArr[MESH_WIFI_RESET].sysStr,                     &wifi_init_asyncid);
+     sysevent_set_options(sysevent_fd,     sysevent_token, meshSyncMsgArr[MESH_WIFI_SSID_NAME].sysStr,                 TUPLE_FLAG_EVENT);
+@@ -5941,6 +5944,10 @@ static void *Mesh_sysevent_handler(void *data)
+ #endif
+     sysevent_set_options(sysevent_fd,     sysevent_token, meshSyncMsgArr[MESH_WIFI_DYNAMIC_PROFILE].sysStr,           TUPLE_FLAG_EVENT);
+     sysevent_setnotification(sysevent_fd, sysevent_token, meshSyncMsgArr[MESH_WIFI_DYNAMIC_PROFILE].sysStr,           &wifi_dynamic_profile_asyncid);
++#if defined(_PLATFORM_RASPBERRYPI_) || defined(_PLATFORM_TURRIS_) || defined(_PLATFORM_BANANAPI_R4_)
++    sysevent_set_options(sysevent_fd,     sysevent_token, meshSyncMsgArr[MESH_DHCP_RESYNC_LEASES].sysStr,                   TUPLE_FLAG_EVENT);
++    sysevent_setnotification(sysevent_fd, sysevent_token, meshSyncMsgArr[MESH_DHCP_RESYNC_LEASES].sysStr,                   &lease_resync_asyncid);
++#endif
+     sysevent_set_options(sysevent_fd,     sysevent_token, meshSyncMsgArr[MESH_FIREWALL_START].sysStr,                     TUPLE_FLAG_EVENT);
+     sysevent_setnotification(sysevent_fd, sysevent_token, meshSyncMsgArr[MESH_FIREWALL_START].sysStr,                     &mesh_firewall_restart_asyncid);
+     for (;;)
+@@ -7505,6 +7512,13 @@ static void *Mesh_sysevent_handler(void *data)
+                     }
+                 }
+             }
++#if defined(_PLATFORM_RASPBERRYPI_) || defined(_PLATFORM_TURRIS_) || defined(_PLATFORM_BANANAPI_R4_)
++            else if (strcmp(name, meshSyncMsgArr[MESH_DHCP_RESYNC_LEASES].sysStr)==0)
++            {
++                //This will handle sending lease information to plume for every new connection, without restarting the MeshAgent
++                Mesh_sendDhcpLeaseSync();
++            }
++#endif
+             else
+             {
+                 MeshWarning("undefined event %s \n",name);

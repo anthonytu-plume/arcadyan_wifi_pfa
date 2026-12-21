@@ -1,0 +1,33 @@
+
+OBJS := iptvdiag.o util.o tc_inject.o verify.o
+LIBS := -lgen_util
+
+CFLAGS += -Werror -Wfatal-errors
+CFLAGS += $(SSP_TYP_COMPILER_OPTS)
+LIBS += $(SSP_TYP_LIBS)
+
+# RDPA injection support (requires BCM_XRDP)
+ifneq ($(strip $(BCM_XRDP)),)
+OBJS += rdpa_inject.o
+CFLAGS += -DBCM_XRDP
+endif
+
+
+#
+# Implicit rule will make the .c into a .o
+# Implicit rule is $(CC) -c $(CPPFLAGS) $(CFLAGS)
+# See Section 10.2 of Gnu Make manual
+# 
+$(EXE): $(OBJS)
+	$(CC) -o $@ $(OBJS) $(BCM_LD_FLAGS) $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH) $(LIBS)
+
+binaryonly_prepare:
+	-cp $(EXE) $(mdir)/$(SAVED)
+	-$(MAKE) -f $(name) clean
+	rm -f $(mdir)/*.c $(mdir)/*.h $(mdir)/*.md $(mdir)/Makefile.fullsrc
+
+
+# Generate and use dependencies.
+CFLAGS += -MD
+-include $(OBJS:.o=.d)
+

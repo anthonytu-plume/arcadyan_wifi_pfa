@@ -1,0 +1,41 @@
+#include "inc/68360XMC.dtsi"
+
+/ {
+    model = "968360XMC_0P02";
+};
+
+&phy_ext_serdes {
+    reg = <0x1d>;
+    phy-power-gpio = <&gpio_expander 13 GPIO_ACTIVE_HIGH>;
+    phy-reset-gpio = <&gpio_expander 12 GPIO_ACTIVE_HIGH>;
+    enet-phy-lane-swap;
+};
+
+#if defined(CONFIG_BCM_PCIE_HCD) || defined(CONFIG_BCM_PCIE_HCD_MODULE)
+/* Default hardware configuration (R4713-R4716 @ A&C):
+ * - PCIe0: Dual lane (bifurcated to 2x1 lane) for WiFi 7 modules
+ * - PCIe1: Not connected (requires Option 2 resistor stuffing @ B&C)
+ * - PCIe2: Single lane for WiFi 8 or additional expansion
+ */
+/* Individual GPIO controls for PCIe2 - 3.3V before 5.0V */
+#define PCIE2_REG_GPIO_EN1      8                 /* WLAN2A_3V3_PS_EN */
+#define PCIE2_REG_GPIO_NAME_EN1 "vreg-33-pcie2"
+#define PCIE2_REG_POLARITY_EN1  GPIO_ACTIVE_HIGH
+
+#define PCIE2_REG_GPIO_EN2      9                 /* WLAN2A_5V0_PS_EN */
+#define PCIE2_REG_GPIO_NAME_EN2 "vreg-50-pcie2"
+#define PCIE2_REG_POLARITY_EN2  GPIO_ACTIVE_HIGH
+
+#include "../bcm_pcie_regulator.dtsi"
+
+&pcie0 {
+	brcm,dual-lane;
+	status = "okay";
+};
+&pcie1 {
+	status = "disabled";
+};
+&pcie2 {
+	status = "okay";
+};
+#endif /* CONFIG_BCM_PCIE_HCD */

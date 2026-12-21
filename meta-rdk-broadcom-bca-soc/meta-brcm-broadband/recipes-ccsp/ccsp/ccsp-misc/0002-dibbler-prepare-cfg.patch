@@ -1,0 +1,74 @@
+diff --git a/source/dhcp_client_utils/dibbler_client_utils.c b/source/dhcp_client_utils/dibbler_client_utils.c
+index 16554e1..0fa468c 100644
+--- a/source/dhcp_client_utils/dibbler_client_utils.c
++++ b/source/dhcp_client_utils/dibbler_client_utils.c
+@@ -21,6 +21,10 @@
+ 
+ #include "dibbler_client_utils.h"
+ 
++#if defined(_PLATFORM_BCM_BROADBAND_)
++#include "secure_wrapper.h"
++#endif
++
+ #ifdef DHCPV6_CLIENT_DIBBLER
+ 
+ #define LOCALHOST         "127.0.0.1"
+@@ -108,6 +112,10 @@ static int dibbler_client_prepare_config (dibbler_client_info * client_info)
+         return FAILURE;
+     }
+ 
++#if defined(_PLATFORM_BCM_BROADBAND_)
++    v_secure_system("/lib/rdk/dibbler-init.sh");
++#endif
++
+     //Create /etc/dibbler/radvd.conf file if doesn't exist
+     FILE *radvdFile;
+     radvdFile = fopen(DIBBLER_RADVD_FILE_OLD, "a"); 
+diff --git a/source/dhcp_client_utils/dibbler_client_utils.h b/source/dhcp_client_utils/dibbler_client_utils.h
+index b576356..637d77b 100644
+--- a/source/dhcp_client_utils/dibbler_client_utils.h
++++ b/source/dhcp_client_utils/dibbler_client_utils.h
+@@ -53,3 +53,6 @@ typedef struct {
+
+ pid_t start_dibbler (dhcp_params * params, dhcp_opt_list * req_opt_list, dhcp_opt_list * send_opt_list);
+ int stop_dibbler (dhcp_params * params);
++#if defined(_PLATFORM_BCM_BROADBAND_)
++int get_dhcpv6_opt_list_brcm(dhcp_params * params, dhcp_opt_list ** req_opt_list, dhcp_opt_list ** send_opt_list);
++#endif
+diff --git a/source/dhcp_client_utils/dhcpv6_client_utils.c b/source/dhcp_client_utils/dhcpv6_client_utils.c
+index d3ce2b1..91e7af9 100644
+--- a/source/dhcp_client_utils/dhcpv6_client_utils.c
++++ b/source/dhcp_client_utils/dhcpv6_client_utils.c
+@@ -32,7 +32,7 @@
+ token_t dhcp_sysevent_token;
+ int dhcp_sysevent_fd;
+ 
+-static int get_dhcpv6_opt_list (dhcp_opt_list ** req_opt_list, dhcp_opt_list ** send_opt_list)
++static int get_dhcpv6_opt_list (dhcp_params * params, dhcp_opt_list ** req_opt_list, dhcp_opt_list ** send_opt_list)
+ {
+     char dslite_enable[BUFLEN_16] = {0};
+     char wanoe_enable[BUFLEN_16] = {0};
+@@ -80,6 +80,13 @@ static int get_dhcpv6_opt_list (dhcp_opt_list ** req_opt_list, dhcp_opt_list **
+         DBG_PRINT("Failed to get dslite_enable \n");
+     }
+ 
++#if defined(_PLATFORM_BCM_BROADBAND_)
++    DBG_PRINT("Calling get_dhcpv6_opt_list_brcm()\n");
++    get_dhcpv6_opt_list_brcm(params, req_opt_list, send_opt_list);
++#else
++    UNUSED_VARIABLE(params);
++#endif
++
+     if (platform_hal_GetDhcpv6_Options(req_opt_list, send_opt_list) == FAILURE)
+     {
+         DBG_PRINT("%s %d: failed to get option list from platform hal\n", __FUNCTION__, __LINE__);
+@@ -173,7 +180,7 @@ pid_t start_dhcpv6_client (dhcp_params * params)
+     dhcp_opt_list * send_opt_list = NULL;
+ 
+     DBG_PRINT("%s %d: Collecting DHCP GET/SEND Request\n", __FUNCTION__, __LINE__);
+-    if ((params->ifType == WAN_LOCAL_IFACE) && (get_dhcpv6_opt_list(&req_opt_list, &send_opt_list)) == FAILURE)
++    if ((params->ifType == WAN_LOCAL_IFACE) && (get_dhcpv6_opt_list(params, &req_opt_list, &send_opt_list)) == FAILURE)
+     {
+         DBG_PRINT("%s %d: failed to get option list from platform hal\n", __FUNCTION__, __LINE__);
+         sysevent_close(dhcp_sysevent_fd, dhcp_sysevent_token);
+

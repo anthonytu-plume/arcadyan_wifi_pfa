@@ -1,0 +1,123 @@
+Copyright 2026 Broadcom
+
+This program is the proprietary software of Broadcom and/or
+its licensors, and may only be used, duplicated, modified or distributed
+pursuant to the terms and conditions of a separate, written license
+agreement executed between you and Broadcom (an "Authorized License").
+Except as set forth in an Authorized License, Broadcom grants no license
+(express or implied), right to use, or waiver of any kind with respect to
+the Software, and Broadcom expressly reserves all rights in and to the
+Software and all intellectual property rights therein.  IF YOU HAVE NO
+AUTHORIZED LICENSE, THEN YOU HAVE NO RIGHT TO USE THIS SOFTWARE IN ANY
+WAY, AND SHOULD IMMEDIATELY NOTIFY BROADCOM AND DISCONTINUE ALL USE OF
+THE SOFTWARE.
+
+Except as expressly set forth in the Authorized License,
+
+1. This program, including its structure, sequence and organization,
+constitutes the valuable trade secrets of Broadcom, and you shall use
+all reasonable efforts to protect the confidentiality thereof, and to
+use this information only in connection with your use of Broadcom
+integrated circuit products.
+
+2. TO THE MAXIMUM EXTENT PERMITTED BY LAW, THE SOFTWARE IS PROVIDED
+"AS IS" AND WITH ALL FAULTS AND BROADCOM MAKES NO PROMISES,
+REPRESENTATIONS OR WARRANTIES, EITHER EXPRESS, IMPLIED, STATUTORY, OR
+OTHERWISE, WITH RESPECT TO THE SOFTWARE.  BROADCOM SPECIFICALLY
+DISCLAIMS ANY AND ALL IMPLIED WARRANTIES OF TITLE, MERCHANTABILITY,
+NONINFRINGEMENT, FITNESS FOR A PARTICULAR PURPOSE, LACK OF VIRUSES,
+ACCURACY OR COMPLETENESS, QUIET ENJOYMENT, QUIET POSSESSION OR
+CORRESPONDENCE TO DESCRIPTION. YOU ASSUME THE ENTIRE RISK ARISING
+OUT OF USE OR PERFORMANCE OF THE SOFTWARE.
+
+3. TO THE MAXIMUM EXTENT PERMITTED BY LAW, IN NO EVENT SHALL
+BROADCOM OR ITS LICENSORS BE LIABLE FOR (i) CONSEQUENTIAL, INCIDENTAL,
+SPECIAL, INDIRECT, OR EXEMPLARY DAMAGES WHATSOEVER ARISING OUT OF OR
+IN ANY WAY RELATING TO YOUR USE OF OR INABILITY TO USE THE SOFTWARE EVEN
+IF BROADCOM HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGES; OR (ii)
+ANY AMOUNT IN EXCESS OF THE AMOUNT ACTUALLY PAID FOR THE SOFTWARE ITSELF
+OR U.S. $1, WHICHEVER IS GREATER. THESE LIMITATIONS SHALL APPLY
+NOTWITHSTANDING ANY FAILURE OF ESSENTIAL PURPOSE OF ANY LIMITED REMEDY.
+
+<<Broadcom-WL-IPTag/Proprietary:>>
+
+$Id: README 879318 2026-09-18 20:17:53Z $
+
+Broadcom FTM calibration scripts
+
+What's included:
+(for 2G and 5G radio, use the base scripts)
+kCalib.sh
+TriggerRanging.sh
+
+(for 6G radio, use the 6g scripts)
+kCalib_6g.sh
+TriggerRanging_6g.sh
+
+What's needed:
+a) 2 identical FTM APs with telnet enabled and wl command access
+b) shielded room with at least 2 meters available between the FTM devices
+c) linux PC Skylake/brix or similar
+
+Network setup:
+Connect the linux PC to both FTM devices.
+Place the FTM devices either 2 meters or 3 meters apart with no other items between them or around them. Distance should be in whole meters.
+
+Preparation:
+1) Open TriggerRanging.sh and set g_5g_intf and g_2g_intf to the interfaces corresponding to the 5 GHz and 2 GHz radios.
+g_5g_intf="wl1"
+g_2g_intf="wl0"
+(For 6g radio, use the 6g scripts)
+g_6g_intf="wl0"
+
+2) Open kCalib.sh and change "no_loop" to be something small like 2 while debugging or to SAVE RUN TIME, later change to 100 after script is working fine on the platform.
+3) Make sure that "CALIBRATION" is defined in phy_ac_tof.c so that k values reported to the driver are all 0. Recompile.
+4) Run the script on the linux PC by "./kCalib.sh <initiatiorIP> <responderIP> <Actual Distance b/w devices in m>
+5) If FTM does not work for an entire group of tests 20/40/80/2G20 then more issues could occur and there will be a lot of zeros in the output.
+6) Output will be found in logs/ with the final output being "nvram_params.txt"
+
+The script will telnet to each device and configure all channel and bandwidth combinations and run FTM on each.
+
+Output will look like below and correspond to similarly named symbols in phy_ac_tof.c. Transfer the values to the corresponding structures, undef CALIBRATION in the file and recompile.
+The output consists of base k values for each bandwidth and then offsets from those based on channel, frame type.
+
+cat nvram_params.txt
+# Kvalues for PHYTS method, in ps resolution
+phyts_kval_5g80m=0x10b5,0x211d,0x201b,0x1529,0x11f2,0x1be9
+phyts_kval_5g40m=0x1008a,0,0x4b3d,0x51fc,0x57af,0x5bde,0x493f,0x48b4,0x5178,0x4cca,0x4962,0x5904
+phyts_kval_5g20m=0x5e58,0x59be,0,0,0x6837,0x72d8,0x6c62,0x7383,0x6ea4,0x6e2b,0x6d5e,0x6a8b,0x6fdd,0x75a6,0x7092,0x76dc,0x6778,0x5e6c,0x645f,0x649b,0x77f4,0x7cce,0x75d4,0x6e72,0x6ce1
+phyts_kval_2g20m=0x4ff6,0x55a9,0x6446,0x65c4,0x6c4e,0x7647,0x7b79,0x7f58,0x7d14,0x7d24,0x7d27,0x7f13,0x7d3b,0
+# Base K Values (For the VHT case 5G 160 & 5G80/40/20/2G20)
+proxd_ki_5g_160=34169
+proxd_kt_5g_160=34169
+proxd_ki=34310,35264,36053,36190
+proxd_kt=34310,35264,36053,36190
+# Offsets across channels (Upper nibble for target, lower nibble for initiator - saved in hex)
+proxd_160m_k_values=0x00080008,0x00000000
+proxd_80m_k_values=0x00130013,0x00100010,0x00090009,0x00060006,0x00040004,0x00000000
+proxd_40m_k_values=0x00100010,0x00250025,0x002b002b,0x00320032,0x00130013,0x00170017,0x00190019,0x000d000d,0x00000000,0x00050005,0x00130013,0x00150015
+proxd_20m_k_values=0x00350035,0x00330033,0x00320032,0x00330033,0x00280028,0x00260026,0x00280028,0x001f001f,0x00190019,0x00140014,0x00140014,0x00120012,0x00110011,0x000b000b,0x00080008,0x000b000b,0x000a000a,0x00010001,0x00000000,0x00020002,0x00020002,0x000d000d,0x00040004,0x000a000a,0x00070007
+proxd_2g_k_values=0x00460046,0x00490049,0x00110011,0x00400040,0x00110011,0x000e000e,0x003d003d,0x00340034,0x00340034,0x00330033,0x00000000,0x00020002,0x00020002,0
+# Offsets across frame formats @ Initiator
+# Only for non-VHT frame (Leg6, Leg non-6, mcs0, non-mcs0)
+# Delta between the base values are adjusted here
+proxdi_rate160m=1781,7577,0,0
+proxdi_rate80m=1774,7533,0,0
+proxdi_rate40m=2363,8321,166,-5790
+proxdi_rate20m=1434,7879,44,-6392
+proxdi_rate2g=1427,7875,44,-6391
+proxdi_ack=0,0,0,0
+# Offsets across frame formats @ Responder
+proxdt_rate160m=1781,7577,0,0
+proxdt_rate80m=1774,7533,0,0
+proxdt_rate40m=2363,8321,166,-5790
+proxdt_rate20m=1434,7879,44,-6392
+proxdt_rate2g=1427,7875,44,-6391
+proxdt_ack=0,0,0,0
+# Offsets for sub-bands (VHT, Leg6, Leg non-6, mcs0, non-mcs0)
+proxd_sub160m80m=-152,-143,-184,0,0
+proxd_sub160m40m=-435,-513,-544,0,0
+proxd_sub160m20m=-781,-1361,-1408,0,0
+proxd_sub80m40m=-294,-356,-351,0,0
+proxd_sub80m20m=-626,-1199,-1198,0,0
+proxd_sub40m20m=-249,-939,-827,-372,-476

@@ -1,0 +1,272 @@
+##
+# Print usage information for this script
+function usage() {
+    cat <<EOF
+Usage: pwrhelper [start [scaling_governor] | reset | --help]
+
+Applies or resets the active-lowpower power saving profile: WLAN coalescing tuning,
+802.11ax BSS color collision detection, idlepwrd, and CPU scaling governor.
+State information is saved to a root-only non-executable state file and
+safely restored by 'pwrctl state --active' (or 'pwrhelper reset') to leave low power mode.
+
+Commands:
+  start [scaling_governor]   Apply low power profile (governor default: ondemand)
+  reset                      Restore original settings and leave low power mode
+  -h, --help                 Show this help and exit
+EOF
+}
+##
+# Extract the numerical index from a WLAN interface name (e.g., wl0 -> 0, wl1 -> 1)
+# Ensure it's an integer, not a fraction
+# $1 interface name
+# Echoes the index, or nothing if the interface name doesn't carry a valid one
+function get_wl_index() {
+    echo "$1" | sed 's/wl//' | grep -E '^[0-9]+$'
+}
+##
+# Configure coalescing time interval for WLAN interfaces
+# $1 state file to record original settings
+function configure_time_interval_coalescing() {
+    local state_file="$1"
+    # Process WLAN interfaces for coalescing control
+    local wls=$(ifconfig | grep wl | cut -d' ' -f 1)
+    local wl index coalescing_output cmd_status int_coalescing_timeout
+
+    for wl in $wls; do
+        # Extract and validate the numerical index from the interface name
+        index=$(get_wl_index "$wl")
+
+        # Skip if index extraction failed or is not a valid integer
+        [ -z "$index" ] && continue
+
+        # Get current coalescing settings
+        coalescing_output=$(bs /b/e dhd_helper/radio_idx=$index int_coalescing_timeout 2>/dev/null)
+        cmd_status=$?
+
+        # Check if command execution succeeded and output is not empty
+        if [ $cmd_status -ne 0 ] || [ -z "$coalescing_output" ]; then
+            # If no coalescing output (non dhd interface), skip to next interface.
+            continue
+        fi
+
+        # Parse int_coalescing_timeout (extract the number after "int_coalescing_timeout : ")
+        int_coalescing_timeout=$(echo "$coalescing_output" | grep "int_coalescing_timeout" | sed 's/.*int_coalescing_timeout[[:space:]]*:[[:space:]]*\([0-9]*\).*/\1/')
+
+        # Default to 1 if parsing failed
+        [ -z "$int_coalescing_timeout" ] && int_coalescing_timeout=1
+
+        # Save reset data to state file: COALESCING <radio_idx> <int_coalescing_timeout>
+        echo "COALESCING $index $int_coalescing_timeout" >> "$state_file"
+
+        # Set coalescing timeout threshold to 10ms
+        bs /b/c dhd_helper/radio_idx=$index int_coalescing_timeout=10 2>/dev/null
+    done
+    return 0
+}
+##
+# Configure 802.11ax BSS color collision detection mask for WLAN interfaces
+# $1 state file to record original settings
+# $2 input mask to apply (see wl he color_collision)
+function set_color_collision_detection() {
+    local state_file="$1"
+    local input_mask="${2:-$CCD_MASK}"
+
+    # Nothing to apply if no mask was given
+    [ -z "$input_mask" ] && return 0
+
+    # Process WLAN interfaces for color collision detection control
+    local wls=$(ifconfig | grep wl | cut -d' ' -f 1)
+    local wl index cc_output cmd_status orig_mask
+
+    for wl in $wls; do
+        # Extract and validate the numerical index from the interface name
+        index=$(get_wl_index "$wl")
+
+        # Skip if index extraction failed or is not a valid integer
+        [ -z "$index" ] && continue
+
+        # Get current color collision mask, e.g. "0 (0x0)"
+        cc_output=$(wl -i $wl he color_collision 2>/dev/null)
+        cmd_status=$?
+
+        # Check if command execution succeeded and output is not empty
+        if [ $cmd_status -ne 0 ] || [ -z "$cc_output" ]; then
+            # If wl doesn't support he color_collision, skip to next interface.
+            continue
+        fi
+
+        # Parse orig_mask (extract the hex value between parentheses, e.g. "0x0")
+        orig_mask=$(echo "$cc_output" | sed -n 's/.*(\(0x[0-9a-fA-F]*\)).*/\1/p')
+
+        [ -z "$orig_mask" ] && continue
+
+        # Save reset data to state file: CCD <wl_interface> <orig_mask>
+        echo "CCD $wl $orig_mask" >> "$state_file"
+
+        # Apply the requested color collision detection mask
+        wl -i $wl he color_collision $input_mask 2>/dev/null
+    done
+    return 0
+}
+##
+# Configure scaling governor
+# $1 cpu index
+# $2 scaling governor candidate
+# $3 state file to record original settings
+function configure_scaling_governor() {
+    local index="${1:-0}"
+    local governor_candidate="${2:-ondemand}"
+    local state_file="$3"
+    local governors governor scaling_governor orig_gov
+
+    [ -z "$governor_candidate" ] && governor_candidate="ondemand"
+
+    if [ ! -f "/sys/devices/system/cpu/cpu$index/cpufreq/scaling_available_governors" ]; then
+        return 0
+    fi
+
+    # Get the available governors list for validation
+    governors=$(cat /sys/devices/system/cpu/cpu$index/cpufreq/scaling_available_governors 2>/dev/null)
+    # Find the governor in the available governors list
+    for governor in $governors; do
+        if [ "$governor" == "$governor_candidate" ]; then
+            scaling_governor=$governor_candidate
+            break
+        fi
+    done
+
+    # Validate the governor is available
+    if [ -n "$scaling_governor" ]; then
+        orig_gov=$(cat /sys/devices/system/cpu/cpu$index/cpufreq/scaling_governor 2>/dev/null)
+        if [ -n "$orig_gov" ]; then
+            echo "GOVERNOR $index $orig_gov" >> "$state_file"
+        fi
+        echo "$scaling_governor" > "/sys/devices/system/cpu/cpu$index/cpufreq/scaling_governor"
+    else
+        echo "No available scaling governor for CPU $index found!"
+        return 1
+    fi
+    return 0
+}
+##
+# Restore settings from state file
+# $1 state file containing recorded configuration data
+function restore_lowpower_state() {
+    local state_file="$1"
+    [ -z "$state_file" ] && state_file="$STATE_FILE"
+
+    if [ ! -f "$state_file" ]; then
+        return 0
+    fi
+
+    # Ensure state_file is a regular file and not a symlink
+    if [ -L "$state_file" ]; then
+        echo "Warning: $state_file is a symlink, removing without executing" >&2
+        rm -f "$state_file"
+        return 1
+    fi
+
+    local action target val rest gov_path
+    while read -r action target val rest; do
+        case "$action" in
+            COALESCING)
+                # target is radio index (integer), val is int_coalescing_timeout (integer)
+                if echo "$target" | grep -qE '^[0-9]+$' && echo "$val" | grep -qE '^[0-9]+$'; then
+                    bs /b/c dhd_helper/radio_idx=$target int_coalescing_timeout=$val 2>/dev/null
+                fi
+                ;;
+            CCD)
+                # target is interface (wl[0-9]+), val is hex mask (0x[0-9a-fA-F]+)
+                if echo "$target" | grep -qE '^wl[0-9]+$' && echo "$val" | grep -qE '^0x[0-9a-fA-F]+$'; then
+                    wl -i "$target" he color_collision "$val" 2>/dev/null
+                fi
+                ;;
+            GOVERNOR)
+                # target is CPU index (integer), val is governor name (letters/dashes/underscores)
+                if echo "$target" | grep -qE '^[0-9]+$' && echo "$val" | grep -qE '^[a-zA-Z0-9_-]+$'; then
+                    gov_path="/sys/devices/system/cpu/cpu$target/cpufreq/scaling_governor"
+                    if [ -f "$gov_path" ]; then
+                        echo "$val" > "$gov_path" 2>/dev/null
+                    fi
+                fi
+                ;;
+            IDLEPWRD)
+                # target is PID of idlepwrd started by pwrhelper
+                if echo "$target" | grep -qE '^[0-9]+$'; then
+                    kill "$target" 2>/dev/null
+                fi
+                ;;
+        esac
+    done < "$state_file"
+
+    rm -f "$state_file"
+    return 0
+}
+##
+# Apply active-lowpower mode settings and save state
+# $1 state file to record configuration data
+# $2 802.11ax BSS color collision detection mask
+# $3 cpufreq governor candidate (optional)
+function start_lowpower_state() {
+    local state_file="$1"
+    local ccd_mask="${2:-$CCD_MASK}"
+    local governor_param="$3"
+    [ -z "$state_file" ] && state_file="$STATE_FILE"
+
+    if [ -f "$state_file" ]; then
+        echo "Already in low power mode!"
+        return 0
+    fi
+
+    mkdir -p /var/run 2>/dev/null
+
+    # Securely create state file (mode 0600, non-executable, root read/write only)
+    (umask 077 && : > "$state_file") || {
+        echo "Failed to create state file $state_file" >&2
+        return 1
+    }
+
+    # Configure time interval coalescing for WLAN interfaces
+    configure_time_interval_coalescing "$state_file"
+
+    # Configure 802.11ax BSS color collision detection mask for WLAN interfaces
+    set_color_collision_detection "$state_file" "$ccd_mask"
+
+    # Launch idlepwrd
+    local idlepwctrl_pid=$(ps | grep idlepwrd | grep -v grep | cut -f 2 -d " ")
+    if [ -z "$idlepwctrl_pid" ]; then
+        idlepwrd &> /tmp/idlepwrd.log &
+        idlepwctrl_pid=$!
+        echo "IDLEPWRD $idlepwctrl_pid" >> "$state_file"
+    fi
+
+    # Configure scaling governor for CPU 0
+    configure_scaling_governor "0" "$governor_param" "$state_file"
+    return 0
+}
+
+#### M A I N ####
+# WLAN 802.11ax color collision detection mask applied in low power mode:
+# ap_detect_enab (bit0) + auto_enab (bit2), so the AP auto-recolors away
+# from a colliding BSS color in a noisy RF environment. See wl he color_collision.
+CCD_MASK=0x5
+STATE_FILE="/var/run/pwr_lowpower.state"
+
+case "$1" in
+    -h|--help)
+        usage
+        exit 0
+        ;;
+    reset|--reset|stop|--stop)
+        restore_lowpower_state "$STATE_FILE"
+        ;;
+    start|--start)
+        start_lowpower_state "$STATE_FILE" "$CCD_MASK" "$2"
+        ;;
+    *)
+        # Backward compatibility: if first arg is not reset/help, treat as governor if provided
+        start_lowpower_state "$STATE_FILE" "$CCD_MASK" "$1"
+        ;;
+esac
+
+exit $?

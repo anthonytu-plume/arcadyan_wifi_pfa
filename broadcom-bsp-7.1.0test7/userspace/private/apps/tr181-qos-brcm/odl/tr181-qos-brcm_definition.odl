@@ -1,0 +1,59 @@
+%define {
+    %persistent object QoS {
+
+        %persistent bool Enable {
+            default true;
+        }
+
+        %persistent int32 DefaultDSCPMark {
+            default -1;
+        }
+
+        %read-only uint32 MaxQueueEntries {
+            default 1000000;
+        }
+
+        %read-only uint32 MaxClassificationEntries {
+            default 256;
+        }
+
+        %read-only uint32 MaxShaperEntries {
+            default 64;
+        }
+
+        %read-only uint32 MaxPolicerEntries {
+            default 256;
+        }
+
+        %persistent object Queue[] {
+            counted with QueueNumberOfEntries;
+        }
+
+        %persistent object Classification[] {
+            counted with ClassificationNumberOfEntries;
+        }
+
+        %persistent object Shaper[] {
+            counted with ShaperNumberOfEntries;
+        }
+
+        %persistent object Policer[] {
+            counted with PolicerNumberOfEntries;
+        }
+
+        %persistent object QueueStats[] {
+            counted with QueueStatsNumberOfEntries;
+        }
+    }
+}
+
+include "tr181-qos-brcm-queue.odl";
+include "tr181-qos-brcm-classification.odl";
+include "tr181-qos-brcm-shaper.odl";
+include "tr181-qos-brcm-policer.odl";
+include "tr181-qos-brcm-queuestats.odl";
+
+%populate {
+    on event "dm:object-changed" call qos_evt_changed
+        filter 'path == "QoS."';
+}

@@ -1,0 +1,25 @@
+##########################################################################
+#
+# Copyright 2019 Broadcom
+#
+##########################################################################
+
+[Unit]
+Description=Mount broadcom data
+DefaultDependencies=no
+Conflicts=shutdown.target
+Before=local-fs-pre.target
+Requires=tmp.mount
+After=tmp.mount
+After=systemd-udev-settle.service
+Wants=systemd-udev-settle.service
+
+
+[Service]
+EnvironmentFile=/etc/broadcom_service_env.conf
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/etc/broadcom_mountdata.sh 
+
+[Install]
+WantedBy=sysinit.target

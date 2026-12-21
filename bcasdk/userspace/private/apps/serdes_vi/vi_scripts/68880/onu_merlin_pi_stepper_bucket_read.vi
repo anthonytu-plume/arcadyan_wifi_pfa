@@ -1,0 +1,43 @@
+########################################
+# call_msg: ..\..\ONU\Common\D6S__SerDes\MSG\General\onu_merlin_pi_stepper_bucket_read
+########################################
+# load atm file: ..\..\ONU\Common\D6S__SerDes\ATM\General\onu_general.csv, val_select:val
+########################################
+# cfg_class: synce_pi_stepper_bucket_read
+########################################
+# pre_order
+MOV @(0x80110650{0x1}<<7),tx_pi_bucket_get_int
+MOV @(0x80110650{0x1}<<6),tx_pi_bucket_under_int
+MOV @(0x80110650{0x1}<<5),tx_pi_bucket_over_int
+MOV @(0x80110660{0xffff}),tx_pi_bucket
+MOV @(0x80110664{0xffff}<<16),tx_pi_bucket_max
+MOV @(0x80110664{0xffff}),tx_pi_bucket_min
+# unorder
+# post_order
+########################################
+# end of cfg_class: synce_pi_stepper_bucket_read
+########################################
+MOV 6,__RETC
+MOV tx_pi_bucket_get_int,__RV0
+MOV tx_pi_bucket_under_int,__RV1
+MOV tx_pi_bucket_over_int,__RV2
+MOV tx_pi_bucket,__RV3
+MOV tx_pi_bucket_max,__RV4
+MOV tx_pi_bucket_min,__RV5
+# load atm file: ..\..\ONU\Common\D6S__SerDes\ATM\General\onu_general.csv, val_select:val
+########################################
+# cfg_class: synce_pi_stepper_bucket_clean
+########################################
+# pre_order
+MOV 0x1,@(0x80110650{0x1}<<7)
+MOV 0x1,@(0x80110650{0x1}<<6)
+MOV 0x1,@(0x80110650{0x1}<<5)
+# unorder
+# post_order
+########################################
+# end of cfg_class: synce_pi_stepper_bucket_clean
+########################################
+HALT 0
+########################################
+# end of call_msg: onu_merlin_pi_stepper_bucket_read
+########################################

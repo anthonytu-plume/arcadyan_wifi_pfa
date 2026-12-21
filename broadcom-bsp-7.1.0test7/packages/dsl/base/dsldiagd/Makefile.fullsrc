@@ -1,0 +1,49 @@
+OBJS := dsldiagd.o adslctlapi.o DiagSock.o
+
+all: $(EXE)
+
+
+# TODO: fix compiler warnings later
+CFLAGS += -Werror -Wfatal-errors
+ifneq ($(strip $(BUILD_DSL)),)
+CFLAGS += -DSUPPORT_DSL
+endif
+
+
+LIBS = -lbcm_boardctl -lbcm_util -lgen_util -lsys_util -lrt
+ifneq ($(strip $(BUILD_DSL)),)
+LIBS += -lxdslctl
+endif
+
+# Add ethswctl if enabled
+ifneq ($(strip $(BUILD_ETHSWCTL)),)
+LIBS += -lethswctl
+CFLAGS += -DSUPPORT_ETHSWCTL
+endif
+
+
+# when build for module software, don't link to cms libs
+ifneq ($(strip $(BUILD_BRCM_CMS)),)
+ifneq ($(strip $(CMS_ACTION_LOG)),)
+#ifeq ($(strip $(BUILD_BEEP_DSLDIAGD)),) 
+LIBS += -lcms_msg $(CMS_COMMON_LIBS)
+#endif
+endif
+endif
+
+
+
+$(EXE): $(OBJS)
+	$(CC) $(BCM_LD_FLAGS) -o $@ $(OBJS) \
+          $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH) $(LIBS)
+
+
+binaryonly_prepare:
+	-cp $(EXE) $(mdir)/$(SAVED)
+	-$(MAKE) -f $(name) clean
+	rm -f $(mdir)/*.c $(mdir)/*.h $(mdir)/Makefile.fullsrc
+
+
+# Generate and use dependencies.
+CFLAGS += -MD
+-include $(OBJS:.o=.d)

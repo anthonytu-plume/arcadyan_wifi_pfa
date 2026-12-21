@@ -1,0 +1,567 @@
+/****************************************************************************
+**
+   <:copyright-BRCM:2021:DUAL/GPL:standard
+
+      Copyright (c) 2021 Broadcom
+      All Rights Reserved
+
+   Unless you and Broadcom execute a separate written software license
+   agreement governing use of this software, this software is licensed
+   to you under the terms of the GNU General Public License version 2
+   (the "GPL"), available at http://www.broadcom.com/licenses/GPLv2.php,
+   with the following added to such license:
+
+      As a special exception, the copyright holders of this software give
+      you permission to link this software with independent modules, and
+      to copy and distribute the resulting executable under terms of your
+      choice, provided that you also meet, for each linked independent
+      module, the terms and conditions of the license of that module.
+      An independent module is a module which is not derived from this
+      software.  The special exception does not apply to any modifications
+      of the software.
+
+   Not withstanding the above, under no circumstances may you combine
+   this software in any way with any other Broadcom software provided
+   under a license other than the GPL, without Broadcom's express prior
+   written consent.
+
+   :>
+**
+****************************************************************************/
+%define {
+    /**
+     * The WiFi object is based on the IEEE 802.11 specifications ([802.11-2020]). 
+     * It defines interface objects (Radio and SSID), and application objects 
+     * (AccessPoint and EndPoint)
+     */
+    %persistent object WiFi {
+        /**
+         * NVRAM extra information.
+         */
+        %persistent string X_BROADCOM_COM_WlNvram;
+
+        /**
+         * Unset NVRAM extra information.
+         */
+        %persistent string X_BROADCOM_COM_WlUnsetNvram;
+
+        %persistent object Radio[] {
+            counted with RadioNumberOfEntries; 
+        }
+
+        %persistent object SSID[] {
+            counted with SSIDNumberOfEntries;
+        }
+
+        %persistent object AccessPoint[] {
+            counted with AccessPointNumberOfEntries;
+        }
+
+        %persistent object EndPoint[] {
+            counted with EndPointNumberOfEntries;
+        }
+
+        /**
+         * This object contains config parameters for BSD application.
+         */
+        %persistent object X_BROADCOM_COM_BsdCfg {
+            /**
+             * BSD role parameter.
+             */
+            %persistent int32 BsdRole {
+                default 0;
+            }
+
+            /**
+             * BSD primary server IP address.
+             */
+            %persistent string BsdPrimary {
+                default "192.168.1.1";
+            }
+
+            /**
+             * BSD helper server IP address.
+             */
+            %persistent string BsdHelper {
+                default "192.168.1.2";
+            }
+
+            /**
+             * BSD helper port.
+             */
+            %persistent int32 BsdHport {
+                default 9877;
+            }
+
+            /**
+             * BSD primary port.
+             */
+            %persistent int32 BsdPport {
+                default 9878;
+            }
+
+            /**
+             * BSD interface names.
+             */
+            %persistent string BsdIfnames {
+                default "";
+            }
+
+            /**
+             * BSD bounce detection parameters.
+             */
+            %persistent string BsdBounceDetect {
+                default "180 2 3600";
+            }
+        }
+
+        /**
+         * This object contains config parameters for WPS application.
+         */
+        %persistent object X_BROADCOM_COM_WpsCfg {
+            /**
+             * WPS version 2 parameter.
+             */
+            %persistent string WpsVersion2 {
+                default "enabled";
+            }
+
+            /**
+             * WPS device name.
+             */
+            %persistent string WpsDeviceName {
+                default "BroadcomAP";
+            }
+
+            /**
+             * WPS manufacturer string.
+             */
+            %persistent string WpsMfstring {
+                default "Broadcom";
+            }
+
+            /**
+             * WPS model name.
+             */
+            %persistent string WpsModelname {
+                default "Broadcom";
+            }
+
+            /**
+             * WPS model number.
+             */
+            %persistent string WpsModelnum {
+                default "123456";
+            }
+
+            /**
+             * WPS board number.
+             */
+            %persistent string WpsBoardnum {
+                default "1234";
+            }
+
+            /**
+             * WPS device PIN.
+             */
+            %persistent string WpsDevicePin {
+                default "12345670";
+            }
+
+            /**
+             * WPS station PIN.
+             */
+            %persistent string WpsStaPin {
+                default "00000000";
+            }
+
+            /**
+             * WPS WER mode.
+             */
+            %persistent string WpsWerMode {
+                default "allow";
+            }
+
+            /**
+             * WPS configuration method.
+             */
+            %persistent string WpsConfigMethod {
+                default "";
+            }
+
+            /**
+             * WPS message level.
+             */
+            %persistent string WpsMsglevel {
+                default "0x0000";
+            }
+
+            /**
+             * WPS custom interface names.
+             */
+            %persistent string WpsCustomIfNames {
+                default "";
+            }
+        }
+
+        /**
+         * This object contains config parameters for NAS application.
+         */
+        %persistent object X_BROADCOM_COM_NasCfg {
+            /**
+             * NAS debug parameter.
+             */
+            %persistent string Debug {
+                default "0x0000";
+            }
+        }
+
+        /**
+         * This object contains config parameters for Debug Monitor application.
+         */
+        %persistent object X_BROADCOM_COM_DebugMonitorCfg {
+            /**
+             * Enable debug monitor.
+             */
+            %persistent int32 Enable {
+                default 1;
+            }
+
+            /**
+             * Crash log directory.
+             */
+            %persistent string CrahsLogDir {
+                default "/mnt/crash_logs";
+            }
+
+            /**
+             * Disable application restart.
+             */
+            %persistent int32 DisableAppRestart {
+                default 0;
+            }
+        }
+
+        /**
+         * This object contains config parameters for Ceventd application.
+         */
+        %persistent object X_BROADCOM_COM_CeventdCfg {
+            /**
+             * Enable ceventd.
+             */
+            %persistent int32 Enable {
+                default 1;
+            }
+
+            /**
+             * Ceventd output file.
+             */
+            %persistent string CeventdOut {
+                default "/tmp/ce0.log";
+            }
+
+            /**
+             * Event mask.
+             */
+            %persistent string Eventmask {
+                default "0x1000000000010000000000000000000000410002831fff";
+            }
+        }
+
+        /**
+         * This object contains config parameters for HAPD application.
+         */
+        %persistent object X_BROADCOM_COM_HapdCfg {
+            /**
+             * Enable HAPD.
+             */
+            %persistent int32 Enable {
+                default 1;
+            }
+
+            /**
+             * HAPD debug level.
+             */
+            %persistent uint32 Debug {
+                default 0;
+            }
+        }
+
+        /**
+         * This object contains config parameters for SSD application.
+         */
+        %persistent object X_BROADCOM_COM_SsdCfg {
+            /**
+             * Enable SSD.
+             */
+            %persistent int32 Enable {
+                default 0;
+            }
+        }
+
+        /**
+         * This object contains config parameters for WBD application.
+         */
+        %persistent object X_BROADCOM_COM_WbdCfg {
+            /**
+             * Multi-AP mode.
+             */
+            %persistent uint32 MultiapMode {
+                default 0;
+            }
+
+            /**
+             * WBD interface names.
+             */
+            %persistent string WbdIfNames {
+                default "";
+            }
+
+            /**
+             * MAP backhaul open.
+             */
+            %persistent int32 MapBHOpen {
+                default 0;
+            }
+
+            /**
+             * WPS backhaul interface names.
+             */
+            %persistent string WpsBhIfNames {
+                default "";
+            }
+
+            /**
+             * WBD message level.
+             */
+            %persistent uint32 WbdMsgLevel {
+                default 1;
+            }
+
+            /**
+             * MAP message level.
+             */
+            %persistent uint32 MapMsgLevel {
+                default 0;
+            }
+
+            /**
+             * MAP message level module.
+             */
+            %persistent string MapMsgLevelModule {
+                default "";
+            }
+
+            /**
+             * This object contains config parameters for MultiAP BSS configuration
+             */
+            %persistent object MapBss[] {
+                /**
+                 * Prefix for the BSS.
+                 */
+                %persistent string Prefix {
+                    default "";
+                }
+
+                /**
+                 * MAP configuration.
+                 */
+                %persistent uint32 Map {
+                    default 0;
+                }
+
+                /**
+                 * Band flag.
+                 */
+                %persistent uint32 BandFlag {
+                    default 0;
+                }
+
+                /**
+                 * SSID for the BSS.
+                 */
+                %persistent string Ssid {
+                    default "";
+                }
+
+                /**
+                 * Authentication and Key Management.
+                 */
+                %persistent string Akm {
+                    default "";
+                }
+
+                /**
+                 * Crypto configuration.
+                 */
+                %persistent string Crypto {
+                    default "";
+                }
+
+                /**
+                 * WPS pre-shared key.
+                 */
+                %persistent string WpsPsk {
+                    default "";
+                }
+            }
+        }
+
+        /**
+         * This object defines access to other WiFi SSIDs that this device is able to receive.
+         */
+        object NeighboringWiFiDiagnostic {
+            /**
+             * Indicates the availability of diagnostic data.
+             */
+            string DiagnosticsState {
+                on action validate call check_enum ["None", "Requested", "Canceled", "Complete", "Error"];
+                default "None";
+            }
+
+            /**
+             * The pid of the wlDiagnostic app launched by this diag.
+             */
+            %read-only int32 X_BROADCOM_COM_Pid {
+                default -1;
+            }
+
+            /**
+             * Neighboring SSID table. This table models the other WiFi SSIDs that this device is able to receive.
+             */
+            %read-only object Result[] {
+                counted with ResultNumberOfEntries;
+
+                /**
+                 * The Radio that detected the neighboring WiFi SSID.
+                 */
+                %read-only string Radio;
+
+                /**
+                 * The current service set identifier in use by the neighboring WiFi SSID.
+                 */
+                %read-only string SSID;
+
+                /**
+                 * The BSSID used for the neighboring WiFi SSID.
+                 */
+                %read-only string BSSID;
+
+                /**
+                 * The mode the neighboring WiFi radio is operating in.
+                 */
+                %read-only string Mode;
+
+                /**
+                 * The current radio channel used by the neighboring WiFi radio.
+                 */
+                %read-only uint32 Channel {
+                    on action validate call check_range { min = 1, max = 255 };
+                    default 1;
+                }
+
+                /**
+                 * An indicator of radio signal strength (RSSI) of the neighboring WiFi radio measured in dBm.
+                 */
+                %read-only int32 SignalStrength {
+                    on action validate call check_range { min = -200, max = 0 };
+                }
+
+                /**
+                 * The type of encryption the neighboring WiFi SSID advertises.
+                 */
+                %read-only string SecurityModeEnabled;
+
+                /**
+                 * The type of encryption the neighboring WiFi SSID advertises.
+                 */
+                %read-only string EncryptionMode;
+
+                /**
+                 * Indicates the frequency band at which the radio this SSID instance is operating.
+                 */
+                %read-only string OperatingFrequencyBand;
+
+                /**
+                 * Comma-separated list of strings. List items indicate which IEEE 802.11 standards this instance can support simultaneously.
+                 */
+                %read-only string SupportedStandards;
+
+                /**
+                 * Comma-separated list of strings. List items indicate which IEEE 802.11 standard that is detected for this object.
+                 */
+                %read-only string OperatingStandards;
+
+                /**
+                 * Indicates the bandwidth at which the channel is operating.
+                 */
+                %read-only string OperatingChannelBandwidth;
+
+                /**
+                 * Time interval (in TU) between transmitting beacons.
+                 */
+                %read-only uint32 BeaconPeriod;
+
+                /**
+                 * Indicator of average noise strength (in dBm) received from the neighboring WiFi radio.
+                 */
+                %read-only int32 Noise {
+                    on action validate call check_range { min = -200, max = 0 };
+                }
+
+                /**
+                 * Comma-separated list of strings. Basic data transmit rates (in Mbps) for the SSID.
+                 */
+                %read-only string BasicDataTransferRates;
+
+                /**
+                 * Comma-separated list of strings. Data transmit rates (in Mbps) for unicast frames at which the SSID will permit a station to connect.
+                 */
+                %read-only string SupportedDataTransferRates;
+
+                /**
+                 * The number of beacon intervals that elapse between transmission of Beacon frames containing a TIM element whose DTIM count field is 0.
+                 */
+                %read-only uint32 DTIMPeriod;
+            }
+        }
+
+        /* Methods */
+        /**
+         * Request a restart of the Wi-Fi subsystem.
+         * This command is defined in TR-181 2.17.0 and triggers a wlssk service restart.
+         */
+        void Reset();
+
+        /**
+         * This command defines access to other WiFi SSIDs that this device is able to receive.
+         * It is defined in TR181 usp 2.12 and it triggers neighboring SSID scan on all available radios
+         * @return htable including:
+         * "Status" of the the request, which is one of the following strings:
+         * Canceled, Complete, Error
+         * And "Result" list with all detected neighbout SSIDs on all available radios
+         */
+        htable NeighboringWiFiDiagnostic();
+
+        /**
+         * Custom single-parameter set method for NVRAM writes.
+         * Sets an internal flag, updates the parameter, and resets the flag.
+         * @param object The target object path (e.g. "WiFi.SSID.1.")
+         * @param parameter The target parameter name (e.g. "SSID")
+         * @param value The value to set
+         * @return True on success, false on failure
+         */
+        bool nvram_set_param(string obj, string param, string value);
+    }
+}
+
+%populate {
+    on event "dm:object-changed" call diag_state_changed
+        filter 'path == "WiFi.NeighboringWiFiDiagnostic." && contains("parameters.DiagnosticsState")';
+}
+
+include "tr181-wifi_Radio.odl";
+include "tr181-wifi_SSID.odl";
+include "tr181-wifi_AccessPoint.odl";
+include "tr181-wifi_EndPoint.odl";
+include "tr181-wifi_AFC.odl";

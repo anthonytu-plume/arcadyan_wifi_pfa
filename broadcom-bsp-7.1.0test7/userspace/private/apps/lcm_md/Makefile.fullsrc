@@ -1,0 +1,52 @@
+FULL_SOURCE_OBJS :=
+BINARY_ONLY_OBJS := main.o msg.o database.o method.o utils.o lcm_app.o \
+                    lcm_db.o
+BINARY_ONLY_OBJS2 := lcm_oom.o
+OBJS := $(FULL_SOURCE_OBJS) $(BINARY_ONLY_OBJS)
+OBJS2 := $(BINARY_ONLY_OBJS2)
+
+LIBS := -lcms_msg -lbeeputil
+LIBS += -lcms_util -lbcm_util -lsys_util -lgen_util
+LIBS += -lsqlite3
+
+HAVESRC := $(wildcard ../main.c)
+
+CFLAGS += -Werror -Wfatal-errors -Wno-format-truncation
+
+GCCVERSION = $(shell $(CROSS_COMPILE)gcc -dumpversion)
+ifneq "$(GCCVERSION)" "4.4.7"
+CFLAGS += -Wno-enum-compare
+endif
+
+$(EXE): $(OBJS)
+	$(CC) $(BCM_LD_FLAGS) -o $@ $(OBJS) \
+          $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH) $(LIBS)
+
+$(EXE2): $(OBJS2)
+	$(CC) $(BCM_LD_FLAGS) -o $@ $(OBJS2) \
+          $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH) $(LIBS) -lpthread
+
+save_binaries:
+	-cp $(EXE) $(mdir)/$(SAVED)
+	-cp $(EXE2) $(mdir)/$(SAVED2)
+	-$(MAKE) -f $(name) clean
+
+# delete source files from source dir (does not know about multi-arch or mdir)
+delete_source:
+	rm -f *.c *.h *.o.*.save Makefile.fullsrc
+
+
+# Generate and use dependencies.
+CFLAGS += -MD
+
+ifeq ($(strip $(HAVESRC)),)
+
+% : %.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+
+-include $(FULL_SOURCE_OBJS:.o=.d)
+
+else
+-include $(OBJS:.o=.d)
+-include $(OBJS2:.o=.d)
+endif

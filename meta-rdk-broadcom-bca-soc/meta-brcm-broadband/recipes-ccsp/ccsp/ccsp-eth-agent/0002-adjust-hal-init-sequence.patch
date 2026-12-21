@@ -1,0 +1,21 @@
+--- a/source/TR-181/middle_layer_src/cosa_ethernet_internal.c
++++ b/source/TR-181/middle_layer_src/cosa_ethernet_internal.c
+@@ -376,14 +376,16 @@ CosaEthernetInitialize
+ #if defined (WAN_FAILOVER_SUPPORTED)
+ 	SetEWanLinkDownSignalfunc(CreateThreadandSendCondSignalToPthread); //assign function pointer
+ #endif //WAN_FAILOVER_SUPPORTED
++    //Initialise global data and initalise hal
++    //Should initilize hal before the LinkUpDown callback registration
++    CosaDmlEthInit(NULL, (PANSC_HANDLE)pMyObject);
++
+     //Register callbacks with ethsw-hal for link events, so hal can update initial link status if needed
+     appCallBack obj;
+     memset (&obj, 0, sizeof(appCallBack));
+     obj.pGWP_act_EthWanLinkDown = EthWanLinkDown_callback;
+     obj.pGWP_act_EthWanLinkUP   = EthWanLinkUp_callback;
+     GWP_RegisterEthWan_Callback ( &obj );
+-    //Initialise global data and initalise hal
+-    CosaDmlEthInit(NULL, (PANSC_HANDLE)pMyObject);
+ #if defined (WAN_FAILOVER_SUPPORTED)
+     // The below case might occur, when box crashed/reboot before timeout or conditional signaled
+     // Check if EWan failover simulation test file is exist or not.

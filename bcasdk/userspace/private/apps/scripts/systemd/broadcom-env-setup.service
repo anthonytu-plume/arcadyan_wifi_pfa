@@ -1,0 +1,25 @@
+##########################################################################
+##
+## Copyright 2019 Broadcom
+##
+###########################################################################
+
+[Unit]
+Description=Broadcom Networking Setup Script
+DefaultDependencies=no
+Requires=broadcom-mountdata.service
+After=sysinit.target local-fs.target broadcom-mountdata.service
+Before=network-pre.target network.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /etc/broadcom_env_setup.sh
+ExecStop=/bin/sh /etc/system-config.sh stop
+RemainAfterExit=yes
+TimeoutStartSec=120
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target
+

@@ -1,0 +1,163 @@
+# In most cases, you only need to modify this first section.
+# 
+EXE = tr69c
+EXE_2 = $(EXE)_2
+
+DIRS = bcmLibIF main SOAPParser stun
+DIR_LIBS = main/main.a SOAPParser/SOAPParser.a bcmLibIF/bcmLibIF.a stun/stun.a
+
+LIBS = -lbcm_webproto $(CMS_COMMON_LIBS) -lnanoxml -lcms_msg -lm -lresolv
+
+all dynamic install: conditional_build
+
+
+binaryonly_dist_clean: clean generic_binaryonly_dist_clean
+	rm -f Makefile.fullsrc
+	rm -rf bcmLibIF main inc SOAPParser stun
+
+tr69_dir_clean:
+	for dir in $(DIRS); do \
+		$(MAKE) -C $$dir clean; \
+	done
+
+.FORCE:
+
+
+#
+# Set our CommEngine directory (by splitting the pwd into two words
+# at /userspace and taking the first word only).
+# Then include the common defines under CommEngine.
+#
+CURR_DIR := $(shell pwd)
+BUILD_DIR:=$(subst /userspace, /userspace,$(CURR_DIR))
+BUILD_DIR:=$(subst $(eval) ,,$(wordlist 2,$(words $(BUILD_DIR)),x $(BUILD_DIR)))
+
+include $(BUILD_DIR)/make.common
+
+ifeq ($(strip $(PROFILE_ARCH)),aarch64)
+LIBDIR_NAME = lib64
+else
+LIBDIR_NAME = lib
+endif
+
+ifneq ($(strip $(BRCM_VOICE_SUPPORT)),)
+include $(BUILD_DIR)/make.voice
+endif
+
+
+ifneq ($(strip $(BUILD_TR69C))$(strip $(BUILD_TR69C_SSL)),)
+
+conditional_build: do_install
+
+
+do_install: $(EXE)
+	mkdir -p $(BCM_FSINSTALL_DIR)/bin
+	$(INSTALL) -p -m 755 -t $(BCM_FSINSTALL_DIR)/bin $(EXE)
+ifeq ($(strip $(BRCM_MULTIPLE_TR69C_SUPPORT)),2)
+	ln -sf $(EXE) $(BCM_FSINSTALL_DIR)/bin/$(EXE_2)
+endif
+
+
+clean: tr69_dir_clean
+	rm -f *.o *.d $(EXE)
+	rm -f $(BCM_FSINSTALL_DIR)/bin/$(EXE)
+ifeq ($(strip $(BRCM_MULTIPLE_TR69C_SUPPORT)),2)
+	rm -f $(BCM_FSINSTALL_DIR)/bin/$(EXE_2)
+endif
+
+else
+conditional_build:
+	@echo "skipping $(EXE) (not configured)"
+
+clean:
+
+endif # BUILD_TR69C BUILD_TR69C_SSL
+
+
+#
+# Private apps and libs are allowed to include header files from the
+# private and public directories.
+#
+# WARNING: Do not modify this section unless you understand the
+# license implications of what you are doing.
+#
+ALLOWED_INCLUDE_PATHS := -I.\
+                         -I$(BCM_FSBUILD_DIR)/public/include \
+                         -I$(BCM_FSBUILD_DIR)/private/include
+
+
+#
+# Private apps and libs are allowed to link with libraries from the
+# private and public directories.
+#
+# WARNING: Do not modify this section unless you understand the
+# license implications of what you are doing.
+#
+ALLOWED_LIB_DIRS := /lib:/usr/lib:/private/lib:/public/lib
+
+
+# treat all warnings as errors
+CUSTOM_CFLAGS += -Werror -Wfatal-errors
+
+
+# Set flags if user wants to link with OpenSSL
+ifneq ($(strip $(BUILD_TR69C_SSL)),)
+LIBS   += -lssl -lcrypto -lexpat -lbcm_sslconf
+# Set flags to link with STROPHE for supporting XMPP
+ifneq ($(strip $(BUILD_XMPP)),)
+LIBS   += -lexpat -lstrophe
+endif
+endif
+
+ifeq ($(strip $(BRCM_USER_SSP)),y)
+CFLAGS += $(SSP_TYP_COMPILER_OPTS)
+LIBS += $(SSP_LIBS) 
+endif
+
+
+ifneq ($(strip $(BUILD_BRCM_BDK)),)
+# BDK: Remove all mdm_cbk_* and bcm_*_hal libs from CMS_CORE_LIBS.  Then add
+# back specific tr69 lib: mdm_cbk_tr69
+MDM_CORE_LIBS := $(patsubst -lmdm_cbk_%,,$(CMS_CORE_LIBS))
+MDM_CORE_LIBS := $(patsubst -lbcm_%_hal,,$(MDM_CORE_LIBS))
+MDM_CORE_LIBS += -lmdm_cbk_tr69
+endif
+
+ifneq ($(strip $(BUILD_BRCM_CMS)),)
+# plain monolithic CMS: link with all CMS_CORE_LIBS as usual.
+MDM_CORE_LIBS := $(CMS_CORE_LIBS)
+endif
+
+LIBS += $(MDM_CORE_LIBS)
+LIBS += -lbcm_generic_hal
+
+
+#
+# Implicit rule will make the .c into a .o
+# Implicit rule is $(CC) -c $(CPPFLAGS) $(CFLAGS)
+# See Section 10.2 of Gnu Make manual
+# Assemble the libraries.  Need to specify main.o one more time to resolve dependencies.
+#
+$(EXE): $(DIR_LIBS)
+	$(CC) $(BCM_LD_FLAGS) -o $@ $(DIR_LIBS) main/main.a $(CMS_RPATH_OPTION) $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH) $(LIBS)
+
+
+bcmLibIF/bcmLibIF.a: .FORCE
+	$(MAKE) -C bcmLibIF
+
+main/main.a: .FORCE
+	$(MAKE) -C main
+
+SOAPParser/SOAPParser.a: .FORCE
+	$(MAKE) -C SOAPParser
+
+stun/stun.a: .FORCE
+	$(MAKE) -C stun
+
+
+# Generate and use dependencies.
+CFLAGS += -MD
+-include $(OBJS:%.o=%.d)
+
+shell:
+	bash -i

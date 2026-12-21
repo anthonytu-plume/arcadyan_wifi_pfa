@@ -1,0 +1,51 @@
+
+A. BUILDING
+
+To build the tool libpcap is required
+
+> gcc tcamlreplay.c -o tcamlreplay -lpcap
+
+
+B. Recording PCAP Setup
+
+Setup:
+
+CPE, connected to internet (IPoE WAN or PPPoE WAN, w/wo VLAN)
+PC connected to CPE via eth/wlan
+Wireshark records traffic on PC
+PC plays a stream (YouTube/Netflix/etc...)
+
+Assume WAN IP is: 77.137.21.121
+
+PCAP file: sp1.pcapnp
+PCAP file is captured by mirroring the WAN interface and capturing the traffic.
+
+
+C. Playback of PCAP
+
+Setup:
+
+CPE connected to Linux via two interfaces (example: eth3, and eth0)
+
+CPE has a IPoE wan serivce with NAT on eth3:
+ IP: 192.168.10.1
+ SUB: 255.255.255.0
+ Default GW: 192.168.10.10
+
+eth3.1 MAC: 02:10:18:00:00:02
+br0 MAC: 02:10:18:00:00:01
+br0 IP: 192.168.1.1
+eth0 on br0
+
+Linux connected via eth0 to eth0 on CPE. IP: 192.168.1.2
+Linux connected via eth3 to eth3 on CPE. IP: 192.168.10.10
+
+
+Preparation:
+
+On Linux machine:
+ - PCAP file is captured on an IPoE WAN without VLAN 
+   sudo ./tcamlreplay --itf1 eth3 --itf2 eth0 --in sp1.pcapng --wan-ip 77.137.21.121 --us-ip 192.168.1.5 --ds-ip 192.168.10.1 --us-mac 02:10:18:00:00:01 --ds-mac 02:10:18:00:00:02 --num-vlans 0
+ - PCAP file is captured on a PPPoE WAN with VLAN
+   sudo ./tcamlreplay --itf1 eth3 --itf2 eth0 --in sp1.pcapng --wan-ip 77.137.21.121 --us-ip 192.168.1.5 --ds-ip 192.168.10.1 --us-mac 02:10:18:00:00:01 --ds-mac 02:10:18:00:00:02 --num-vlans 1 --pppoe
+

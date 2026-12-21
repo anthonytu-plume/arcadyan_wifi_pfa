@@ -1,0 +1,104 @@
+diff --git a/logfiles.sh b/logfiles.sh
+index f7cf2bd..bb3fe6d 100644
+--- a/logfiles.sh
++++ b/logfiles.sh
+@@ -20,7 +20,6 @@
+ RDK_LOGGER_PATH="/rdklogger"
+ 
+ source /etc/device.properties
+-source /etc/utopia/service.d/log_capture_path.sh
+ source /lib/rdk/utils.sh
+ if [ -f /etc/logFiles.properties ]; then
+     source /etc/logFiles.properties
+@@ -46,11 +45,6 @@ if [ -f /etc/ONBOARD_LOGGING_ENABLE ]; then
+     ONBOARDLOGS_TMP_BACKUP_PATH="/tmp/onboardlogs/"
+ fi
+ 
+-if [ ! -f /usr/bin/GetConfigFile ];then
+-    echo "Error: GetConfigFile Not Found"
+-    exit 127
+-fi
+-
+ PRESERVE_LOG_PATH="$LOG_SYNC_PATH/../preserveLogs/"
+ 
+ IDLE_TIMEOUT=30
+@@ -900,6 +894,10 @@ allFileExists()
+ 
+ syncLogs()
+ {
++    if [ -z $NVRAM_LOG_PATH ]; then
++        return
++    fi
++
+     if [ ! -d $NVRAM_LOG_PATH ]; then
+ 	#echo "making directory"
+ 	mkdir -p $NVRAM_LOG_PATH  # used by no nvram2 device
+@@ -995,7 +993,7 @@ processDCMResponse()
+     else
+ 	UPLOAD_LOGS="false"
+ 	sysevent set UPLOAD_LOGS_VAL_DCM $UPLOAD_LOGS
+-	touch $DCM_SETTINGS_PARSED
++	# touch $DCM_SETTINGS_PARSED
+ 	echo "$UPLOAD_LOGS"
+     fi
+ }
+diff --git a/rdkbLogMonitor.sh b/rdkbLogMonitor.sh
+index af44731..88e7176 100644
+--- a/rdkbLogMonitor.sh
++++ b/rdkbLogMonitor.sh
+@@ -756,7 +756,7 @@ if [ "$LOGBACKUP_ENABLE" == "true" ]; then
+ 			fi
+ 		done
+ 	fi
+-    
++
+     echo_t "RDK_LOGGER: creating $TMP_UPLOAD"
+     if [ ! -d "$TMP_UPLOAD" ]; then
+         mkdir -p $TMP_UPLOAD
+@@ -882,7 +882,6 @@ do
+ 				mkdir $TMP_LOG_UPLOAD_PATH
+ 				mv $FILE_NAME $TMP_LOG_UPLOAD_PATH
+ 			fi
+-			cd -
+ 			boot_up_log_synced="true"
+ 			if [ "$LOGBACKUP_ENABLE" == "true" ]; then	
+ 				createSysDescr
+diff --git a/uploadRDKBLogs.sh b/uploadRDKBLogs.sh
+index a07cc35..02d633f 100755
+--- a/uploadRDKBLogs.sh
++++ b/uploadRDKBLogs.sh
+@@ -65,6 +65,34 @@ then
+ fi
+ 
+ echo_t "UPLOAD_LOGS val is $UPLOAD_LOGS"
++
++upload_rdkblogs_tftp()
++{
++       TFTP_SERVER_IP=$URL
++       curDir=`pwd`
++       echo_t "+++++++++++++++++++TFTP_SERVER_IP: $TFTP_SERVER_IP, pwd:$curDir"
++       uploadFiles=`ls *.tgz`
++       for f in $uploadFiles
++       do
++               echo_t "+++++++++++++++++++FILENAME: $f, TFTP_SERVER_IP: $TFTP_SERVER_IP, pwd:$curDir"
++               tftp -p -r $f $TFTP_SERVER_IP
++       done
++
++}
++
++if [ ! -f "$DCMRESPONSE_TMP" ] || [ ! -s "$DCMRESPONSE_TMP" ] || [ "$(stat -c%s "$DCMRESPONSE_TMP")" -eq 1  ]
++then
++    echo_t "++++++++++++++++processDCMResponse+++++++++++++++++"
++    processDCMResponse
++fi
++URL=`grep 'LogUploadSettings:UploadRepository:URL' $DCMRESPONSE_TMP  | cut -d ':' -f6 | tr -d '"'`
++PROTOCOL=`grep 'LogUploadSettings:UploadRepository:uploadProtocol' $DCMRESPONSE_TMP  | cut -d ':' -f6 | tr -d '"'`
++if [ "$PROTOCOL" == "TFTP" ]
++then
++    upload_rdkblogs_tftp
++    exit 0
++fi
++
+ random_sleep()
+ {
+     #echo "Retry $1 random sleep"

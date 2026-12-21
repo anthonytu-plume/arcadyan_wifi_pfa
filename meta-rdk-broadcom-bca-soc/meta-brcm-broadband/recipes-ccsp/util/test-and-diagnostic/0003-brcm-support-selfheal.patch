@@ -1,0 +1,86 @@
+--- a/scripts/corrective_action.sh
++++ b/scripts/corrective_action.sh
+@@ -40,6 +40,7 @@ case $BOX_TYPE in
+     "VNTXER5") SELFHEAL_TYPE="SYSTEMD";;
+     "SCER11BEL") SELFHEAL_TYPE="SYSTEMD";;
+     "SCXF11BFL") SELFHEAL_TYPE="SYSTEMD";;
++    "BRCM") SELFHEAL_TYPE="SYSTEMD";;
+     *)
+         echo_t "RDKB_SELFHEAL : ERROR: Unknown BOX_TYPE '$BOX_TYPE', using SELFHEAL_TYPE='BASE'"
+         SELFHEAL_TYPE="BASE";;
+@@ -78,15 +79,20 @@ case $SELFHEAL_TYPE in
+     "SYSTEMD")
++    if [ "$BOX_TYPE" = "BRCM" ]; then
++        source $UTOPIA_PATH/log_env_var.sh
++        WAN_INTERFACE=erouter0
++    else
+         ADVSEC_PATH="/usr/ccsp/advsec/advsec.sh"
+
+         if [ -f $ADVSEC_PATH ]; then
+             source $ADVSEC_PATH
+         fi
+
+         source $UTOPIA_PATH/log_env_var.sh
+         if [ "$BOX_TYPE" = "VNTXER5" ] || [ "$BOX_TYPE" = "SCER11BEL" ]  || [ "$BOX_TYPE" = "SCXF11BFL" ]; then
+             WAN_INTERFACE=erouter0
+         else
+             WAN_INTERFACE=$CM_IF
+ 	fi
++    fi
+     ;;
+ esac
+@@ -426,6 +432,7 @@ resetRouter()
+         echo_t "RDKB_REBOOT : Reset router due to PING connectivity test failure"
+         t2CountNotify "SYS_SH_CMReset_PingFailed"
+
++        echo "selfheal" > /data/reboot_reason
+         dmcli eRT setv Device.X_CISCO_COM_DeviceControl.RebootDevice string Router
+         touch /tmp/.router_reboot
+
+@@ -450,7 +457,7 @@ rebootNeeded()
+     storedTime=$(syscfg get lastActiontakentime)
+
+
+-    if [ "$storedTime" != "" ] || [ $storedTime -ne 0 ]; then
++    if [ "$storedTime" != "" ] && [ $storedTime -ne 0 ]; then
+         currTime=$(date -u +"%s")
+         diff=$((currTime-storedTime))
+         diff_in_minutes=$((diff / 60))
+@@ -663,7 +670,7 @@ resetNeeded()
+
+     storedTime=$(syscfg get lastActiontakentime)
+
+-    if [ "$storedTime" != "" ] || [ $storedTime -ne 0 ]; then
++    if [ "$storedTime" != "" ] && [ $storedTime -ne 0 ]; then
+         currTime=$(date -u +"%s")
+         diff=$((currTime-storedTime))
+         diff_in_minutes=$((diff / 60))
+@@ -1159,7 +1166,7 @@ case $SELFHEAL_TYPE in
+             # As per requirement we need to reboot one time because of this case
+             storedRebootTime=$(syscfg get lastActiontakentimeforAtomHang)
+
+-            if [ "$storedRebootTime" != "" ] || [ $storedRebootTime -ne 0 ]; then
++            if [ "$storedRebootTime" != "" ] && [ $storedRebootTime -ne 0 ]; then
+                 currSysTime=$(date -u +"%s")
+                 total_diff=$((currSysTime-storedRebootTime))
+                 total_diff_in_minutes=$((total_diff / 60))
+--- a/source/dmltad/cosa_selfheal_dml.c
++++ b/source/dmltad/cosa_selfheal_dml.c
+@@ -1653,7 +1653,7 @@ ResourceMonitor_SetParamUlongValue
+
+     if (strcmp(ParamName, "X_RDKCENTRAL-COM_AvgCPUThreshold") == 0)
+     { 
+-        if ( pRescMonitor->MonIntervalTime == uValue )
++        if ( pRescMonitor->AvgCpuThreshold == uValue )
+         {
+             return TRUE;
+         }
+@@ -1669,7 +1669,7 @@ ResourceMonitor_SetParamUlongValue
+
+     if (strcmp(ParamName, "X_RDKCENTRAL-COM_AvgMemoryThreshold") == 0)
+     { 
+-        if ( pRescMonitor->MonIntervalTime == uValue )
++        if ( pRescMonitor->AvgMemThreshold == uValue )
+         {
+             return TRUE;
+         }

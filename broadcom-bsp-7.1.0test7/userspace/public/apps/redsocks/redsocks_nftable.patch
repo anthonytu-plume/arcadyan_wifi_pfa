@@ -1,0 +1,45 @@
+--- redsocks/base.c.orig	2024-05-16 15:19:31.152969205 +0800
++++ redsocks/base.c	2024-05-16 15:31:07.527480831 +0800
+@@ -28,7 +28,7 @@
+ #include <grp.h>
+ #include <stdlib.h>
+ #include "config.h"
+-#if defined USE_IPTABLES
++#if defined USE_NETFILTER
+ # include <limits.h>
+ # include <linux/netfilter_ipv4.h>
+ #endif
+@@ -214,8 +214,8 @@
+ }
+ #endif
+ 
+-#ifdef USE_IPTABLES
+-static int getdestaddr_iptables(int fd, const struct sockaddr_in *client, const struct sockaddr_in *bindaddr, struct sockaddr_in *destaddr)
++#ifdef USE_NETFILTER
++static int getdestaddr_netfilter(int fd, const struct sockaddr_in *client, const struct sockaddr_in *bindaddr, struct sockaddr_in *destaddr)
+ {
+ 	socklen_t socklen = sizeof(*destaddr);
+ 	int error;
+@@ -290,8 +290,9 @@
+ #ifdef USE_PF
+ 	{ .name = "pf",  .init = redir_init_pf,  .fini = redir_close_private, .getdestaddr = getdestaddr_pf },
+ #endif
+-#ifdef USE_IPTABLES
+-	{ .name = "iptables", .getdestaddr = getdestaddr_iptables },
++#ifdef USE_NETFILTER
++	{ .name = "netfilter", .getdestaddr = getdestaddr_netfilter },
++	{ .name = "iptables", .getdestaddr = getdestaddr_netfilter },
+ #endif
+ 	{ .name = "generic",  .getdestaddr = getdestaddr_generic  },
+ };
+--- redsocks/Makefile.v1	2024-06-26 17:14:55.071481519 +0800
++++ redsocks/Makefile	2024-06-26 17:12:08.356631019 +0800
+@@ -38,7 +38,7 @@
+ $(CONF):
+ 	@case `uname` in \
+ 	Linux*) \
+-		echo "#define USE_IPTABLES" >$(CONF) \
++		echo "#define USE_NETFILTER" >$(CONF) \
+ 		;; \
+ 	OpenBSD) \
+ 		echo "#define USE_PF" >$(CONF) \

@@ -1,0 +1,1080 @@
+#!/usr/bin/perl
+#
+# Perl script to support manual and automatic swpaging layout generation.
+#
+# 1) Parses symbols from input pageable file, this file contains all symbols that were part of the
+#    pageable area after 1st compilation stage.
+# 2) Parses rtecdc disassembly file. The disassembly is used to track symbol dependencies.
+# 3) Parses Paging Config file. Used to allow manual grouping of symbols.
+# 4) Chooses symbols that should be grouped together.
+# 5) Updates the object files, renaming the chosen symbols to make them part of a group.
+# 6) Creates an intermediate .lds.grp file that contains the section name for each group.
+# 7) Generates a .swpl file using the information obtained from step 4. This is not needed for the
+#    build process but can be useful to determine the intended symbol to group mapping.
+# 8) Generates a .dep file that contains the information from step 2. This is not needed for the
+#    build process but might be useful for manual grouping.
+#
+# See Confluence Page for more details:
+# https://confluence.broadcom.net/pages/viewpage.action?pageId=689031252
+#
+#
+# Usage: See 'usage' subroutine below.
+#
+# $ Copyright Broadcom $
+#
+#
+# <<Broadcom-WL-IPTag/Proprietary:>>
+#
+
+
+use strict;
+use warnings;
+no warnings 'recursion';
+use File::Path;
+use Getopt::Std;
+
+use constant MAX_SYM_SIZE => 4096;
+use constant MAX_GROUP_SIZE => 8192;
+
+# Display usage info.
+#
+# Params: None.
+#
+# Returns: Nothing.
+sub usage {
+    print STDERR "Usage: gen-symdep-swpaging ";
+    print STDERR "<pageable.log> <rtecdc.dis> <paging_config.txt> <max_fns> <ramsym.dep> <rtecdc.pt>\n";
+    print STDERR " <pageable.log>:      IN  file that contains all functions in pageable area.\n";
+    print STDERR " <rtecdc.dis>:        IN  disassembly file.\n";
+    print STDERR " <paging_config.txt>: IN  sw paging config file.\n";
+    print STDERR " <max_fns>:           IN  max nr of functions to add to the swpaging layout file.\n";
+    print STDERR " <objdump>:           IN  objdump that is used to obtain symbols from object files.\n";
+    print STDERR " <objcopy>:           IN  objcopy that is used to update the object files.\n";
+    print STDERR " <rtecdc.lds.grp>:	OUT text file that contains all group sections for the LDS file\n";
+    print STDERR " <rtecdc.dep>:        OUT RAM symbol dependency file.\n";
+    print STDERR " <rtecdc.swpl>:       OUT sw paging layout file.\n";
+    exit 1;
+}
+
+
+# Input variables.
+my $g_fname_pageablefns;
+my $g_fname_ramdis;
+my $g_fname_paging_config;
+my $g_maxfns;
+my $g_objdump;
+my $g_objcopy;
+my $g_fname_lds_grp;
+my $g_fname_ramsymdep;
+my $g_fname_swpl_file;
+
+# Parse command line arguments.
+($g_fname_pageablefns = shift @ARGV)  || &usage;
+($g_fname_ramdis = shift @ARGV)       || &usage;
+($g_fname_paging_config = shift @ARGV)|| &usage;
+($g_maxfns = shift @ARGV)             || &usage;
+($g_objdump = shift @ARGV)            || &usage;
+($g_objcopy = shift @ARGV)            || &usage;
+($g_fname_lds_grp = shift @ARGV)      || &usage;
+($g_fname_ramsymdep = shift @ARGV)    || &usage;
+($g_fname_swpl_file = shift @ARGV)    || &usage;
+shift @ARGV && &usage;
+
+# Hash table of all symbols in pageable area. The hash value is set to the symbol address.
+my %g_pageable_syms;
+
+# Hash table of symbol address for each symbol address that exists multiple times in pageable file.
+# For those symbol addresses each symbol name(alias) is added to the table.
+my %g_pageable_syms_alias;
+
+# Hash table of symbol address for each symbol in pageable area. The hash value is set to the
+# symbol name.
+my %g_pageable_addr;
+
+# Hash table that maps all symbol names to an array of dependencies.
+my %g_symdeps;
+
+# Hash table that maps symbols to manual configured groups.
+my %g_man_symgroup;
+
+# Hash table that counts by how many other symbols this symbol is called.
+my %g_symcalled;
+
+# Hash table that contains the size of each symbol.
+my %g_symsize;
+
+# Hash table that contains the chosen symbol to group mapping.
+my %g_symgroup;
+
+# Global group number that is printed before the symbol when selected.
+# This number can be incremented from a recursive function.
+use constant INITIAL_GROUP_ID => 1;
+my $g_group = INITIAL_GROUP_ID;
+my $g_max_group_id = 0;
+my %g_prev_symgroup;
+my %g_claimed_groups;
+
+# Pre-sorted dependency arrays to avoid re-sorting
+my %g_sorted_deps_cache;
+
+
+# Parse symbols from input pageable file.
+#
+# Params:  fname:               IN  Input filename.
+#          pageable_syms:       OUT Hash table of all symbols in pageable file. The hash value is
+#                                   set to the symbol address.
+#          pageable_addr:       OUT Hash table of symbol address for each symbol in pageable file.
+#                                   The hash value is set to the symbol name.
+#          pageable_syms_alias: OUT Hash table of symbol address for each symbol address that
+#                                   exists multiple times in pageable file. For those symbol
+#                                   addresses each symbol name(alias) is added to the table.
+#
+# Returns: Nothing.
+sub parse_pageable_file {
+	my ($fname, $pageable_syms, $pageable_addr, $pageable_syms_alias) = @_;
+	my $fh;
+	my $line;
+
+
+	# Open pageable.txt
+	open($fh, "<$fname") or
+	    die "Could not open $fname for reading: $!\n";
+
+	# Parse symbols.
+	foreach $line (<$fh>) {
+		my $func_addr;
+		my $func_name;
+		my $func_addr_hex;
+		my $fnre = '^([\w.-]+).*.pageable_text\s+\w+.*\s([\w.-]+)';
+
+		# Parse symbols. The syntax is:
+		#
+		# 0094eff4 g     F .pageable	0000000e wlc_wnm_get_scbcap
+		if ($line =~ /${fnre}/) {
+			$func_addr = $1;
+			$func_addr_hex = hex($func_addr);
+			$func_name = $2;
+			# Exclude the following symbol names.
+			if (($func_name eq ".pageable_text") or
+				($func_name eq "pageable_text_start") or
+				($func_name eq "watchdog_start")) {
+				next;
+			}
+			# Add to pageable_syms hash table
+			$pageable_syms->{$func_name} = $func_addr_hex;
+
+			if (exists $pageable_addr->{$func_addr_hex}) {
+				# Add to pageable_syms_alias hash table if the address was already
+				# added to the pageable_addr has table.
+				if (not exists $pageable_syms_alias->{$func_addr_hex}) {
+					$pageable_syms_alias->{$func_addr_hex} = ();
+				}
+				$pageable_syms_alias->{$func_addr_hex}{$func_name} = 1;
+			} else {
+				# Add to pageable_addr hash table
+				$pageable_addr->{$func_addr_hex} = $func_name;
+			}
+		} else {
+			next
+		}
+	}
+
+	# Clean up.
+	close $fh;
+}
+
+
+# Parse RAM disassembly file.
+#
+# Params:  fname:          IN  Input filename.
+#          pageable_syms:  IN  Hash table of all symbols in pageable area. The hash value is set to
+#                              the address.
+#          pageable_addr:  IN  Hash table of symbol address for each symbol in pageable file. The
+#                              hash value is set to the symbol name.
+#          symdeps:        OUT Hash table that maps all symbol names to an array of dependencies.
+#
+# Returns: Nothing.
+sub parse_ram_disas_file {
+	my ($fname, $pageable_syms, $pageable_addr, $symdeps) = @_;
+	my $fh;
+	my $line;
+	my $sym = "nil";
+
+	# Open rtecdc.dis
+	open($fh, "<$fname") or
+	    die "Could not open $fname for reading: $!\n";
+
+	# Parse disassembly file.
+	foreach $line (<$fh>) {
+		my $dep_sym;
+
+		# Parse symbol name, syntax is:
+		#
+		#    00809110 <aes$xor_128bit_block>:
+		if (($line =~ m/<(.*)>:$/) && ($line !~ m/__bcmromfn/)) {
+			$sym = "nil";
+			if (check_pageable_match($1, $pageable_syms)) {
+				$sym = $1;
+				$symdeps->{$sym} = ();
+			}
+			next;
+		}
+
+		# Skip to next line if we haven't found the start of a valid symbol yet.
+		if ($sym eq "nil") {
+			next;
+		}
+
+		# Regular direct sub routine calls
+		# 895f3a:	f7a2 fd55	bl	8389e8 <wlc_sendmgmt>
+		if (($line !~ /\+/) && ($line =~ m/<(.*)>$/)) {
+			$dep_sym = $1;
+			if (check_pageable_match($dep_sym, $pageable_syms)) {
+				# XXX: please avoid recursion
+				if ($sym ne $dep_sym) {
+					$symdeps->{$sym}{$dep_sym} = 1;
+				}
+			}
+		}
+
+		# Parse function pointers.
+		#895e44:       00891f08        .word   0x00891f08
+		if ($line =~ /\.word/) {
+			my $loc;
+			my $addr;
+			my $name;
+			my $addr_hex;
+			my $func_name;
+			my $addr_mask = 0xFFFFFFFE;
+
+			($loc, $addr, $name, $addr_hex) = split(" ", $line);
+
+			# Mask bit 0 for thumb instructions.
+			$addr_hex = (hex($addr_hex)) & $addr_mask;
+
+			if (exists $pageable_addr->{$addr_hex}) {
+				$func_name = $pageable_addr->{$addr_hex};
+
+				# If exists in the pageable area then add the dep
+				if (check_pageable_match($func_name, $pageable_syms)) {
+
+					# XXX Avoid adding symbols that register themselves as
+					# function pointers.
+					if ($sym ne $func_name) {
+						$symdeps->{$sym}{$func_name} = 1;
+					}
+				}
+			}
+		}
+	}
+
+	# Clean up.
+	close $fh;
+}
+
+
+# Parse Paging Config file.
+#
+# Params:  fname:          IN  Input filename.
+#          pageable_syms:  IN  Hash table of all symbols in pageable area. The hash value is set to
+#                              the address.
+#          man_symgroup:   OUT Hash table that maps symbol to manual configured group.
+#
+# Returns: Nothing.
+sub parse_paging_config_file {
+	my ($fname, $pageable_syms, $man_symgroup) = @_;
+	my $fh;
+	my $line;
+
+	# Open rtecdc.dis
+	open($fh, "<$fname") or
+	    die "Could not open $fname for reading: $!\n";
+
+	# Parse disassembly file.
+	foreach $line (<$fh>) {
+		# Check for the following pattern and parse symbol name and group number
+		# wlc_mbss_get_bcn_spt				include_symbol	1
+		if (!($line =~ m/^(\S+)\s+include_symbol\s+(\d+)$/)) {
+			next;
+		} else {
+			# The symbol should be a pageable match, check it anyway.
+			if (!check_pageable_match($1, $pageable_syms)) {
+				next;
+			}
+
+			$man_symgroup->{$1} = $2;
+		}
+	}
+
+	# Clean up.
+	close $fh;
+}
+
+
+# Parse previous swpl file if it exists to preserve group numbering across builds
+#
+# Params: fname: IN Input filename of the previous swpl file.
+#
+# Returns: Nothing.
+sub parse_prev_swpl_file {
+	my ($fname) = @_;
+	my $fh;
+
+	if (-e $fname) {
+		open($fh, "<$fname") or return;
+		foreach my $line (<$fh>) {
+			if ($line =~ /^(\d+)\t(\S+)/) {
+				my $group = $1;
+				my $sym = $2;
+				$g_prev_symgroup{$sym} = $group;
+				if ($group > $g_max_group_id) {
+					$g_max_group_id = $group;
+				}
+			}
+		}
+		close($fh);
+	}
+}
+
+
+# Determine a stable group ID for a symbol by reusing its previous group ID if possible.
+#
+# Params: sym: IN The symbol to get a group ID for.
+#
+# Returns: The stable group ID.
+sub get_stable_group {
+	my ($sym) = @_;
+	my $group;
+
+	if (exists $g_prev_symgroup{$sym} && !exists $g_claimed_groups{$g_prev_symgroup{$sym}}) {
+		$group = $g_prev_symgroup{$sym};
+	} else {
+		$g_max_group_id++;
+		$group = $g_max_group_id;
+	}
+	$g_claimed_groups{$group} = 1;
+	return $group;
+}
+
+
+# Checks if symbol exists in pageable area.
+#
+# Params:  sym             IN  Symbol to check.
+#          pageable_syms:  IN  Hash table of all symbols in pageable area. The hash value is set to
+#                              the address if the symbol name (hash key) is in pageable area.
+#
+# Returns: 1 is symbol exists in pageable area, else 0.
+sub check_pageable_match {
+	my ($sym, $pageable_syms) = @_;
+
+	if (exists $pageable_syms->{$sym}) {
+		return 1;
+	}
+
+	return 0;
+}
+
+
+# Utility function to sort on dymbol name.
+sub sort_syms {
+	lc($a) cmp lc($b);
+}
+
+# Utility function to get the number of dependencies for a symbol
+sub nr_of_deps {
+	my ($sym) = @_;
+	my $ret = keys %{$g_symdeps{$sym}};
+
+	return $ret;
+}
+
+# Utility function to sort on number of dependencies.
+sub sort_cnt {
+	(nr_of_deps($b) <=> nr_of_deps($a)) or (lc($a) cmp lc($b));
+}
+
+sub sort_val {
+	hex($a) <=> hex($b);
+}
+
+# Utility function to print group number and symbol in the swpaging layout file.
+sub print_sym {
+	my ($fh, $sym, $group) = @_;
+
+	printf $fh ("$group\t$sym\n");
+	$g_symgroup{$sym} = $group;
+
+	# Add all aliases for this address,
+	# these do not count for fns_added.
+	foreach my $alias (sort keys
+		%{$g_pageable_syms_alias{$g_pageable_syms{$sym}}}) {
+		printf $fh ("$group\t$alias\n");
+	}
+}
+
+
+# Calculate the symbol size for each pageable sym.
+#
+# Params: pageable_addr:       OUT Hash table of symbol address for each symbol in pageable file.
+#                                  The hash value is set to the symbol name.
+#         pageable_syms_alias: OUT Hash table of symbol address for each symbol address that
+#                                  exists multiple times in pageable file. For those symbol
+#                                  addresses each symbol name(alias) is added to the table.
+#         symsize:             OUT Hash table to store the symbol size for each pageable sym.
+#
+# Returns: Nothing.
+sub get_symsize {
+	my ($pageable_addr, $pageable_syms_alias, $symsize) = @_;
+	my $prev_addr = 0;
+	my $prev_sym = "";
+
+	foreach my $addr (sort sort_val keys %{$pageable_addr}) {
+
+		if ($prev_addr != 0) {
+			my $size = $addr - $prev_addr;
+			$symsize->{$prev_sym} = $size;
+			foreach my $alias (sort keys %{$pageable_syms_alias->{$prev_addr}}) {
+				$symsize->{$alias} = $size;
+			}
+		}
+		$prev_addr = $addr;
+		$prev_sym = $pageable_addr->{$addr};
+	}
+
+	$symsize->{$prev_sym} = 0;
+}
+
+
+# Count the number of times a symbol is called.
+#
+# Params: symdeps:   IN  Hash table that maps all symbol names to an array of dependencies
+#         symcalled: OUT Hash table that counts by how many other symbols this symbol is called.
+#
+# Returns: Nothing.
+sub get_symcalled {
+	my ($symdeps, $symcalled) = @_;
+
+	foreach my $sym (keys %{$symdeps}) {
+		$symcalled->{$sym} = 0;
+	}
+
+	foreach my $sym (keys %{$symdeps}) {
+		foreach my $dep (@{$g_sorted_deps_cache{$sym}}) {
+			$symcalled->{$dep} += 1;
+		}
+	}
+}
+
+
+# Generate the output symbol dependencies file.
+#
+# Params: fname:   IN  Output filename.
+#         symdeps: IN  Hash table that maps all symbol names to an array of dependencies.
+#
+# Returns: Nothing.
+sub generate_symdeps_file {
+	my ($fname, $symdeps) = @_;
+	my $sym;
+	my $dep;
+	my $fh;
+
+	# Open output symbol dependency file for writing.
+	open($fh, ">$fname") or
+		die "Could not open $fname for writing: $!\n";
+
+	foreach $sym (sort sort_syms keys %{$symdeps}) {
+
+		printf $fh ("%s: ", $sym);
+		foreach $dep (sort sort_syms keys %{$symdeps->{$sym}}) {
+			printf $fh ("%s ", $dep);
+		}
+
+		printf $fh ("\n");
+	}
+
+	# Clean up.
+	close $fh;
+}
+
+
+# Recursive function to select which symbols and their selected dependencies should be considered
+# to group together in the sw paging layout file.
+#
+# Params: sym:                IN  The symbol that should be considered.
+#         sym_processed:      IN  Hash table keeps track which symbols have already been considered.
+#         symsize:            IN  Hash table constains the symbol size for each pageable sym.
+#         symcalled:          IN  Hash table contains by how many other symbols each symbol is called.
+#         symdeps:            IN  Hash table maps all symbol names to an array of dependencies.
+#         chosen_symdeps:     OUT Hash table stores chosen symbols and maps each symbol to an
+#                                 array of chosen dependencies.
+#         chosen_symdep_order IN  To store the order in which the symbols were chosen.
+#         must_include:       IN  If set the function must include the symbol and it dependencies.
+#
+# Returns: Nothing.
+sub choose_symdep_groups {
+	my ($sym, $sym_processed, $symsize, $symcalled, $symdeps, $chosen_symdeps, $chosen_symdep_order, $must_include) = @_;
+
+	# If symbol is already selected, skip it.
+	if (exists $sym_processed->{$sym}) {
+		return;
+	}
+
+	$sym_processed->{$sym} = 0;
+
+	if ($must_include eq 0) {
+		# If symbol size exceeds desired maximum size, skip it.
+		if ($symsize->{$sym} > MAX_SYM_SIZE) {
+			return;
+		}
+	}
+	# If symbol has less than 1 dependencies, skip it.
+	if (keys %{$symdeps->{$sym}} < 1) {
+		return;
+	}
+
+	# Loop over the dependencies and check if those meet the criteria.
+	my $total_size = $symsize->{$sym};
+	my $nr_of_available_deps = 0;
+	my %chosen_deps;
+	foreach my $dep (@{$g_sorted_deps_cache{$sym}}) {
+		# If dependency is already selected, skip it.
+		if (exists $sym_processed->{$dep}) {
+			next;
+		}
+
+		# Should there be any recursion, skip it.
+		if ($dep eq $sym) {
+			next;
+		}
+
+		# If dependency is called by more than 1 other functions, skip it.
+		if ($must_include eq 0 and $symcalled->{$dep} > 1) {
+			next;
+		}
+
+		# This dependency is acceptable, add it to the total size.
+		$total_size += $symsize->{$dep};
+		$nr_of_available_deps += 1;
+		$chosen_deps{$dep} = 1
+	}
+
+	# Maximum group size that is acceptable.
+	if ($must_include eq 1 or $total_size < MAX_GROUP_SIZE) {
+		# Minimal number of dependencies that is acceptable.
+		if ($nr_of_available_deps >= 1) {
+			# Symbol has been chosen, add it to the chosen syms and prevent it
+			# and its dependencies from being added again.
+			$sym_processed->{$sym} = $total_size;
+			$chosen_symdeps->{$sym} = ();
+			push @$chosen_symdep_order, $sym;
+			foreach my $dep (keys %chosen_deps) {
+				$chosen_symdeps->{$sym}{$dep} = 1;
+			}
+		}
+	}
+
+	# Recursive call for each of the dependencies sorted on number of dependencies.
+	foreach my $dep (sort sort_cnt keys %{$symdeps->{$sym}}) {
+		choose_symdep_groups($dep, $sym_processed, $symsize,
+			$symcalled, $symdeps, $chosen_symdeps, $chosen_symdep_order, $must_include);
+	}
+	return;
+}
+
+
+# Recursive function to add the selected dependencies to the sw paging layout file for each
+# chosen symbol.
+#
+# Params: fh:		  IN  The file handle to the sw paging layout file.
+#         sym:            IN  The symbol that should be considered.
+#         total_fns:      IN  The current number of symbols that have been added to the swpl file.
+#         sym_processed:  IN  Hash table that keeps track which symbols have already been added to
+#                             the swpaging layout file.
+#         chosen_symdeps: IN  Hash table that stores chosen symbols and maps each symbol to an
+#                             array of chosen dependencies.
+#
+# Returns: number of functions that have been added to the sw paging layout file.
+sub add_chosen_symdeps {
+	my ($fh, $sym, $total_fns, $sym_processed, $chosen_symdeps) = @_;
+	my $fns_added = 0;
+
+	# If current number of symbols that have been added exceeds the maximum, abort.
+	if($total_fns > $g_maxfns) {
+		return 0;
+	}
+
+	# Add each chosen dependency.
+	foreach my $dep (keys %{$chosen_symdeps->{$sym}}) {
+		# If dependency has already been added, skip it.
+		if (exists $sym_processed->{$dep}) {
+			next;
+		}
+		if ($dep eq $sym) {
+			next;
+		}
+
+		# Add symbol to the swpaging layout file.
+		print_sym($fh, $dep, $g_group);
+		$fns_added += 1;
+		$sym_processed->{$dep} = 1;
+	}
+
+	# Recursive call for each dependency.
+	foreach my $dep (sort sort_cnt keys %{$chosen_symdeps->{$sym}}) {
+		$fns_added += add_chosen_symdeps($fh, $dep, $total_fns + $fns_added,
+			$sym_processed, $chosen_symdeps);
+	}
+
+	return $fns_added;
+}
+
+
+# Recursive function to traverse the dependency tree and find chosen symbols.
+# Each symbol found is added to the sw paging layout file and add_chosen_symdeps is called
+# to add the selected dependencies.
+#
+# Params: fh:		      IN  The file handle to the sw paging layout file.
+#         sym:                IN  The symbol that should be considered.
+#         total_fns:          IN  The number of symbols that have been added to the swpl file.
+#         sym_processed:      IN  Hash table keeps track which symbols have already been added to
+#                                 the sw paging layout file.
+#         sym_recursion_prot: IN  Hash table keeps track which symbols have already been processed
+#                                 to prevent recursive loops.
+#         chosen_symdeps:     IN  Hash table stores chosen symbols and maps each symbol to an
+#                                 array of chosen dependencies.
+#         symdeps:            IN  Hash table maps all symbol names to an array of dependencies.
+#
+# Returns: number of functions that have been added to the sw paging layout file.
+sub add_sub_symdeps {
+	my ($fh, $sym, $total_fns, $sym_processed, $sym_recursion_prot,
+		$chosen_symdeps, $symdeps) = @_;
+	my $fns_added = 0;
+
+	# If symbol has already been processed in a previous recursion, skip it.
+	if ($sym_recursion_prot->{$sym}) {
+		return 0;
+	}
+	$sym_recursion_prot->{$sym} = 1;
+
+	# If current number of symbols that have been added exceeds the maximum, abort.
+	if($total_fns > $g_maxfns) {
+		return 0;
+	}
+
+	# Consider each dependency, also the ones that have not been chosen or that
+	# have already been added.
+	foreach my $dep (@{$g_sorted_deps_cache{$sym}}) {
+
+		# If the dependency has not been added to the swpl file yet.
+		if (not exists $sym_processed->{$dep}) {
+			# And there is no direct recursion and the dependency has been chosen.
+			if ((not $dep eq $sym) and (exists $chosen_symdeps->{$dep})) {
+				if ($fns_added eq 0) {
+					$g_group = get_stable_group($dep);
+				}
+
+				# Add symbol to the swpaging layout file.
+				print_sym($fh, $dep, $g_group);
+				$fns_added += 1;
+				$sym_processed->{$dep} = 1;
+
+				# Add the chosen dependencies recursively to the sw paging layout
+				# file for each chosen symbol.
+				$fns_added += add_chosen_symdeps($fh, $dep,
+					$total_fns + $fns_added, $sym_processed, $chosen_symdeps);
+			}
+		}
+	}
+
+	# Recursive call for each dependency that has its own dependencies.
+	foreach my $dep (@{$g_sorted_deps_cache{$sym}}) {
+		if (keys %{$symdeps->{$dep}}) {
+			$fns_added += add_sub_symdeps($fh, $dep, $total_fns + $fns_added,
+				 $sym_processed, $sym_recursion_prot, $chosen_symdeps, $symdeps);
+		}
+	}
+
+	return $fns_added;
+}
+
+
+# Function to add all symbols from man_symgroup to the sw paging layout file.
+#
+# Params: fh:		      IN  The file handle to the sw paging layout file.
+#         total_fns:          IN  The number of symbols that have been added to the swpl file.
+#         sym_processed:      IN  Hash table keeps track which symbols have already been added to
+#                                 the sw paging layout file.
+#         chosen_symdeps:     IN  Hash table stores chosen symbols and maps each symbol to an
+#                                 array of chosen dependencies.
+#         man_symgroup:       IN  Hash table maps symbol to group as configured in the paging config file.
+#
+# Returns: number of functions that have been added to the sw paging layout file.
+sub add_manual_symgroups {
+	my ($fh, $total_fns, $sym_processed,
+		$chosen_symdeps, $man_symgroup) = @_;
+	my $fns_added = 0;
+	my $group;
+
+	foreach my $sym (sort sort_syms (keys %{$man_symgroup})) {
+
+		# If current number of symbols that have been added exceeds the maximum, abort.
+		if($total_fns > $g_maxfns) {
+			return $fns_added;
+		}
+
+		$group = $man_symgroup->{$sym};
+		if ($group > $g_max_group_id) {
+			$g_max_group_id = $group;
+		}
+		$g_claimed_groups{$group} = 1;
+
+		# Add symbol to the swpaging layout file.
+		print_sym($fh, $sym, $group);
+		$fns_added += 1;
+		$sym_processed->{$sym} = 1;
+	}
+
+	return $fns_added;
+}
+
+
+# Generate the output for the sw paging layout file, used to create a pre-determined pageable
+# section.
+#
+# Params: fname:     IN  Output filename.
+#         symdeps:   IN  Hash table that maps symbol names to an array of dependencies.
+#         symsize:   IN  Hash table with the symbol size for each pageable sym.
+#         symcalled: IN  Hash table that contains by how many other symbols each symbol is called.
+#
+# Returns: Nothing.
+sub generate_pageable_swpl_file {
+	my ($fname, $symdeps, $symsize, $symcalled) = @_;
+	my %sym_processed1;
+	my %sym_processed2;
+	my %chosen_symdeps;
+	my @chosen_symdep_order;
+	my $fh;
+	my $total_fns = 0;
+
+	# Select symbols that meet certain criteria.
+	foreach my $sym (sort sort_cnt keys %{$symdeps}) {
+		choose_symdep_groups($sym, \%sym_processed1, $symsize, $symcalled, $symdeps,
+			\%chosen_symdeps, \@chosen_symdep_order, 0);
+	}
+
+	my $chosen_sym_count = keys %chosen_symdeps;
+	printf ("Swpaging layout generation\n");
+	printf ("Chosen syms:\t$chosen_sym_count\n");
+
+	# Open output swpaging layout file for writing.
+	open($fh, ">$fname") or
+		die "Could not open $fname for writing: $!\n";
+
+	$total_fns += add_manual_symgroups($fh, $total_fns, \%sym_processed2,
+		\%chosen_symdeps, \%g_man_symgroup);
+
+	# Add chosen symbols to the swpaging layout file, starting with the symbol that has the
+	# most dependencies.
+	foreach (@chosen_symdep_order) {
+		my $sym  = $_;
+		my %sym_recursion_prot;
+
+		# If current number of symbols that have been added exceeds the maximum, abort.
+		if($total_fns > $g_maxfns) {
+			last;
+		}
+
+		# If the symbol has already been added, skip it.
+		if (exists $sym_processed2{$sym}) {
+			next;
+		}
+
+		# Add symbol to the swpaging layout file.
+		$g_group = get_stable_group($sym);
+		print_sym($fh, $sym, $g_group);
+		$total_fns += 1;
+		$sym_processed2{$sym} = 1;
+
+		# Add the chosen dependencies recursively to the sw paging layout file for each
+		# chosen symbol.
+		$total_fns += add_chosen_symdeps($fh, $sym,
+				$total_fns, \%sym_processed2, \%chosen_symdeps);
+
+		# Traverse the dependency tree to find other chosen syms to add.
+		$total_fns += add_sub_symdeps($fh, $sym, $total_fns, \%sym_processed2,
+			\%sym_recursion_prot, \%chosen_symdeps, $symdeps);
+	}
+
+	printf ("Update syms:\t$total_fns\n");
+	printf ("Max group ID:\t$g_max_group_id\n");
+
+	# Clean up.
+	close $fh;
+}
+
+
+# Traverse the object files and update the symbols that match with the chosen symbols.
+#
+# Params: objcopy:		IN  Output filename.
+#         chosen_symbols:	IN  Hash table that maps symbol names to an array of dependencies.
+#
+# Returns: Nothing.
+
+# Number of retries for transient NFS I/O errors
+use constant MAX_OBJCOPY_RETRIES => 5;
+
+# Helper function to run objcopy with retries for transient I/O errors
+sub run_objcopy_with_retries {
+	my ($objcopy, $objcopy_params, $f) = @_;
+	my $success = 0;
+
+	for (my $attempt = 1; $attempt <= MAX_OBJCOPY_RETRIES; $attempt++) {
+		# Redirect stderr to capture diagnostics
+		# -p flag preserves timestamps for incremental builds
+		my $cmd = "$objcopy -p $objcopy_params $f 2>&1";
+		my $output = `$cmd`;
+		my $exit_code = $?;
+
+		if ($exit_code == 0) {
+			$success = 1;
+			last;
+		} else {
+			warn "Attempt $attempt failed with exit code " . ($exit_code >> 8) . " for $f\n";
+			warn "Diagnostics: $output\n" if $output;
+
+			# Sleep before retrying (skip on last attempt)
+			sleep(1) if $attempt < MAX_OBJCOPY_RETRIES;
+		}
+	}
+
+	return $success;
+}
+
+sub update_object_files {
+	my ($objdump, $objcopy) = @_;
+	my @objects = ();
+	my $rc = 0;
+
+        # Get a list of the extracted objects
+        my @files = glob "*.o";
+	# Divide into chunks of files to avoid spawning too many simultaneous
+	# forks
+	my @chunks;
+	push @chunks, [ splice @files, 0, 16 ] while @files;
+
+        # Need relative path of extracted ojects
+	foreach my $filelist (@chunks) {
+		foreach my $f (@$filelist) {
+			my @obj_syms = ();
+			my $objcopy_params = "";
+			my $pid = fork();
+			if (not $pid) {
+				my @obj_syms = ();
+				my $objcopy_params = "";
+
+				# Get a list of symbols from the object file
+				@obj_syms = `$objdump -h $f | grep '\\.text' | sed -e 's/.*\\(\.text\\S*\\).*/\\1/g' | grep -v '.text\$'`;
+
+				# Determine if a symbol from the object file has been chosen.
+				foreach my $complete_sym (@obj_syms) {
+					$complete_sym =~ s/^\s+|\s+$//g;
+					my $sym = $complete_sym;
+					$sym =~ s/\.text[^.]*\.(\S*)/$1/g;
+
+					if (exists $g_symgroup{$sym}) {
+						# The symbol from the object file has been chosen.
+						# No need to update if the symbol already has the correct section name.
+						my $current_sym_group = $complete_sym;
+						$current_sym_group =~ s/\.text_pageable_(\d+).*/$1/g;
+						if ($current_sym_group ne $g_symgroup{$sym}) {
+							# Add the section rename to the objcopy parameter string.
+							$objcopy_params = " --rename-section $complete_sym=.text_pageable_$g_symgroup{$sym}.$sym $objcopy_params"
+						}
+					} elsif ($complete_sym =~ /text_pageable_/) {
+						# Add the section rename to the objcopy parameter string.
+						$objcopy_params = " --rename-section $complete_sym=.text_pageable.$sym $objcopy_params"
+					}
+				}
+				if ($objcopy_params ne "") {
+					printf ("Postprocessing $f\n");
+					# Run objcopy with retries for transient I/O errors
+					if (run_objcopy_with_retries($objcopy, $objcopy_params, $f)) {
+						$rc = 0;
+					} else {
+						warn "Error: objcopy failed for $f after " . MAX_OBJCOPY_RETRIES . " attempts\n";
+						$rc = 1;
+					}
+				}
+				exit !!$rc;
+			}
+		}
+		# wait for all children to terminate and check their status
+		my $pid;
+		do {
+			$pid = waitpid(-1, 0);
+			$rc = 1 if ($? && $pid != -1);
+		} while ($pid > 0);
+		last if $rc;
+	}
+
+	return $rc;
+}
+
+sub generate_lds_group_file {
+	my ($fname) = @_;
+	my $fh;
+
+	# Open output LDS group file for writing.
+	open($fh, ">$fname") or
+		die "Could not open $fname for writing: $!\n";
+
+	for (my $i = 0; $i <= $g_max_group_id; $i++) {
+		printf $fh ("\t\t*(.text_pageable_$i.*)\n");
+	}
+
+	# Clean up.
+	close $fh;
+}
+
+
+# Generate C source file with group lookup table for runtime per-group statistics.
+#
+# Params: fname:          IN  Output filename (e.g., swp_group_table.c).
+#         pageable_syms:  IN  Hash table of symbols with addresses.
+#         symgroup:       IN  Hash table of symbol to group mapping.
+#         symsize:        IN  Hash table of symbol sizes.
+#
+# Returns: Nothing.
+sub generate_group_table_file {
+	my ($fname, $pageable_syms, $symgroup, $symsize) = @_;
+	my $fh;
+	my @entries;
+
+	# Open output file for writing
+	open($fh, ">$fname") or
+		die "Could not open $fname for writing: $!\n";
+
+	# Write header comment
+	printf $fh ("/**\n");
+	printf $fh (" * Auto-generated SWPAGING group lookup table\n");
+	printf $fh (" * Generated by gen-symdep-swpaging\n");
+	printf $fh (" *\n");
+	printf $fh (" * Portions generated by AI\n");
+	printf $fh (" */\n\n");
+	printf $fh ("#include <typedefs.h>\n");
+	printf $fh ("#include <swpaging.h>\n\n");
+
+	# Build sorted list of entries
+	foreach my $sym (keys %{$symgroup}) {
+		if (exists $pageable_syms->{$sym} && exists $symsize->{$sym}) {
+			my $addr = $pageable_syms->{$sym};
+			my $size = $symsize->{$sym};
+			my $group = $symgroup->{$sym};
+
+			# Only include if size > 0 and group is valid
+			if ($size > 0 && $group > 0) {
+				push @entries, {
+					start => $addr,
+					end => $addr + $size,
+					group => $group,
+					sym => $sym
+				};
+			}
+		}
+	}
+
+	# Sort by start address
+	@entries = sort { $a->{start} <=> $b->{start} } @entries;
+
+	my $count = scalar @entries;
+
+	# Write the table
+	printf $fh ("/* Group lookup table: %d entries */\n", $count);
+	printf $fh ("const swp_group_entry_t swp_group_table[] = {\n");
+
+	foreach my $entry (@entries) {
+		printf $fh ("\t{ 0x%08x, 0x%08x, %3d, {0} }, /* %s */\n",
+			$entry->{start}, $entry->{end}, $entry->{group}, $entry->{sym});
+	}
+
+	# Add sentinel entry
+	printf $fh ("\t{ 0x00000000, 0x00000000, 0xFF, {0} }  /* sentinel */\n");
+	printf $fh ("};\n\n");
+
+	printf $fh ("const uint32 swp_group_table_size = %d;\n", $count);
+
+	# Clean up
+	close $fh;
+
+	printf ("Generated group table: %d entries\n", $count);
+}
+
+##############################################################################
+# Parse input files.
+#
+
+# Parse previous swpl file if it exists to preserve group numbering across builds
+parse_prev_swpl_file($g_fname_swpl_file);
+
+# Parse pageable.txt.
+parse_pageable_file($g_fname_pageablefns,
+                    \%g_pageable_syms,
+                    \%g_pageable_addr,
+                    \%g_pageable_syms_alias);
+
+# Parse RAM disassembly file.
+parse_ram_disas_file($g_fname_ramdis,
+                     \%g_pageable_syms,
+                     \%g_pageable_addr,
+                     \%g_symdeps);
+
+parse_paging_config_file($g_fname_paging_config,
+			\%g_pageable_syms,
+			\%g_man_symgroup);
+
+# Pre-sort the global dependency arrays so they can be reused multiple times
+foreach my $sym (keys %g_symdeps) {
+	$g_sorted_deps_cache{$sym} = [sort keys %{$g_symdeps{$sym}}];
+}
+
+##############################################################################
+# Determine size for each symbol.
+#
+get_symsize(\%g_pageable_addr,
+            \%g_pageable_syms_alias,
+            \%g_symsize);
+
+##############################################################################
+# Count the number of times a symbol is called.
+#
+get_symcalled(\%g_symdeps,
+              \%g_symcalled);
+
+##############################################################################
+# Generate symbol dependencies file.
+#
+generate_symdeps_file($g_fname_ramsymdep, \%g_symdeps);
+
+##############################################################################
+# Generate swpaging layout file.
+#
+generate_pageable_swpl_file($g_fname_swpl_file, \%g_symdeps, \%g_symsize, \%g_symcalled);
+
+##############################################################################
+# Update the object files, place the symbols in the new groups.
+#
+my $rc = update_object_files($g_objdump, $g_objcopy);
+
+# update_object_files can return only 1 or 0
+exit $rc if ($rc);
+##############################################################################
+# Create the LDS group file that contains all group sections
+#
+generate_lds_group_file($g_fname_lds_grp);
+
+##############################################################################
+# Generate the group lookup table C file for runtime statistics
+#
+my $fname_group_table = $g_fname_swpl_file;
+$fname_group_table =~ s/\.swpl$/_group_table.c/;
+generate_group_table_file($fname_group_table, \%g_pageable_syms, \%g_symgroup, \%g_symsize);

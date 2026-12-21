@@ -1,0 +1,34 @@
+diff --git a/platform/broadcom/platform.c b/platform/broadcom/platform.c
+index b4e1ae8..6c1647d 100644
+--- a/platform/broadcom/platform.c
++++ b/platform/broadcom/platform.c
+@@ -1731,7 +1731,28 @@ int platform_set_radio(wifi_radio_index_t index, wifi_radio_operationParam_t *op
+ 
+     memset(param_name, 0 ,sizeof(param_name));
+     sprintf(param_name, "wl%d_nband", index);
+-    set_decimal_nvram_param(param_name, operationParam->band);
++    
++    // Convert WiFi HAL band enum to Broadcom wlX_nband format
++    // Broadcom format: 0=Auto, 1=5GHz, 2=2.4GHz, 4=6GHz
++    int broadcom_nband;
++    switch (operationParam->band) {
++        case WIFI_FREQUENCY_2_4_BAND:
++            broadcom_nband = 2;
++            break;
++        case WIFI_FREQUENCY_5_BAND:
++        case WIFI_FREQUENCY_5L_BAND:
++        case WIFI_FREQUENCY_5H_BAND:
++            broadcom_nband = 1;
++            break;
++        case WIFI_FREQUENCY_6_BAND:
++            broadcom_nband = 4;
++            break;
++        default:
++            broadcom_nband = 0;
++            break;
++    }
++    
++    set_decimal_nvram_param(param_name, broadcom_nband);
+ 
+     memset(param_name, 0 ,sizeof(param_name));
+     memset(temp_buff, 0 ,sizeof(temp_buff));

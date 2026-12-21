@@ -1,0 +1,332 @@
+diff -Naurp busybox-1.38.0/coreutils/stty.c busybox-1.38.0/coreutils/stty.c
+--- busybox-1.38.0/coreutils/stty.c	2024-04-16 15:23:50.000000000 +0800
++++ busybox-1.38.0/coreutils/stty.c	2026-05-19 10:02:36.262718113 +0800
+@@ -37,6 +37,46 @@
+ #include "libbb.h"
+ #include "common_bufsiz.h"
+ 
++#ifdef __linux__
++/* 
++ * We need termios2 for custom baudrates, but cannot include <asm/termbits.h>
++ * because it conflicts with <termios.h> (included via libbb.h).
++ * Solution: Manually define termios2 BEFORE including <asm/ioctls.h> so that
++ * when _IOR('T', 0x2A, struct termios2) expands, sizeof(struct termios2) is
++ * calculated correctly. This approach is recommended by picocom and other
++ * projects that face the same conflict.
++ * See: https://sources.debian.org/src/picocom/3.1-4/termios2.txt
++ * See: https://sources.debian.org/src/picocom/3.1-4/termbits2.h
++ * 
++ * IMPORTANT: NCCS from <termios.h> (glibc) is typically 32, but the kernel's
++ * <asm/termbits.h> uses NCCS=19. We must use 19 for struct termios2 to match
++ * the kernel's structure size, otherwise the ioctl number will be wrong.
++ */
++# include <sys/ioctl.h>
++# define KNCCS 19  /* Kernel's value from <asm/termbits.h> */
++/* Define struct termios2 BEFORE including <asm/ioctls.h> so _IOR can calculate correct size */
++struct termios2 {
++	tcflag_t c_iflag;
++	tcflag_t c_oflag;
++	tcflag_t c_cflag;
++	tcflag_t c_lflag;
++	cc_t c_line;
++	cc_t c_cc[KNCCS];  /* Uses kernel's NCCS=19, not glibc's NCCS=32 */
++	speed_t c_ispeed;
++	speed_t c_ospeed;
++};
++# include <asm/ioctls.h>  /* For TCGETS2, TCSETS2, etc. - now struct termios2 is defined */
++# ifdef TCGETS2
++/* BOTHER is typically 0010000 (same as CBAUDEX), define if not available */
++#  ifndef BOTHER
++#   ifndef CBAUDEX
++#    define CBAUDEX 0010000
++#   endif
++#   define BOTHER CBAUDEX
++#  endif
++# endif
++#endif
++
+ #ifndef _POSIX_VDISABLE
+ # define _POSIX_VDISABLE ((unsigned char) 0)
+ #endif
+@@ -803,18 +843,82 @@ struct globals {
+ 	G.current_col = 0; /* we are noexec, must clear */ \
+ } while (0)
+ 
+-static void set_speed_or_die(enum speed_setting type, const char *arg,
++#ifdef __linux__
++# ifdef TCGETS2
++static int set_custom_baudrate(const char *device, unsigned int baudrate) {
++	struct termios2 tio;
++	int fd;
++	int ret;
++
++	/* Open device with O_RDWR because TCSETS2 requires write access */
++	fd = open(device, O_RDWR);
++	if (fd == -1) {
++		bb_perror_msg("cannot open device %s", device);
++		return -1;
++	}
++
++	ret = ioctl(fd, TCGETS2, &tio);
++	if (ret == -1) {
++		bb_perror_msg("cannot get terminal attributes");
++		close(fd);
++		return ret;
++	}
++
++	tio.c_cflag &= ~CBAUD;  /* Clear current baud rate */
++	tio.c_cflag |= BOTHER;  /* Set custom baud rate */
++	tio.c_ispeed = baudrate;
++	tio.c_ospeed = baudrate;
++
++	ret = ioctl(fd, TCSETS2, &tio);
++	if (ret == -1) {
++		bb_perror_msg("cannot set custom baudrate %u", baudrate);
++		close(fd);
++		return ret;
++	}
++
++	close(fd);
++	return 0;
++}
++# else
++static int set_custom_baudrate(int fd UNUSED_PARAM, unsigned int baudrate UNUSED_PARAM) {
++	bb_error_msg("custom baudrate not supported (TCGETS2/TCSETS2 unavailable)");
++	return -1;
++}
++# endif
++#else
++static int set_custom_baudrate(int fd UNUSED_PARAM, unsigned int baudrate UNUSED_PARAM) {
++	bb_error_msg("custom baudrate only supported on Linux");
++	return -1;
++}
++#endif
++
++/* Returns 1 if custom baudrate was set (via ioctl), 0 if standard baudrate (via mode) */
++static int set_speed_or_die(enum speed_setting type, const char *arg,
+ 					struct termios *mode)
+ {
+ 	speed_t baud;
+ 
+ 	baud = tty_value_to_baud(xatou(arg));
+ 
+-	if (type != output_speed) {     /* either input or both */
+-		cfsetispeed(mode, baud);
+-	}
+-	if (type != input_speed) {      /* either output or both */
+-		cfsetospeed(mode, baud);
++	if (baud != (speed_t) -1) {
++		if (type != output_speed) {     /* either input or both */
++			cfsetispeed(mode, baud);
++		}
++		if (type != input_speed) {      /* either output or both */
++			cfsetospeed(mode, baud);
++		}
++		return 0;  /* Standard baudrate set via mode */
++	} else {
++		/* Custom baudrate - must be set directly via ioctl */
++		unsigned int custom_baud = xatou(arg);
++		if (G.device_name != bb_msg_standard_input) {
++			if (set_custom_baudrate(G.device_name, custom_baud) != 0) {
++				bb_error_msg_and_die("cannot set custom baudrate");
++			}
++			//bb_info_msg("custom baudrate set to %u", custom_baud);
++		}
++		/* Note: custom baudrate is set directly, so we don't modify mode */
++		return 1;  /* Custom baudrate set via ioctl */
+ 	}
+ }
+ 
+@@ -1002,16 +1106,49 @@ static void display_speed(const struct t
+ 	//____________________ 01234567 8 9
+ 	const char *fmt_str = "%lu %lu\n\0ispeed %lu baud; ospeed %lu baud;";
+ 	unsigned long ispeed, ospeed;
++	int use_custom_value = 0;
+ 
++#ifdef __linux__
++# ifdef TCGETS2
++	/* Check if custom baudrate is set (BOTHER flag) */
++	if ((mode->c_cflag & CBAUD) == BOTHER) {
++		struct termios2 tio2;
++		if (ioctl(STDIN_FILENO, TCGETS2, &tio2) == 0) {
++			/* Use actual custom baudrate values from termios2 */
++			ispeed = tio2.c_ispeed;
++			ospeed = tio2.c_ospeed;
++			use_custom_value = 1;
++		} else {
++			/* Fallback to standard method if TCGETS2 fails */
++			ispeed = cfgetispeed(mode);
++			ospeed = cfgetospeed(mode);
++		}
++	} else {
++		/* Standard baudrate - use normal method */
++		ispeed = cfgetispeed(mode);
++		ospeed = cfgetospeed(mode);
++	}
++# else
++	ispeed = cfgetispeed(mode);
++	ospeed = cfgetospeed(mode);
++# endif
++#else
+ 	ispeed = cfgetispeed(mode);
+ 	ospeed = cfgetospeed(mode);
++#endif
++
+ 	if (ispeed == 0 || ispeed == ospeed) {
+ 		ispeed = ospeed;                /* in case ispeed was 0 */
+ 		//________ 0123 4 5 6 7 8 9
+ 		fmt_str = "%lu\n\0\0\0\0\0speed %lu baud;";
+ 	}
+ 	if (fancy) fmt_str += 9;
+-	wrapf(fmt_str, tty_baud_to_value(ispeed), tty_baud_to_value(ospeed));
++	/* For custom baudrates, use the actual value directly; otherwise convert */
++	if (use_custom_value) {
++		wrapf(fmt_str, ispeed, ospeed);
++	} else {
++		wrapf(fmt_str, tty_baud_to_value(ispeed), tty_baud_to_value(ospeed));
++	}
+ }
+ 
+ static void do_display(const struct termios *mode, int all)
+@@ -1394,7 +1531,17 @@ int stty_main(int argc UNUSED_PARAM, cha
+ 			break;
+ 		default:
+ 			if (recover_mode(arg, &mode) == 1) break;
+-			if (tty_value_to_baud(xatou(arg)) != (speed_t) -1) break;
++			{
++				unsigned int baud_val = xatou(arg);
++				if (tty_value_to_baud(baud_val) != (speed_t) -1) break;
++				/* Check if it's a valid numeric value for custom baudrate */
++#ifdef __linux__
++# ifdef TCGETS2
++				/* Accept any positive numeric value as potential custom baudrate */
++				if (baud_val > 0) break;
++# endif
++#endif
++			}
+  invalid_argument:
+ 			bb_error_msg_and_die("invalid argument '%s'", arg);
+ 		}
+@@ -1495,19 +1642,31 @@ int stty_main(int argc UNUSED_PARAM, cha
+ 			display_speed(&mode, 0);
+ 			break;
+ 		case param_ispeed:
+-			set_speed_or_die(input_speed, argnext, &mode);
+-			stty_state |= (STTY_require_set_attr | STTY_speed_was_set);
++			if (set_speed_or_die(input_speed, argnext, &mode)) {
++				/* Custom baudrate set via ioctl - don't call tcsetattr */
++				stty_state |= STTY_speed_was_set;
++			} else {
++				stty_state |= (STTY_require_set_attr | STTY_speed_was_set);
++			}
+ 			break;
+ 		case param_ospeed:
+-			set_speed_or_die(output_speed, argnext, &mode);
+-			stty_state |= (STTY_require_set_attr | STTY_speed_was_set);
++			if (set_speed_or_die(output_speed, argnext, &mode)) {
++				/* Custom baudrate set via ioctl - don't call tcsetattr */
++				stty_state |= STTY_speed_was_set;
++			} else {
++				stty_state |= (STTY_require_set_attr | STTY_speed_was_set);
++			}
+ 			break;
+ 		default:
+ 			if (recover_mode(arg, &mode) == 1)
+ 				stty_state |= STTY_require_set_attr;
+ 			else /* true: if (tty_value_to_baud(xatou(arg)) != (speed_t) -1) */{
+-				set_speed_or_die(both_speeds, arg, &mode);
+-				stty_state |= (STTY_require_set_attr | STTY_speed_was_set);
++				if (set_speed_or_die(both_speeds, arg, &mode)) {
++					/* Custom baudrate set via ioctl - don't call tcsetattr */
++					stty_state |= STTY_speed_was_set;
++				} else {
++					stty_state |= (STTY_require_set_attr | STTY_speed_was_set);
++				}
+ 			} /* else - impossible (caught in the first pass):
+ 				bb_error_msg_and_die("invalid argument '%s'", arg); */
+ 		}
+diff -Naurp busybox-1.38.0/Makefile.flags busybox-1.38.0/Makefile.flags
+--- busybox-1.38.0/Makefile.flags	2024-09-26 22:00:52.000000000 +0800
++++ busybox-1.38.0/Makefile.flags	2026-05-19 10:02:36.260718142 +0800
+@@ -27,6 +27,9 @@ CFLAGS += $(call cc-option,-Wunused -Wun
+ CFLAGS += $(call cc-option,-Wunused-function -Wunused-value,)
+ CFLAGS += $(call cc-option,-Wmissing-prototypes -Wmissing-declarations,)
+ CFLAGS += $(call cc-option,-Wno-format-security,)
++CFLAGS += $(call cc-option,-Wno-return-local-addr,)
++CFLAGS += $(call cc-option,-Wno-format-truncation,)
++CFLAGS += $(call cc-option,-Wno-unused-but-set-variable,)
+ # warn about C99 declaration after statement
+ CFLAGS += $(call cc-option,-Wdeclaration-after-statement,)
+ # If you want to add more -Wsomething above, make sure that it is
+diff -Naurp busybox-1.38.0/networking/traceroute.c busybox-1.38.0/networking/traceroute.c
+--- busybox-1.38.0/networking/traceroute.c	2024-04-16 15:23:50.000000000 +0800
++++ busybox-1.38.0/networking/traceroute.c	2026-05-19 10:02:36.261718127 +0800
+@@ -772,21 +772,33 @@ packet6_ok(int read_len, int seq)
+ 	if ((type == ICMP6_TIME_EXCEEDED && code == ICMP6_TIME_EXCEED_TRANSIT)
+ 	 || type == ICMP6_DST_UNREACH
+ 	) {
++		struct outdata6_t *pkt;
+ 		struct ip6_hdr *hip;
++		struct icmp6_hdr *hicmp;
+ 		struct udphdr *up;
+ 		int nexthdr;
+ 
+ 		hip = (struct ip6_hdr *)(icp + 1);
++		hicmp = (struct icmp6_hdr *) (hip + 1);
+ 		up  = (struct udphdr *) (hip + 1);
+ 		nexthdr = hip->ip6_nxt;
+ 
+ 		if (nexthdr == IPPROTO_FRAGMENT) {
+ 			nexthdr = *(unsigned char*)up;
++			hicmp++;
+ 			up++;
+ 		}
+-		if (nexthdr == IPPROTO_UDP) {
+-			struct outdata6_t *pkt;
+-
++		if (option_mask32 & OPT_USE_ICMP) {
++			if (nexthdr == IPPROTO_ICMPV6) {
++				pkt = (struct outdata6_t *) (hicmp + 1);
++
++				if (pkt->ident6 == ident
++				 && ntohl(pkt->seq6) == seq
++				) {
++					return (type == ICMP6_TIME_EXCEEDED ? -1 : (code<<8)+1);
++				}
++			}
++		} else if (nexthdr == IPPROTO_UDP) {
+ 			pkt = (struct outdata6_t *) (up + 1);
+ 
+ 			if (pkt->ident6 == ident
+@@ -883,6 +895,7 @@ traceroute_init(int op, char **argv)
+ 	char *pausemsecs_str;
+ 	char *first_ttl_str;
+ 	char *dest_str;
++	int sobuflen = 8192;
+ #if ENABLE_TRACEROUTE6
+ 	sa_family_t af;
+ #else
+@@ -1008,7 +1021,7 @@ traceroute_init(int op, char **argv)
+ 	}
+ 
+ #ifdef SO_SNDBUF
+-	if (setsockopt_SOL_SOCKET_int(sndsock, SO_SNDBUF, packlen) != 0) {
++	if (setsockopt_SOL_SOCKET_int(sndsock, SO_SNDBUF, sobuflen) != 0) {
+ 		bb_perror_msg_and_die("setsockopt(%s)", "SO_SNDBUF");
+ 	}
+ #endif
+diff -Naurp busybox-1.38.0/util-linux/mdev.c busybox-1.38.0/util-linux/mdev.c
+--- busybox-1.38.0/util-linux/mdev.c	2024-04-16 15:23:50.000000000 +0800
++++ busybox-1.38.0/util-linux/mdev.c	2026-05-19 10:02:36.261718127 +0800
+@@ -787,7 +787,10 @@ static void make_device(char *device_nam
+ 				chown(node_name, rule->ugid.uid, rule->ugid.gid);
+ 			}
+ 			if (major == G.root_major && minor == G.root_minor)
+-				symlink(node_name, "root");
++			{
++				if (type == S_IFBLK)
++					symlink(node_name, "root");
++			}
+ 			if (ENABLE_FEATURE_MDEV_RENAME && alias) {
+ 				if (aliaslink == '>') {
+ //TODO: on devtmpfs, device_name already exists and symlink() fails.

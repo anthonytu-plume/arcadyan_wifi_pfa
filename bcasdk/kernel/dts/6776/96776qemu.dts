@@ -1,0 +1,79 @@
+#include "6776.dtsi"
+
+&chosen {
+	stdout-path = "serial0:1500000n8";
+
+	linux,initrd-end =   <0x9300000>;
+	linux,initrd-start = <0x7000000>;
+
+
+	/* increase coherent_pool size */
+#if defined(CONFIG_BCM_CROSSBOW_FULL_OFFLOAD)
+	bootargs = "root=/dev/ram0 ro coherent_pool=4M pci=pcie_bus_safe console=ttyAMA0,1500000n8 rootwait rng_core.default_quality=1024 earlycon=pl011,0xff812000,1500000n8 rootwait rng_core.default_quality=1024 ramdisk_size=0x2300000 nosmp";
+#else
+	bootargs = "root=/dev/ram0 ro coherent_pool=4M pci=pcie_bus_safe isolcpus=3 console=ttyAMA0,1500000n8 rootwait rng_core.default_quality=1024 earlycon=pl011,0xff812000,1500000n8 rootwait rng_core.default_quality=1024 ramdisk_size=0x2300000 nosmp";
+#endif
+};
+
+&memory{
+#ifdef CONFIG_ARM_LPAE
+        reg = <0x0 0x0 0x0 0x20000000>;
+#else
+        reg = <0x0 0x20000000>;
+#endif
+};
+
+
+&mdio_bus {
+	/* Port PHY mapping:
+	    xport.0     (vp0) port_xphy <-------> phy_M2M0
+	    xport.1     (vp1) port_sgmii0 <-----> phy_M2M1
+	    xport.2     (vp2) port_sgmii1 <-----> phy_M2M2
+	 */
+
+	phy_M2M0:phy_M2M0 {
+		compatible = "brcm,bcaphy";
+		reg = <1>;
+		phy-type = "MAC2MAC";
+		status = "okay";
+	};
+
+	phy_M2M1:phy_M2M1 {
+		compatible = "brcm,bcaphy";
+		reg = <2>;
+		phy-type = "MAC2MAC";
+		status = "okay";
+	};
+	phy_M2M2:phy_M2M2 {
+		compatible = "brcm,bcaphy";
+		reg = <3>;
+		phy-type = "MAC2MAC";
+		status = "okay";
+	};
+};
+
+&switch0 {
+	ports {
+		port_xphy {
+			phy-handle = <&phy_M2M0>;
+			status = "okay";
+		};
+
+		port_sgmii0 {
+			phy-handle = <&phy_M2M1>;
+			status = "okay";
+		};
+
+		port_sgmii1 {
+			phy-handle = <&phy_M2M2>;
+			status = "okay";
+		};
+	};
+};
+
+#if defined(CONFIG_BCM_PCIE_HCD) || defined(CONFIG_BCM_PCIE_HCD_MODULE)
+/* no PCIe hardware model in qemu, pcie0 is enabled by default in 6776.dtsi */
+&pcie0 {
+	status = "disabled";
+};
+#endif

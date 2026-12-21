@@ -1,0 +1,414 @@
+diff --git a/src/pkcs11/pd-pkcs11.h b/src/pkcs11/pd-pkcs11.h
+index 003bbd307..62cfe0657 100644
+--- a/opensc-0.27.1/src/pkcs11/pd-pkcs11.h
++++ b/opensc-0.27.1/src/pkcs11/pd-pkcs11.h
+@@ -2273,6 +2273,11 @@ extern CK_RV C_VerifyMessageBegin(CK_SESSION_HANDLE, void *, CK_ULONG);
+ extern CK_RV C_VerifyMessageNext(CK_SESSION_HANDLE, void *, CK_ULONG,
+                                  CK_BYTE *, CK_ULONG, CK_BYTE *, CK_ULONG);
+ extern CK_RV C_MessageVerifyFinal(CK_SESSION_HANDLE);
++
++extern CK_RV C_ImportKey(CK_SESSION_HANDLE, CK_ATTRIBUTE *,
++			 CK_ULONG, CK_BYTE *, CK_ULONG,
++			 CK_BYTE *, CK_OBJECT_HANDLE *);
++
+ extern CK_RV C_EncapsulateKey(CK_SESSION_HANDLE, CK_MECHANISM *,
+                               CK_OBJECT_HANDLE, CK_ATTRIBUTE *, CK_ULONG,
+                               CK_BYTE *, CK_ULONG *, CK_OBJECT_HANDLE *);
+@@ -2415,6 +2420,10 @@ typedef CK_RV (* CK_C_GenerateRandom)(CK_SESSION_HANDLE, CK_BYTE *, CK_ULONG);
+ typedef CK_RV (* CK_C_GetFunctionStatus)(CK_SESSION_HANDLE);
+ typedef CK_RV (* CK_C_CancelFunction)(CK_SESSION_HANDLE);
+ typedef CK_RV (* CK_C_WaitForSlotEvent)(CK_FLAGS, CK_SLOT_ID *, void *);
++typedef CK_RV (* CK_C_ImportKey)(CK_SESSION_HANDLE, CK_ATTRIBUTE *,
++				 CK_ULONG, CK_BYTE *, CK_ULONG,
++				 CK_BYTE *, CK_OBJECT_HANDLE *);
++
+ typedef CK_RV (* CK_C_GetInterfaceList)(CK_INTERFACE *, CK_ULONG *);
+ typedef CK_RV (* CK_C_GetInterface)(CK_UTF8CHAR *, CK_VERSION *,
+                                     CK_INTERFACE **, CK_FLAGS);
+@@ -2564,6 +2573,7 @@ struct CK_FUNCTION_LIST_3_2 {
+     CK_C_GetFunctionStatus C_GetFunctionStatus;
+     CK_C_CancelFunction C_CancelFunction;
+     CK_C_WaitForSlotEvent C_WaitForSlotEvent;
++    CK_C_ImportKey C_ImportKey;
+     CK_C_GetInterfaceList C_GetInterfaceList;
+     CK_C_GetInterface C_GetInterface;
+     CK_C_LoginUser C_LoginUser;
+@@ -2672,6 +2682,7 @@ struct CK_FUNCTION_LIST_3_0 {
+     CK_C_GetFunctionStatus C_GetFunctionStatus;
+     CK_C_CancelFunction C_CancelFunction;
+     CK_C_WaitForSlotEvent C_WaitForSlotEvent;
++    CK_C_ImportKey C_ImportKey;
+     CK_C_GetInterfaceList C_GetInterfaceList;
+     CK_C_GetInterface C_GetInterface;
+     CK_C_LoginUser C_LoginUser;
+@@ -2768,6 +2779,7 @@ struct CK_FUNCTION_LIST {
+     CK_C_GetFunctionStatus C_GetFunctionStatus;
+     CK_C_CancelFunction C_CancelFunction;
+     CK_C_WaitForSlotEvent C_WaitForSlotEvent;
++    CK_C_ImportKey C_ImportKey;
+ };
+ 
+ 
+diff --git a/src/pkcs11/pkcs11-global.c b/src/pkcs11/pkcs11-global.c
+index d274462d4..1b39a8790 100644
+--- a/opensc-0.27.1/src/pkcs11/pkcs11-global.c
++++ b/opensc-0.27.1/src/pkcs11/pkcs11-global.c
+@@ -1133,7 +1133,8 @@ CK_FUNCTION_LIST pkcs11_function_list = {
+ 		C_GenerateRandom,
+ 		C_GetFunctionStatus,
+ 		C_CancelFunction,
+-		C_WaitForSlotEvent
++		C_WaitForSlotEvent,
++		C_ImportKey
+ };
+ 
+ /* Returned from getInterface */
+@@ -1207,6 +1208,7 @@ CK_FUNCTION_LIST_3_0 pkcs11_function_list_3_0 = {
+ 		C_GetFunctionStatus,
+ 		C_CancelFunction,
+ 		C_WaitForSlotEvent,
++		C_ImportKey,
+ 		C_GetInterfaceList,
+ 		C_GetInterface,
+ 		C_LoginUser,
+@@ -1306,6 +1308,7 @@ CK_FUNCTION_LIST_3_2 pkcs11_function_list_3_2 = {
+ 		C_GetFunctionStatus,
+ 		C_CancelFunction,
+ 		C_WaitForSlotEvent,
++		C_ImportKey,
+ 		C_GetInterfaceList,
+ 		C_GetInterface,
+ 		C_LoginUser,
+diff --git a/src/tools/pkcs11-tool.c b/src/tools/pkcs11-tool.c
+index a5f63d9d3..8cc78a9ff 100644
+--- a/opensc-0.27.1/src/tools/pkcs11-tool.c
++++ b/opensc-0.27.1/src/tools/pkcs11-tool.c
+@@ -201,6 +201,7 @@ enum {
+ 	OPT_INIT_PIN,
+ 	OPT_ATTR_FROM,
+ 	OPT_KEY_TYPE,
++	OPT_ENC_KEY,
+ 	OPT_KEY_USAGE_SIGN,
+ 	OPT_KEY_USAGE_DECRYPT,
+ 	OPT_KEY_USAGE_DERIVE,
+@@ -246,10 +247,12 @@ enum {
+ 	OPT_AAD,
+ 	OPT_TAG_BITS,
+ 	OPT_SALT_FILE,
++	OPT_ENC_FILE,
+ 	OPT_INFO_FILE,
+ 	OPT_PUBLIC_KEY_INFO,
+ 	OPT_URI,
+-	OPT_URI_WITH_SLOT_ID
++	OPT_URI_WITH_SLOT_ID,
++	OPT_IMPORT_KEY
+ };
+ 
+ // clang-format off
+@@ -289,7 +292,9 @@ static const struct option options[] = {
+ 	{ "unlock-pin",		0, NULL,		OPT_UNLOCK_PIN },
+ 	{ "keypairgen",		0, NULL,		'k' },
+ 	{ "keygen",		0, NULL,		OPT_GENERATE_KEY },
++	{ "keyimport",		0, NULL,		OPT_IMPORT_KEY },
+ 	{ "key-type",		1, NULL,		OPT_KEY_TYPE },
++	{ "enc-key",		1, NULL,		OPT_ENC_KEY },
+ 	{ "usage-sign",		0, NULL,		OPT_KEY_USAGE_SIGN },
+ 	{ "usage-decrypt",	0, NULL,		OPT_KEY_USAGE_DECRYPT },
+ 	{ "usage-derive",	0, NULL,		OPT_KEY_USAGE_DERIVE },
+@@ -346,6 +351,7 @@ static const struct option options[] = {
+ 	{ "public-key-info",	0, NULL,		OPT_PUBLIC_KEY_INFO},
+ 	{ "uri",		1, NULL,		OPT_URI},
+ 	{ "uri-with-slot-id",	0, NULL,		OPT_URI_WITH_SLOT_ID},
++	{ "enc-file", 		1, NULL,		OPT_ENC_FILE},
+ 	{ NULL, 0, NULL, 0 },
+ };
+ // clang-format on
+@@ -386,7 +392,9 @@ static const char *option_help[] = {
+ 		"Unlock User PIN (without '--login' unlock in logged in session; otherwise '--login-type' has to be 'context-specific')",
+ 		"Key pair generation",
+ 		"Key generation",
++		"Import an encrypted key",
+ 		"Specify the type and (not always compulsory) flavour (byte-wise symmetric key length, bit-wise asymmetric key length, elliptic curve identifier, etc.) of the key to create, for example RSA:2048, EC:prime256v1, EC:ED25519, EC:X448, GOSTR3410-2012-256:B, DES:8, DES3:24, AES:16, AES: or GENERIC:64",
++		"Specify the encrypted key name to use",
+ 		"Specify 'sign' key usage flag (sets SIGN in privkey, sets VERIFY in pubkey)",
+ 		"Specify 'decrypt' key usage flag (sets DECRYPT in privkey and ENCRYPT in pubkey for RSA, sets both DECRYPT and ENCRYPT for secret keys)",
+ 		"Specify 'derive' key usage flag (EC only)",
+@@ -443,6 +451,7 @@ static const char *option_help[] = {
+ 		"When reading a public key, try to read PUBLIC_KEY_INFO (DER encoding of SPKI)",
+ 		"Specify the PKCS#11 URI for module, slot, token or object",
+ 		"Include SlotId in PKCS#11 URI",
++		"Encrypted file that needs to be decrypted",
+ 		"",
+ };
+ 
+@@ -479,6 +488,7 @@ static char *		opt_application_id = NULL;
+ static char *		opt_issuer = NULL;
+ static char *		opt_subject = NULL;
+ static char *		opt_key_type = NULL;
++static char *		opt_enc_key = NULL;
+ static char *		opt_sig_format = NULL;
+ #define MAX_ALLOWED_MECHANISMS 20
+ static CK_MECHANISM_TYPE opt_allowed_mechanisms[MAX_ALLOWED_MECHANISMS];
+@@ -509,6 +519,7 @@ static const char *opt_aad = NULL;
+ static unsigned long opt_tag_bits = 0;
+ static const char *opt_salt_file = NULL;
+ static const char *opt_info_file = NULL;
++static const char *opt_enc_file = NULL;
+ static int opt_public_key_info = 0; /* return pubkey as SPKI DER */
+ static struct pkcs11_uri *opt_uri = NULL;
+ static int opt_uri_with_slot_id = 0; /* include slot-id in PKCS#11 URI */
+@@ -634,6 +645,7 @@ static void		derive_key(CK_SLOT_ID, CK_SESSION_HANDLE, CK_OBJECT_HANDLE);
+ static int		gen_keypair(CK_SLOT_ID slot, CK_SESSION_HANDLE,
+ 				CK_OBJECT_HANDLE *, CK_OBJECT_HANDLE *, const char *);
+ static int		gen_key(CK_SLOT_ID slot, CK_SESSION_HANDLE, CK_OBJECT_HANDLE *, const char *, char *);
++static int		imp_key(CK_SLOT_ID slot, CK_SESSION_HANDLE, CK_OBJECT_HANDLE *, const char *, char *);
+ static int		unwrap_key(CK_SESSION_HANDLE session);
+ static int		wrap_key(CK_SESSION_HANDLE session);
+ 
+@@ -819,6 +831,7 @@ int main(int argc, char * argv[])
+ 	int do_hash = 0;
+ 	int do_derive = 0;
+ 	int do_gen_keypair = 0;
++	int do_imp_key = 0;
+ 	int do_gen_key = 0;
+ 	int do_write_object = 0;
+ 	int do_read_object = 0;
+@@ -910,6 +923,11 @@ int main(int argc, char * argv[])
+ 			do_gen_key = 1;
+ 			action_count++;
+ 			break;
++		case OPT_IMPORT_KEY:
++			need_session |= NEED_SESSION_RW;
++			do_imp_key = 1;
++			action_count++;
++			break;
+ 		case 'w':
+ 			need_session |= NEED_SESSION_RW;
+ 			do_write_object = 1;
+@@ -1137,6 +1155,9 @@ int main(int argc, char * argv[])
+ 		case OPT_KEY_TYPE:
+ 			opt_key_type = optarg;
+ 			break;
++		case OPT_ENC_KEY:
++			opt_enc_key = optarg;
++			break;
+ 		case OPT_KEY_USAGE_SIGN:
+ 			opt_key_usage_sign = 1;
+ 			opt_key_usage_default = 0;
+@@ -1275,6 +1296,9 @@ int main(int argc, char * argv[])
+ 		case OPT_SALT_FILE:
+ 			opt_salt_file = optarg;
+ 			break;
++		case OPT_ENC_FILE:
++			opt_enc_file = optarg;
++			break;
+ 		case OPT_INFO_FILE:
+ 			opt_info_file = optarg;
+ 			break;
+@@ -1700,6 +1724,11 @@ int main(int argc, char * argv[])
+ 		gen_key(opt_slot, session, &hSecretKey, opt_key_type, NULL);
+ 	}
+ 
++	if (do_imp_key) {
++		CK_OBJECT_HANDLE hEncryptedKey;
++		imp_key(opt_slot, session, &hEncryptedKey, opt_key_type, NULL);
++	}
++
+ 	if (do_write_object) {
+ 		if (opt_object_class_str == NULL)
+ 			util_fatal("You should specify the object type with the -y option");
+@@ -4123,6 +4152,194 @@ gen_key(CK_SLOT_ID slot, CK_SESSION_HANDLE session, CK_OBJECT_HANDLE *hSecretKey
+ 	return 1;
+ }
+ 
++
++/* import encrypted key */
++static int
++imp_key(CK_SLOT_ID slot, CK_SESSION_HANDLE session, CK_OBJECT_HANDLE *hEncryptedKey,
++	const char *type, char *label)
++{
++	CK_MECHANISM mechanism = {CKM_AES_KEY_GEN, NULL_PTR, 0};
++	CK_OBJECT_CLASS key_class = 0;
++	CK_BBOOL _true = TRUE;
++	CK_BBOOL _false = FALSE;
++	CK_KEY_TYPE key_type = CKK_AES;
++	CK_ULONG    key_length;
++	CK_ATTRIBUTE keyTemplate[20] = { 0 };
++	int n_attr = 0;
++	void *key = NULL;
++	size_t file_len = 0;
++	CK_RV rv;
++
++	FILL_ATTR(keyTemplate[n_attr], CKA_TOKEN, &_true, sizeof(_true));
++	n_attr++;
++
++	if (type != NULL) {
++		if (strncasecmp(type, "AES:", strlen("AES:")) == 0) {
++			const char *size = type + strlen("AES:");
++
++			key_length = (unsigned long)atol(size);
++			if (key_length == 0)
++				util_fatal("Unknown key type %s, expecting AES:<nbytes>", type);
++
++			key_type = CKK_AES;
++			FILL_ATTR(keyTemplate[n_attr], CKA_KEY_TYPE, &key_type, sizeof(key_type));
++			n_attr++;
++			key_class = CKO_SECRET_KEY;
++			FILL_ATTR(keyTemplate[n_attr], CKA_CLASS, &key_class, sizeof(key_class));
++			n_attr++;
++		}
++		else if (strncasecmp(type, "RSA:", strlen("RSA:")) == 0) {
++			const char *size = type + strlen("RSA:");
++
++			key_length = (unsigned long)atol(size) / 8;
++			if (key_length == 0)
++				util_fatal("Unknown key type %s, expecting RSA:<nbits>", type);
++
++			key_type = CKK_RSA;
++			FILL_ATTR(keyTemplate[n_attr], CKA_KEY_TYPE, &key_type, sizeof(key_type));
++			n_attr++;
++			key_class = CKO_PRIVATE_KEY;
++			FILL_ATTR(keyTemplate[n_attr], CKA_CLASS, &key_class, sizeof(key_class));
++			n_attr++;
++		}
++		else if (strncasecmp(type, "EC:", strlen("EC:")) == 0) {
++			key_type = CKK_EC;
++			FILL_ATTR(keyTemplate[n_attr], CKA_KEY_TYPE, &key_type, sizeof(key_type));
++			n_attr++;
++			key_class = CKO_PRIVATE_KEY;
++			FILL_ATTR(keyTemplate[n_attr], CKA_CLASS, &key_class, sizeof(key_class));
++			n_attr++;
++		}
++		else if (strncasecmp(type, "GENERIC:", strlen("GENERIC:")) == 0) {
++			const char *size = type + strlen("GENERIC:");
++
++			key_type = CKK_GENERIC_SECRET;
++
++			key_length = (unsigned long)atol(size);
++			if (key_length == 0)
++				util_fatal("Unknown key type %s, expecting GENERIC:<nbytes>", type);
++
++			FILL_ATTR(keyTemplate[n_attr], CKA_KEY_TYPE, &key_type, sizeof(key_type));
++			n_attr++;
++			key_class = CKO_SECRET_KEY;
++			FILL_ATTR(keyTemplate[n_attr], CKA_CLASS, &key_class, sizeof(key_class));
++			n_attr++;
++		} else {
++			util_fatal("Unknown key type %s", type);
++		}
++
++		if (opt_is_sensitive != 0) {
++			FILL_ATTR(keyTemplate[n_attr], CKA_SENSITIVE, &_true, sizeof(_true));
++			n_attr++;
++		}
++		else {
++			FILL_ATTR(keyTemplate[n_attr], CKA_SENSITIVE, &_false, sizeof(_false));
++			n_attr++;
++		}
++
++		if (opt_is_extractable != 0) {
++			FILL_ATTR(keyTemplate[n_attr], CKA_EXTRACTABLE, &_true, sizeof(_true));
++			n_attr++;
++		} else {
++			FILL_ATTR(keyTemplate[n_attr], CKA_EXTRACTABLE, &_false, sizeof(_false));
++			n_attr++;
++		}
++
++		if (opt_is_private != 0) {
++			FILL_ATTR(keyTemplate[n_attr], CKA_PRIVATE, &_true, sizeof(_true));
++			n_attr++;
++		} else {
++			FILL_ATTR(keyTemplate[n_attr], CKA_PRIVATE, &_false, sizeof(_false));
++			n_attr++;
++		}
++
++		if (opt_key_usage_default || opt_key_usage_decrypt) {
++			FILL_ATTR(keyTemplate[n_attr], CKA_ENCRYPT, &_true, sizeof(_true));
++			n_attr++;
++			FILL_ATTR(keyTemplate[n_attr], CKA_DECRYPT, &_true, sizeof(_true));
++			n_attr++;
++		}
++
++		if (opt_key_usage_wrap) {
++			FILL_ATTR(keyTemplate[n_attr], CKA_WRAP, &_true, sizeof(_true));
++			n_attr++;
++			FILL_ATTR(keyTemplate[n_attr], CKA_UNWRAP, &_true, sizeof(_true));
++			n_attr++;
++		}
++
++		if (opt_key_usage_sign != 0) {
++			FILL_ATTR(keyTemplate[n_attr], CKA_SIGN, &_true, sizeof(_true));
++			n_attr++;
++			FILL_ATTR(keyTemplate[n_attr], CKA_VERIFY, &_true, sizeof(_true));
++			n_attr++;
++		}
++
++		if (opt_key_usage_derive != 0) {
++			FILL_ATTR(keyTemplate[n_attr], CKA_DERIVE, &_true, sizeof(_true));
++			n_attr++;
++		} else {
++			FILL_ATTR(keyTemplate[n_attr], CKA_DERIVE, &_false, sizeof(_false));
++			n_attr++;
++		}
++
++		FILL_ATTR(keyTemplate[n_attr], CKA_VALUE_LEN, &key_length, sizeof(key_length));
++		n_attr++;
++	} else {
++		util_fatal("Missing --key-type");
++	}
++
++	if (label != NULL) {
++		FILL_ATTR(keyTemplate[n_attr], CKA_LABEL, label, strlen(label));
++		n_attr++;
++	}
++	else if (opt_object_label != NULL) {
++		FILL_ATTR(keyTemplate[n_attr], CKA_LABEL, opt_object_label, strlen(opt_object_label));
++		n_attr++;
++	}
++
++	if (opt_object_id_len) {
++		FILL_ATTR(keyTemplate[n_attr], CKA_ID, opt_object_id, opt_object_id_len);
++		n_attr++;
++	} else {
++		util_fatal("Missing --id");
++	}
++
++	if (!opt_enc_key)
++		util_fatal("Missing --enc-key parameter");
++
++	if(opt_enc_file) {
++		FILE *f;
++
++		f = fopen(opt_enc_file, "rb");
++		if (f == NULL)
++			util_fatal("Cannot open %s: %m", opt_enc_file);
++		if (fseek(f, 0L, SEEK_END) != 0)
++			util_fatal("Couldn't set file position to the end of the file \"%s\"", opt_enc_file);
++		file_len = ftell(f);
++		if (file_len < 0)
++			util_fatal("Couldn't get file position \"%s\"", opt_enc_file);
++		key = malloc(file_len);
++		if (key == NULL)
++			util_fatal("malloc() failure\n");
++		if (fseek(f, 0L, SEEK_SET) != 0)
++			util_fatal("Couldn't set file position to the beginning of the file \"%s\"", opt_enc_file);
++		size_t ret = fread(key, 1, file_len, f);
++		if (ret != (size_t)file_len)
++			util_fatal("Couldn't read from file \"%s\"", opt_enc_file);
++		fclose(f);
++	} else {
++		util_fatal("Missing --enc-file parameter");
++	}
++
++ 	rv = p11->C_ImportKey(session, keyTemplate, n_attr, key, file_len, opt_enc_key, hEncryptedKey);
++	if (rv != CKR_OK)
++		p11_fatal("C_ImportKey", rv);
++
++	printf("Key imported:\n");
++	free(key);
++	return 1;
++}
++
+ static int
+ unwrap_key(CK_SESSION_HANDLE session)
+ {

@@ -1,0 +1,253 @@
+#
+# In most cases, you only need to modify this first section.
+#
+
+.PHONY: install uninstall clean all
+
+EXE = airiqd airiqc
+PACKAGE_NAME = airiq
+AIRIQ_CLIENT_OBJS = airiqc.o airiqc_methods.o airiqc_event.o airiqc_data.o
+AIRIQ_SERVER_OBJS = airiqd.o airiqd_methods.o airiqd_utils.o airiqd_config.o airiqd_scan.o
+FULL_SOURCE_OBJS =
+BINARY_ONLY_OBJS = $(AIRIQ_CLIENT_OBJS) $(AIRIQ_SERVER_OBJS)
+OBJS = $(FULL_SOURCE_OBJS) $(BINARY_ONLY_OBJS)
+HAVESRC := $(wildcard airiqd.c)
+BEEPPKG_INFO = $(PACKAGE_NAME)$(BEEP_PKT_INFO_SUFIX)
+BEEP_TAR_GZ = $(BEEP_TAR_GZ_PREFIX)$(PACKAGE_NAME)$(BEEP_TAR_GZ_SUFIX)
+LOCAL_PKG_DIR_S = pkg_s
+LOCAL_PKG_DIR_C = pkg_c
+BEEP_MANIFEST_SUFIX=.manifest
+BEEPPKG_MANIFEST=*.manifest
+EEDIRS = $(sort $(dir $(wildcard */)))
+
+all dynamic install: conditional_build
+
+clean: generic_clean
+	rm -f $(USERSPACE_DL_MODULES_BEEP_DIR)/$(BEEP_TAR_GZ_PREFIX)*$(PACKAGE_NAME)*$(BEEP_TAR_GZ_SUFIX) $(USERSPACE_DL_MODULES_BEEP_DIR)/Packages
+
+binaryonly_dist_clean: clean generic_binaryonly_dist_clean
+	rm -f Makefile.fullsrc
+
+CURR_DIR := $(shell pwd)
+BUILD_DIR:=$(subst /userspace, /userspace,$(CURR_DIR))
+BUILD_DIR:=$(subst $(eval) ,,$(wordlist 2,$(words $(BUILD_DIR)),x $(BUILD_DIR)))
+
+include $(BUILD_DIR)/make.common
+include $(BUILD_DIR)/make.wlan
+
+ifeq ($(strip $(PROFILE_ARCH)),aarch64)
+LIBDIR_NAME = lib64
+else
+LIBDIR_NAME = lib
+endif
+
+ifneq ($(strip $(BUILD_BRCM_UNFWLCFG)),)
+LIBS += -lcms_msg $(CMS_COMMON_LIBS) $(CMS_CORE_LIBS)
+endif
+
+ifeq ($(strip $(BRCM_USER_SSP)),y)
+LIBS   += -L$(INSTALL_DIR)/lib $(SSP_LIBS) 
+CFLAGS += $(SSP_TYP_COMPILER_OPTS)
+endif
+
+ifneq ("$(KERNEL_DIR)","")
+ifneq ($(MAKECMDGOALS),clean)
+include $(KERNEL_DIR)/.config
+endif
+endif
+CFLAGS += -DDSLCPE
+
+WL_ROUTER_CFG_FILE := $(COMPON_WIRELESS_DRIVER_PATH)/router/.config
+-include  $(WL_ROUTER_CFG_FILE)
+
+HWARCH=arm-glibc
+WL_COMPONENTS_DIR=$(COMPON_WIRELESS_DRIVER_PATH)
+WL_AIRIQ_DIR=$(COMPON_WIRELESS_DRIVER_PATH)/apps/airiq
+WL_AIRIQ_PREBUILT=$(WL_AIRIQ_DIR)/prebuilt/$(HWARCH)
+$(info HWARCH=$(HWARCH) BRCM_CHIP=$(BRCM_CHIP) COMPON_WIRELESS_DRIVER_PATH=$(COMPON_WIRELESS_DRIVER_PATH) WL_AIRIQ_DIR=$(WL_AIRIQ_DIR) WL_AIRIQ_PREBUILT=$(WL_AIRIQ_PREBUILT))
+SRCBASE_ROUTER=$(COMPON_WIRELESS_DRIVER_PATH)/router
+
+$(info CURDIR=$(CURDIR)$n)
+
+#####################
+# Search for main/components/router (a EAGLE-or-later build)
+#####################
+ifneq (,$(findstring main/components/router,$(SRCBASE_ROUTER)))
+$(info Air-iQ build detected EAGLE or later router path)
+BRANCH_DEP_INCS := -I$(WL_COMPONENTS_DIR)/router/shared \
+                   -I$(WL_COMPONENTS_DIR)/wlioctl/include \
+                   -I$(WL_COMPONENTS_DIR)/proto/include \
+                   -I$(WL_COMPONENTS_DIR)/bcmwifi/include \
+                   -I$(WIRELESS_DRIVER_PATH)/include \
+                   -I$(WIRELESS_DRIVER_PATH)/shared/bcmwifi/include
+else
+#$(error NOT a recognized router build)
+BRANCH_DEP_INCS :=
+endif
+#######################
+
+#
+# Private apps and libs are allowed to include from private and public.
+#
+# WARNING: Do not modify this section unless you understand the
+# license implications of what you are doing.
+#
+ALLOWED_INCLUDE_PATHS := -I. -I..\
+                         -I$(BUILD_DIR)/userspace/public/include  \
+                         -I$(BUILD_DIR)/userspace/public/include/$(OALDIR) \
+                         -I$(BUILD_DIR)/userspace/private/include  \
+                         -I$(BCM_FSBUILD_DIR)/public/include \
+                         -I$(BCM_FSBUILD_DIR)/private/include \
+                         -I$(SRCBASE_ROUTER)/shared \
+                         -I$(COMPON_WIRELESS_DRIVER_PATH)/bcmwifi/include \
+                         -I$(WIRELESS_DRIVER_PATH)/shared/bcmwifi/include \
+                         -I$(COMPON_WIRELESS_DRIVER_PATH)/include \
+                         -I$(COMPON_WIRELESS_DRIVER_PATH)/wlioctl/include \
+                         -I$(COMPON_WIRELESS_DRIVER_PATH)/shared/bcmwifi/include \
+                         -I$(COMPON_WIRELESS_DRIVER_PATH)/proto/include \
+                         -I$(INC_WIRELESS_DRIVER_PATH) \
+                         -I$(WL_AIRIQ_DIR)/include \
+                         -I$(WL_AIRIQ_DIR)/src/internal/include \
+                         $(BRANCH_DEP_INCS)
+
+
+#
+# Private apps and libs are allowed to link with libraries from the
+# private and public directories.
+#
+# WARNING: Do not modify this section unless you understand the
+# license implications of what you are doing.
+#
+ALLOWED_LIB_DIRS := /lib:/lib/private:/lib/public
+
+CFLAGS += -I$(BCM_FSBUILD_DIR)/public/include/glib-2.0 -I$(BCM_FSBUILD_DIR)/public/lib/glib-2.0/include
+CFLAGS += -I$(BCM_FSBUILD_DIR)/public/include/gio-unix-2.0 -I$(BCM_FSBUILD_DIR)/public/include/glib-2.0/gobject
+CFLAGS += -I$(BCM_FSBUILD_DIR)/public/usr/include/dbus-1.0 -I$(BCM_FSBUILD_DIR)/public/lib/dbus-1.0/include
+
+LIBS += -L$(INSTALL_DIR)/lib -lpthread -lrt
+LIBS += -L$(INSTALL_DIR)/lib/public -lexpat -lffi -ljson-c -ldbus-1
+ifneq ($(findstring uclibc, $(TOOLCHAIN_PREFIX)),)
+LIBS += -lintl
+endif
+LIBS += -lgio-2.0 -lglib-2.0 -lpcre2-8 -lgmodule-2.0 -lgobject-2.0 -lgthread-2.0 -lz
+
+# WL scanning flags
+CFLAGS += -DAIRIQ_APP_WL -DBRCM_WL_IOCTL -DLINUX
+
+LIBS += -L$(INSTALL_DIR)/usr/lib -lshared $(LIBS_CC_RT)
+LIBS += -L$(WL_AIRIQ_PREBUILT) -lairiq_sirp
+LIBS += -L$(SRCBASE_ROUTER)/nvram -L$(INSTALLDIR)/nvram/usr/lib -lnvram -L$(EXTRALIBDIR)
+
+ifneq ($(strip $(BUILD_BRCM_UNFWLCFG)),)
+LIBS += -lstaged
+  LIBS += -lwlmdm
+endif
+
+# treat all warnings as errors
+CUSTOM_CFLAGS += -Werror -Wfatal-errors
+
+LIB_RPATH = $(INSTALL_DIR)$(subst :,:$(INSTALL_DIR),$(ALLOWED_LIB_DIRS))
+
+#
+# Implicit rule will make the .c into a .o
+# Implicit rule is $(CC) -c $(CPPFLAGS) $(CFLAGS)
+# See Section 10.2 of Gnu Make manual
+# 
+ifneq ($(strip $(HAVESRC)),)
+airiqd: $(AIRIQ_SERVER_OBJS)
+	$(CC) $(BCM_LD_FLAGS) -o $@ $^ -Wl,-rpath-link=$(LIB_RPATH):$(CMS_LIB_RPATH) $(CFLAGS) $(LIBS)
+
+airiqc: $(AIRIQ_CLIENT_OBJS)
+	$(CC) $(BCM_LD_FLAGS) -o $@ $^ -Wl,-rpath-link=$(LIB_RPATH):$(CMS_LIB_RPATH) $(CFLAGS) $(LIBS)
+else
+airiqd:
+	cp -pf airiqd.$(PROFILE_ARCH_PREBUILT).save $@
+airiqc:
+	cp -pf airiqc.$(PROFILE_ARCH_PREBUILT).save $@
+endif
+
+#
+# Include the rule for making dependency files.
+# The '-' in front of the second include suppresses
+# error messages when make cannot find the .d files.
+# It will just regenerate them.
+# See Section 4.14 of Gnu Make.
+#
+
+include $(BUILD_DIR)/make.deprules
+
+ifneq ($(strip $(HAVESRC)),)
+-include $(OBJS:.o=.d)
+endif
+
+ifneq ($(strip $(BUILD_MODSW_EE)),)
+ifneq ($(or $(strip $(BUILD_BRCM_CMS)),$(strip $(BUILD_BDK_SYSTEM_MANAGEMENT))),)
+ifneq ($(strip $(BCM_WLIMPL)),)
+conditional_build: $(BEEP_TAR_GZ) uninstall_airiq
+else
+conditional_build:
+	@echo "skipping airiq (No BCM_WLIMPL is specified!)"
+endif #BCM_WLIMPL
+else
+conditional_build:
+	@echo "skipping airiq (MODSW is configured without CMS or BDK)"
+endif #CMS or BDK
+else
+conditional_build:
+	@echo "skipping airiq (MODSW is not configured)"
+endif
+
+
+$(BEEP_TAR_GZ): $(EXE)
+	mkdir -p ./$(LOCAL_PKG_DIR_S)/bin; mkdir -p ./$(LOCAL_PKG_DIR_S)/etc; mkdir -p ./$(LOCAL_PKG_DIR_S)/$(LIBDIR_NAME);
+	mkdir -p ./$(LOCAL_PKG_DIR_C)/bin; mkdir -p ./$(LOCAL_PKG_DIR_C)/etc; mkdir -p ./$(LOCAL_PKG_DIR_C)/$(LIBDIR_NAME);
+	install -m 755 airiqd ./$(LOCAL_PKG_DIR_S)/bin
+	$(STRIP) ./$(LOCAL_PKG_DIR_S)/bin/airiqd
+	install -m 755 airiqc ./$(LOCAL_PKG_DIR_C)/bin
+	$(STRIP) ./$(LOCAL_PKG_DIR_C)/bin/airiqc
+	# install Air-IQ service, .cfg file and libraries to pkg dir
+	if [ -d $(WL_AIRIQ_DIR) ]; then \
+	    install -m 755 $(WL_AIRIQ_PREBUILT)/airiq_service ./$(LOCAL_PKG_DIR_S)/bin; \
+	    $(STRIP) ./$(LOCAL_PKG_DIR_S)/bin/airiq_service; \
+	    install -m 555 cfg/* ./$(LOCAL_PKG_DIR_S)/etc; \
+	    install -m 755 $(WL_AIRIQ_PREBUILT)/libairiq.so.2.6 ./$(LOCAL_PKG_DIR_S)/$(LIBDIR_NAME)/libairiq.so; \
+	    $(STRIP) ./$(LOCAL_PKG_DIR_S)/$(LIBDIR_NAME)/libairiq.so; \
+	    install -m 755 $(WL_AIRIQ_PREBUILT)/libairiq_sirp.so.2.6 ./$(LOCAL_PKG_DIR_S)/$(LIBDIR_NAME)/libairiq_sirp.so; \
+	    $(STRIP) ./$(LOCAL_PKG_DIR_S)/$(LIBDIR_NAME)/libairiq_sirp.so; \
+	    install -m 755 $(WL_AIRIQ_PREBUILT)/libairiq_sirp.so.2.6 ./$(LOCAL_PKG_DIR_C)/$(LIBDIR_NAME)/libairiq_sirp.so; \
+	    $(STRIP) ./$(LOCAL_PKG_DIR_C)/$(LIBDIR_NAME)/libairiq_sirp.so; \
+	fi;
+	# install the other libraries to pkg dir
+	cp -f $(INSTALL_DIR)/lib/libnvram.so ./$(LOCAL_PKG_DIR_C)/$(LIBDIR_NAME)
+	$(STRIP) ./$(LOCAL_PKG_DIR_C)/$(LIBDIR_NAME)/libnvram.so
+	cp -f $(INSTALL_DIR)/usr/lib/libshared.so ./$(LOCAL_PKG_DIR_C)/$(LIBDIR_NAME)
+	$(STRIP) ./$(LOCAL_PKG_DIR_C)/$(LIBDIR_NAME)/libshared.so
+	tar zcf airiqd$(BEEP_TAR_GZ_SUFIX) -C ./$(LOCAL_PKG_DIR_S) .
+	tar zcf airiqc$(BEEP_TAR_GZ_SUFIX) -C ./$(LOCAL_PKG_DIR_C) .
+	mkdir -p $(USERSPACE_DL_MODULES_BEEP_DIR)
+	
+	for d in ${EEDIRS}; do \
+	   #echo "Working on ee dir $$d ...";\
+	   if [ -a $$d/$(BEEPPKG_INFO) ]; then \
+	     echo "pkginfo.txt file: $$d/$(BEEPPKG_INFO)";\
+         echo "pkg manifest file: $$d/$(BEEPPKG_MANIFEST)";\
+         cp -fav $$d/$(BEEPPKG_MANIFEST) .;\
+         $(HOSTTOOLS_DIR)/beep/beepPkgBuilder -f $$d/$(BEEPPKG_INFO);\
+         rm -f $(BEEPPKG_MANIFEST);\
+	   fi;\
+    done	
+	
+	mv -f  $(BEEP_TAR_GZ_PREFIX)*$(PACKAGE_NAME)*$(BEEP_TAR_GZ_SUFIX) $(USERSPACE_DL_MODULES_BEEP_DIR)
+	rm -rf ./$(LOCAL_PKG_DIR_S)
+	rm -rf ./$(LOCAL_PKG_DIR_C)
+	rm -f $(PACKAGE_NAME)$(BEEP_TAR_GZ_SUFIX)
+	rm -f airiqd$(BEEP_TAR_GZ_SUFIX)
+	rm -f airiqc$(BEEP_TAR_GZ_SUFIX)
+
+uninstall_airiq:
+	# since we generated AirIQ package, we should remove all the binaries/libraries/cfg installed on host filesystem
+	rm -rf $(INSTALL_DIR)/usr/sbin/airiq*
+	rm -rf $(INSTALL_DIR)/bin/airiq*
+	rm -rf $(INSTALL_DIR)/usr/sbin/flash_policy.xml
+	rm -rf $(INSTALL_DIR)/usr/lib/libairiq*
+	rm -rf $(INSTALL_DIR)/etc/airiq.cfg

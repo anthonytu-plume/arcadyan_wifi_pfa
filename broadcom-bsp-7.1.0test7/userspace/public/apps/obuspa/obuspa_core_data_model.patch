@@ -1,0 +1,364 @@
+--- obuspa_orig/src/core/data_model.c
++++ obuspa_new/src/core/data_model.c
+@@ -165,6 +165,9 @@
+ void DumpDataModelNodeMap(void);
+ int GetVendorParam(dm_node_t *node, char *path, dm_instances_t *inst, char *buf, int len, dm_req_t *req);
+ int SetVendorParam(dm_node_t *node, char *path, dm_instances_t *inst, char *value, dm_req_t *req);
++#ifdef BDK_USP
++static int SetVendorReadOnlyParam(dm_node_t *node, char *path, dm_instances_t *inst, char *value, dm_req_t *req);
++#endif /* BDK_USP */
+ double_link_t *FindLinkToFirstObject(double_linked_list_t *list);
+ int OverrideNodeType(dm_node_t *node, dm_node_type_t type, char *schema_path, dm_instances_t *inst);
+ 
+@@ -719,9 +722,27 @@
+             }
+             break;
+ 
++#ifdef BDK_USP
++        case kDMNodeType_VendorParam_ReadOnly:
++            /* BDK: VendorParam_ReadOnly may be written by internal USP agent code
++             * (CHECK_WRITABLE not set). Controller-initiated SETs are still blocked.
++             * The actual write is dispatched to SetVendorReadOnlyParam() below, which
++             * calls vendor_hook_callbacks.vendor_set_read_params with
++             * OSF_NO_ACCESSPERM_CHECK.
++             */
++            if (flags & CHECK_WRITABLE)
++            {
++                USP_ERR_SetMessage("%s: Trying to perform a parameter set on read-only parameter %s", __FUNCTION__, path);
++                return USP_ERR_PARAM_READ_ONLY;
++            }
++            break;
++#endif /* BDK_USP */
++
+         case kDMNodeType_Param_ConstantValue:
+         case kDMNodeType_Param_NumEntries:
++#ifndef BDK_USP
+         case kDMNodeType_VendorParam_ReadOnly:
++#endif /* BDK_USP */
+             USP_ERR_SetMessage("%s: Trying to perform a parameter set on read-only parameter %s", __FUNCTION__, path);
+             return USP_ERR_PARAM_READ_ONLY;
+             break;
+@@ -792,9 +813,25 @@
+             }
+             break;
+ 
++#ifdef BDK_USP
++        case kDMNodeType_VendorParam_ReadOnly:
++            /* BDK: internal write to a read-only vendor parameter — dispatched to
++             * vendor_hook_callbacks.vendor_set_read_params which calls the BCM HAL
++             * with OSF_NO_ACCESSPERM_CHECK.
++             */
++            err = SetVendorReadOnlyParam(node, path, &inst, new_value, &req);
++            if (err != USP_ERR_OK)
++            {
++                return err;
++            }
++            break;
++#endif /* BDK_USP */
++
+         case kDMNodeType_Param_ConstantValue:
+         case kDMNodeType_Param_NumEntries:
++#ifndef BDK_USP
+         case kDMNodeType_VendorParam_ReadOnly:
++#endif /* BDK_USP */
+             // The code should not have reached here, as these parameters are read only
+             USP_ASSERT(false);
+             break;
+@@ -896,8 +933,20 @@
+     group_id = node->group_id;
+     if ((group_id != NON_GROUPED) && (info->group_writable == false))
+     {
+-        USP_ERR_SetMessage("%s: Cannot add instances to a read only table", __FUNCTION__);
+-        return USP_ERR_OBJECT_NOT_CREATABLE;
++#ifdef BDK_USP
++        /* BDK: controller-initiated ADDs (CHECK_CREATABLE set) are still blocked.
++         * Internal USP agent adds (CHECK_CREATABLE not set) are allowed and
++         * dispatched to vendor_add_read_obj in the GROUPED API section below,
++         * which calls bcm_generic_addObject with OSF_NO_ACCESSPERM_CHECK.
++         */
++        if (flags & CHECK_CREATABLE)
++        {
++#endif /* BDK_USP */
++            USP_ERR_SetMessage("%s: Cannot add instances to a read only table", __FUNCTION__);
++            return USP_ERR_OBJECT_NOT_CREATABLE;
++#ifdef BDK_USP
++        }
++#endif /* BDK_USP */
+     }
+ 
+     // Exit if the path contains a trailing instance number and shouldn't, or vice versa
+@@ -1031,12 +1080,32 @@
+     else
+     {
+         // USE GROUPED API
+-        group_add = group_vendor_hooks[group_id].add_group_cb;
+-        if (group_add == NULL)
++#ifdef BDK_USP
++        if (info->group_writable == false)
+         {
+-            USP_ERR_SetMessage("%s: No grouped Add vendor hook registered to add to %s", __FUNCTION__, internal_path);
+-            return USP_ERR_OBJECT_NOT_CREATABLE;
++            /* BDK: internal add to a read-only grouped table — use vendor_add_read_obj
++             * which calls bcm_generic_addObject with OSF_NO_ACCESSPERM_CHECK.
++             */
++            group_add = vendor_hook_callbacks.vendor_add_read_obj;
++            if (group_add == NULL)
++            {
++                USP_ERR_SetMessage("%s: No vendor_add_read_obj hook registered to add to read-only table %s",
++                                   __FUNCTION__, internal_path);
++                return USP_ERR_OBJECT_NOT_CREATABLE;
++            }
+         }
++        else
++        {
++#endif /* BDK_USP */
++            group_add = group_vendor_hooks[group_id].add_group_cb;
++            if (group_add == NULL)
++            {
++                USP_ERR_SetMessage("%s: No grouped Add vendor hook registered to add to %s", __FUNCTION__, internal_path);
++                return USP_ERR_OBJECT_NOT_CREATABLE;
++            }
++#ifdef BDK_USP
++        }
++#endif /* BDK_USP */
+ 
+         USP_ERR_ClearMessage();
+         err = group_add(group_id, internal_path, &new_instance);
+@@ -1205,19 +1274,41 @@
+     else
+     {
+         // USE GROUPED API
+-        // Exit if the table is non-writable
+         if (info->group_writable == false)
+         {
+-            USP_ERR_SetMessage("%s: Cannot delete instances from a read only table", __FUNCTION__);
+-            return USP_ERR_OBJECT_NOT_DELETABLE;
++#ifdef BDK_USP
++            /* BDK: controller-initiated DELETEs (CHECK_DELETABLE set) are still
++             * blocked. Internal USP agent deletes (CHECK_DELETABLE not set) are
++             * allowed and dispatched to vendor_delete_read_obj, which calls
++             * bcm_generic_deleteObject with OSF_NO_ACCESSPERM_CHECK.
++             */
++            if (flags & CHECK_DELETABLE)
++            {
++#endif /* BDK_USP */
++                USP_ERR_SetMessage("%s: Cannot delete instances from a read only table", __FUNCTION__);
++                return USP_ERR_OBJECT_NOT_DELETABLE;
++#ifdef BDK_USP
++            }
++            group_del = vendor_hook_callbacks.vendor_delete_read_obj;
++            if (group_del == NULL)
++            {
++                USP_ERR_SetMessage("%s: No vendor_delete_read_obj hook registered to delete from read-only table %s",
++                                   __FUNCTION__, path);
++                return USP_ERR_OBJECT_NOT_DELETABLE;
++            }
+         }
+-
+-        group_del = group_vendor_hooks[group_id].del_group_cb;
+-        if (group_del == NULL)
++        else
+         {
+-            USP_ERR_SetMessage("%s: No grouped Delete vendor hook registered to delete from %s", __FUNCTION__, path);
+-            return USP_ERR_OBJECT_NOT_DELETABLE;
++#endif /* BDK_USP */
++            group_del = group_vendor_hooks[group_id].del_group_cb;
++            if (group_del == NULL)
++            {
++                USP_ERR_SetMessage("%s: No grouped Delete vendor hook registered to delete from %s", __FUNCTION__, path);
++                return USP_ERR_OBJECT_NOT_DELETABLE;
++            }
++#ifdef BDK_USP
+         }
++#endif /* BDK_USP */
+ 
+         USP_ERR_ClearMessage();
+         err = group_del(group_id, path);
+@@ -5791,3 +5882,53 @@
+ 
+     return USP_ERR_OK;
+ }
++
++#ifdef BDK_USP
++/*********************************************************************//**
++**
++** SetVendorReadOnlyParam
++**
++** Sets the value of a VendorParam_ReadOnly parameter from internal USP
++** agent code (CHECK_WRITABLE not set by the caller).
++** Dispatches to vendor_hook_callbacks.vendor_set_read_params, which calls
++** bcm_generic_setParameterValues with OSF_NO_ACCESSPERM_CHECK, bypassing
++** the MDM access-permission check that would block a controller SET.
++**
++** \param   node  - pointer to node representing the parameter to set
++** \param   path  - complete data model path to the parameter
++** \param   inst  - pointer to instances structure
++** \param   value - value to set the parameter to
++** \param   req   - pointer to structure identifying the parameter
++**
++** \return  USP_ERR_OK if successful
++**
++**************************************************************************/
++static int SetVendorReadOnlyParam(dm_node_t *node, char *path,
++                                  dm_instances_t *inst, char *value,
++                                  dm_req_t *req)
++{
++    dm_set_group_cb_t vendorCb;
++    dm_param_info_t *info;
++    kv_vector_t params;
++    kv_pair_t pair;
++    int failure_index = INVALID;
++
++    vendorCb = vendor_hook_callbacks.vendor_set_read_params;
++    if (vendorCb == NULL)
++    {
++        USP_ERR_SetMessage("%s: No vendor_set_read_params hook registered to set read-only param %s",
++                           __FUNCTION__, path);
++        return USP_ERR_INTERNAL_ERROR;
++    }
++
++    info = &node->registered.param_info;
++
++    /* Statically create a single-entry kv vector on the stack */
++    pair.key = path;
++    pair.value = value;
++    params.vector = &pair;
++    params.num_entries = 1;
++
++    return vendorCb(node->group_id, &params, &info->type_flags, &failure_index);
++}
++#endif /* BDK_USP */
+--- obuspa_orig/src/core/dm_exec.c
++++ obuspa_new/src/core/dm_exec.c
+@@ -397,6 +397,11 @@
+ #endif
+ void SigTermHandler(int sig);
+ 
++#ifdef BDK_USP
++void BDK_ProcessSocketActivity(socket_set_t *set);
++void BDK_UpdateSocketSet(socket_set_t *set);
++#endif
++
+ /*********************************************************************//**
+ **
+ ** DM_EXEC_Init
+@@ -2040,6 +2045,10 @@
+     SOCKET_SET_AddSocketToReceiveFrom(filter_mq_rx_socket, MAX_SOCKET_TIMEOUT, set);
+ #endif
+ 
++#ifdef BDK_USP
++    BDK_UpdateSocketSet(set);
++#endif
++
+     // Update socket timeout time with the time to the next timer
+     delay_ms = SYNC_TIMER_TimeToNext();
+     SOCKET_SET_UpdateTimeout(delay_ms, set);
+@@ -2069,6 +2078,11 @@
+     // Process any pending message queue activity first - this allows internal state to be updated before controllers query it
+     ProcessMessageQueueSocketActivity(set);
+ 
++#ifdef BDK_USP
++    //Process BDK messages
++    BDK_ProcessSocketActivity(set);
++#endif
++
+     // Process the socket, if there is any activity from a CLI client
+     CLI_SERVER_ProcessSocketActivity(set);
+ }
+--- obuspa_orig/src/core/dm_trans.c
++++ obuspa_new/src/core/dm_trans.c
+@@ -401,6 +401,32 @@
+             if (dt->op == kDMOp_Add)
+             {
+                 // Remove an aborted added object
++#ifdef BDK_USP
++                /* Undo the vendor-side object creation.
++                 * Read-only grouped tables are added via vendor_add_read_obj using
++                 * OSF_NO_ACCESSPERM_CHECK; vendor_delete_read_obj must be used to
++                 * delete them.  Writable grouped tables use the normal del_group_cb.
++                 * NON_GROUPED objects have no vendor-side MDM instance to undo.
++                 */
++                {
++                    dm_object_info_t *obj_info = &node->registered.object_info;
++                    int group_id = node->group_id;
++                    dm_del_group_cb_t group_del;
++
++                    if (group_id != NON_GROUPED)
++                    {
++                        if (obj_info->group_writable == false)
++                            group_del = vendor_hook_callbacks.vendor_delete_read_obj;
++                        else
++                            group_del = group_vendor_hooks[group_id].del_group_cb;
++
++                        if (group_del != NULL)
++                        {
++                            group_del(group_id, dt->path);
++                        }
++                    }
++                }
++#endif
+                 DM_INST_VECTOR_Remove(&inst);
+             }
+             else if (dt->op == kDMOp_Del)
+--- obuspa_orig/src/core/usp_register.c
++++ obuspa_new/src/core/usp_register.c
+@@ -512,7 +512,11 @@
+     }
+ 
+     // Add this path to the data model
++#ifdef BDK_USP
++    node = DM_PRIV_AddSchemaPath(path, kDMNodeType_VendorParam_ReadOnly, SUPPRESS_PRE_EXISTANCE_ERR);
++#else
+     node = DM_PRIV_AddSchemaPath(path, kDMNodeType_VendorParam_ReadOnly, 0);
++#endif
+     if (node == NULL)
+     {
+         return USP_ERR_INTERNAL_ERROR;
+@@ -564,7 +568,11 @@
+     }
+ 
+     // Add this path to the data model
++#ifdef BDK_USP
++    node = DM_PRIV_AddSchemaPath(path, kDMNodeType_VendorParam_ReadWrite, SUPPRESS_PRE_EXISTANCE_ERR);
++#else
+     node = DM_PRIV_AddSchemaPath(path, kDMNodeType_VendorParam_ReadWrite, 0);
++#endif
+     if (node == NULL)
+     {
+         return USP_ERR_INTERNAL_ERROR;
+@@ -609,7 +617,11 @@
+     }
+ 
+     // Add this path to the data model
++#ifdef BDK_USP
++    node = DM_PRIV_AddSchemaPath(path, kDMNodeType_VendorParam_ReadOnly, SUPPRESS_PRE_EXISTANCE_ERR);
++#else
+     node = DM_PRIV_AddSchemaPath(path, kDMNodeType_VendorParam_ReadOnly, 0);
++#endif
+     if (node == NULL)
+     {
+         return USP_ERR_INTERNAL_ERROR;
+@@ -653,7 +665,11 @@
+     }
+ 
+     // Add this path to the data model
++#ifdef BDK_USP
++    node = DM_PRIV_AddSchemaPath(path, kDMNodeType_VendorParam_ReadWrite, SUPPRESS_PRE_EXISTANCE_ERR);
++#else
+     node = DM_PRIV_AddSchemaPath(path, kDMNodeType_VendorParam_ReadWrite, 0);
++#endif
+     if (node == NULL)
+     {
+         return USP_ERR_INTERNAL_ERROR;
+@@ -1098,7 +1114,11 @@
+     }
+ 
+     // Add this path to the data model
++#ifdef BDK_USP
++    node = DM_PRIV_AddSchemaPath(path, kDMNodeType_Object_MultiInstance, SUPPRESS_PRE_EXISTANCE_ERR);
++#else
+     node = DM_PRIV_AddSchemaPath(path, kDMNodeType_Object_MultiInstance, 0);
++#endif
+     if (node == NULL)
+     {
+         return USP_ERR_INTERNAL_ERROR;

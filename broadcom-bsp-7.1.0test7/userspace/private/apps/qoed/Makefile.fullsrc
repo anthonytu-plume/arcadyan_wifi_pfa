@@ -1,0 +1,91 @@
+OBJS	:= src/classifier/classifier.o \
+	   src/ipc.o \
+	   src/locks.o \
+	   src/log.o \
+	   src/main.o \
+	   src/netlink/conntrack.o \
+	   src/netlink/interfaces.o \
+	   src/netlink/kqoe.o \
+	   src/netlink/ndi.o \
+	   src/qos/qos.o \
+	   src/qos/rules.o \
+	   src/tables.o \
+	   src/telemetry.o \
+	   src/telemetry/bnl.o \
+	   src/telemetry/qstat.o \
+	   src/telemetry/score.o \
+	   src/telemetry/wifi_mac_telemetry.o \
+	   src/events.o \
+	   src/util.o \
+	   src/websockets.o \
+	   src/wl.o
+
+LIBS	:= -lc -lnl-3 -lnl-nf-3 -lnl-genl-3 -lnl-route-3 -lpthread -lyaml \
+	   -ljson-c -lwebsockets
+
+ifneq ($(LLAPI_SUPPORT),)
+LIBS	+= -lshared -lnvram
+endif
+CFLAGS	+= -DLLAPI_SUPPORT=$(if $(LLAPI_SUPPORT),1,0)
+
+ifneq ($(BUILD_DPI),)
+LIBS	+= -ldpictl
+OBJS	+= src/classifier/dpi.o
+endif
+CFLAGS	+= -DDPI_SUPPORT=$(if $(BUILD_DPI),1,0)
+
+# Synthetic test classifier: built for engineering/lab use
+#OBJS	+= src/classifier/test.o
+CFLAGS	+= -DTEST_CLASSIFIER_SUPPORT=0
+
+ifneq ($(BUILD_BNL),)
+LIBS	+= -lbcm_bnl
+endif
+CFLAGS	+= -DBNL_SUPPORT=$(if $(BUILD_BNL),1,0)
+
+ifneq ($(BUILD_SCORE),)
+LIBS	+= -lbcm_score
+endif
+CFLAGS	+= -DSCORE_SUPPORT=$(if $(BUILD_SCORE),1,0)
+CFLAGS	+= -DQSTAT_SUPPORT=$(if $(BUILD_SCORE),1,0)
+
+# Both the tcaml and netduma classifiers receive through libbcm_classify
+ifneq ($(BUILD_BCM_CLASSIFY)$(BUILD_TCAMLD)$(BUILD_NETDUMA_CLASSIFY),)
+LIBS	+= -lbcm_classify
+endif
+
+ifneq ($(BUILD_TCAMLD),)
+OBJS	+= src/classifier/tcaml.o
+endif
+CFLAGS	+= -DTCAML_SUPPORT=$(if $(BUILD_TCAMLD),1,0)
+
+ifneq ($(BUILD_NETDUMA_CLASSIFY),)
+OBJS	+= src/classifier/netduma.o
+endif
+CFLAGS	+= -DNETDUMA_SUPPORT=$(if $(BUILD_NETDUMA_CLASSIFY),1,0)
+
+ifneq ($(SSL_SUPPORT),)
+LIBS += -lssl -lcrypto
+endif
+
+CFLAGS	+= -D_GNU_SOURCE -DSYSCONFDIR="\"/etc\"" -DDEBUG -Wall -Werror
+CFLAGS	+= -g -ggdb -O0 -fno-omit-frame-pointer -funwind-tables
+
+HEADERS_TO_INSTALL := qoed.h
+
+$(EXE): $(OBJS) Makefile.fullsrc Makefile Bcmbuild.mk
+	@echo " LD       $@"
+	$(Q)$(CC) $(BCM_LD_FLAGS) $(OBJS) -o $@ \
+		-Wl,-unresolved-symbols=ignore-in-shared-libs $(CMS_LIB_PATH) $(LIBS)
+
+binaryonly_prepare:
+	-$(Q)cp $(EXE) $(mdir)/$(SAVED)
+	-$(Q)$(MAKE) -f $(name) clean
+	$(Q)rm -rf $(mdir)/src $(mdir)/include $(mdir)/Makefile.fullsrc
+
+%.o: %.c
+	@[ -d $(@D) ] || mkdir -p $(@D)
+	@echo " CC       $@"
+	$(Q)$(CC) -c -MMD $(CFLAGS) $< -o $@
+
+-include $(OBJS:.o=.d)

@@ -1,0 +1,69 @@
+--- bstorm/core/src/app/simple/bstorm_simple_server.c.orig
++++ bstorm/core/src/app/simple/bstorm_simple_server.c
+@@ -41,11 +41,14 @@
+  ******************************************************************************/
+ #include <stdio.h>
+ #include <stdlib.h>
++#include <string.h>
++#include <stdbool.h>
+ 
+ #include "bstorm_init.h"
+ #include "bstorm_common.h"
+ 
+ #include "bstormd_main.h"
++#include "core/bstorm_core_internal.h"
+ 
+ int main(int argc, const char *argv[])
+ {
+@@ -54,11 +57,26 @@
+     struct bstorm_hardware_info info;
+     struct bstorm_context_status status;
+     bstorm_result rc = BSTORM_RESULT_INITIALIZER();
++    bool quiet = false;
++    int i;
+ 
+-    printf("Started Server\n");
++    for (i = 1; i < argc; i++) {
++        if (strcmp(argv[i], "--quiet") == 0) {
++            /* same as "bstorm --quiet": only error messages */
++            quiet = true;
++            b_storm_debug_level = b_storm_debug_level_error;
++        } else {
++            fprintf(stderr, "usage: %s [--quiet]\n", argv[0]);
++            return 1;
++        }
++    }
++
++    if (!quiet) {
++        printf("Started Server\n");
++    }
+     bstorm_get_hardware_info(&info);
+ 
+-    if (info.bstm.available) {
++    if (info.bstm.available && !quiet) {
+         printf("BSTM: %04x %u.%02x\n", info.bstm.core_version, info.bstm.chip, info.bstm.chip_revision);
+     }
+     bstorm_context_config_Default(&context_config);
+@@ -74,16 +92,18 @@
+ 
+     rc = bstorm_context_get_status(context, &status);
+     if (BSTORM_IS_ERROR(rc)) {goto err_status;}
+-    printf("BSTM:%s\n", status.engine.bstm.enabled?"enabled":"disabled");
++    if (!quiet) {
++        printf("BSTM:%s\n", status.engine.bstm.enabled?"enabled":"disabled");
++    }
+ 
+     rc = bstorm_daemon(context);
+     if (BSTORM_IS_ERROR(rc)) {goto err_daemon;}
+ 
+     bstorm_context_destroy(context);
+ 
+-    printf("Done\n");
+-    (void)argc;
+-    (void)argv;
++    if (!quiet) {
++        printf("Done\n");
++    }
+     return 0;
+ 
+ err_daemon:

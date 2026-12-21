@@ -1,0 +1,143 @@
+diff -Naur apparmor-v5.0.2/common/Make-po.rules apparmor-v5.0.2/common/Make-po.rules
+--- apparmor-v5.0.2/common/Make-po.rules	2026-07-13 15:28:09.000000000 +0800
++++ apparmor-v5.0.2/common/Make-po.rules	2026-08-03 15:09:13.230546254 +0800
+@@ -31,22 +31,31 @@
+ LANGS?=$(patsubst %.po, %, $(wildcard *.po))
+ TARGET_MOS=$(foreach lang, $(filter-out $(DISABLED_LANGS),$(LANGS)), ${lang}.mo)
+ 
++MSGFMT?=$(shell which msgfmt 2>/dev/null)
++
+ .PHONY: all
+-all: ${TARGET_MOS}
++all:
++ifneq ($(MSGFMT),)
++	$(MAKE) ${TARGET_MOS}
++endif
+ 
+ ${NAME}.pot: ${PARENT_SOURCES}
+ 	xgettext ${XGETTEXT_ARGS} ${PARENT_SOURCES} -o $@
+ 
+ %.mo: %.po
+-	msgfmt -c -o $@ $<
++	$(MSGFMT) -c -o $@ $<
+ 
+ .PHONY: install
+-install: ${TARGET_MOS}
++install:
++ifneq ($(MSGFMT),)
+ 	mkdir -p $(DESTDIR)/${LOCALEDIR}
+ 	for lang in ${LANGS} ; do \
+-		mkdir -p ${DESTDIR}/${LOCALEDIR}/$${lang}/LC_MESSAGES ; \
+-		install -m 644 $${lang}.mo ${DESTDIR}/${LOCALEDIR}/$${lang}/LC_MESSAGES/${NAME}.mo ; \
++		if [ -f $${lang}.mo ]; then \
++			mkdir -p ${DESTDIR}/${LOCALEDIR}/$${lang}/LC_MESSAGES ; \
++			install -m 644 $${lang}.mo ${DESTDIR}/${LOCALEDIR}/$${lang}/LC_MESSAGES/${NAME}.mo ; \
++		fi \
+ 	done
++endif
+ 
+ .PHONY: clean
+ clean:
+diff -Naur apparmor-v5.0.2/parser/Makefile apparmor-v5.0.2/parser/Makefile
+--- apparmor-v5.0.2/parser/Makefile	2026-07-13 15:28:09.000000000 +0800
++++ apparmor-v5.0.2/parser/Makefile	2026-08-03 15:09:19.198396011 +0800
+@@ -49,7 +49,7 @@
+ LEXFLAGS += --noyy_top_state
+ endif
+ 
+-CPPFLAGS += -D_GNU_SOURCE
++CPPFLAGS += -D_GNU_SOURCE -DNO_ZSTD
+ 
+ STDLIB_INCLUDE:="\#include <stdlib.h>"
+ HAVE_REALLOCARRAY:=$(shell echo $(STDLIB_INCLUDE) | ${CPP} ${CPPFLAGS} - - | grep -q reallocarray && echo true)
+@@ -121,9 +121,9 @@
+ endif
+ 
+ ifdef WITH_STATIC_LINKING
+-  AALIB = -Wl,-Bstatic -lapparmor -lzstd -Wl,-Bdynamic -lpthread
++  AALIB = -Wl,-Bstatic -lapparmor -Wl,-Bdynamic -lpthread
+ else
+-  AALIB = -lapparmor -lzstd -lpthread
++  AALIB = -lapparmor -lpthread
+ endif
+ 
+ ifdef WITH_LIBINTL
+diff -Naur apparmor-v5.0.2/parser/parser.h apparmor-v5.0.2/parser/parser.h
+--- apparmor-v5.0.2/parser/parser.h	2026-07-13 15:28:09.000000000 +0800
++++ apparmor-v5.0.2/parser/parser.h	2026-08-03 15:09:25.149246189 +0800
+@@ -41,7 +41,9 @@
+ #include "common_flags.h"
+ 
+ #include <string>
++#ifndef NO_ZSTD
+ #include <zstd.h>
++#endif
+ 
+ #include <set>
+ 
+@@ -98,8 +100,13 @@
+ #define ZSTD_COMPRESS_DEFAULT_VALUE	10
+ #define ZSTD_COMPRESS_FAST_VALUE	3
+ #define ZSTD_COMPRESS_HIGH_VALUE	20
++#ifndef NO_ZSTD
+ #define ZSTD_COMPRESS_MIN_VALUE		ZSTD_minCLevel()
+ #define ZSTD_COMPRESS_MAX_VALUE		ZSTD_maxCLevel()
++#else
++#define ZSTD_COMPRESS_MIN_VALUE		1
++#define ZSTD_COMPRESS_MAX_VALUE		22
++#endif
+ 
+ typedef enum pattern_t pattern_t;
+ 
+diff -Naur apparmor-v5.0.2/parser/parser_interface.c apparmor-v5.0.2/parser/parser_interface.c
+--- apparmor-v5.0.2/parser/parser_interface.c	2026-07-13 15:28:09.000000000 +0800
++++ apparmor-v5.0.2/parser/parser_interface.c	2026-08-03 15:09:30.819103431 +0800
+@@ -597,6 +597,7 @@
+ 
+ size_t recompress_policy_zstd(const char *compressed_data, size_t compressed_size,  char **recompressed_buffer)
+ {
++#ifndef NO_ZSTD
+ 	unsigned long long const fcs = ZSTD_getFrameContentSize(compressed_data, compressed_size);
+ 	if (fcs == ZSTD_CONTENTSIZE_UNKNOWN || fcs == ZSTD_CONTENTSIZE_ERROR) {
+ 		PERROR(_("Recompression error: could not determine frame content size\n"));
+@@ -636,10 +637,15 @@
+ 	size_t out_sz = compress_policy_zstd(raw_buf, raw_size, recompressed_buffer);
+ 	free(raw_buf);
+ 	return out_sz;
++#else
++	PERROR(_("Recompression error: zstd support is disabled\n"));
++	return 0;
++#endif
+ }
+ 
+ size_t compress_policy_zstd(const char* raw_data_str, size_t raw_data_size, char** compressed_buffer)
+ {
++#ifndef NO_ZSTD
+ 	size_t bound = ZSTD_compressBound(raw_data_size);
+ 	*compressed_buffer = (char*) malloc(bound);
+ 	if (!*compressed_buffer) {
+@@ -656,6 +662,10 @@
+ 		return 0;
+ 	}
+ 	return compressed_size;
++#else
++	PERROR(_("Compression error: zstd support is disabled\n"));
++	return 0;
++#endif
+ }
+ 
+ void sd_serialize_top_profile(std::ostringstream &buf, Profile *profile)
+diff -Naur apparmor-v5.0.2/utils/Makefile apparmor-v5.0.2/utils/Makefile
+--- apparmor-v5.0.2/utils/Makefile	2026-07-13 15:28:09.000000000 +0800
++++ apparmor-v5.0.2/utils/Makefile	2026-08-03 15:09:34.642007176 +0800
+@@ -58,7 +58,9 @@
+ 	$(MAKE) -C po install DESTDIR=${DESTDIR} NAME=${NAME}
+ 	$(MAKE) install_manpages DESTDIR=${DESTDIR}
+ 	$(MAKE) -C vim install DESTDIR=${DESTDIR}
+-	${PYTHON} ${PYSETUP} install --prefix=${PYPREFIX} --root=${DESTDIR} --version=${VERSION}
++	if [ -n "$$(which python3 2>/dev/null)" ] && python3 -c "import setuptools" 2>/dev/null; then \
++		${PYTHON} ${PYSETUP} install --prefix=${PYPREFIX} --root=${DESTDIR} --version=${VERSION} ; \
++	fi
+ 
+ .PHONY: clean
+ ifndef VERBOSE

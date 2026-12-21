@@ -1,0 +1,130 @@
+# In most cases, you only need to modify this first section.
+#
+EXE  = smd
+OBJS = main.o proc_manager.o mem_sched.o event_interest.o
+
+
+all dynamic install: conditional_build
+
+clean: generic_oalclean generic_clean
+	rm -f $(EXT_DEVICEFS_DIR)/bin/$(EXE)
+	rm -f $(EXT_DEVICEFS_DIR)/etc/init.d/smd.sh
+	rm -f $(EXT_DEVICEFS_DIR)/etc/rc3.d/S66smd
+	rm -f $(EXT_DEVICEFS_DIR)/etc/rc3.d/K25smd
+
+binaryonly_dist_clean: clean generic_binaryonly_dist_clean
+	rm -f Makefile.fullsrc
+
+
+ifeq ($(BCM_MODULAR_BUILD),)
+# Old way: infer location of make.common based on pwd.
+CURR_DIR := $(shell pwd)
+BUILD_DIR:=$(subst /userspace, /userspace,$(CURR_DIR))
+BUILD_DIR:=$(subst $(eval) ,,$(wordlist 2,$(words $(BUILD_DIR)),x $(BUILD_DIR)))
+include $(BUILD_DIR)/make.common
+else
+# New Modular Build way: EXT_BUILD_DIR must be set.
+# Also point BUILD_DIR to EXT_BUILD_DIR
+BUILD_DIR := $(EXT_BUILD_DIR)
+include $(EXT_BUILD_DIR)/make.common
+endif
+
+ifneq ($(strip $(BRCM_VOICE_SUPPORT)),)
+include $(BUILD_DIR)/make.voice
+endif
+
+
+ifneq ($(strip $(BUILD_BRCM_BDK)),)
+# Remove all mdm_cbk_* and bcm_*_hal libs from CMS_CORE_LIBS.  In BDK, this
+# app runs in the sysmgmt component, so link with mdm_cbk_sysmgmt
+MDM_CORE_LIBS := $(patsubst -lmdm_cbk_%,,$(CMS_CORE_LIBS))
+MDM_CORE_LIBS := $(patsubst -lbcm_%_hal,,$(MDM_CORE_LIBS))
+MDM_CORE_LIBS += -lmdm_cbk_sysmgmt
+else
+# CMS mode: link with all CMS_CORE_LIBS as usual.
+MDM_CORE_LIBS := $(CMS_CORE_LIBS)
+endif
+
+LIBS = $(MDM_CORE_LIBS) -lcms_qdm -lcms_msg $(CMS_COMMON_LIBS) 
+
+CFLAGS += $(SSP_TYP_COMPILER_OPTS)
+LIBS += $(SSP_TYP_LIBS)
+
+
+
+#
+# Private apps and libs are allowed to include header files from the
+# private and public directories.
+#
+# WARNING: Do not modify this section unless you understand the
+# license implications of what you are doing.
+#
+ALLOWED_INCLUDE_PATHS := -I. \
+                         -I$(BCM_FSBUILD_DIR)/usr/include \
+                         -I$(BCM_FSBUILD_DIR)/public/include \
+                         -I$(BCM_FSBUILD_DIR)/private/include \
+                         -I$(BUILD_DIR)/userspace/private/include  \
+                         -I$(BUILD_DIR)/userspace/private/include/$(OALDIR)
+
+
+
+#
+# Private apps and libs are allowed to link with libraries from the
+# private and public directories.
+#
+# WARNING: Do not modify this section unless you understand the
+# license implications of what you are doing.
+#
+ALLOWED_LIB_DIRS := /lib:/usr/lib:/private/lib:/public/lib
+
+
+# treat all warnings as errors
+CUSTOM_CFLAGS += -Werror -Wfatal-errors
+
+
+
+ifneq ($(strip $(BUILD_BRCM_CMS)),)
+COND_BUILD_SMD := 1
+endif
+ifneq ($(strip $(BUILD_BDK_SYSTEM_MANAGEMENT)),)
+COND_BUILD_SMD := 1
+endif
+
+
+ifneq ($(strip $(BUILD_BRCM_CMS)),)
+
+conditional_start:
+	mkdir -p $(EXT_DEVICEFS_DIR)/etc/init.d
+	mkdir -p $(EXT_DEVICEFS_DIR)/etc/rc3.d
+	install -p scripts/smd.sh $(EXT_DEVICEFS_DIR)/etc/init.d
+	(cd $(EXT_DEVICEFS_DIR)/etc/rc3.d; rm -f S66smd; ln -s ../init.d/smd.sh S66smd)
+	(cd $(EXT_DEVICEFS_DIR)/etc/rc3.d; rm -f K25smd; ln -s ../init.d/smd.sh K25smd)
+
+else
+
+# in Distributed MDM and BDK, smd is started by sysmgmt_md, which is 
+# started by systemd.  So no need to do anything here.
+conditional_start:
+
+endif
+
+
+ifeq ($(strip $(COND_BUILD_SMD)),1)
+
+conditional_build: $(EXE) generic_exe_install conditional_start
+
+$(EXE): $(OBJS) generic_oaldir
+	$(CC) $(BCM_LD_FLAGS) -o $@ $(OBJS) $(OALDIR)/oal.a \
+          $(CMS_RPATH_OPTION) $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH) $(LIBS)
+
+else
+
+conditional_build:
+	@echo "Skipping $(EXE) (not configured)"
+
+endif
+
+
+# Generate and use dependencies.
+CFLAGS += -MD
+-include $(OBJS:%.o=%.d)

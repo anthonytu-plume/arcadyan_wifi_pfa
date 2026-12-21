@@ -1,0 +1,39 @@
+diff --git a/config-atom/TR181-WiFi-USGv2.XML b/config-atom/TR181-WiFi-USGv2.XML
+index 17527ba..9f9accf 100644
+--- a/config-atom/TR181-WiFi-USGv2.XML
++++ b/config-atom/TR181-WiFi-USGv2.XML
+@@ -1020,7 +1020,7 @@ INSTMSMT_PH2 -->
+                         </parameter>
+                         <parameter>
+                             <name>OperatingChannelBandwidth</name>
+-                            <type>string: Auto(0),20MHz(1),40MHz(2),80MHz(3),160MHz(4),320MHz(6)</type>
++                            <type>string: Auto(0),20MHz(1),40MHz(2),80MHz(3),160MHz(4),80+80MHz(5),320MHz(6)</type>
+                             <syntax>uint32/mapped</syntax>
+                             <writable>true</writable>
+                         </parameter>
+diff --git a/source/TR-181/sbapi/cosa_wifi_apis.c b/source/TR-181/sbapi/cosa_wifi_apis.c
+index b725713..a2c5218 100644
+--- a/source/TR-181/sbapi/cosa_wifi_apis.c
++++ b/source/TR-181/sbapi/cosa_wifi_apis.c
+@@ -1988,7 +1988,7 @@ struct wifiChanWidthCosaHalMap wifiChanWidthMap[] =
+     {WIFI_CHANNELBANDWIDTH_80MHZ,    COSA_DML_WIFI_CHAN_BW_80M,    "80MHz"},
+     {WIFI_CHANNELBANDWIDTH_160MHZ,   COSA_DML_WIFI_CHAN_BW_160M,   "160MHz"},
+     {WIFI_CHANNELBANDWIDTH_80_80MHZ, COSA_DML_WIFI_CHAN_BW_80_80M, "80+80MHz"}
+-#ifdef _COSA_QCA_ARM_
++#if defined(_COSA_QCA_ARM_) || defined(BRCM_RDKB)
+     ,
+     {WIFI_CHANNELBANDWIDTH_320MHZ,   COSA_DML_WIFI_CHAN_BW_320M,   "320MHz"}
+ #endif
+diff --git a/source/TR-181/sbapi/cosa_wifi_apis.h b/source/TR-181/sbapi/cosa_wifi_apis.h
+index 1657a6c..103b04e 100755
+--- a/source/TR-181/sbapi/cosa_wifi_apis.h
++++ b/source/TR-181/sbapi/cosa_wifi_apis.h
+@@ -221,7 +221,7 @@ _COSA_DML_WIFI_CHAN_BW
+     COSA_DML_WIFI_CHAN_BW_80M,
+     COSA_DML_WIFI_CHAN_BW_160M,
+     COSA_DML_WIFI_CHAN_BW_80_80M
+-#ifdef _COSA_QCA_ARM_
++#if defined(_COSA_QCA_ARM_) || defined(BRCM_RDKB)
+ ,
+     COSA_DML_WIFI_CHAN_BW_320M
+ #endif

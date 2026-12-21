@@ -1,0 +1,23 @@
+--- git.orig/source/trigger/trigger.c
++++ git/source/trigger/trigger.c
+@@ -800,8 +800,18 @@ static int initialize_system(void)
+  */
+ static int deinitialize_system(void)
+ {
+-   nfq_destroy_queue(trigger_q);
+-   nfq_close(nfq_h);
++   if (trigger_q)
++   {
++       nfq_destroy_queue(trigger_q);
++       trigger_q = NULL;
++   }
++
++   if (nfq_h)
++   {
++       nfq_close(nfq_h);
++       nfq_h = NULL;
++   }
++
+    sysevent_close(sysevent_fd, sysevent_token);
+    ulog(ULOG_FIREWALL, UL_TRIGGER, "Firewall Trigger process stopped");
+    return(0);

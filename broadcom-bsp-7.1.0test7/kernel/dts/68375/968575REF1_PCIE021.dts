@@ -1,0 +1,68 @@
+#include "968575REF1.dts"
+
+/delete-node/ &pcie0;
+/delete-node/ &pcie1;
+/delete-node/ &pcie2;
+
+/* Change PCIe core probe order:
+     DM XMC slot cores (#1 & #2) first followed by SM XMC slot core (#0)
+   scan-order can still be used to change enumeration order on top of this
+*/
+/ {
+    /* pcie core 1 GEN3 */
+    pcie1: pcie1 {
+        #define PCIE_ID         1
+        #define PCIE_SPI        81
+        #define PCIE_ADDR       0x0 0x80090000
+        #define PCIE_SIZE       0x0 0x0000B000
+        #define CPU_RANGE_ADDR  0x0 0xD0000000
+        #define PCIE_RANGE_ADDR 0xD0000000
+        #define PCIE_RANGE_SIZE 0x0FE00000
+        #define PCIE_ECAM_ADDR  0x0 0xDFE00000
+        #define PCIE_ECAM_SIZE  0x0 0x00200000
+        #include "../ip/bcm_pcie_core.dtsi"
+    };
+
+    /* pcie core 2 GEN3 */
+    pcie2: pcie2 {
+        #define PCIE_ID         2
+        #define PCIE_SPI        82
+        #define PCIE_ADDR       0x0 0x800A0000
+        #define PCIE_SIZE       0x0 0x0000B000
+        #define CPU_RANGE_ADDR  0x0 0xE0000000
+        #define PCIE_RANGE_ADDR 0xE0000000
+        #define PCIE_RANGE_SIZE 0x0FE00000
+        #define PCIE_ECAM_ADDR  0x0 0xEFE00000
+        #define PCIE_ECAM_SIZE  0x0 0x00200000
+        #include "../ip/bcm_pcie_core.dtsi"
+    };
+
+    /* pcie core 0 GEN3 */
+    pcie0: pcie0 {
+        #define PCIE_ID         0
+        #define PCIE_SPI        80
+        #define PCIE_ADDR       0x0 0x80080000
+        #define PCIE_SIZE       0x0 0x0000B000
+        #define CPU_RANGE_ADDR  0x0 0xC0000000
+        #define PCIE_RANGE_ADDR 0xC0000000
+        #define PCIE_RANGE_SIZE 0x0FE00000
+        #define PCIE_ECAM_ADDR  0x0 0xCFE00000
+        #define PCIE_ECAM_SIZE  0x0 0x00200000
+        #include "../ip/bcm_pcie_core.dtsi"
+    };
+
+};
+
+&pcie1 {
+    brcm,supply-names = "vreg-pcie1-en0", "vreg-pcie1-en1", "vreg-pcie1-en2";
+    status = "okay";
+};
+&pcie2 {
+    /* vreg-pcie1-en0 (PCIE12_WIFI_PWR_EN_L) is shared with pcie1 */
+    brcm,supply-names = "vreg-pcie1-en0", "vreg-pcie2-en1", "vreg-pcie2-en2";
+    status = "okay";
+};
+&pcie0 {
+    brcm,supply-names = "vreg-pcie0-en0", "vreg-pcie0-en1", "vreg-pcie0-en2";
+    status = "okay";
+};

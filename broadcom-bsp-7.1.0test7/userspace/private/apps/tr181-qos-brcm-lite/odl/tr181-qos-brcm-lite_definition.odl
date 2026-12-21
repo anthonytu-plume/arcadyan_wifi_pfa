@@ -1,0 +1,273 @@
+/***********************************************************************
+ *
+ *
+<:copyright-BRCM:2021:proprietary:standard
+
+   Copyright (c) 2021 Broadcom
+   All Rights Reserved
+
+ This program is the proprietary software of Broadcom and/or its
+ licensors, and may only be used, duplicated, modified or distributed pursuant
+ to the terms and conditions of a separate, written license agreement executed
+ between you and Broadcom (an "Authorized License").  Except as set forth in
+ an Authorized License, Broadcom grants no license (express or implied), right
+ to use, or waiver of any kind with respect to the Software, and Broadcom
+ expressly reserves all rights in and to the Software and all intellectual
+ property rights therein.  IF YOU HAVE NO AUTHORIZED LICENSE, THEN YOU HAVE
+ NO RIGHT TO USE THIS SOFTWARE IN ANY WAY, AND SHOULD IMMEDIATELY NOTIFY
+ BROADCOM AND DISCONTINUE ALL USE OF THE SOFTWARE.
+
+ Except as expressly set forth in the Authorized License,
+
+ 1. This program, including its structure, sequence and organization,
+    constitutes the valuable trade secrets of Broadcom, and you shall use
+    all reasonable efforts to protect the confidentiality thereof, and to
+    use this information only in connection with your use of Broadcom
+    integrated circuit products.
+
+ 2. TO THE MAXIMUM EXTENT PERMITTED BY LAW, THE SOFTWARE IS PROVIDED "AS IS"
+    AND WITH ALL FAULTS AND BROADCOM MAKES NO PROMISES, REPRESENTATIONS OR
+    WARRANTIES, EITHER EXPRESS, IMPLIED, STATUTORY, OR OTHERWISE, WITH
+    RESPECT TO THE SOFTWARE.  BROADCOM SPECIFICALLY DISCLAIMS ANY AND
+    ALL IMPLIED WARRANTIES OF TITLE, MERCHANTABILITY, NONINFRINGEMENT,
+    FITNESS FOR A PARTICULAR PURPOSE, LACK OF VIRUSES, ACCURACY OR
+    COMPLETENESS, QUIET ENJOYMENT, QUIET POSSESSION OR CORRESPONDENCE
+    TO DESCRIPTION. YOU ASSUME THE ENTIRE RISK ARISING OUT OF USE OR
+    PERFORMANCE OF THE SOFTWARE.
+
+ 3. TO THE MAXIMUM EXTENT PERMITTED BY LAW, IN NO EVENT SHALL BROADCOM OR
+    ITS LICENSORS BE LIABLE FOR (i) CONSEQUENTIAL, INCIDENTAL, SPECIAL,
+    INDIRECT, OR EXEMPLARY DAMAGES WHATSOEVER ARISING OUT OF OR IN ANY
+    WAY RELATING TO YOUR USE OF OR INABILITY TO USE THE SOFTWARE EVEN
+    IF BROADCOM HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGES;
+    OR (ii) ANY AMOUNT IN EXCESS OF THE AMOUNT ACTUALLY PAID FOR THE
+    SOFTWARE ITSELF OR U.S. $1, WHICHEVER IS GREATER. THESE LIMITATIONS
+    SHALL APPLY NOTWITHSTANDING ANY FAILURE OF ESSENTIAL PURPOSE OF ANY
+    LIMITED REMEDY.
+:>
+ *
+ ************************************************************************/
+%define {
+    /**
+     * QoS root object for WiFi namespace registration
+     * Registered as "QoS" on UBUS (same convention as tr181-wifi "WiFi")
+     */
+    %persistent object QoS {
+        /* Capability parameters (read-only) */
+        %read-only uint32 MaxQueueEntries {
+            default 1000000;  /* Support large instance IDs like 900001 */
+        }
+
+        %read-only uint32 MaxShaperEntries {
+            default 64;
+        }
+
+        %read-only uint32 MaxClassificationEntries {
+            default 0;  /* Not supported in lite version - handled by sysmgmt */
+        }
+
+        %read-only uint32 QueueNumberOfEntries {
+            default 0;
+        }
+
+        %read-only uint32 ShaperNumberOfEntries {
+            default 0;
+        }
+
+        /**
+         * QoS.Queue.{i}.
+         * Queue object - supports specified instance index
+         * WiFi uses index range 900001-900008 per SSID
+         *
+         * Action callbacks:
+         *   - del-inst: Called BEFORE instance deletion (can reject)
+         *   - destroy:  Called AFTER instance deletion (cleanup)
+         */
+        %persistent object Queue[] {
+            on action del-inst call queue_action_del_inst;
+            on action destroy call queue_action_destroy;
+
+            %persistent bool Enable {
+                default false;
+            }
+
+            %read-only string Status {
+                default "Disabled";
+            }
+
+            %persistent %unique %key string Alias {
+                on action validate call check_maximum_length 64;
+            }
+
+            /* Broadcom extension: Queue name for identification */
+            %persistent string X_BROADCOM_COM_QueueName {
+                default "";
+                on action validate call check_maximum_length 256;
+            }
+
+            /* Broadcom extension: Attached Broadcom chip physical hardware queue ID */
+            %persistent uint32 X_BROADCOM_COM_QueueId {
+                default 0;
+            }
+
+            %persistent csv_string TrafficClasses {
+                default "";
+            }
+
+            %persistent string Interface {
+                default "";
+                on action validate call check_maximum_length 256;
+            }
+
+            %persistent bool AllInterfaces {
+                default false;
+            }
+
+            %persistent bool HardwareAssisted {
+                default false;  /* No HW support in lite version */
+            }
+
+            %persistent uint32 Weight {
+                default 0;
+            }
+
+            %persistent uint32 Precedence {
+                default 1;
+            }
+
+            %persistent string SchedulerAlgorithm {
+                default "SP";
+                on action validate call check_enum
+                    ["SP", "WRR", "WFQ"];
+            }
+
+            %persistent int32 ShapingRate {
+                default -1;
+            }
+
+            %persistent uint32 ShapingBurstSize {
+                default 0;
+            }
+
+            /**
+             * QoS.Queue.{i}.Stats.
+             * Queue statistics - returns zeros in lite version
+             * Real statistics will be available in BDK 2.0 via TMCTL
+             */
+            %read-only object Stats {
+                %read-only uint64 OutputPackets {
+                    default 0;
+                }
+
+                %read-only uint64 OutputBytes {
+                    default 0;
+                }
+
+                %read-only uint64 DroppedPackets {
+                    default 0;
+                }
+
+                %read-only uint64 DroppedBytes {
+                    default 0;
+                }
+
+                %read-only uint32 QueueOccupancyPackets {
+                    default 0;
+                }
+
+                %read-only uint32 QueueOccupancyPercentage {
+                    default 0;
+                }
+            }
+        }
+
+        /**
+         * QoS.Shaper.{i}.
+         * Shaper object - ODL defined but not actively used by WiFi
+         *
+         * Action callbacks:
+         *   - del-inst: Called BEFORE instance deletion (can reject)
+         *   - destroy:  Called AFTER instance deletion (cleanup)
+         */
+        %persistent object Shaper[] {
+            on action del-inst call shaper_action_del_inst;
+            on action destroy call shaper_action_destroy;
+
+            %persistent bool Enable {
+                default false;
+            }
+
+            %read-only string Status {
+                default "Disabled";
+            }
+
+            %persistent %unique %key string Alias {
+                on action validate call check_maximum_length 64;
+            }
+
+            %persistent string Interface {
+                default "";
+                on action validate call check_maximum_length 256;
+            }
+
+            %persistent int32 ShapingRate {
+                default -1;
+            }
+
+            %persistent uint32 ShapingBurstSize {
+                default 0;
+            }
+        }
+    }
+}
+
+%populate {
+    /**
+     * Queue event handlers
+     * Event callbacks are called AFTER the operation completes (async notification)
+     */
+    
+    /* dm:instance-added: triggered after Queue instance is created */
+    on event "dm:instance-added" call queue_evt_instance_added
+        filter 'object == "QoS.Queue."';
+
+    /* dm:object-changed: triggered after Queue parameter write completes */
+    on event "dm:object-changed" call queue_evt_instance_changed
+        filter 'path matches "QoS\\.Queue\\.[0-9]+\\.$"';
+
+    /**
+     * Shaper event handlers
+     */
+    
+    /* dm:instance-added: triggered after Shaper instance is created */
+    on event "dm:instance-added" call shaper_evt_instance_added
+        filter 'object == "QoS.Shaper."';
+
+    /* dm:object-changed: triggered after Shaper parameter write completes */
+    on event "dm:object-changed" call shaper_evt_instance_changed
+        filter 'path matches "QoS\\.Shaper\\.[0-9]+\\.$"';
+
+    /**
+     * WiFi SSID status change event handler
+     * When WiFi.SSID.{i}.Status changes to "Up" or "Down",
+     * add/remove WMM marking rules (ebtables/nftables)
+     *
+     * LIMITATION (BDK 1.5):
+     * This event handler is currently NOT functional because tr181-wifi
+     * does not emit dm:object-changed events when SSID Status changes.
+     * 
+     * Root cause: tr181-wifi's WiFi.SSID.{i}.Status is:
+     *   1. Defined as %read-only with "on action read" (computed on-demand)
+     *   2. Status changes are stored in private data only, not via
+     *      amxd_object_set_value(), so no dm:object-changed is triggered
+     *
+     * Workaround: WMM rules are applied at startup via qos_wmm_apply_existing()
+     * which scans all SSIDs and applies rules for those with Status="Up".
+     *
+     * Future: In BDK 2.0, tr181-wifi should emit proper events or use
+     * alternative mechanisms (netlink monitoring, custom events) to notify
+     * tr181-qos-brcm of SSID status changes.
+     */
+    on event "dm:object-changed" call wifi_ssid_status_handler
+        filter 'path matches "WiFi\\.SSID\\.[0-9]+\\.$"';
+}

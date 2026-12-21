@@ -1,0 +1,204 @@
+#***********************************************************************
+#
+#  Copyright (c) 2006  Broadcom Corporation
+#  All Rights Reserved
+#
+#***********************************************************************/
+#
+# This makefile is included by most of the lower level makefiles
+# to suck in the common defines.
+#
+TARGETS_DIR   := $(BUILD_DIR)/targets
+PROFILE_DIR   := $(TARGETS_DIR)/$(PROFILE)
+PROFILE_FILE  := $(PROFILE_DIR)/$(PROFILE)
+USERSPACE_PUBLIC_LIBS_DIR     := $(BUILD_DIR)/userspace/public/libs
+USERSPACE_DL_MODULES_DIR      := $(BUILD_DIR)/userspace/dlModules
+USERSPACE_DL_MODULES_BEEP_DIR := $(USERSPACE_DL_MODULES_DIR)/beep
+BEEP_PKT_INFO_SUFIX := -pkginfo.txt
+BEEP_TAR_GZ_PREFIX  := pkg_
+BEEP_TAR_GZ_SUFIX   := .tar.gz
+#
+# This is for CMS
+# We could put this in the make menuconfig, but it might
+# confuse the users.  For now, we only support one target OS.
+# Everytime we see OALDIR, substitute it with linux
+#
+TARGET_OS := LINUX
+OALDIR := $(subst LINUX,linux,$(strip $(TARGET_OS)))
+export PROFILE_ARCH PROFILE_KARCH USER_ARCH KERNEL_ARCH KERNEL_DIR BRCMDRIVERS_DIR PROJECT_DIR RDP_PROJECT_DIR_RELATIVE \
+       LINUXDIR HOSTTOOLS_DIR TARGETS_DIR DEFAULTCFG_DIR \
+       FSSRC_DIR SHARED_DIR CONFIG_BCM_KERNEL_CUSTOM BCM_KF\
+       CMS_LOG_FLAGS OALDIR USERSPACE_PUBLIC_LIBS_DIR \
+       KARCH ARCH_ENDIAN TOOLCHAIN_BASE BRCM_DTB DTB_DIR
+###########################################
+#
+# Define Toolchain
+#
+###########################################
+TOOLCHAIN_TOP := /opt/toolchains/cached/crosstools-arm_hf-gcc-10.3-linux-4.19-glibc-2.32-binutils-2.36.1
+TOOLCHAIN := $(TOOLCHAIN_TOP)/usr
+TOOLCHAIN_PREFIX := arm-buildroot-linux-gnueabihf
+TOOLCHAIN_SYSROOT := $(TOOLCHAIN)/$(TOOLCHAIN_PREFIX)/sysroot
+TOOLCHAIN_INCLUDE_DIR := $(TOOLCHAIN)/TOOLCHAIN_SYSROOT/usr/include
+CROSS_COMPILE := $(TOOLCHAIN)/bin/$(TOOLCHAIN_PREFIX)-
+AR  := $(CROSS_COMPILE)ar
+AS  := $(CROSS_COMPILE)as
+LD  := $(CROSS_COMPILE)ld
+CC  := $(CROSS_COMPILE)gcc
+CXX := $(CROSS_COMPILE)g++
+CPP := $(CROSS_COMPILE)cpp
+NM  := $(CROSS_COMPILE)nm
+STRIP   := $(CROSS_COMPILE)strip
+SSTRIP  := $(CROSS_COMPILE)sstrip
+OBJCOPY := $(CROSS_COMPILE)objcopy
+OBJDUMP := $(CROSS_COMPILE)objdump
+RANLIB  := $(CROSS_COMPILE)ranlib
+READELF := $(CROSS_COMPILE)readelf
+LIB_PATH := $(TOOLCHAIN_SYSROOT)/lib
+LIBDIR   := $(LIB_PATH)
+LIBCDIR  := $(LIB_PATH)
+EXTRALIBDIR := $(TOOLCHAIN)/$(TOOLCHAIN_PREFIX)/lib
+export TOOLCHAIN_TOP TOOLCHAIN CROSS_COMPILE TOOLCHAIN_INCLUDE_DIR TOOLCHAIN_SYSROOT \
+       AR AS LD CC CXX CPP NM STRIP SSTRIP OBJCOPY OBJDUMP RANLIB READELF \
+       LIB_PATH LIBDIR EXTRALIBDIR EXTRAINCDIR LIBCDIR
+###########################################
+#
+# Application-specific settings
+#
+###########################################
+TARGET_FS := $(TARGETS_DIR)/$(PROFILE)/fs
+TARGET_BOOTFS := $(TARGETS_DIR)/$(PROFILE)/bootfs
+PROFILE_DIR := $(TARGETS_DIR)/$(PROFILE)
+PROFILE_PATH := $(TARGETS_DIR)/$(PROFILE)/$(PROFILE)
+EXT_BUILD_DIR     := $(BUILD_DIR)
+EXT_DEVICEFS_DIR  := $(BUILD_DIR)/fs.install
+BCM_FSINSTALL_DIR := $(BUILD_DIR)/fs.install
+BCM_FSBUILD_DIR   := $(BUILD_DIR)/fs.build
+FSINSTALL_BIN_DIR := $(BCM_FSINSTALL_DIR)/bin
+FSINSTALL_LIB_DIR := $(BCM_FSINSTALL_DIR)/lib
+FSBUILD_BIN_DIR         := $(BCM_FSBUILD_DIR)/bin
+FSBUILD_PUBLIC_INC_DIR  := $(BCM_FSBUILD_DIR)/public/include
+FSBUILD_PUBLIC_LIB_DIR  := $(BCM_FSBUILD_DIR)/public/lib
+FSBUILD_PRIVATE_BIN_DIR := $(BCM_FSBUILD_DIR)/private/bin
+FSBUILD_PRIVATE_INC_DIR := $(BCM_FSBUILD_DIR)/private/include
+FSBUILD_PRIVATE_LIB_DIR := $(BCM_FSBUILD_DIR)/private/lib
+FSBUILD_DRIVER_INC_DIR  := $(BCM_FSBUILD_DIR)/bcmdrivers/include
+FSBUILD_SHARED_INC_DIR  := $(BCM_FSBUILD_DIR)/shared/opensource/include/bcm963xx
+USERSPACE_DL_MODULES_BEEP_DIR := $(BUILD_DIR)/userspace/dlModules/beep
+BRCM_BOARD := bcm963xx
+SHARED_DIR := $(BUILD_DIR)/shared
+INC_BRCMSHARED_PUB_PATH := $(SHARED_DIR)/opensource/include
+export TARGET_FS TARGET_BOOTFS PROFILE_DIR BCM_FSINSTALL_DIR \
+       BCM_FSBUILD_DIR BCM_INSTALL_SUFFIX_DIR
+# OpenWrt uses INSTALL_DIR to mean "use the install cmd to create a directory",
+# but our native BDK system uses INSTALL_DIR to indicate the location of the
+# fs.install directory.  So if we are in the Openwrt portion of the build, define
+# INSTALL_DIR_SYMBOL_INUSE := y so INSTALL_DIR will not get set.
+# Otherwise, we are in the BDK portion of the build, set INSTALL_DIR to its
+# original meaning and export, just like before.  New BDK Makefiles should use BCM_FSINSTALL_DIR.
+ifeq ($(strip $(INSTALL_DIR_SYMBOL_INUSE)),)
+INSTALL_DIR := $(BCM_FSINSTALL_DIR)
+export INSTALL_DIR
+endif
+# The following definition of INSTALL is used by userspace opensource
+# software packages that use autoconf.  These packages will install their
+# header files with install but without the -p option, which causes their
+# header files to get a newer timestamp each time we do a make, which causes
+# unnecessary recompile of our software.  Override the default definition
+# of INSTALL with -p to avoid unnecessary recompilation.  (The "shell which
+# install" is needed to find the correct location of install on the host.)
+# Because we don't want to interfere with the kernel's use of INSTALL,
+# the INSTALL variable is not exported globally, it is only exported
+# from the userspace/Makefile.  (Maybe we should export this variable only
+# in the directories that need it.)
+INSTALL := $(shell which install) -p
+# To match behavior of installing header files with the install command (above),
+# also define a variable for installing headers with the cp command.
+# Because this variable name is pretty unique, we can export it throughout
+# the build system.
+INSTALL_HEADERS_WITH_CP := cp -u -f --no-preserve=mode --preserve=timestamps -r
+export INSTALL_HEADERS_WITH_CP
+#####################################################################
+#
+# Final combining of all flags into CFLAGS
+#
+#####################################################################
+# cms_msg requires BUILD_BRCM_CMS is enabled
+BUILD_BRCM_CMS := y
+# cms_msg requires PROFILE_ARCH
+PROFILE_ARCH := armhfp
+# beeputil requires BUILD_LCM is enabled
+BUILD_LCM := y
+# lcm_md requires BUILD_SYSV_INIT and BUILD_GENCFG_TOOLS are enabled
+BUILD_SYSV_INIT := y
+BUILD_GENCFG_TOOLS := y
+# lcmTestSuite requires HOSTTOOLS_DIR
+HOSTTOOLS_DIR := $(BUILD_DIR)/hostTools
+# bas_client_lcm requires BUILD_BAS2 and BUILD_LCM are enabled
+BUILD_BAS2 := y
+# bas_client_tr471 requires BUILD_TR471
+BUILD_TR471 := y
+# For send_cms_msg application
+CMS_COMMON_LIBS := -lgen_util -lsys_util -lbcm_util -lcms_util
+CMS_LIB_PATH := -L$(BCM_FSBUILD_DIR)/public/lib -L$(BCM_FSBUILD_DIR)/private/lib
+BCM_LIB_PATH := -L$(BCM_FSBUILD_DIR)/public/lib -L$(BCM_FSBUILD_DIR)/private/lib
+# For rpath-link
+BCM_RPATH_LINK_PATH = $(BCM_FSBUILD_DIR)$(subst :,:$(BCM_FSBUILD_DIR),$(ALLOWED_LIB_DIRS))
+BCM_RPATH_LINK_OPTION = -Wl,-rpath-link=$(BCM_RPATH_LINK_PATH)
+CFLAGS=-DLINUX -Os -march=armv7-a -fomit-frame-pointer -mabi=aapcs-linux -marm -fno-common -mfloat-abi=hard -D__ARM_ARCH_7A__ -Werror=return-type -Werror=uninitialized -Wno-unused-but-set-variable -Wtype-limits -Wall -Darm -g -fPIC -pthread -DBRCM_LCM_BUILD -DCMS_LOG3 $(ALLOWED_INCLUDE_PATHS)
+###########################################
+#
+# Generic/common rules which are used by lower layer Makefiles
+#
+###########################################
+all:
+generic_exe_install: $(EXE)
+	mkdir -p $(INSTALL_DIR)/bin$(BCM_INSTALL_SUFFIX_DIR)
+	install -m 755 $(EXE) $(INSTALL_DIR)/bin$(BCM_INSTALL_SUFFIX_DIR)
+generic_public_lib_install: $(LIB)
+	mkdir -p $(INSTALL_DIR)/lib$(BCM_INSTALL_SUFFIX_DIR)
+	install -m 755 $(LIB) $(INSTALL_DIR)/lib$(BCM_INSTALL_SUFFIX_DIR)
+	mkdir -p $(BCM_FSBUILD_DIR)/public/lib$(BCM_INSTALL_SUFFIX_DIR)
+	install -m 755 $(LIB) $(BCM_FSBUILD_DIR)/public/lib$(BCM_INSTALL_SUFFIX_DIR)
+generic_private_lib_install: $(LIB)
+	mkdir -p $(INSTALL_DIR)/lib$(BCM_INSTALL_SUFFIX_DIR)
+	install -m 755 $(LIB) $(INSTALL_DIR)/lib$(BCM_INSTALL_SUFFIX_DIR)
+	mkdir -p $(BCM_FSBUILD_DIR)/private/lib$(BCM_INSTALL_SUFFIX_DIR)
+	install -m 755 $(LIB) $(BCM_FSBUILD_DIR)/private/lib$(BCM_INSTALL_SUFFIX_DIR)
+ifneq ($(strip $(EID_FILE)),)
+generic_eid_file_install:
+	@echo "running generic_eid_file_install for $(EID_FILE)"
+	@mkdir -p $(INSTALL_DIR)/etc/cms_entity_info.d
+	@if [ -e scripts/$(EID_FILE).custom ]; then \
+	  echo installing $(EID_FILE).custom to $(INSTALL_DIR)/etc/cms_entity_info.d/$(EID_FILE); \
+	  install -m 644 scripts/$(EID_FILE).custom $(INSTALL_DIR)/etc/cms_entity_info.d/$(EID_FILE); \
+	else \
+	  echo installing $(EID_FILE) to $(INSTALL_DIR)/etc/cms_entity_info.d/; \
+	  install -m 644 scripts/$(EID_FILE) $(INSTALL_DIR)/etc/cms_entity_info.d; \
+	fi
+generic_eid_file_clean:
+	rm -f $(INSTALL_DIR)/etc/cms_entity_info.d/$(EID_FILE)
+.PHONY: generic_eid_file_clean generic_eid_file_install
+endif
+generic_clean:
+	rm -f *.o *.d *.d.* core.* *.a output.txt $(EXE) $(LIB)
+	rm -rf output
+generic_oalclean:
+	$(MAKE) -C $(OALDIR) clean
+generic_binaryonly_dist_clean:
+	rm -rf *.c *.h linux
+# See example in GNU Make, 4.6
+generic_subdir_clean:
+	for dir in $(SUBDIRS); do \
+		if [ -d $$dir ] ; then \
+			if [ -f $$dir/Makefile ] ; then \
+				$(MAKE) -C $$dir clean; \
+			fi \
+		fi \
+	done
+# this rule makes the individual makefiles cleaner, but at the cost
+# of single threading the makes to one directory at a time.
+generic_subdir_make_default:
+	for dir in $(SUBDIRS); do \
+		$(MAKE) -C $$dir; \
+	done

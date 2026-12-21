@@ -1,0 +1,40 @@
+--- a/platform/broadcom/platform.c
++++ b/platform/broadcom/platform.c
+@@ -4798,7 +4798,7 @@ static void nvram_update_wl_mlo_config(unsigned int radio_index, int mld_link_id
+     char new_nvram_val[BUF_SIZE];
+
+     if (radio_index >= (sizeof(mlo_config) / sizeof(*mlo_config))) {
+-        wifi_hal_error_print("%s:%d: radio_index:%d out of range (max radio_index: %lu)!\n",
++        wifi_hal_error_print("%s:%d: radio_index:%d out of range (max radio_index: %zu)!\n",
+             __func__, __LINE__, radio_index, (sizeof(mlo_config) / sizeof(*mlo_config)) - 1);
+         return;
+     }
+--- a/src/wifi_hal_nl80211.c
++++ b/src/wifi_hal_nl80211.c
+@@ -2569,7 +2569,7 @@
+
+     pthread_attr_init(&attr);
+     pthread_attr_getstacksize(&attr, &stack_size2);
+-    wifi_hal_dbg_print("%s:%d Thread stack size = %ld bytes \n", __func__, __LINE__, stack_size2);
++    wifi_hal_dbg_print("%s:%d Thread stack size = %zu bytes \n", __func__, __LINE__, stack_size2);
+     pthread_attr_destroy(&attr);
+ #endif
+
+@@ -17597,7 +17597,7 @@
+     for (i = 0; i < g_wifi_hal.num_radios; i++) {
+         radio = get_radio_by_rdk_index(i);
+         if (radio == NULL) {
+-            wifi_hal_error_print("%s:%d failed to get radio for idx: %lu\n", __func__, __LINE__, i);
++            wifi_hal_error_print("%s:%d failed to get radio for idx: %zu\n", __func__, __LINE__, i);
+             continue;
+         }
+         if (radio == reporting_radio /*|| !(hapd->mld->active_links & BIT(hapd->mld_link_id))*/)
+@@ -17857,7 +17857,7 @@
+     for (i = 0; i < g_wifi_hal.num_radios; i++) {
+         radio = get_radio_by_rdk_index(i);
+         if (radio == NULL) {
+-            wifi_hal_error_print("%s:%d failed to get radio for idx: %lu\n", __func__, __LINE__, i);
++            wifi_hal_error_print("%s:%d failed to get radio for idx: %zu\n", __func__, __LINE__, i);
+             return eid_start;
+         }
+         if (radio == reporting_radio /*|| !(hapd->mld->active_links & BIT(hapd->mld_link_id))*/)

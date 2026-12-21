@@ -1,0 +1,118 @@
+FULL_SOURCE_OBJS :=
+FULL_SOURCE_OBJS2 :=
+BINARY_ONLY_OBJS := ops_md.o ops_dbus_intf.o ops_utils.o ops_modsw_methods.o \
+                    ops_ee.o ops_app.o ops_lib.o ops_mdm.o ops_introspec.o \
+                    ops_busgate.o ops_busgate_policy.o ops_usermanagement.o \
+                    ops_preinstall.o
+BINARY_ONLY_OBJS2 := ops_helper.o ops_utils.o
+
+ifeq ($(strip $(CGROUP_VERSION)),V1)
+BINARY_ONLY_OBJS3 := ops_oom.o
+else
+BINARY_ONLY_OBJS3 := ops_oom_cgroupv2.o
+endif
+
+OBJS := $(FULL_SOURCE_OBJS) $(BINARY_ONLY_OBJS)
+OBJS2 := $(FULL_SOURCE_OBJS2) $(BINARY_ONLY_OBJS2)
+OBJS3 := $(BINARY_ONLY_OBJS3)
+
+LIBS := -lbcm_comp_md -lbcm_zbus_intf -lmdm_cli -lbeeputil -lmodsw $(MDM_CORE_LIBS) \
+        -lcms_msg $(CMS_COMMON_LIBS) -lmdm_cbk_openplat
+
+# All these libs are for D-bus
+LIBS += -lbcm_dbus_intf -lbcm_zbus_mdm -lbcm_dbus_mdm -lbcm_generic_hal
+LIBS += -ldbus-1 -lgio-2.0 -lglib-2.0 -lgmodule-2.0 -lgobject-2.0 -lgthread-2.0
+LIBS += -lz -lexpat -lffi -ljson-c -lcurl -lpcre2-8
+LIBS += -lpthread -lrt -lssl -lcrypto
+
+ifeq ($(strip $(BUILD_LIBCURL_WITH_HTTP2)),y)
+LIBS += -lnghttp2
+endif
+
+# do we really support d-bus with uclibc?
+# ifneq ($(findstring uclibc, $(TOOLCHAIN_PREFIX)),)
+# LIBS += -lintl
+#  endif
+
+HAVESRC := $(wildcard ../ops_md.c)
+
+CFLAGS += -Werror -Wfatal-errors -Wno-format-truncation
+
+GCCVERSION = $(shell $(CROSS_COMPILE)gcc -dumpversion)
+ifneq "$(GCCVERSION)" "4.4.7"
+CFLAGS += -Wno-enum-compare
+endif
+
+$(EXE): $(OBJS) $(EXE2) $(EXE3)
+	$(CC) $(BCM_LD_FLAGS) -o $@ $(OBJS) \
+          $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH) $(LIBS)
+	ln -sf $(EXE) $(EXEALT)
+
+$(EXE2): $(OBJS2)
+	$(CC) $(BCM_LD_FLAGS) -o $@ $(OBJS2) \
+          $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH) $(LIBS)
+
+$(EXE3): $(OBJS3)
+	$(CC) $(BCM_LD_FLAGS) -o $@ $(OBJS3) \
+          $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH) $(LIBS)
+
+save_binaries:
+	-cp $(EXE) $(mdir)/$(SAVED)
+	-cp $(EXE2) $(mdir)/$(SAVED2)
+	-cp $(EXE3) $(mdir)/$(SAVED3)
+	-$(MAKE) -f $(name) clean
+
+# delete source files from source dir (does not know about multi-arch or mdir)
+delete_source:
+	rm -f *.c *.h *.o.*.save Makefile.fullsrc
+
+
+# Generate and use dependencies.
+CFLAGS += -MD
+
+ifeq ($(strip $(HAVESRC)),)
+
+ops_md.o: ops_md.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+ops_dbus_intf.o: ops_dbus_intf.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+ops_utils.o: ops_utils.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+ops_busgate.o: ops_busgate.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+ops_busgate_policy.o: ops_busgate_policy.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+ops_usermanagement.o: ops_usermanagement.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+ops_ee.o: ops_ee.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+ops_app.o: ops_app.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+ops_lib.o: ops_lib.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+ops_mdm.o: ops_mdm.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+ops_modsw_methods.o: ops_modsw_methods.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+ops_introspec.o: ops_introspec.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+ops_preinstall.o: ops_preinstall.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+ops_helper.o: ops_helper.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+ifeq ($(strip $(CGROUP_VERSION)),V1)
+ops_oom.o: ops_oom.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+else
+ops_oom_cgroupv2.o: ops_oom_cgroupv2.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+endif
+
+-include $(FULL_SOURCE_OBJS:.o=.d)
+-include $(FULL_SOURCE_OBJS2:.o=.d)
+
+else
+-include $(OBJS:.o=.d)
+-include $(OBJS2:.o=.d)
+-include $(OBJS3:.o=.d)
+endif

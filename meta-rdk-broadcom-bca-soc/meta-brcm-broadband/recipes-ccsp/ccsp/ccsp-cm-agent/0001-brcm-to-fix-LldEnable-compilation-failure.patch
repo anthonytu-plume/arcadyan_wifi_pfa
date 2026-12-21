@@ -1,0 +1,39 @@
+diff --git a/source/TR-181/middle_layer_src/cm_agent_webconfig_api.c b/source/TR-181/middle_layer_src/cm_agent_webconfig_api.c
+index e3783b8..a527178 100644
+--- a/source/TR-181/middle_layer_src/cm_agent_webconfig_api.c
++++ b/source/TR-181/middle_layer_src/cm_agent_webconfig_api.c
+@@ -91,6 +91,10 @@ msgpack_unpack_return get_msgpack_unpack_status(char *decodedbuf, int size)
+ ****************************************************************************************/
+ int LldMarkingRules_Enable( cmagentdoc_t* gd )
+ {
++    if(gd==NULL)
++        return BLOB_EXEC_FAILURE;
++
++#if defined (ENABLE_LLD_SUPPORT)
+     char LLDEnableBuf[16] = {0};
+     if(gd!=NULL)
+     {
+@@ -115,6 +119,7 @@ int LldMarkingRules_Enable( cmagentdoc_t* gd )
+         CcspTraceInfo(("LLdMarkingRules_Enable doc value : %d - %s \n",LLdMarkingRules_Enable,__FUNCTION__));
+         return 0;
+     }
++#endif
+     return BLOB_EXEC_FAILURE;    
+ }
+ /***************************************************************************************
+@@ -161,6 +166,7 @@ pErr processcmagentWebConfigRequest(void *Data)
+ ****************************************************************************************/
+ int rollbackcmagentFailureConf( )
+ {
++#if defined (ENABLE_LLD_SUPPORT)
+     if(LLdMarkingRules_Enable != oldval)
+     { 
+         publishLLDEnableValueChange(oldval);
+@@ -170,6 +176,7 @@ int rollbackcmagentFailureConf( )
+     {
+         CcspTraceWarning(("Both are Same: %s- line - %d\n",__FUNCTION__,__LINE__));
+     }
++#endif
+     return 0;    
+ }
+ 

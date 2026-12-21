@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025 SoftAtHome
+
+#define SWUGENERATOR_SWU_IMAGE_VERSION	"5.1.0"
+
+software =
+{
+    description = "Firmware update for Prpl opensource Project";
+    version = "5.1.0";
+    hardware-compatibility:
+    [
+        "#RE:.*"
+    ];
+    broadcom = {
+        active =
+        {
+            full =
+            {
+                images =
+                (
+                    {
+                        name = "u-boot-inactive";
+                        filename = "brcm_uboot.itb";
+                        type = "gptpart";
+                        device = "/dev/mmcblk0";
+                        volume = "u-boot-inactive";
+                        noinuse = "true";
+                        installed-directly = True;
+                    },
+                    {
+                        name = "kernel-inactive";
+                        filename = "brcm_linux.itb";
+                        type = "gptpart";
+                        device = "/dev/mmcblk0";
+                        volume = "kernel-inactive";
+                        noinuse = "true";
+                        installed-directly = True;
+                    },
+                    {
+                        name = "rootfs-inactive";
+                        filename = "rootfs.squashfs_preload.itb";
+                        type = "gptpart";
+                        device = "/dev/mmcblk0";
+                        volume = "rootfs-inactive";
+                        noinuse = "true";
+                        installed-directly = True;
+                    },
+                );
+                scripts =
+                (
+                    {
+                        type = "gptswap";
+                        device = "/dev/mmcblk0";
+                        properties =
+                        {
+                            swap-0 =
+                            [
+                                "kernel-active",
+                                "kernel-inactive"
+                            ];
+                            swap-1 =
+                            [
+                                "rootfs-active",
+                                "rootfs-inactive"
+                            ];
+                            swap-2 =
+                            [
+                                "u-boot-active",
+                                "u-boot-inactive"
+                            ];
+                            noinuse = "true";
+                        };
+                    },
+                    {
+                        filename = "prpl-backup.lua";
+                        type = "lua";
+                    },
+                    {
+                        filename = "prpl-enable-failover.lua";
+                        type = "lua";
+                    },
+                );
+            };
+            flash-only =
+            {
+                images =
+                (
+                    {
+                        name = "u-boot-inactive";
+                        filename = "brcm_uboot.itb";
+                        type = "gptpart";
+                        device = "/dev/mmcblk0";
+                        volume = "u-boot-inactive";
+                        noinuse = "true";
+                        installed-directly = True;
+                    },
+                    {
+                        name = "kernel-inactive";
+                        filename = "brcm_linux.itb";
+                        type = "gptpart";
+                        device = "/dev/mmcblk0";
+                        volume = "kernel-inactive";
+                        noinuse = "true";
+                        installed-directly = True;
+                    },
+                    {
+                        name = "rootfs-inactive";
+                        filename = "rootfs.squashfs_preload.itb";
+                        type = "gptpart";
+                        device = "/dev/mmcblk0";
+                        volume = "rootfs-inactive";
+                        noinuse = "true";
+                        installed-directly = True;
+                    },
+                );
+                scripts =
+                (
+                    {
+                        filename = "prpl-enable-failover.lua";
+                        type = "lua";
+                    },
+                );
+            };
+        };
+        inactive =
+        {
+            full =
+            {
+                files =
+                (
+                    {
+                        name = "u-boot-active";
+                        filename = "brcm_uboot.itb";
+                        type = "gptpart";
+                        device = "/dev/mmcblk0";
+                        volume = "u-boot-active";
+                        noinuse = "true";
+                        installed-directly = True;
+                    },
+                    {
+                        name = "kernel-active";
+                        filename = "brcm_linux.itb";
+                        type = "gptpart";
+                        device = "/dev/mmcblk0";
+                        volume = "kernel-active";
+                        noinuse = "true";
+                        installed-directly = True;
+                    },
+                    {
+                        name = "rootfs-active";
+                        filename = "rootfs.squashfs_preload.itb";
+                        type = "gptpart";
+                        device = "/dev/mmcblk0";
+                        volume = "rootfs-active";
+                        noinuse = "true";
+                        installed-directly = True;
+                    },
+                );
+                scripts =
+                (
+                    {
+                        filename = "prpl-backup.lua";
+                        type = "lua";
+                    },
+                    {
+                        filename = "prpl-enable-failover.lua";
+                        type = "lua";
+                    },
+                );
+            };
+            flash-only =
+            {
+                files =
+                (
+                    {
+                        name = "u-boot-active";
+                        filename = "brcm_uboot.itb";
+                        type = "gptpart";
+                        device = "/dev/mmcblk0";
+                        volume = "u-boot-active";
+                        noinuse = "true";
+                        installed-directly = True;
+                    },
+                    {
+                        name = "kernel-active";
+                        filename = "brcm_linux.itb";
+                        type = "gptpart";
+                        device = "/dev/mmcblk0";
+                        volume = "kernel-active";
+                        noinuse = "true";
+                        installed-directly = True;
+                    },
+                    {
+                        name = "rootfs-active";
+                        filename = "rootfs.squashfs_preload.itb";
+                        type = "gptpart";
+                        device = "/dev/mmcblk0";
+                        volume = "rootfs-active";
+                        noinuse = "true";
+                        installed-directly = True;
+                    },
+                );
+                scripts =
+                (
+                    {
+                        filename = "prpl-enable-failover.lua";
+                        type = "lua";
+                    },
+                );
+            };
+        };
+    };
+};

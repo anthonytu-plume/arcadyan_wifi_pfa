@@ -1,0 +1,54 @@
+diff --git a/source/dml/tr_181/ml/cosa_wifi_dml.c b/source/dml/tr_181/ml/cosa_wifi_dml.c
+index 2023668..46a4c98 100755
+--- a/source/dml/tr_181/ml/cosa_wifi_dml.c
++++ b/source/dml/tr_181/ml/cosa_wifi_dml.c
+@@ -6054,9 +6054,17 @@ SSID_SetParamUlongValue
+         /* MLD_Link_ID is per radio configuration. In current design, we store it in each VAP structure.
+          * So when MLD_Link_ID is updated for one VAP, we need to update it for all VAPs of the same radio.
+          */
++        wifi_mgr_t *mgr = get_wifimgr_obj();
+         unsigned int total_vaps = getTotalNumberVAPs();
+ 
+-        for (unsigned int vap_idx = 0; vap_idx < total_vaps; vap_idx++) {
++        for (unsigned int index = 0; index < total_vaps; index++) {
++            /* getTotalNumberVAPs() returns a linear count, but vap_index itself is sparse
++             * (e.g. the 6GHz private SSID sits at vap_index 16 on a 3-radio board with only
++             * ~9 total VAPs) - it must be translated through VAP_INDEX(), same as every other
++             * caller that walks 0..getTotalNumberVAPs(). Indexing get_dml_cache_vap_info()
++             * directly by the loop counter silently skips any vap_index >= total_vaps, so that
++             * VAP's own mld_link_id is never updated even when it is the one the caller targeted. */
++            unsigned int vap_idx = VAP_INDEX(mgr->hal_cap, index);
+             wifi_vap_info_t *temp_vapInfo = (wifi_vap_info_t *)get_dml_cache_vap_info(vap_idx);
+             if (temp_vapInfo == NULL) {
+                 wifi_util_dbg_print(WIFI_DMCLI, "%s:%d Unable to get VAP info for vap index:%d\n",
+diff --git a/source/platform/common/data_model/wifi_dml_cb.c b/source/platform/common/data_model/wifi_dml_cb.c
+index bf9c306..95d3c42 100644
+--- a/source/platform/common/data_model/wifi_dml_cb.c
++++ b/source/platform/common/data_model/wifi_dml_cb.c
+@@ -30,6 +30,7 @@
+ #include "wifi_dml_api.h"
+ #include "wifi_ctrl.h"
+ #include "wifi_base.h"
++#include "wifi_mgr.h"
+ 
+ extern bool is_radio_config_changed;
+ extern bool g_update_wifi_region;
+@@ -2535,9 +2536,17 @@ bool ssid_set_param_uint_value(void *obj_ins_context, char *param_name, uint32_t
+         /* MLD_Link_ID is per radio configuration. In current design, we store it in each VAP structure.
+          * So when MLD_Link_ID is updated for one VAP, we need to update it for all VAPs of the same radio.
+          */
++        wifi_mgr_t *mgr = get_wifimgr_obj();
+         unsigned int total_vaps = getTotalNumberVAPs();
+ 
+-        for (unsigned int vap_idx = 0; vap_idx < total_vaps; vap_idx++) {
++        for (unsigned int index = 0; index < total_vaps; index++) {
++            /* getTotalNumberVAPs() returns a linear count, but vap_index itself is sparse
++             * (e.g. the 6GHz private SSID sits at vap_index 16 on a 3-radio board with only
++             * ~9 total VAPs) - it must be translated through VAP_INDEX(), same as every other
++             * caller that walks 0..getTotalNumberVAPs(). Indexing get_dml_cache_vap_info()
++             * directly by the loop counter silently skips any vap_index >= total_vaps, so that
++             * VAP's own mld_link_id is never updated even when it is the one the caller targeted. */
++            unsigned int vap_idx = VAP_INDEX(mgr->hal_cap, index);
+             wifi_vap_info_t *temp_vapInfo = (wifi_vap_info_t *)get_dml_cache_vap_info(vap_idx);
+             if (temp_vapInfo == NULL) {
+                 wifi_util_dbg_print(WIFI_DMCLI, "%s:%d Unable to get VAP info for vap index:%d\n",

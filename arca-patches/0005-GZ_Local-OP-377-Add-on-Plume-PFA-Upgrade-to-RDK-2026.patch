@@ -1,0 +1,1979 @@
+From 236a07791ca81eac0ed4b93ebc0e9bb6e94a9e5a Mon Sep 17 00:00:00 2001
+From: seal_zhang <seal_zhang@arcadyan.com.cn>
+Date: Mon, 23 Nov 2026 06:46:12 +0800
+Subject: [PATCH 5/5] [GZ_Local] OP#377 [Add-on] [Plume PFA] Upgrade to
+ RDK(2026q2) and BCM SDK(7.1test61)
+
+Add 94918_ARCA machine support taken from ARCA.zip:
+
+- new machine profile: targets/94918GW_ARCA/94918GW_ARCA
+- u-boot defconfig: bootloaders/u-boot-2024.04/configs/bcm94918_ARCA_defconfig
+- kernel dts: kernel/dts/4918/94918_ARCA.dts and 94918_ARCA_ICM.dts
+- bootloader env: bootloaders/build/configs/env_EMMC_4918_ARCA.conf
+- emmc flash layout: bootloaders/build/configs/options_4918_ARCA_emmc.conf
+- targets/94918G/94918G and targets/94918GW_WL8D2_WLMLO/94918GW_WL8D2_WLMLO now use
+  BRCM_BOARD_ID=94918_ARCA, BCM_FLASH_LAYOUT_OPTIONS=options_4918_ARCA_emmc
+---
+ .../build/configs/env_EMMC_4918_ARCA.conf     |  33 +
+ .../build/configs/options_4918_ARCA_emmc.conf |  21 +
+ .../configs/bcm94918_ARCA_defconfig           | 154 ++++
+ kernel/dts/4918/94918_ARCA.dts                | 396 +++++++++
+ kernel/dts/4918/94918_ARCA_ICM.dts            | 398 +++++++++
+ targets/94918G/94918G                         |  12 +-
+ targets/94918GW_ARCA/94918GW_ARCA             | 816 ++++++++++++++++++
+ .../94918GW_WL8D2_WLMLO/94918GW_WL8D2_WLMLO   |  12 +-
+ 8 files changed, 1830 insertions(+), 12 deletions(-)
+ create mode 100755 bootloaders/build/configs/env_EMMC_4918_ARCA.conf
+ create mode 100755 bootloaders/build/configs/options_4918_ARCA_emmc.conf
+ create mode 100755 bootloaders/u-boot-2024.04/configs/bcm94918_ARCA_defconfig
+ create mode 100644 kernel/dts/4918/94918_ARCA.dts
+ create mode 100755 kernel/dts/4918/94918_ARCA_ICM.dts
+ create mode 100755 targets/94918GW_ARCA/94918GW_ARCA
+
+diff --git a/bootloaders/build/configs/env_EMMC_4918_ARCA.conf b/bootloaders/build/configs/env_EMMC_4918_ARCA.conf
+new file mode 100755
+index 000000000..da9aa83ed
+--- /dev/null
++++ b/bootloaders/build/configs/env_EMMC_4918_ARCA.conf
+@@ -0,0 +1,33 @@
++# IMPORTANT - This file should be copied to a new file and your options file should reference the copy
++# MSB and boardid values must match the PCB hardware
++# Several other values must be customized and/or serialized to your deployment as noted below
++
++# with mcb debug bit for bring up
++MCB=0x201623
++IMAGE=EMMC
++boardid=94918_ARCA
++nummacaddrs=10
++# ethaddr must be serialized to be unique to each device either by the flash programmer or can be done from u-boot
++ethaddr=02:10:18:00:00:01
++bootcmd=printenv;run once;sdk boot_img
++ipaddr=192.168.1.1
++netmask=255.255.255.0
++bootdelay=5
++default_partitions=name=metadata1,start=256KiB,size=256KiB;name=metadata2,start=512KiB,size=256KiB;name=bootfs1,start=1MiB,size=128MiB;name=rootfs1,start=130MiB,size=384MiB;name=bootfs2,start=514MiB,size=128MiB;name=rootfs2,start=642MiB,size=384MiB;name=serialization_area1,start=1032MiB,size=8MiB;name=serialization_area2,size=8MiB;name=serialization_area3,size=16MiB;name=data,size=512MiB;name=defaults,size=20MiB;name=crash_dump,size=16MiB;name=app_logging,size=20MiB;name=app_storage,size=256MiB;name=app_data,size=10MiB;name=nvram1,size=128MiB;name=nvram2,size=128MiB;name=data2,size=384MiB;name=cri_store,size=256MiB;name=ncri_store,size=256MiB;name=bp3_backup,size=4MiB;
++# The "once" script can be used to enable networking to load and run a script via TFTP during manufacturing
++once=sdk metadata 1 1;sdk rawimg_fixup;setenv once true;saveenv
++# The default passwords in manufacturing should be set to a unique value for each device
++default_support_password=Support!
++default_user_password=User!
++wlan_cma=128
++bufmem=256
++data_vol_size=40
++vol_resize_enable=1
++dhd0=11
++dhd1=11
++knvram=xtal_sharing=1
++knvram_apply=1
++wlFeature=2
++avs_margin_mv_slow=0
++avs_margin_mv_fast=0
++avs_update_pending=0
+diff --git a/bootloaders/build/configs/options_4918_ARCA_emmc.conf b/bootloaders/build/configs/options_4918_ARCA_emmc.conf
+new file mode 100755
+index 000000000..ff4f8ae9d
+--- /dev/null
++++ b/bootloaders/build/configs/options_4918_ARCA_emmc.conf
+@@ -0,0 +1,21 @@
++BRCM_CHIP := 4918
++UBOOT_CONFIG = bcm94918_ARCA_defconfig
++STANDALONE_CONFIGS = LPDDR4 DDR5 LPDDR5
++STANDALONE_TYPE = dpfe
++ARCH = aarch64
++SEC_ARCH = GEN3
++
++UBOOT_CROSS_COMPILE = /opt/toolchains/crosstools-aarch64-gcc-13.4-linux-6.18-glibc-2.41-binutils-2.44/usr/bin/aarch64-linux-
++
++bcm_uboot_envsize = 16384
++bcm_uboot_env = env_EMMC_4918_ARCA.conf
++bcm_uboot_layout = loader_2M_saddr45lp45_dpfe_basic.conf
++bcm_uboot_image_offset = 2M
++bcm_uboot_spl_arch = dpfe emmc
++bcm_uboot_spl_prefix = emmc_
++bcm_image_compatstr = "rev=a0+;ip=ipv6,ipv4;ddr=ddr5,ddr4,lpddr5,lpddr4"
++bcm_uboot_kernel_compression = lzo
++bcm_cred_dir = targets/keys/demo/GEN3
++bcm_uboot_fit_sign = targets/keys/demo/GEN3/Krot-fld.pem
++bcm_uboot_fit_signer = sign_openssl_simple.sh
++bcm_support_fallback = 1
+diff --git a/bootloaders/u-boot-2024.04/configs/bcm94918_ARCA_defconfig b/bootloaders/u-boot-2024.04/configs/bcm94918_ARCA_defconfig
+new file mode 100755
+index 000000000..ac1ffc94b
+--- /dev/null
++++ b/bootloaders/u-boot-2024.04/configs/bcm94918_ARCA_defconfig
+@@ -0,0 +1,154 @@
++CONFIG_ARM=y
++CONFIG_SKIP_LOWLEVEL_INIT=y
++CONFIG_COUNTER_FREQUENCY=50000000
++CONFIG_ARCH_BCMBCA=y
++CONFIG_TEXT_BASE=0x01000000
++CONFIG_SYS_MALLOC_F_LEN=0x8000
++CONFIG_BCM4918=y
++# CONFIG_BCMBCA_PMC_USB is not set
++CONFIG_BCMBCA_DDRC=y
++CONFIG_BCMBCA_DDR_LOADADDR=0x82028000
++CONFIG_BOOT_BLOB_JTAG_LOAD_MAX_DDR_SIZE=0xa000
++CONFIG_BCMBCA_HTTPD=y
++CONFIG_BCMBCA_BOARD_SPECIFIC_DT=y
++CONFIG_BCM_BOOTSTATE=y
++CONFIG_BCM_BOOTSTATE_FALLBACK_SUPPORT=y
++CONFIG_TARGET_BCM94918=y
++CONFIG_SPL_LIBCOMMON_SUPPORT=y
++CONFIG_SPL_LIBGENERIC_SUPPORT=y
++CONFIG_NR_DRAM_BANKS=2
++CONFIG_ENV_SIZE=0x2000
++CONFIG_SPL_DM_SPI=y
++CONFIG_DEFAULT_DEVICE_TREE="bcm94918"
++CONFIG_SPL_TEXT_BASE=0x82000000
++CONFIG_SPL_MMC=y
++CONFIG_SPL_SERIAL=y
++CONFIG_TPL_LDSCRIPT="arch/arm/cpu/armv8/u-boot.lds"
++CONFIG_TPL_TEXT_BASE=0x05000000
++CONFIG_TPL_LIBCOMMON_SUPPORT=y
++CONFIG_TPL_LIBGENERIC_SUPPORT=y
++CONFIG_TPL_SERIAL=y
++CONFIG_TPL_SYS_MALLOC_F_LEN=0x800000
++CONFIG_SPL_SYS_MALLOC_F_LEN=0x2000
++CONFIG_SPL_SIZE_LIMIT=0x30000
++CONFIG_SPL=y
++CONFIG_SPL_LIBDISK_SUPPORT=y
++CONFIG_SPL_SPI=y
++CONFIG_SYS_LOAD_ADDR=0x01000000
++CONFIG_TPL_MAX_SIZE=1048576
++CONFIG_ENV_VARS_UBOOT_CONFIG=y
++CONFIG_FIT=y
++CONFIG_FIT_CIPHER=y
++CONFIG_FIT_VERBOSE=y
++CONFIG_TPL_FIT_IMAGE_POST_PROCESS=y
++CONFIG_LEGACY_IMAGE_FORMAT=y
++CONFIG_SUPPORT_RAW_INITRD=y
++CONFIG_OF_SYSTEM_SETUP=y
++CONFIG_LOGLEVEL=7
++CONFIG_LOG=y
++CONFIG_DISPLAY_BOARDINFO_LATE=y
++CONFIG_BOARD_LATE_INIT=y
++CONFIG_SPL_MAX_SIZE=0x28000
++CONFIG_SPL_HAS_BSS_LINKER_SECTION=y
++CONFIG_SPL_BSS_START_ADDR=0x82040000
++CONFIG_SPL_BSS_MAX_SIZE=0x800
++CONFIG_SPL_SYS_MALLOC_SIMPLE=y
++CONFIG_SYS_MMCSD_RAW_MODE_U_BOOT_USE_SECTOR=y
++CONFIG_SYS_MMCSD_RAW_MODE_U_BOOT_SECTOR=0
++CONFIG_SYS_MMCSD_RAW_MODE_U_BOOT_DATA_PART_OFFSET=0
++CONFIG_SPL_ENV_SUPPORT=y
++CONFIG_SPL_FS_EXT4=y
++# CONFIG_SYS_MMCSD_FS_BOOT is not set
++CONFIG_SPL_MTD=y
++CONFIG_TPL_MTD=y
++CONFIG_SPL_UBI_MAX_VOL_LEBS=256
++CONFIG_SPL_UBI_MAX_PEB_SIZE=262144
++CONFIG_SPL_UBI_MAX_PEBS=8192
++CONFIG_SPL_UBI_PEB_OFFSET=4
++CONFIG_SPL_UBI_VID_OFFSET=512
++CONFIG_SPL_UBI_LEB_START=2048
++CONFIG_SPL_UBI_INFO_ADDR=0x6000000
++CONFIG_SPL_UBI_VOL_IDS=8
++CONFIG_SPL_UBI_LOAD_MONITOR_ID=0
++CONFIG_SPL_WATCHDOG=y
++CONFIG_SPL_STANDALONE=y
++CONFIG_TPL=y
++# CONFIG_TPL_SEPARATE_BSS is not set
++CONFIG_TPL_ENV_SUPPORT=y
++CONFIG_TPL_MMC=y
++CONFIG_TPL_NAND_SUPPORT=y
++CONFIG_TPL_SPI=y
++CONFIG_TPL_DM_SPI=y
++CONFIG_TPL_LOAD_FIT_ADDRESS=0x7000000
++CONFIG_TPL_FIT_CIPHER=y
++CONFIG_HUSH_PARSER=y
++CONFIG_CMD_GPIO=y
++CONFIG_CMD_GPT=y
++CONFIG_CMD_GPT_RENAME=y
++CONFIG_CMD_MMC=y
++CONFIG_CMD_MTD=y
++CONFIG_CMD_NAND=y
++CONFIG_CMD_PART=y
++CONFIG_CMD_SF_TEST=y
++CONFIG_CMD_USB=y
++CONFIG_CMD_WDT=y
++CONFIG_CMD_PING=y
++CONFIG_CMD_CACHE=y
++CONFIG_CMD_RNG=y
++CONFIG_CMD_FS_GENERIC=y
++CONFIG_CMD_MTDPARTS=y
++CONFIG_CMD_UBI=y
++# CONFIG_SPL_DOS_PARTITION is not set
++CONFIG_PARTITION_TYPE_GUID=y
++CONFIG_OF_BOARD=y
++CONFIG_ENV_IS_IN_BOOT_MAGIC=y
++CONFIG_TFTP_BLOCKSIZE=1024
++CONFIG_TPL_DM=y
++CONFIG_CLK=y
++CONFIG_SPL_CLK=y
++CONFIG_TPL_CLK=y
++CONFIG_LED_BLINK=y
++CONFIG_MISC=y
++CONFIG_SUPPORT_EMMC_BOOT=y
++CONFIG_MMC_HS200_SUPPORT=y
++CONFIG_MMC_SDHCI=y
++CONFIG_MMC_SDHCI_BCMBCA=y
++CONFIG_MTD=y
++CONFIG_DM_MTD=y
++CONFIG_MTD_RAW_NAND=y
++CONFIG_SYS_MAX_NAND_DEVICE=2
++CONFIG_NAND_BRCMNAND=y
++CONFIG_NAND_BRCMNAND_BCMBCA=y
++CONFIG_MTD_SPI_NAND=y
++CONFIG_DM_SPI_FLASH=y
++CONFIG_SPI_FLASH_MACRONIX=y
++CONFIG_SPI_FLASH_MTD=y
++CONFIG_UBI_SILENCE_MSG=y
++CONFIG_BCM_SELECTIVE_PHYS=y
++CONFIG_BCM_PHY_LONGFIN_A0=y
++CONFIG_BCM_PHY_LONGFIN_B0=y
++CONFIG_BCM_PHY_NIIHAU_A0=y
++CONFIG_BCM_PHY_XPHY_8=y
++CONFIG_PINCTRL=y
++# CONFIG_PINCTRL_FULL is not set
++CONFIG_PINCTRL_BCMBCA=y
++CONFIG_DM_RNG=y
++CONFIG_RNG_BCMBCA_TRNG=y
++CONFIG_SPECIFY_CONSOLE_INDEX=y
++CONFIG_CONS_INDEX=0
++CONFIG_DM_SERIAL=y
++CONFIG_SERIAL_SEARCH_ALL=y
++CONFIG_PL01X_SERIAL=y
++CONFIG_SYSRESET=y
++CONFIG_SYSRESET_WATCHDOG=y
++CONFIG_USB=y
++CONFIG_USB_EHCI_HCD=y
++CONFIG_USB_EHCI_BCMBCA=y
++CONFIG_USB_OHCI_HCD=y
++CONFIG_USB_OHCI_BCMBCA=y
++CONFIG_USB_STORAGE=y
++CONFIG_USB_HOST_ETHER=y
++CONFIG_WDT_BCM6345=y
++CONFIG_TPL_WDT=y
++CONFIG_PANIC_HANG=y
++# CONFIG_GENERATE_SMBIOS_TABLE is not set
+diff --git a/kernel/dts/4918/94918_ARCA.dts b/kernel/dts/4918/94918_ARCA.dts
+new file mode 100644
+index 000000000..ea66b0e20
+--- /dev/null
++++ b/kernel/dts/4918/94918_ARCA.dts
+@@ -0,0 +1,396 @@
++#include "4918.dtsi"
++#include "../bcm_voice.dtsi"
++
++/* get from kernel/dts/4918/94918SV_DDR5.dts */
++&memory_controller {
++	memcfg = <(BP_DDR_TYPE_DDR5       | \
++		BP_DDR_SPEED_2800_46_45_45    | \
++		BP_DDR_TOTAL_SIZE_2048MB      | \
++		BP_DDR_DEVICE_WIDTH_16        | \
++		BP_DDR_TOTAL_WIDTH_16BIT      | \
++		BP_DDR_4918_DEFAULT)>;
++};
++
++/ {
++	buttons {
++		compatible = "brcm,buttons";
++		reset_button {
++			/* origin gpio 14, we use in LED_G */
++			ext_irq-gpio = <&gpioc 34 GPIO_ACTIVE_LOW>;
++			interrupt-parent = <&gpioc>;
++			interrupts = <34 IRQ_TYPE_EDGE_FALLING>;
++			press {
++				print = "Button Press -- Hold for 5s to do restore to default";
++			};
++			hold {
++				rst_to_dflt = <15>;
++			};
++			release {
++				reset = <5>;
++			};  
++		};
++		/* do not need, we have no ses_button button */
++		//ses_button {
++		//	ext_irq-gpio = <&gpioc 30 GPIO_ACTIVE_LOW>;
++		//	interrupt-parent = <&gpioc>;
++		//	interrupts = <30 IRQ_TYPE_EDGE_FALLING>;
++		//	release {
++		//		ses_short_period = <0>;
++		//		ses_long_period = <3>;
++		//	};
++		//};
++	};
++};
++
++&i2s {
++        status = "okay";
++};
++
++&i2c1 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&b_i2c_2_scl_pin_79 &b_i2c_2_sda_pin_80>; /* need check HW */
++	status = "okay";
++};
++
++&i2c2 {
++        status = "okay";
++#ifdef CONFIG_SND_SOC_MAPLETREE
++        #address-cells = <1>;
++        #size-cells    = <0>;
++        codec_playback: codec_palyback@18{
++                compatible = "ti,tlv320dac3203";
++                reg        = <0x18>;
++        };
++        codec_capture: codec_capture@4e{
++                compatible = "ti,tlv320adc5140";
++                reg        = <0x4e>;
++        };
++#endif
++        ina232@40 {
++                compatible = "ti,ina232";
++                reg = <0x40>;
++                shunt-resistor = <10000>; /* 10000 µOhm. */
++        };
++
++        temp-sensor@48 {
++                compatible = "ti,tmp1075";
++                reg = <0x48>;
++        };
++};
++
++/* do not need, pin_32 we use in 2.5G port0 Yellow LED */
++// &hs_uart0 {
++//	pinctrl-0 = <&a_uart1_sin_pin_32 &a_uart1_sout_pin_2>;
++//	pinctrl-names = "default";
++//	status = "okay";
++//};
++
++&uart0 {
++    pinctrl-names = "default";
++    pinctrl-0 = <&uart0_sdin_pin_64 &uart0_sdout_pin_65>;
++    status = "okay";
++};
++
++//&usb_ctrl {
++//	pinctrl-names="default";
++//	pinctrl-0 = <&usb0_pwr_pins &usb1_pwr_pins>;
++//	status = "okay";
++//	xhci-enable;
++//	pwron-bias-pull-up;
++//};
++
++//&usb0_xhci {
++//	status = "okay";
++//};
++
++//&bcm_voice{
++//    sliclist =SLICSLAC_LIST_COMMON_NOFXO;
++//};
++
++//&hsspi {
++//	status = "okay";
++//	voice@1 {
++//		pinctrl-0 = <&a_spim_ss1_b_pin_44>;
++//		pinctrl-names = "default";
++//		compatible = "bcm-spi-voice";
++//		reg = <1>; /* chip select 1 */
++//		spi-max-frequency = <1024000>;
++//		reset-gpio = <&gpioc 26 GPIO_ACTIVE_LOW>;
++//		spi-index = <0>;/* voice header index */
++//	};
++//};
++
++&led_ctrl {
++	/* do not need, pin_5 we use in 2.5G port1 Green LED, pin_16 2.5G port1 Yellow LED */
++	//pinctrl-names = "default";
++	//pinctrl-0 = <&b_ser_led_clk_pin_15 &b_ser_led_data_pin_5 &b_ser_led_mask_pin_16>;
++	//serial-shifters-installed = <3>;
++	//serial-data-polarity-high;
++
++	/* parallel-port_1-led_0, 1, 0, 4 ); 2.5Gb mgphy0-spdlnk-led-0_direct */
++	led0: parallel-port_1-led_0 {
++		active_low;
++		link = <(LED_SPEED_2500)>;
++		activity = <(LED_SPEED_2500)>;
++		pinctrl-0=<&a_per_led_04_pin_4>;
++		status = "okay";
++	};
++	
++	/* parallel-port_1-led_1, 1, 1, 5 ); 2.5Gb mgphy0-spdlnk-led-1_direct */
++	led1: parallel-port_1-led_1 {
++		active_low;
++		link = <(LED_SPEED_10|LED_SPEED_100|LED_SPEED_1G)>;
++		activity = <(LED_SPEED_10|LED_SPEED_100|LED_SPEED_1G)>;
++		pinctrl-0=<&a_per_led_30_pin_30>;
++		status = "okay";
++	};
++	
++	/* parallel-port_3-led_0, 3, 0, 12);  2.5Gb mgphy1-spdlnk-led-0_direct */
++	led2: parallel-port_3-led_0 {
++		active_low;
++		link = <(LED_SPEED_2500)>;
++		activity = <(LED_SPEED_2500)>;
++		pinctrl-0=<&a_per_led_05_pin_5>;
++		status = "okay";
++	};
++	
++	/* parallel-port_3-led_1, 3, 1, 13);  2.5Gb mgphy1-spdlnk-led-1_direct */
++	led3: parallel-port_3-led_1 {
++		active_low;
++		link = <(LED_SPEED_10|LED_SPEED_100|LED_SPEED_1G)>;
++		activity = <(LED_SPEED_10|LED_SPEED_100|LED_SPEED_1G)>;
++		pinctrl-0=<&a_per_led_16_pin_16>;
++		status = "okay";
++	};
++
++	/* parallel-port_0-led_0, 0, 0, 0 );  10Gb xphy0-spdlnk-led-0_direct */
++	led4: parallel-port_0-led_0 {
++		active_low;
++		link = <(LED_SPEED_1G)>;
++		activity = <(LED_SPEED_1G)>;
++		pinctrl-0=<&a_per_led_21_pin_21>;
++		status = "okay";
++	};
++	
++	/* parallel-port_0-led_1, 0, 1, 1 );  10Gb xphy0-spdlnk-led-1_direct */
++	led5: parallel-port_0-led_1 {
++		active_low;
++		link = <(LED_SPEED_10|LED_SPEED_100)>;
++		activity = <(LED_SPEED_10|LED_SPEED_100)>;
++		pinctrl-0=<&a_per_led_20_pin_20>;
++		status = "okay";
++	};
++	
++	/* parallel-port_2-led_0, 2, 0, 8 );  10Gb xphy1-spdlnk-led-0_direct */
++	led6: parallel-port_2-led_0 {
++		active_low;
++		link = <(LED_SPEED_1G)>;
++		activity = <(LED_SPEED_1G)>;
++		pinctrl-0=<&b_per_led_06_pin_39>;
++		status = "okay";
++	};
++	
++	/* parallel-port_2-led_1, 2, 1, 9 );  10Gb xphy1-spdlnk-led-1_direct */
++	led7: parallel-port_2-led_1{
++		active_low;
++		link = <(LED_SPEED_10|LED_SPEED_100)>;
++		activity = <(LED_SPEED_10|LED_SPEED_100)>;
++		pinctrl-0=<&b_per_led_00_pin_33>;
++		status = "okay";
++	};
++
++	led_r: sw_parallel_led_3 {
++		active_high;
++		label = "red";
++		pinctrl-0=<&a_per_led_03_pin_3>;
++		brightness = <(0)>;
++		flash_rate = <(0)>;
++		status = "okay";
++	};
++    
++	led_g: sw_parallel_led_14 {
++		active_high;
++		label = "green";
++		pinctrl-0=<&a_per_led_14_pin_14>;
++		brightness = <(0)>;
++		flash_rate = <(0)>;
++		status = "okay";
++	};
++    
++	led_b: sw_parallel_led_12 {
++		active_low;
++		label = "blue";
++		pinctrl-0=<&a_per_led_12_pin_12>;
++		brightness = <(0)>;
++		flash_rate = <(0)>;
++		status = "okay";
++	};
++    
++	led_w: sw_parallel_led_11 {
++		active_low;
++		label = "white";
++		pinctrl-0=<&b_per_led_11_pin_15>;
++		brightness = <(0)>;
++		flash_rate = <(0)>;
++		status = "okay";
++	};
++};
++
++//&legacy_leds {
++//	wl0-led = <&led07>;
++//	wl-sess-led = <&led06>;
++//	voip1-ok-led = <&led05>;
++//	voip2-ok-led = <&led04>;
++//};
++
++#if defined(CONFIG_BCM_PCIE_HCD) || defined (CONFIG_BCM_PCIE_HCD_MODULE)
++/**********************************************************************/
++/* GPIO: Add one define per GPIO (individual) regulator     */
++/*       - Skip if no GPIO regulators in use                          */
++/**********************************************************************/
++#define PCIE0_REG_GPIO_EN0       24    /* DSPS_PCIE0_EN0 vreg_pcie0_en0 node */
++#define PCIE0_REG_POLARITY_EN0   GPIO_ACTIVE_HIGH
++#define PCIE0_REG_GPIO_EN1       26    /* DSPS_PCIE0_EN0 vreg_pcie0_en1 node */
++#define PCIE0_REG_POLARITY_EN1   GPIO_ACTIVE_HIGH
++#define PCIE0_REG_GPIO_EN2       28   /* DSPS_PCIE0_EN0 vreg_pcie0_en0 node */
++#define PCIE0_REG_POLARITY_EN2   GPIO_ACTIVE_HIGH
++#define PCIE0_REG_GPIO_EN3       13    /* DSPS_PCIE0_EN0 vreg_pcie0_en1 node */
++#define PCIE0_REG_POLARITY_EN3   GPIO_ACTIVE_HIGH
++
++//#define PCIE1_REG_GPIO_EN0       11    /* DSPS_PCIE1_EN0 vreg_pcie1_en0 node */
++//#define PCIE1_REG_POLARITY_EN0   GPIO_ACTIVE_HIGH
++//#define PCIE1_REG_GPIO_EN1       8     /* DSPS_PCIE1_EN0 vreg_pcie1_en1 node */
++//#define PCIE1_REG_POLARITY_EN1   GPIO_ACTIVE_HIGH
++
++//#define PCIE2_REG_GPIO_EN0       28    /* DSPS_PCIE2_EN0 vreg_pcie2_en0 node */
++//#define PCIE2_REG_POLARITY_EN0   GPIO_ACTIVE_HIGH
++//#define PCIE2_REG_GPIO_EN1       13    /* DSPS_PCIE2_EN0 vreg_pcie2_en1 node */
++//#define PCIE2_REG_POLARITY_EN1   GPIO_ACTIVE_HIGH
++
++//#define PCIE3_REG_GPIO_EN0       3     /* DSPS_PCIE3_EN0 vreg_pcie3_en0 node */
++//#define PCIE3_REG_POLARITY_EN0   GPIO_ACTIVE_HIGH
++
++#include "../bcm_pcie_regulator.dtsi"
++
++/**********************************************************************/
++/* PCIe: Add status = "okay" for each PCIe slots of this boiard       */
++/*       - Skip if this is a derivative board (already done in base)  */
++/**********************************************************************/
++//&gpioc {
++//	pin24 {
++//		gpio-hog;
++//		gpios = <24 GPIO_ACTIVE_HIGH>;
++//		output-high;
++//		line-name = "DSPS_PCIE0_EN0";
++//	};
++//	pin26 {
++//		gpio-hog;
++//		gpios = <26 GPIO_ACTIVE_HIGH>;
++//		output-high;
++//		line-name = "DSPS_PCIE0_EN1";
++//	};
++//	pin28 {
++//		gpio-hog;
++//		gpios = <28 GPIO_ACTIVE_HIGH>;
++//		output-high;
++//		line-name = "DSPS_PCIE2_EN0";
++//	};
++//	pin13 {
++//		gpio-hog;
++//		gpios = <13 GPIO_ACTIVE_HIGH>;
++//		output-high;
++//		line-name = "DSPS_PCIE2_EN1";
++//	};
++//};
++
++&pcie0 {
++	status = "okay";
++};
++
++//&pcie1 {
++//	status = "okay";
++//};
++
++//&pcie2 {
++//	status = "okay";
++//};
++
++//&pcie3 {
++//	status = "okay";
++//};
++#endif
++
++
++&mdio_bus {
++	/* Port PHY mapping:
++	 *  xport0.0    port_xphy0 <-----> phy_xphy0
++	 *  xport0.1    port_2g5phy0 <---> phy_2g5phy0
++	 *  xport0.2    port_xphy1 <-----> phy_xphy1
++	 *  xport0.3    port_2g5phy1 <---> phy_2g5phy1
++	 *  xport1.0    port_sgmii0 <----> phy_serdes0   - phy_cascade0 (mezzanine)
++	 *  xport1.2    port_sgmii1 <----> phy_serdes1   - phy_cascade1 (mezzanine)
++	 */
++
++	phy_xphy0:phy_xphy0 {
++		status = "okay";
++		caps-no-10000;
++		caps-no-5000;
++		caps-no-2500;
++	};
++
++	phy_xphy1:phy_xphy1 {
++		status = "okay";
++		caps-no-10000;
++		caps-no-5000;
++		caps-no-2500;
++	};
++
++	phy_2g5phy0:phy_2g5phy0 {
++		status = "okay";
++	};
++
++	phy_2g5phy1:phy_2g5phy1 {
++		enet-phy-lane-swap;
++		status = "okay";
++	};
++};
++
++&ethphytop {
++    xphy0-enabled;
++    xphy1-enabled;
++    xphy2-enabled;
++    xphy3-enabled;
++    status = "okay";
++};
++
++&switch0 {
++	ports {
++		port_xphy0 {        /* P0_10G_* */
++			phy-handle = <&phy_xphy0>;
++			network-leds=<&led4 &led5>;
++			label = "eth3";
++			status = "okay";
++		};
++
++		port_2g5phy0 {      /* P0_2P5G_* */
++			phy-handle = <&phy_2g5phy0>;
++			network-leds=<&led0 &led1>;
++			label = "eth0";
++			status = "okay";
++		};
++
++		port_xphy1 {        /* P1_10G_* */
++			phy-handle = <&phy_xphy1>;
++			network-leds=<&led6 &led7>;
++			label = "eth2";
++			status = "okay";
++		};
++
++		port_2g5phy1 {      /* P1_2P5G_* */
++			phy-handle = <&phy_2g5phy1>;
++			network-leds=<&led2 &led3>;
++			label = "eth1";
++			status = "okay";
++		};
++	};
++};
+diff --git a/kernel/dts/4918/94918_ARCA_ICM.dts b/kernel/dts/4918/94918_ARCA_ICM.dts
+new file mode 100755
+index 000000000..63a83e468
+--- /dev/null
++++ b/kernel/dts/4918/94918_ARCA_ICM.dts
+@@ -0,0 +1,398 @@
++#include "4918.dtsi"
++#include "../bcm_voice.dtsi"
++
++/* get from kernel/dts/4918/94918SV_DDR5.dts */
++&memory_controller {
++	memcfg = <(BP_DDR_TYPE_DDR5       | \
++		BP_DDR_SPEED_2800_46_45_45    | \
++		BP_DDR_TOTAL_SIZE_2048MB      | \
++		BP_DDR_DEVICE_WIDTH_16        | \
++		BP_DDR_TOTAL_WIDTH_16BIT      | \
++		BP_DDR_4918_DEFAULT)>;
++};
++
++/ {
++	buttons {
++		compatible = "brcm,buttons";
++		reset_button {
++			/* origin gpio 14, we use in LED_G */
++			ext_irq-gpio = <&gpioc 34 GPIO_ACTIVE_LOW>;
++			interrupt-parent = <&gpioc>;
++			interrupts = <34 IRQ_TYPE_EDGE_FALLING>;
++			press {
++				print = "Button Press -- Hold for 5s to do restore to default";
++			};
++			hold {
++				rst_to_dflt = <15>;
++			};
++			release {
++				reset = <5>;
++			};  
++		};
++		/* do not need, we have no ses_button button */
++		//ses_button {
++		//	ext_irq-gpio = <&gpioc 30 GPIO_ACTIVE_LOW>;
++		//	interrupt-parent = <&gpioc>;
++		//	interrupts = <30 IRQ_TYPE_EDGE_FALLING>;
++		//	release {
++		//		ses_short_period = <0>;
++		//		ses_long_period = <3>;
++		//	};
++		//};
++	};
++};
++
++&i2s {
++        status = "okay";
++};
++
++&i2c1 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&b_i2c_2_scl_pin_79 &b_i2c_2_sda_pin_80>; /* need check HW */
++	status = "okay";
++};
++
++&i2c2 {
++        status = "okay";
++#ifdef CONFIG_SND_SOC_MAPLETREE
++        #address-cells = <1>;
++        #size-cells    = <0>;
++        codec_playback: codec_palyback@18{
++                compatible = "ti,tlv320dac3203";
++                reg        = <0x18>;
++        };
++        codec_capture: codec_capture@4e{
++                compatible = "ti,tlv320adc5140";
++                reg        = <0x4e>;
++        };
++#endif
++        ina232@40 {
++                compatible = "ti,ina232";
++                reg = <0x40>;
++                shunt-resistor = <10000>; /* 10000 µOhm. */
++        };
++
++        temp-sensor@48 {
++                compatible = "ti,tmp1075";
++                reg = <0x48>;
++        };
++};
++
++/* do not need, pin_32 we use in 2.5G port0 Yellow LED */
++// &hs_uart0 {
++//	pinctrl-0 = <&a_uart1_sin_pin_32 &a_uart1_sout_pin_2>;
++//	pinctrl-names = "default";
++//	status = "okay";
++//};
++
++&uart0 {
++    pinctrl-names = "default";
++    pinctrl-0 = <&uart0_sdin_pin_64 &uart0_sdout_pin_65>;
++    status = "okay";
++};
++
++//&usb_ctrl {
++//	pinctrl-names="default";
++//	pinctrl-0 = <&usb0_pwr_pins &usb1_pwr_pins>;
++//	status = "okay";
++//	xhci-enable;
++//	pwron-bias-pull-up;
++//};
++
++//&usb0_xhci {
++//	status = "okay";
++//};
++
++//&bcm_voice{
++//    sliclist =SLICSLAC_LIST_COMMON_NOFXO;
++//};
++
++//&hsspi {
++//	status = "okay";
++//	voice@1 {
++//		pinctrl-0 = <&a_spim_ss1_b_pin_44>;
++//		pinctrl-names = "default";
++//		compatible = "bcm-spi-voice";
++//		reg = <1>; /* chip select 1 */
++//		spi-max-frequency = <1024000>;
++//		reset-gpio = <&gpioc 26 GPIO_ACTIVE_LOW>;
++//		spi-index = <0>;/* voice header index */
++//	};
++//};
++
++&led_ctrl {
++	/* do not need, pin_5 we use in 2.5G port1 Green LED, pin_16 2.5G port1 Yellow LED */
++	//pinctrl-names = "default";
++	//pinctrl-0 = <&b_ser_led_clk_pin_15 &b_ser_led_data_pin_5 &b_ser_led_mask_pin_16>;
++	//serial-shifters-installed = <3>;
++	//serial-data-polarity-high;
++
++	/* parallel-port_1-led_0, 1, 0, 4 ); 2.5Gb mgphy0-spdlnk-led-0_direct */
++	led0: parallel-port_1-led_0 {
++		active_low;
++		link = <(LED_SPEED_2500)>;
++		activity = <(LED_SPEED_2500)>;
++		pinctrl-0=<&a_per_led_04_pin_4>;
++		status = "okay";
++	};
++	
++	/* parallel-port_1-led_1, 1, 1, 5 ); 2.5Gb mgphy0-spdlnk-led-1_direct */
++	led1: parallel-port_1-led_1 {
++		active_low;
++		link = <(LED_SPEED_10|LED_SPEED_100|LED_SPEED_1G)>;
++		activity = <(LED_SPEED_10|LED_SPEED_100|LED_SPEED_1G)>;
++		pinctrl-0=<&a_per_led_30_pin_30>;
++		status = "okay";
++	};
++	
++	/* parallel-port_3-led_0, 3, 0, 12);  2.5Gb mgphy1-spdlnk-led-0_direct */
++	led2: parallel-port_3-led_0 {
++		active_low;
++		link = <(LED_SPEED_2500)>;
++		activity = <(LED_SPEED_2500)>;
++		pinctrl-0=<&a_per_led_05_pin_5>;
++		status = "okay";
++	};
++	
++	/* parallel-port_3-led_1, 3, 1, 13);  2.5Gb mgphy1-spdlnk-led-1_direct */
++	led3: parallel-port_3-led_1 {
++		active_low;
++		link = <(LED_SPEED_10|LED_SPEED_100|LED_SPEED_1G)>;
++		activity = <(LED_SPEED_10|LED_SPEED_100|LED_SPEED_1G)>;
++		pinctrl-0=<&a_per_led_16_pin_16>;
++		status = "okay";
++	};
++
++	/* parallel-port_0-led_0, 0, 0, 0 );  10Gb xphy0-spdlnk-led-0_direct */
++	led4: parallel-port_0-led_0 {
++		active_low;
++		link = <(LED_SPEED_1G)>;
++		activity = <(LED_SPEED_1G)>;
++		pinctrl-0=<&a_per_led_21_pin_21>;
++		status = "okay";
++	};
++	
++	/* parallel-port_0-led_1, 0, 1, 1 );  10Gb xphy0-spdlnk-led-1_direct */
++	led5: parallel-port_0-led_1 {
++		active_low;
++		link = <(LED_SPEED_10|LED_SPEED_100)>;
++		activity = <(LED_SPEED_10|LED_SPEED_100)>;
++		pinctrl-0=<&a_per_led_20_pin_20>;
++		status = "okay";
++	};
++	
++	/* parallel-port_2-led_0, 2, 0, 8 );  10Gb xphy1-spdlnk-led-0_direct */
++	led6: parallel-port_2-led_0 {
++		active_low;
++		link = <(LED_SPEED_1G)>;
++		activity = <(LED_SPEED_1G)>;
++		pinctrl-0=<&b_per_led_06_pin_39>;
++		status = "okay";
++	};
++	
++	/* parallel-port_2-led_1, 2, 1, 9 );  10Gb xphy1-spdlnk-led-1_direct */
++	led7: parallel-port_2-led_1{
++		active_low;
++		link = <(LED_SPEED_10|LED_SPEED_100)>;
++		activity = <(LED_SPEED_10|LED_SPEED_100)>;
++		pinctrl-0=<&b_per_led_00_pin_33>;
++		status = "okay";
++	};
++
++	led_r: sw_parallel_led_3 {
++		active_high;
++		label = "red";
++		pinctrl-0=<&a_per_led_03_pin_3>;
++		brightness = <(0)>;
++		flash_rate = <(0)>;
++		status = "okay";
++	};
++    
++	led_g: sw_parallel_led_14 {
++		active_high;
++		label = "green";
++		pinctrl-0=<&a_per_led_14_pin_14>;
++		brightness = <(0)>;
++		flash_rate = <(0)>;
++		status = "okay";
++	};
++    
++	led_b: sw_parallel_led_12 {
++		active_low;
++		label = "blue";
++		pinctrl-0=<&a_per_led_12_pin_12>;
++		brightness = <(0)>;
++		flash_rate = <(0)>;
++		status = "okay";
++	};
++    
++	led_w: sw_parallel_led_11 {
++		active_low;
++		label = "white";
++		pinctrl-0=<&b_per_led_11_pin_15>;
++		brightness = <(0)>;
++		flash_rate = <(0)>;
++		status = "okay";
++	};
++};
++
++//&legacy_leds {
++//	wl0-led = <&led07>;
++//	wl-sess-led = <&led06>;
++//	voip1-ok-led = <&led05>;
++//	voip2-ok-led = <&led04>;
++//};
++
++#if defined(CONFIG_BCM_PCIE_HCD) || defined (CONFIG_BCM_PCIE_HCD_MODULE)
++/**********************************************************************/
++/* GPIO: Add one define per GPIO (individual) regulator     */
++/*       - Skip if no GPIO regulators in use                          */
++/**********************************************************************/
++#define PCIE0_REG_GPIO_EN0       24    /* DSPS_PCIE0_EN0 vreg_pcie0_en0 node */
++#define PCIE0_REG_POLARITY_EN0   GPIO_ACTIVE_HIGH
++#define PCIE0_REG_GPIO_EN1       26    /* DSPS_PCIE0_EN0 vreg_pcie0_en1 node */
++#define PCIE0_REG_POLARITY_EN1   GPIO_ACTIVE_HIGH
++#define PCIE0_REG_GPIO_EN2       28   /* DSPS_PCIE0_EN0 vreg_pcie0_en0 node */
++#define PCIE0_REG_POLARITY_EN2   GPIO_ACTIVE_HIGH
++#define PCIE0_REG_GPIO_EN3       13    /* DSPS_PCIE0_EN0 vreg_pcie0_en1 node */
++#define PCIE0_REG_POLARITY_EN3   GPIO_ACTIVE_HIGH
++
++//#define PCIE1_REG_GPIO_EN0       11    /* DSPS_PCIE1_EN0 vreg_pcie1_en0 node */
++//#define PCIE1_REG_POLARITY_EN0   GPIO_ACTIVE_HIGH
++//#define PCIE1_REG_GPIO_EN1       8     /* DSPS_PCIE1_EN0 vreg_pcie1_en1 node */
++//#define PCIE1_REG_POLARITY_EN1   GPIO_ACTIVE_HIGH
++
++//#define PCIE2_REG_GPIO_EN0       28    /* DSPS_PCIE2_EN0 vreg_pcie2_en0 node */
++//#define PCIE2_REG_POLARITY_EN0   GPIO_ACTIVE_HIGH
++//#define PCIE2_REG_GPIO_EN1       13    /* DSPS_PCIE2_EN0 vreg_pcie2_en1 node */
++//#define PCIE2_REG_POLARITY_EN1   GPIO_ACTIVE_HIGH
++
++//#define PCIE3_REG_GPIO_EN0       3     /* DSPS_PCIE3_EN0 vreg_pcie3_en0 node */
++//#define PCIE3_REG_POLARITY_EN0   GPIO_ACTIVE_HIGH
++
++#include "../bcm_pcie_regulator.dtsi"
++
++/**********************************************************************/
++/* PCIe: Add status = "okay" for each PCIe slots of this boiard       */
++/*       - Skip if this is a derivative board (already done in base)  */
++/**********************************************************************/
++//&gpioc {
++//	pin24 {
++//		gpio-hog;
++//		gpios = <24 GPIO_ACTIVE_HIGH>;
++//		output-high;
++//		line-name = "DSPS_PCIE0_EN0";
++//	};
++//	pin26 {
++//		gpio-hog;
++//		gpios = <26 GPIO_ACTIVE_HIGH>;
++//		output-high;
++//		line-name = "DSPS_PCIE0_EN1";
++//	};
++//	pin28 {
++//		gpio-hog;
++//		gpios = <28 GPIO_ACTIVE_HIGH>;
++//		output-high;
++//		line-name = "DSPS_PCIE2_EN0";
++//	};
++//	pin13 {
++//		gpio-hog;
++//		gpios = <13 GPIO_ACTIVE_HIGH>;
++//		output-high;
++//		line-name = "DSPS_PCIE2_EN1";
++//	};
++//};
++
++&pcie0 {
++	status = "okay";
++};
++
++//&pcie1 {
++//	status = "okay";
++//};
++
++//&pcie2 {
++//	status = "okay";
++//};
++
++//&pcie3 {
++//	status = "okay";
++//};
++#endif
++
++
++&mdio_bus {
++	/* Port PHY mapping:
++	 *  xport0.0    port_xphy0 <-----> phy_xphy0
++	 *  xport0.1    port_2g5phy0 <---> phy_2g5phy0
++	 *  xport0.2    port_xphy1 <-----> phy_xphy1
++	 *  xport0.3    port_2g5phy1 <---> phy_2g5phy1
++	 *  xport1.0    port_sgmii0 <----> phy_serdes0   - phy_cascade0 (mezzanine)
++	 *  xport1.2    port_sgmii1 <----> phy_serdes1   - phy_cascade1 (mezzanine)
++	 */
++
++	phy_xphy0:phy_xphy0 {
++		enet-phy-lane-swap;
++		status = "okay";
++		caps-no-10000;
++		caps-no-5000;
++		caps-no-2500;
++	};
++
++	phy_xphy1:phy_xphy1 {
++		enet-phy-lane-swap;
++		status = "okay";
++		caps-no-10000;
++		caps-no-5000;
++		caps-no-2500;
++	};
++
++	phy_2g5phy0:phy_2g5phy0 {
++		enet-phy-lane-swap;
++		status = "okay";
++	};
++
++	phy_2g5phy1:phy_2g5phy1 {
++		status = "okay";
++	};
++};
++
++&ethphytop {
++    xphy0-enabled;
++    xphy1-enabled;
++    xphy2-enabled;
++    xphy3-enabled;
++    status = "okay";
++};
++
++&switch0 {
++	ports {
++		port_xphy0 {        /* P0_10G_* */
++			phy-handle = <&phy_xphy0>;
++			network-leds=<&led4 &led5>;
++			label = "eth3";
++			status = "okay";
++		};
++
++		port_2g5phy0 {      /* P0_2P5G_* */
++			phy-handle = <&phy_2g5phy0>;
++			network-leds=<&led0 &led1>;
++			label = "eth0";
++			status = "okay";
++		};
++
++		port_xphy1 {        /* P1_10G_* */
++			phy-handle = <&phy_xphy1>;
++			network-leds=<&led6 &led7>;
++			label = "eth2";
++			status = "okay";
++		};
++
++		port_2g5phy1 {      /* P1_2P5G_* */
++			phy-handle = <&phy_2g5phy1>;
++			network-leds=<&led2 &led3>;
++			label = "eth1";
++			status = "okay";
++		};
++	};
++};
+diff --git a/targets/94918G/94918G b/targets/94918G/94918G
+index 4776eb2ac..e3747cd1f 100644
+--- a/targets/94918G/94918G
++++ b/targets/94918G/94918G
+@@ -32,7 +32,7 @@ BRCM_CHIP=4918
+ BRCM_CHIP_REV="A0"
+ BRCM_CHIP_COMPAT_NAME=""
+ BRCM_BUILD_MULTIARCH=""
+-BRCM_BOARD_ID="94918REF1"
++BRCM_BOARD_ID="94918_ARCA"
+ BRCM_FLASHBLK_SIZE=320
+ BRCM_NUM_MAC_ADDRESSES=11
+ BRCM_BASE_MAC_ADDRESS="02:10:18:01:00:01"
+@@ -42,10 +42,10 @@ BRCM_BASE_MAC_ADDRESS="02:10:18:01:00:01"
+ #
+ # USER_ARCH_ARM is not set
+ # USER_ARCH_ARM_SOFTFP is not set
+-USER_ARCH_ARM_HARDFP=y
+-# USER_ARCH_AARCH64 is not set
++# USER_ARCH_ARM_HARDFP is not set
++USER_ARCH_AARCH64=y
+ PROFILE_KARCH=aarch64
+-PROFILE_ARCH=armhfp
++PROFILE_ARCH=aarch64
+ BRCM_USE_STD_TOOLCHAIN=y
+ # BRCM_USE_ALT_TOOLCHAIN is not set
+ BRCM_GLIBC=y
+@@ -53,7 +53,7 @@ BRCM_GLIBC=y
+ #
+ # File system selection
+ #
+-BCM_FLASH_LAYOUT_OPTIONS="options_4918_nand,options_4918_emmc"
++BCM_FLASH_LAYOUT_OPTIONS="options_4918_ARCA_emmc"
+ # BRCM_CHECK_PKGTB_SIG is not set
+ # BRCM_ROOTFS_ALL is not set
+ BRCM_ROOTFS_CONFIG=y
+@@ -64,7 +64,7 @@ BRCM_FLASH_NAND_ROOTFS_SQUBI=y
+ BRCM_FLASH_BUILD_EMMC=y
+ BRCM_FLASH_EMMC_ROOTFS_EXT4=y
+ BRCM_FLASH_EMMC_ROOTFS_SQUASHFS=y
+-BUILD_GPTFDISK=y
++# BUILD_GPTFDISK is not set
+ # BUILD_EMMC_REPART is not set
+ BUILD_LIBPOPT=y
+ BRCM_KERNEL_ROOTFS=all
+diff --git a/targets/94918GW_ARCA/94918GW_ARCA b/targets/94918GW_ARCA/94918GW_ARCA
+new file mode 100755
+index 000000000..c44869673
+--- /dev/null
++++ b/targets/94918GW_ARCA/94918GW_ARCA
+@@ -0,0 +1,816 @@
++#
++# Automatically generated by make menuconfig: don't edit
++#
++
++#
++# Chip and Board configuration selection
++#
++
++#
++# Chip selection
++#
++# BRCM_6858 is not set
++# BRCM_6888 is not set
++# BRCM_6837 is not set
++# BRCM_68880 is not set
++# BRCM_68375 is not set
++# BRCM_68850 is not set
++# BRCM_63146 is not set
++# BRCM_6813 is not set
++# BRCM_6846 is not set
++# BRCM_6856 is not set
++# BRCM_68565 is not set
++# BRCM_63158 is not set
++# BRCM_6765 is not set
++BRCM_4918=y
++# BRCM_6766 is not set
++# BRCM_6776 is not set
++# BRCM_6775 is not set
++# BRCM_6764 is not set
++BRCM_CHIP=4918
++BRCM_CHIP_REV="A0"
++BRCM_CHIP_COMPAT_NAME=""
++BRCM_BUILD_MULTIARCH=""
++BRCM_BOARD_ID="94918_ARCA"
++BRCM_FLASHBLK_SIZE=320
++BRCM_NUM_MAC_ADDRESSES=11
++BRCM_BASE_MAC_ADDRESS="02:10:18:01:00:01"
++
++#
++# Toolchain selection
++#
++# USER_ARCH_ARM is not set
++# USER_ARCH_ARM_SOFTFP is not set
++# USER_ARCH_ARM_HARDFP is not set
++USER_ARCH_AARCH64=y
++PROFILE_ARCH=aarch64
++PROFILE_KARCH=aarch64
++BRCM_USE_STD_TOOLCHAIN=y
++# BRCM_USE_ALT_TOOLCHAIN is not set
++BRCM_GLIBC=y
++
++#
++# File system selection
++#
++BCM_FLASH_LAYOUT_OPTIONS="options_4918_ARCA_emmc"
++# BRCM_CHECK_PKGTB_SIG is not set
++# BRCM_ROOTFS_ALL is not set
++BRCM_ROOTFS_CONFIG=y
++BRCM_FLASH_BUILD_NAND=y
++BRCM_FLASH_NAND_ROOTFS_UBIFS=y
++BRCM_FLASH_NAND_ROOTFS_SQUBI=y
++# BRCM_FLASH_BUILD_NOR is not set
++BRCM_FLASH_BUILD_EMMC=y
++BRCM_FLASH_EMMC_ROOTFS_EXT4=y
++BRCM_FLASH_EMMC_ROOTFS_SQUASHFS=y
++BUILD_GPTFDISK=y
++# BUILD_EMMC_REPART is not set
++BUILD_LIBPOPT=y
++BRCM_KERNEL_ROOTFS=all
++
++#
++# NAND Options 
++#
++BUILD_NAND_KERNEL_LZMA=y
++# BUILD_NAND_KERNEL_LZ4 is not set
++BUILD_NAND_IMG_BLKSIZE_128KB=y
++BUILD_NAND_IMG_BLKSIZE_256KB=y
++# BUILD_NAND_IMG_BLKSIZE_512KB is not set
++# BUILD_NAND_IMG_BLKSIZE_1024KB is not set
++# BRCM_ROOTFS_RW is not set
++BUILD_MTDUTILS=y
++# BLD_FLASH_TOOLS is not set
++BRCM_CFG_USER_PARTITIONS=y
++BRCM_PARTITION_CFG_FILE="DEFAULT_partitions.cfg"
++BRCM_RAMDISK_BOOT_EN=y
++BRCM_RAMDISK_SIZE=16384
++# BRCM_NFS_MOUNT_EN is not set
++BRCM_INCREMENTAL_IMAGE_LOAD=y
++# BRCM_NO_AUTOCOMMIT_IMAGE is not set
++# BRCM_BUILD_DATA_TRANSITION_TOOL is not set
++
++#
++# Kernel configuration selection
++#
++LINUX_6_18_0=y
++# LINUX_MAINLINE is not set
++PROFILE_KERNEL_VER=LINUX_6_18_0
++BRCM_KERNEL_PREEMPT=y
++BRCM_SCHED_RT_PERIOD=100000
++BRCM_SCHED_RT_RUNTIME=99000
++# BRCM_SCHED_RT_SHARE is not set
++BRCM_PROC_CPU_AFFINITY_HINT=y
++BRCM_CONFIG_HIGH_RES_TIMERS=y
++BCM_HARDIRQ_COUNT_CYCLES=y
++# BCM_CGROUPS is not set
++BCM_KERNEL_CMDLINE_BOOL=y
++BCM_KERNEL_CMDLINE=""
++# BCM_KERNEL_CMDLINE_OVERRIDE is not set
++# BRCM_ANDROID is not set
++BRCM_KERNEL_BONDING=y
++# BRCM_SPECTRE_PATCH_ENABLE is not set
++# BRCM_KERNEL_OVERLAYFS is not set
++BRCM_CMA_RSVMEM=y
++# BRCM_KERNEL_DMCRYPT is not set
++# BRCM_BUILD_FSCRYPT is not set
++# BRCM_BUILD_EBPF is not set
++# BRCM_BUILD_PWRU is not set
++# BRCM_BUILD_WIREGUARD is not set
++# BRCM_XDP_SUPPORT is not set
++BUILD_ARM_SDE_INTERFACE=y
++
++#
++# Kernel Cryptographic selection
++#
++# BUILD_CRYPTODEV_LINUX is not set
++BRCM_KERNEL_CRYPTO=y
++BRCM_KERNEL_CRYPTO_HMAC=y
++BRCM_KERNEL_CRYPTO_NULL=y
++BRCM_KERNEL_CRYPTO_MD5=y
++BRCM_KERNEL_CRYPTO_SHA1=y
++BRCM_KERNEL_CRYPTO_SHA2=y
++BRCM_KERNEL_CRYPTO_SHA3=y
++BRCM_KERNEL_CRYPTO_DES=y
++BRCM_KERNEL_CRYPTO_AES=y
++# BRCM_CRYPTO_SELFTESTS is not set
++
++#
++# Misc Drivers (other drivers are grouped with their features)
++#
++BRCM_DRIVER_PCI=y
++# BRCM_PCIE_SSC is not set
++# BRCM_PCIE_PLATFORM is not set
++BRCM_DRIVER_PCI_MSI=y
++BRCM_DRIVER_I2C=y
++BRCM_DRIVER_OPTICALDET=y
++# BRCM_DRIVER_SMTC is not set
++BRCM_DRIVER_HS_UART=m
++BRCM_DRIVER_EMMC=y
++# BRCM_DRIVER_ISDN is not set
++BRCM_DRIVER_EXT_TIMER=y
++BRCM_DRIVER_WDT=y
++# BRCM_DRIVER_TIMER is not set
++BRCM_DRIVER_OTP=m
++BRCM_DRIVER_PMC=y
++# BRCM_DRIVER_GPS is not set
++
++#
++# Major Feature Selection
++#
++# BUILD_BRCM_BASE_SHELL is not set
++# BUILD_BRCM_CMS is not set
++BUILD_BRCM_BDK=y
++BUILD_RDK_HAL_HEADERS=y
++BUILD_HAL_LIBS=y
++BUILD_DM_PURE181=y
++BUILD_BDK_SYSTEM_MANAGEMENT=y
++BUILD_BDK_SYS_DIRECTORY=y
++BUILD_BDK_DEVINFO=y
++BUILD_CONSOLED=y
++CONSOLE_SHELL_CONSOLED=y
++# CONSOLE_SHELL_BUSYBOX is not set
++# BUILD_BCM_BSTORM is not set
++# BUILD_BCM_BSTORM_TFLITE_EXAMPLES is not set
++# BUILD_TCAMLD_USES_TFLITE_BSTORM is not set
++# BUILD_TCAMLD_USES_BSTORM is not set
++# BUILD_NFDUMP is not set
++# BUILD_CPC is not set
++# BUILD_BCM_BML is not set
++# BUILD_BCM_BHOME is not set
++# BUILD_DBUS is not set
++BUILD_UBUS=y
++# BUILD_BUS_NONE is not set
++# DESKTOP_LINUX is not set
++BUILD_SYSV_INIT=y
++# RDK_BUILD is not set
++BRCM_TOOLCHAIN_BASE=""
++
++#
++# Busybox Options 
++#
++BUILD_BUSYBOX=y
++BUILD_VANILLA_BUSYBOX=y
++# BUILD_VANILLA_BUSYBOX_LITE is not set
++BUILD_BCMBUSYBOX=y
++BUILD_BCMBUSYBOX_NTPD=y
++BUILD_IPV6=y
++BUILD_VCONFIG=dynamic
++# BUILD_BRCM_INTERNAL is not set
++# BRCM_DRIVER_SPDSVC is not set
++BRCM_DRIVER_SCORE=m
++BRCM_DRIVER_LICENSE=m
++
++#
++# PHY Firmware Selection
++#
++BUILD_SELECTIVE_PHYS=y
++# BRCM_PHY_MAKO_A0 is not set
++# BRCM_PHY_ORCA_A0 is not set
++# BRCM_PHY_ORCA_B0 is not set
++# BRCM_PHY_BLACKFIN_A0 is not set
++# BRCM_PHY_BLACKFIN_B0 is not set
++# BRCM_PHY_SHORTFIN_B0 is not set
++BRCM_PHY_LONGFIN_A0=y
++BRCM_PHY_LONGFIN_B0=y
++# BRCM_PHY_KAUAI_A0 is not set
++# BRCM_PHY_LANAI_A0 is not set
++BRCM_PHY_NIIHAU_A0=y
++# BRCM_PHY_XPHY_16 is not set
++BRCM_PHY_XPHY_8=y
++
++#
++# Ethernet, Switch, and VLAN Selection
++#
++BRCM_DRIVER_ETHERNET=m
++# BRCM_DRIVER_ETHERNET_CONFIG is not set
++BUILD_ETHWAN=y
++BRCM_SWITCH_SCHED_SP=y
++# BRCM_SWITCH_SCHED_WRR is not set
++# BUILD_BCM_ALLOW_REAL_HW_SWITCHING is not set
++BUILD_ETHSWCTL=y
++BRCM_DRIVER_VFRWD=y
++BUILD_VLANSUBIF=y
++BUILD_LANVLAN=y
++# BRCM_VLAN_ROUTED_WAN_USES_ROOT_DEV_MAC is not set
++BUILD_VLANSUBIF_LINUX_STD=y
++BUILD_ETHTOOL=y
++
++#
++# USB, SATA and Storage Options Selection
++#
++BUILD_SATA=y
++LINUX_DRIVER_USB_HOST=y
++LINUX_DRIVER_USB3_HOST=y
++LINUX_DRIVER_USBNET=y
++BRCM_DRIVER_USBNET_THREAD=y
++BRCM_DRIVER_PKTFLOW_USBNET=y
++LINUX_KERNEL_USBMASS=y
++# LINUX_KERNEL_USB_DEVICEFS is not set
++# BUILD_LIBUSB is not set
++BUILD_USBHCT=y
++BUILD_FTPD=dynamic
++# BUILD_FTPD_STORAGE is not set
++BUILD_STORAGESERVICE=y
++BUILD_SAMBA=y
++
++#
++# WLAN Selection
++#
++BRCM_DRIVER_WIRELESS=m
++BRCM_DRIVER_DHD=m
++# BUILD_HND_NIC is not set
++# BRCM_WAPI is not set
++BRCM_WLALTBLD="default"
++BUILD_WIFIWAN=y
++# BRCM_WLMEDIA is not set
++WLBRAND_none=y
++BRCM_WLBRAND=
++BCM_WLIMPL=55
++BUILD_WLCTL=dynamic
++BUILD_DHDCTL=dynamic
++BUILD_WLHSPOT=y
++BUILD_WBD=y
++# BUILD_WLVISUALIZATION is not set
++BUILD_BRCM_AIRIQ=y
++BUILD_AFC=y
++# BUILD_RDKWIFI is not set
++BUILD_BRCM_UNFWLCFG=y
++BUILD_BRCM_WLSSK=y
++BUILD_WLDATAELD=y
++BUILD_BRCM_CPEROUTER=y
++BRCM_NVRAM_INCLUDE_IMAGE=y
++WLSETUP_WPS=y
++# WLSETUP_none is not set
++BUILD_WPS_BTN=dynamic
++BUILD_WSC=dynamic
++BCM_WLAN_16BIT_STATION_CHAIN_IDX_SUPPORT=y
++BUILD_BCM_PKTFWD=y
++BUILD_BCM_PKTFWD_FLCTL=y
++# BUILD_HND_MFG is not set
++# BUILD_WLAN_TESTBED_AP is not set
++# BUILD_BCM_WLAN_NO_MFGBIN is not set
++BUILD_BCM_WLAN_REMOVE_INTERNAL_DEBUG=y
++BUILD_BCM_WLAN_DGASP=y
++# BUILD_HND_EAP is not set
++# BUILD_HND_EAP_AP1 is not set
++# BRCM_DRIVER_EAPFWD is not set
++# BUILD_43602NIC is not set
++BRCM_DEFAULT_NUM_MBSS=16
++BUILD_BCM_WLAN_DPDCTL=y
++BUILD_BCM_WLAN_4GBDDR=y
++# BUILD_BCM_WLAN_ENGR_DANGEROUS is not set
++BUILD_BCM_WLMLO=y
++# BUILD_BCM_WLAUX is not set
++BUILD_BCM_DHD_OFFLOAD=y
++# BRCM_DRIVER_WL_NPO is not set
++# BUILD_BCM_WLUHR is not set
++# BRCM_DRIVER_WIRELESS_USBAP is not set
++
++#
++# Voice/Phone Selection
++#
++# BRCM_VOICE_SUPPORT is not set
++
++#
++# WAN Protocols and VPN
++#
++BUILD_PPPD=dynamic
++PPP_AUTODISCONN=y
++BUILD_WANVLANMUX=y
++BUILD_IPSEC_TOOLS=dynamic
++# BRCM_DRIVER_SPU is not set
++# BRCM_DRIVER_PDC is not set
++# BRCM_DRIVER_FLEXRM is not set
++BRCM_DRIVER_SPU_HW_OFFLOAD=y
++# BRCM_SPU2_TEST_VEC is not set
++# BUILD_OPENVPN is not set
++BUILD_L2TPAC=y
++BUILD_L2TPNS=y
++BUILD_GRE_TUNNEL=y
++BUILD_ACCEL_PPTP=y
++BUILD_ACCEL_PPTPNS=y
++BUILD_VXLAN_TUNNEL=y
++
++#
++# Firewall, ALGs, and Networking Features
++#
++
++#
++# Netfilter and firewall selection
++#
++BRCM_KERNEL_NETFILTER=m
++BRCM_KERNEL_NF_FIREWALL=m
++# BRCM_HW_FIREWALL is not set
++BRCM_KERNEL_NF_MANGLE=m
++# BRCM_KERNEL_NF_RAW is not set
++BRCM_KERNEL_NF_NAT=m
++BRCM_KERNEL_NF_DYNDSCP=m
++BRCM_KERNEL_NF_NAT_ALG_FTP=m
++BRCM_KERNEL_NF_NAT_ALG_SIP=m
++BRCM_KERNEL_NF_NAT_ALG_TFTP=m
++BRCM_KERNEL_NF_NAT_ALG_H323=m
++# BRCM_KERNEL_NF_NAT_ALG_H323_SIGNAL_PROXY is not set
++BRCM_KERNEL_NF_NAT_ALG_IRC=m
++# BRCM_KERNEL_NF_NAT_ALG_WM is not set
++BRCM_KERNEL_NF_NAT_ALG_PT=m
++BRCM_KERNEL_NF_NAT_ALG_PPTP=m
++# BRCM_KERNEL_NF_NAT_ALG_IPSEC is not set
++BRCM_KERNEL_NF_NAT_ALG_RTSP=m
++# BRCM_KERNEL_NF_NAT_ALG_SNMP is not set
++# BRCM_KERNEL_NF_NAT_ALG_TALK is not set
++BRCM_KERNEL_NF_LOG=m
++# BRCM_KERNEL_NF_PPPREMOTE is not set
++BRCM_KERNEL_NF_REGARDLESS_DROP_ORDER=1
++BUILD_CONNTRACK_TOOLS=y
++BUILD_LIBNFNETLINK=y
++BUILD_LIBNETFILTER_QUEUE=y
++BUILD_LIBNETFILTER_CTIMEOUT=y
++BUILD_LIBNETFILTER_CTHELPER=y
++BUILD_LIBNETFILTER_CONNTRACK=y
++# BUILD_IPSET is not set
++# NF_IPEBTABLES is not set
++NF_NFTABLES=y
++# BUILD_IPTABLES is not set
++# BUILD_EBTABLES is not set
++BUILD_NF_TABLES=y
++BUILD_LIBNFTNL=y
++BUILD_TOD=dynamic
++BUILD_URLFILTER=dynamic
++BUILD_BRCTL=dynamic
++BUILD_UDHCP=dynamic
++# BUILD_UDHCP_RELAY is not set
++BRCM_DHCP_SERVER_DEFAULT=y
++# BRCM_DHCP_CLIENT_DEFAULT is not set
++DRELAY_DNSMASQ=y
++# DRELAY_DNSMASQWITHDNSSEC is not set
++# DRELAY_DNSMASQWITHDOH is not set
++# DRELAY_DNSMASQWITHDOT is not set
++# DRELAY_NONE is not set
++BUILD_DNSMASQ=dynamic
++BUILD_DDNSD=dynamic
++BUILD_IPROUTE2=dynamic
++BUILD_ZEBRA=dynamic
++BUILD_MCAST_PROXY=dynamic
++BUILD_MCAST_SNOOP=y
++# BUILD_PCP is not set
++# BCM_JUMBO_FRAME is not set
++
++#
++# Traffic Control selection
++#
++BRCM_KERNEL_NETQOS=y
++BRCM_TC_RATE_LIMIT=y
++# BRCM_TC_POLICING is not set
++BRCM_HW_POLICING=y
++BUILD_TMCTL=y
++BCM_DEFAULT_QSIZE_16M=y
++# BUILD_DPI is not set
++# BUILD_QOE is not set
++BUILD_MAP=y
++BRCM_DRIVER_MAP=m
++# BUILD_MPTCP is not set
++# BUILD_MINIUPNPD is not set
++# BUILD_DCTCP is not set
++# BUILD_MSTPD is not set
++
++#
++# Datapath
++#
++SKB_BCMMARK_SUPPORT=y
++BUILD_BCM_WKB=y
++# BRCM_BUFFER_CONTEXT is not set
++
++#
++# Acceleration
++#
++BRCM_DRIVER_ACCEL=y
++BRCM_MAX_UCAST_FLOWS=16384
++BRCM_MAX_MCAST_GROUPS=128
++BRCM_MAX_MCAST_CLIENTS_PER_GROUP=64
++BRCM_MAX_MCAST_CLIENTS=1024
++BRCM_UNKNOWN_UCAST=y
++BRCM_MAX_UNKNOWN_UCAST_GROUPS=16
++BRCM_MAX_UNKNOWN_UCAST_CLIENTS_PER_GROUP=16
++BRCM_MAX_UNKNOWN_UCAST_CLIENTS=256
++BRCM_MAX_FDB=1024
++BRCM_MAX_HOST_DEV=64
++BRCM_MAX_HOST_MAC=32
++BRCM_DRIVER_GDX=m
++BRCM_DRIVER_GDX_HW=y
++
++#
++# Flow-Cache Acceleration
++#
++BRCM_DRIVER_PKTFLOW=m
++BRCM_DRIVER_PKTFLOW_IPV6=y
++BRCM_DRIVER_PKTFLOW_MCAST=y
++BRCM_DRIVER_PKTFLOW_GRE=y
++BRCM_DRIVER_PKTFLOW_L2TP=y
++# BRCM_DRIVER_PKTFLOW_FEATURE is not set
++# BRCM_DRIVER_PKTFLOW_DEBUG is not set
++BUILD_FCCTL=dynamic
++BUILD_BLOGCTL=dynamic
++
++#
++# Runner Data Path API Selection
++#
++BUILD_RDPA=y
++BRCM_DRIVER_BDMF=m
++BRCM_DRIVER_RDPA=m
++BRCM_DRIVER_RDPA_GPL=m
++BRCM_DRIVER_RDPA_USR=m
++BRCM_DRIVER_RDPA_GPL_EXT=m
++BRCM_DRIVER_RDPA_MW=m
++BRCM_DRIVER_RDPA_DRV=m
++BUILD_BDMF_SHELL=y
++BRCM_RUNNER_MAX_FLOWS=16384
++BUILD_DSL_RUNNER=y
++# BRCM_RDPA_BIND_BPM is not set
++BCM_RDPA_TM_C=y
++
++#
++# Runner Flow Acceleration
++#
++BRCM_DRIVER_PKTRUNNER=m
++BRCM_DRIVER_CMDLIST=m
++# BRCM_DRIVER_CMDLIST_GPE is not set
++BRCM_DRIVER_CMDLIST_XPE=y
++BRCM_CSO=y
++BRCM_RDPA_MCAST_SUPPORT=y
++# BCM_FCACHE_CLASSIFICATION_BYPASS is not set
++BCM_RUNNER_FRAG_GATHER=y
++BCM_RUNNER_GSO=y
++
++#
++# Runner Feed Ring Configuration
++#
++# BCM_RUNNER_FEED_RING_SUPPORT is not set
++
++#
++# WLAN Acceleration
++#
++BRCM_DRIVER_WIFI_FORWARDING_DRV=m
++BRCM_WLAN_NIC_RX_RNR_ACCEL=y
++BRCM_DRIVER_DHD_RUNNER=y
++
++#
++# Buffer Pool Manager
++#
++BRCM_DRIVER_BPM=m
++# BRCM_BPM_HW_ONLY is not set
++BRCM_BPM_SW_BACKUP=y
++# BRCM_BPM_SW_ONLY is not set
++BRCM_BPM_DYNAMIC=y
++
++#
++# Dynamic BPM SW BUF cache Configuration
++#
++BRCM_BPM_DYNAMIC_TYPE_PRCNT=y
++# BRCM_BPM_DYNAMIC_TYPE_ABS is not set
++BRCM_BPM_DYNAMIC_PRCNT_MAX_BUF=15
++BRCM_BPM_DYNAMIC_PRCNT_INIT_BUF=3
++BRCM_BPM_DYNAMIC_AVAIL_LOW_TH=512
++BRCM_BPM_DYNAMIC_EXPAND_STEP_SIZE=128
++BRCM_BPM_DYNAMIC_SHRINK_STEP_SIZE=32
++# BRCM_BPM_HW_CACHE_SUPPORT is not set
++# BRCM_BPM_BUF_TRACKING is not set
++BUILD_BPMCTL=dynamic
++BRCM_BPM_BULK_FREE=y
++# BRCM_NBUFF_FKB_POOL is not set
++
++#
++# Memory Pool Manager (MPM)
++#
++# BRCM_DRIVER_MPM is not set
++# BRCM_MPM_BIND_BPM is not set
++
++#
++# Ingress QoS
++#
++BRCM_TC=y
++# BRCM_INGQOS is not set
++BRCM_DRIVER_TC=m
++
++#
++# Misc datapath configuration
++#
++BRCM_DRIVER_SW_GSO=y
++# BUILD_SW_GSO_WLAN is not set
++
++#
++# Bootloader and Secure Boot Options
++#
++BUILD_UBOOT=y
++UBOOT_DIR="u-boot-2024.04"
++BCM_BLD_LOADER_SRC=y
++# BCM_BLD_LOADER_BIN is not set
++# BCM_BLD_LOADER_NONE is not set
++SECURE_BOOT_ARCH=GEN3
++BUILD_SECURE_MONITOR=y
++# BRCM_ARMTF_HW_RNG_ACCESS is not set
++BUILD_SECURE_OS=y
++BCM_OPTEE=y
++TA_HELLO=m
++TA_PKCS=y
++# TA_SOTP is not set
++TA_SKS=y
++TA_SKY_HRoT=m
++TA_SIGNING_KEY="plat/plat-bca/user_ta_sign_key.pem"
++TA_PUBLIC_KEY="plat/plat-bca/user_ta_pub_key.pem"
++TA_ENCRYPT_KEY="0e50bbb25e7a501b11d5fd228d03599bfbbd22d8c27e0a9ac5c89c0028e36c96"
++# BCM_KERNEL_CODE_PROTECTION is not set
++
++#
++# Security Features
++#
++BUILD_OTPCTL=y
++# BRCM_BUILD_SOTP_DRIVER is not set
++# BRCM_BUILD_PWWRAP is not set
++BUILD_WEBUI_LICENSE_UPLOAD=y
++# BUILD_LIBSECCOMP is not set
++BUILD_KASLR=y
++# BUILD_TPM2 is not set
++
++#
++# OpenWrt
++#
++# BUILD_BRCM_OPENWRT is not set
++
++#
++# OpenSync
++#
++# BUILD_OPENSYNC is not set
++
++#
++# OPENPLAT - Open Platform
++#
++# BUILD_MODSW_EE is not set
++
++#
++# USERSPACE EBPF
++#
++# BUILD_USERSPACE_EBPF is not set
++
++#
++# Other Features
++#
++BUILD_PWRCTL=dynamic
++BRCM_ETH_PWRSAVE=y
++BRCM_ENERGY_EFFICIENT_ETHERNET=y
++BRCM_DDR_SELF_REFRESH_PWRSAVE=y
++BRCM_XRDP_AUTOGATE=y
++# BRCM_WLAN_AUTODPD is not set
++# BUILD_MERLIN_SRDSDIAG is not set
++BUILD_STANDARD_GPIO_INTR_DRIVER=y
++# BUILD_BROADCOM_EXTR_INTR_DRIVER is not set
++# BRCM_DRIVER_GPIO_EXP_SS is not set
++# BUILD_TMS is not set
++BRCM_DRIVER_TRNG=y
++BUILD_RNG_TOOLS=y
++# BUILD_AUTODETECTION is not set
++# BUILD_LEDCTL is not set
++BCM_WLCLED=y
++BUILD_WDTCTL=y
++# BUILD_FW_UPGRADE_WDT is not set
++# BUILD_BACKUP_PSI is not set
++COMPRESSED_CONFIG_FILE=y
++CMS_CONFIG_COMPAT=y
++CMS_CONFIG_IGNORE_UNRECOGNIZED=y
++BRCM_DEFAULTCFG=""
++BUILD_IPPD=dynamic
++BUILD_DLNA=y
++# BUILD_ALSA_SUPPORT is not set
++# BUILD_PROTOBUF_C is not set
++# BUILD_DTC is not set
++# BUILD_LIBTEAM is not set
++BRCM_USER_SSP=y
++BRCM_SSP_LEVEL_MIN=y
++# BRCM_SSP_LEVEL_TYP is not set
++# BRCM_SSP_LEVEL_MAX is not set
++# BRCM_DRIVER_BLUETOOTH_USB is not set
++# BUILD_BCM_RECVFILE is not set
++# BUILD_LIBGETDNS is not set
++# BUILD_LIBSODIUM is not set
++# BUILD_LIBMXML is not set
++# BUILD_HTPDATE is not set
++# BUILD_TINYPROXY is not set
++# BUILD_OPENTHREAD is not set
++# BUILD_MATTER is not set
++
++#
++# Openvswitch
++#
++# BUILD_OPENVSWITCH is not set
++# BRCM_OVS_SUPPORT is not set
++BUILD_BRCM_HOSTAPD=y
++# BUILD_BCM_ASOC_AUDIO is not set
++# BUILD_MACSEC is not set
++# BRCM_BCM_PCM_VER is not set
++# BRCM_BUILD_PURE_LLC_ACCEL_SUPPORT is not set
++
++#
++# Management Protocols and User Interface Selection
++#
++# BRCM_DRIVER_SERIAL is not set
++ARM_PL011_SERIAL=y
++BUILD_CLI_CMD=y
++BUILD_RDPACTL=y
++BUILD_TELNETD=y
++BUILD_SSHD=y
++# BUILD_SSHD_MIPS_GENKEY is not set
++BRCM_MAX_BSD_PTP=16
++# BUILD_HTTPD is not set
++# BUILD_HTTPD_SSL is not set
++BUILD_HTTPD_BASIC_SSL=y
++# BUILD_HTTPD_none is not set
++# BUILD_QUICKSETUP is not set
++BRCM_CPU_MEMORY_WEB_PAGE=y
++
++#
++# WebUI language selection
++#
++BRCM_LANG_EN=y
++# BRCM_LANG_CN is not set
++# BRCM_LANG_TW is not set
++# BRCM_LANG_KR is not set
++BRCM_WEBUI_LANG=en_US
++# MGMT_TR69C is not set
++MGMT_none=y
++BUILD_TR69C=
++BUILD_TR69C_SSL=
++# BUILD_TR69_TR143 is not set
++BUILD_TR471=y
++BUILD_TR471_MFLOW=y
++# BUILD_USP is not set
++# BUILD_BAS2 is not set
++# BUILD_RDD is not set
++BUILD_BAS_NONE=y
++# BUILD_XMPP is not set
++# BUILD_ALLJOYN is not set
++# BUILD_SNMP is not set
++BUILD_UPNP=dynamic
++# BUILD_HASHED_PASSWORDS is not set
++
++#
++# Debug selection
++#
++# BUZZZ is not set
++# BRCM_KERNEL_FTRACE is not set
++# BRCM_KERNEL_RAMOOPS is not set
++# BUILD_PSTORE_BLK is not set
++# BUILD_MTD_OOPS is not set
++BUILD_MMC_OOPS=y
++BRCM_DRIVER_LOG=y
++BRCM_KERNEL_KALLSYMS=y
++# BRCM_KERNEL_DEBUG is not set
++BCM_TINY_COREDUMP=y
++BUILD_EPITTCP=dynamic
++ENABLE_PRINTK_AND_BUG=y
++BCM_DEFAULT_CONSOLE_LOGLEVEL=8
++# BCM_PRINTK_TIME is not set
++BCM_COLORIZE_PRINTS=y
++# BCM_ASSERTS is not set
++BCM_KERNEL_HACKING=y
++# BCM_DEBUG_SPINLOCK is not set
++# BCM_DEBUG_MUTEXES is not set
++# BCM_RCU_CPU_STALL_DETECTOR is not set
++# BCM_DEBUG_PREEMPT is not set
++# BCM_DEBUG_KMEM is not set
++# BCM_DETECT_HUNG_TASK is not set
++# BCM_SCHEDSTATS is not set
++# BCM_SCHED_DEBUG is not set
++# BCM_DEBUG_ATOMIC_SLEEP is not set
++# BCM_KERNEL_DEBUG_INFO is not set
++# BCM_DEBUG_KMEMLEAK is not set
++BCM_MAGIC_SYSRQ=y
++# BRCM_KERNEL_VMTOOLS is not set
++# BRCM_KERNEL_CSTAT is not set
++# BRCM_IKOS is not set
++# BRCM_QEMU is not set
++# BCM_QEMU_SIM is not set
++BUILD_DEBUG_TOOLS=y
++# BUILD_GDBSERVER is not set
++# ENABLE_APP_COREDUMPS is not set
++# BUILD_BREAKPAD is not set
++# BUILD_MINICOREDUMPER is not set
++# CMS_SECURITY_LOG is not set
++CMS_LOG_DEBUG=y
++# WLCSM_DEBUG_TRACE is not set
++# CMS_LOG_LEVEL_1 is not set
++CMS_LOG_LEVEL_2=y
++# CMS_STARTUP_DEBUG is not set
++# CMS_ACTION_LOG is not set
++# CMS_MEM_BOUNDARY_CHECK is not set
++# CMS_MEM_POISON_ALLOC_FREE is not set
++# CMS_MEM_LEAK_TRACING is not set
++# MDM_LOCK_TRACING is not set
++# CMS_FATAL_ASSERT is not set
++# CMS_BYPASS_LOGIN is not set
++# BUILD_DIAGAPP is not set
++BENCHMARKS_SMP=y
++BUILD_SYSSTAT=y
++BUILD_CUTEST=y
++# BUILD_MEMTESTER is not set
++BUILD_STRESS=y
++BUILD_POSIX_STRESS=y
++# BUILD_LMBENCH is not set
++BUILD_TCPDUMP=y
++# BUILD_SENDPACKETS is not set
++BUILD_IPERFV2=y
++BUILD_IPERFV3=y
++# BUILD_FLASHPERF is not set
++BUILD_PCIUTILS=y
++# BUILD_PCI_NICS is not set
++# BUILD_PROCPS is not set
++# BUILD_STRACE is not set
++# BUILD_LTRACE is not set
++# BUILD_DISABLE_PINMUXTEST is not set
++# BUILD_LINUX_PERF is not set
++# BUILD_GPERFTOOLS is not set
++# BUILD_FPING is not set
++# BUILD_NETTOOLS is not set
++# BUILD_KASAN is not set
++# BUILD_ASAN is not set
++# BUILD_KFENCE is not set
++# BUILD_BPFTIME is not set
++# BRCM_DRIVER_UBUSCAP is not set
++# BUILD_BCM_HEATMAP is not set
++# SKIP_RTPOLICY is not set
++# BUILD_UBSAN is not set
++# BRCM_KERNEL_STACK_AUTOZERO is not set
++# BUILD_LINUX_GCOV is not set
++# BRCM_MU is not set
++# BUILD_PYTHON3 is not set
++BUILD_CERT=y
++DO_BUILD_OPENSSL=y
++BUILD_OPENSSL_NEON=y
++DO_BUILD_EXPAT=y
++BUILD_LIBJSONC=y
++BUILD_GLIB=y
++BUILD_ZLIB=y
++BUILD_LIBNL=y
++BUILD_CMS_UTIL=y
++BUILD_LIBPCRE2=y
++BUILD_FFI=y
++BUILD_LIBUBOX=y
++BUILD_LIBJANSSON=y
++BUILD_LIBCJOSE=y
++BUILD_LIBCBOR=y
++BUILD_LIBEVHTP=y
++BUILD_LIBCJSON=y
++BUILD_LIBCURL=y
++BUILD_LIBCURL_WITH_SSL=y
++BUILD_LIBCURL_WITH_HTTP2=y
++BUILD_E2FSPROGS=y
++BUILD_LIBCAP=y
++BUILD_DISTRIBUTED_MDM=y
++BUILD_JQPLOT=y
++BUILD_LIBXML2=y
++BUILD_LIBLZO=y
++BUILD_LIBSQLITE=y
++BUILD_WEB_SOCKETS=y
++BUILD_LIBUUID=y
++BUILD_LIBPCAP=y
++BUILD_LIBEVENT=y
++BUILD_LIBMNL=y
++BUILD_MESON_NINJA=y
+diff --git a/targets/94918GW_WL8D2_WLMLO/94918GW_WL8D2_WLMLO b/targets/94918GW_WL8D2_WLMLO/94918GW_WL8D2_WLMLO
+index f8aced6c7..1ff9fc780 100644
+--- a/targets/94918GW_WL8D2_WLMLO/94918GW_WL8D2_WLMLO
++++ b/targets/94918GW_WL8D2_WLMLO/94918GW_WL8D2_WLMLO
+@@ -32,7 +32,7 @@ BRCM_CHIP=4918
+ BRCM_CHIP_REV="A0"
+ BRCM_CHIP_COMPAT_NAME=""
+ BRCM_BUILD_MULTIARCH=""
+-BRCM_BOARD_ID="94918REF1"
++BRCM_BOARD_ID="94918_ARCA"
+ BRCM_FLASHBLK_SIZE=320
+ BRCM_NUM_MAC_ADDRESSES=11
+ BRCM_BASE_MAC_ADDRESS="02:10:18:01:00:01"
+@@ -42,10 +42,10 @@ BRCM_BASE_MAC_ADDRESS="02:10:18:01:00:01"
+ #
+ # USER_ARCH_ARM is not set
+ # USER_ARCH_ARM_SOFTFP is not set
+-USER_ARCH_ARM_HARDFP=y
+-# USER_ARCH_AARCH64 is not set
++# USER_ARCH_ARM_HARDFP is not set
++USER_ARCH_AARCH64=y
+ PROFILE_KARCH=aarch64
+-PROFILE_ARCH=armhfp
++PROFILE_ARCH=aarch64
+ BRCM_USE_STD_TOOLCHAIN=y
+ # BRCM_USE_ALT_TOOLCHAIN is not set
+ BRCM_GLIBC=y
+@@ -53,7 +53,7 @@ BRCM_GLIBC=y
+ #
+ # File system selection
+ #
+-BCM_FLASH_LAYOUT_OPTIONS="options_4918_nand,options_4918_emmc"
++BCM_FLASH_LAYOUT_OPTIONS="options_4918_ARCA_emmc"
+ # BRCM_CHECK_PKGTB_SIG is not set
+ # BRCM_ROOTFS_ALL is not set
+ BRCM_ROOTFS_CONFIG=y
+@@ -64,7 +64,7 @@ BRCM_FLASH_NAND_ROOTFS_SQUBI=y
+ BRCM_FLASH_BUILD_EMMC=y
+ BRCM_FLASH_EMMC_ROOTFS_EXT4=y
+ BRCM_FLASH_EMMC_ROOTFS_SQUASHFS=y
+-BUILD_GPTFDISK=y
++# BUILD_GPTFDISK is not set
+ # BUILD_EMMC_REPART is not set
+ BUILD_LIBPOPT=y
+ BRCM_KERNEL_ROOTFS=all
+-- 
+2.53.0
+

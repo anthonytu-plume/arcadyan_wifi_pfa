@@ -1,0 +1,94 @@
+#***********************************************************************
+#
+#  Copyright (c) 2024  Broadcom Corporation
+#  All Rights Reserved
+#
+#***********************************************************************/
+
+###########################################
+#
+# Generic/common rules & definitions which 
+# are used by idlepwrd package Makefiles
+#
+###########################################
+
+##
+# Common restrictions for all pwm monitoring utilities are:
+# i.  Netlink (libnl) support
+ifeq ($(strip $(BRCM_QEMU))$(strip $(BCM_QEMU_SIM))$(strip $(BRCM_IKOS)), )
+	ifneq ($(strip $(BUILD_LIBNL))$(strip $(BCM_COND_HAVE_LIBNL)), )
+		# Generic lib is supported
+		GPSMAPI_SUPPORT := y
+		# Extra features:
+		## RDPA Monitoring is supported in EDMONTON & PINE only.
+		## Check EDMONTON, TAMPA, PINE, KONA & REDWOOD chips support for idlepwrd application
+		IDLEPWRD_CHIP_SUPPORT := $(filter $(strip $(BRCM_CHIP)),68880 6837 68375 68565 68850)
+		## Add rdpa mon support to all idlepwrd supported platforms
+		RDPA_MON_SUPPORT := $(filter $(strip $(BRCM_CHIP)),68880 68375)
+		## Add xlifrxoflwactmon support to 68880
+		XLIFRXOFLWACTMON_SUPPORT := $(filter $(strip $(BRCM_CHIP)),68880)
+		## Check GPON monitor & power control features support
+		ifneq ($(strip $(BUILD_GPON)),)
+			CFLAGS += -DGPON_PWM
+			GPONPWRCTL_SUPPORT := y
+		endif
+	endif
+endif
+##
+# Compiler flags
+CFLAGS += -Werror -Wfatal-errors
+
+##
+# Common Lib link path defintion
+BCM_LIB_PATH += -L$(BCM_FSINSTALL_DIR)/lib
+
+##
+# Clean functions
+# TODO: Consider moving the below to make.common
+##
+#  $(1) list of lib files; paths may carry a subdirectory prefix
+#       (e.g. subdir/libfoo.so) or be flat (libfoo.so).
+#       - Removes each .so at its actual path.
+#       - Removes *.o / *.d / *.d.* from the same directory as each .so.
+#       - Strips the subdirectory prefix ($(notdir)) when removing installed copies.
+define clean_all_libs
+	$(foreach lib,$(1), rm -f $(lib);)
+	$(foreach lib,$(1), rm -f $(dir $(lib))*.o $(dir $(lib))*.d $(dir $(lib))*.d.*;)
+	$(call clean_dir_artifacts,$(notdir $(1)),$(TARGET_FS)/,lib/)
+	$(call clean_dir_artifacts,$(notdir $(1)),$(BCM_FSINSTALL_DIR)/,lib/)
+	$(call clean_dir_artifacts,$(notdir $(1)),$(BCM_FSBUILD_DIR)/private/,lib/)
+	rm -rf $(shell pwd)/output
+endef
+
+##
+#  $(1) list of files to delete in www/bin directories
+define clean_all_bins
+	$(call clean_all_artifacts,$(1),bin)
+endef
+
+##
+# $(1) list of files to delete in www/$(2) directories
+# $(2) path postfix (e.g: bin, lib or nothing)
+define clean_all_artifacts
+	$(call clean_build_dir,$(1), $(shell pwd))
+	$(call clean_dir_artifacts,$(1),$(TARGET_FS)/,$(2)/)
+	$(call clean_dir_artifacts,$(1),$(BCM_FSINSTALL_DIR)/,$(2)/)
+	$(call clean_dir_artifacts,$(1),$(BCM_FSBUILD_DIR)/private/,$(2)/)
+endef
+
+##
+#  $(1) list of files to delete
+#  $(2) artifacts path prefix
+define clean_build_dir
+	$(call clean_dir_artifacts,*.o *.d *.d.* core.* *.a output.txt $(1),$(2)/,)
+	rm -rf $(2)/output
+endef
+
+##
+#  $(1) list of artifacts (e.g.: libxxx.so, libyyy.a, app_name e.t.c.)
+#  $(2) artifacts path prefix
+#  $(3) artisfacts path postfix (e.g: bin or lib)
+# note $(2) and $(3) (if provided) must end with '/'
+define clean_dir_artifacts
+	$(foreach art, $(1), rm -f $(2)$(3)$(art);)
+endef

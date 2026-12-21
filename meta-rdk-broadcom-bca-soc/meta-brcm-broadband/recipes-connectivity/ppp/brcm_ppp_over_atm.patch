@@ -1,0 +1,84 @@
+--- ppp-2.4.8/pppd/plugins/pppoatm/pppoatm.c	2019-12-31 09:31:26.000000000 +0800
++++ ppp-2.4.8_0414/pppd/plugins/pppoatm/pppoatm.c	2022-04-14 00:59:16.260097471 +0800
+@@ -27,6 +27,14 @@
+ #include <net/if.h>
+ #include <sys/ioctl.h>
+ 
++#if 1 // BRCM
++#define ATM_BACKEND_RT2684       3  /* Routed RFC1483/2684 */
++#define ATM_BACKEND_BR2684_BCM   4  /* Bridged RFC1483/2684 uses Broadcom ATMAPI*/
++#define ATM_BACKEND_PPP_BCM      5  /* PPPoA uses Broadcom bcmxtmrt driver */
++#define ATM_BACKEND_PPP_BCM_DISCONN    6  /* PPPoA LCP disconnect */
++#define ATM_BACKEND_PPP_BCM_CLOSE_DEV  7  /* PPPoA close device */
++#endif // BRCM: end
++
+ const char pppd_version[] = VERSION;
+ 
+ static struct sockaddr_atmpvc pvcaddr;
+@@ -70,12 +78,22 @@ static int setdevname_pppoatm(const char
+ {
+ 	struct sockaddr_atmpvc addr;
+ 	extern struct stat devstat;
++#if 1 // BRCM
++	char *pvc;
++#endif // BRCM: end
+ 	if (device_got_set)
+ 		return 0;
+ 	//info("PPPoATM setdevname_pppoatm: '%s'", cp);
+ 	memset(&addr, 0, sizeof addr);
++#if 1 // BRCM
++	if ((pvc = strchr(cp, '.')) == NULL)
++		return 0;
++	if (text2atm(pvc+1, (struct sockaddr *) &addr, sizeof(addr),
++	    T2A_PVC | T2A_NAME) < 0) {
++#else // original
+ 	if (text2atm(cp, (struct sockaddr *) &addr, sizeof(addr),
+ 	    T2A_PVC | T2A_NAME) < 0) {
++#endif // BRCM: end
+                if(doit)
+                    info("atm does not recognize: %s", cp);
+ 		return 0;
+@@ -83,7 +101,12 @@ static int setdevname_pppoatm(const char
+ 	if (!doit) return 1;
+ 	//if (!dev_set_ok()) return -1;
+ 	memcpy(&pvcaddr, &addr, sizeof pvcaddr);
++#if 1 // BRCM
++	strncpy(devnam, cp, (pvc-cp));
++	devnam[pvc-cp] = '\0';
++#else // original
+ 	strlcpy(devnam, cp, sizeof devnam);
++#endif // BRCM: end
+ 	devstat.st_mode = S_IFSOCK;
+ 	if (the_channel != &pppoa_channel) {
+ 		the_channel = &pppoa_channel;
+@@ -108,7 +131,11 @@ static void no_device_given_pppoatm(void
+ static void set_line_discipline_pppoatm(int fd)
+ {
+ 	struct atm_backend_ppp be;
++#if 1 // BRCM
++	be.backend_num = ATM_BACKEND_PPP_BCM;
++#else // original
+ 	be.backend_num = ATM_BACKEND_PPP;
++#endif // BRCM: end
+ 	if (!llc_encaps)
+ 		be.encaps = PPPOATM_ENCAPS_VC;
+ 	else if (!vc_encaps)
+@@ -163,7 +190,18 @@ static int connect_pppoatm(void)
+ 
+ static void disconnect_pppoatm(void)
+ {
++#if 1 // BRCM
++	if (pppoa_fd > 0) {
++		struct atm_backend_ppp be;
++		be.backend_num = ATM_BACKEND_PPP_BCM_CLOSE_DEV;
++		if (ioctl(pppoa_fd, ATM_SETBACKEND, &be) < 0)
++			fatal("ioctl(ATM_SETBACKEND): %m");
++		close(pppoa_fd);
++		pppoa_fd= -1;
++	}
++#else // original
+ 	close(pppoa_fd);
++#endif // BRCM: end
+ }
+ 
+ void plugin_init(void)

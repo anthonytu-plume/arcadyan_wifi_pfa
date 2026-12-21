@@ -1,0 +1,148 @@
+--- obuspa_orig/src/vendor/test_uds.c
++++ obuspa_new/src/vendor/test_uds.c
+@@ -63,6 +63,8 @@
+ #include "msg_handler.h"
+ #include "str_vector.h"
+ #include "usp_service.h"
++#include "data_model.h"
++#include "kv_vector.h"
+ 
+ //------------------------------------------------------------------------------
+ // Misc Defines
+@@ -71,6 +73,15 @@
+ #define FRAME_HEADER_SIZE   (sizeof(uds_frame_sync_bytes) + 4)   // Frame header is sync bytes + frame length
+ #define TLV_HEADER_SIZE 5                                        // TLV header contains 1 byte type + 4 byte length
+ 
++// Must match EE_OPS_HOSTEE/test_uds.manifest's usp-service.endpointID. Without
++// this vendor hook, Device.LocalAgent.EndpointID defaults to an OUI+MAC-derived
++// value (see GetDefaultEndpointID() in device_local_agent.c) - since this
++// container's "network-setup" mode is "Primary", that MAC is the same as the
++// real device's own WAN MAC, so it collides with the main Agent's own
++// EndpointID on the shared Broker UDS paths ("Duplicate EndpointID connecting
++// on same UDS path").
++#define TEST_UDS_ENDPOINTID "proto::test-uds"
++
+ //------------------------------------------------------------------------------
+ // Enumeration for type of UDS frame received. Do not modify the values of each entry - these are defined in the USP Specification
+ enum
+@@ -167,6 +178,60 @@
+ void DoUdsTestRegister(int conn_id, test_uds_reg_input_cond_t *cond, char *broker_eid, char *status, int status_len);
+ bool IsRegisterResp(unsigned char *frame, int frame_len, char *msg_id, test_uds_reg_input_cond_t *cond, char *broker_eid, char *status, int status_len);
+ 
++//------------------------------------------------------------------------------
++// Default Device.UnixDomainSockets.UnixDomainSocket. entries needed for this
++// USP Service to connect to and register with the Broker (see setupUspServiceDefaults()
++// bind-mounted into this container by EE_OPS_HOSTEE/test_uds.manifest's "mounts" section.
++static const kv_pair_t uspservice_default_parameters[] =
++{
++    { "Device.UnixDomainSockets.UnixDomainSocket.1.Alias", "cpe-broker-controller-path" },
++    { "Device.UnixDomainSockets.UnixDomainSocket.1.Mode",  "Connect" },
++    { "Device.UnixDomainSockets.UnixDomainSocket.1.Path",  "/var/run/usp/broker_controller_path" },
++    { "Device.UnixDomainSockets.UnixDomainSocket.2.Alias", "cpe-broker-agent-path" },
++    { "Device.UnixDomainSockets.UnixDomainSocket.2.Mode",  "Connect" },
++    { "Device.UnixDomainSockets.UnixDomainSocket.2.Path",  "/var/run/usp/broker_agent_path" },
++
++    // Without this, DEVICE_MTP_CalcUdsPathType() (device_mtp.c) has no Device.LocalAgent.MTP
++    // entry to key off for UnixDomainSocket.1, so it can't distinguish it from
++    // UnixDomainSocket.2 - both fall through to the same default path_type, and this
++    // instance's own core ends up treating its two outbound connections as a duplicate
++    // EndpointID on what it wrongly believes is the same UDS path.
++    { "Device.LocalAgent.MTP.1.Alias",                  "cpe-1" },
++    { "Device.LocalAgent.MTP.1.Protocol",               "UDS" },
++    { "Device.LocalAgent.MTP.1.UDS.UnixDomainSocketRef", "Device.UnixDomainSockets.UnixDomainSocket.1" },
++    { "Device.LocalAgent.MTP.1.Enable",                 "true" },
++};
++
++int GetTestUdsLocalAgentEndpointId(char *buf, int len)
++{
++    if (buf == NULL)
++    {
++        return USP_ERR_INVALID_ARGUMENTS;
++    }
++    USP_STRNCPY(buf, TEST_UDS_ENDPOINTID, len);
++
++    return USP_ERR_OK;
++}
++
++int setupUspServiceDefaults(void)
++{
++    int i;
++    kv_pair_t *kv;
++    int err = USP_ERR_OK;
++
++    for (i = 0; i < NUM_ELEM(uspservice_default_parameters); i++)
++    {
++        kv = (kv_pair_t *) &uspservice_default_parameters[i];
++        err = DATA_MODEL_SetParameterInDatabase(kv->key, kv->value);
++        if (err != USP_ERR_OK)
++        {
++            break;
++        }
++    }
++
++    return err;
++}
++
+ /*********************************************************************//**
+ **
+ ** VENDOR_Init
+@@ -181,13 +246,35 @@
+ int VENDOR_Init(void)
+ {
+     int err = USP_ERR_OK;
++    vendor_hook_cb_t hooks = {NULL};
++
++    printf("TEST_UDS_DEBUG: VENDOR_Init() called\n");
++
++    // Give this instance its own EndpointID (see TEST_UDS_ENDPOINTID's comment) -
++    // must be registered before DEVICE_LOCAL_AGENT_SetDefaults() runs, i.e. early in VENDOR_Init().
++    hooks.get_agent_endpoint_id_cb = (dm_vendor_get_agent_endpoint_id_cb_t) GetTestUdsLocalAgentEndpointId;
++    err = USP_REGISTER_CoreVendorHooks(&hooks);
++    printf("TEST_UDS_DEBUG: USP_REGISTER_CoreVendorHooks() err=%d\n", err);
++    if (err != USP_ERR_OK)
++    {
++        return err;
++    }
++
++    err = USP_REGISTER_AsyncOperation("Device.TestUDS.Auth()", TestUdsAuth_Operate, NULL);
++    printf("TEST_UDS_DEBUG: USP_REGISTER_AsyncOperation(Auth) err=%d\n", err);
+ 
+-    err |= USP_REGISTER_AsyncOperation("Device.TestUDS.Auth()", TestUdsAuth_Operate, NULL);
+     err |= USP_REGISTER_OperationArguments("Device.TestUDS.Auth()", test_auth_input_args, NUM_ELEM(test_auth_input_args), test_auth_output_args, NUM_ELEM(test_auth_output_args));
++    printf("TEST_UDS_DEBUG: USP_REGISTER_OperationArguments(Auth) err=%d\n", err);
++
+     err |= USP_REGISTER_AsyncOperation("Device.TestUDS.Register()", TestUdsRegister_Operate, NULL);
++    printf("TEST_UDS_DEBUG: USP_REGISTER_AsyncOperation(Register) err=%d\n", err);
++
+     err |= USP_REGISTER_OperationArguments("Device.TestUDS.Register()", test_reg_input_args, NUM_ELEM(test_reg_input_args), test_reg_output_args, NUM_ELEM(test_reg_output_args));
++    printf("TEST_UDS_DEBUG: USP_REGISTER_OperationArguments(Register) err=%d\n", err);
++
+     if (err != USP_ERR_OK)
+     {
++        printf("TEST_UDS_DEBUG: VENDOR_Init() returning early, err=%d\n", err);
+         return err;
+     }
+ 
+@@ -195,9 +282,22 @@
+     err = OS_UTILS_InitMutex(&test_access_mutex);
+     if (err != USP_ERR_OK)
+     {
++        printf("TEST_UDS_DEBUG: OS_UTILS_InitMutex() failed, err=%d\n", err);
++        return err;
++    }
++
++    // Seed the UDS connections this instance uses to reach the Broker
++    err = setupUspServiceDefaults();
++    printf("TEST_UDS_DEBUG: setupUspServiceDefaults() err=%d\n", err);
++    if (err != USP_ERR_OK)
++    {
+         return err;
+     }
+ 
++    // Tell obuspa's core to register this path with the Broker once the
++    // UDS handshake on the BrokersController connection completes
++    usp_service_objects = "Device.TestUDS.";
++    printf("TEST_UDS_DEBUG: VENDOR_Init() completed successfully\n");
+     return USP_ERR_OK;
+ }
+ 

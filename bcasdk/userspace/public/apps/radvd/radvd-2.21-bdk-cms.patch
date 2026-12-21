@@ -1,0 +1,287 @@
+diff -urN radvd-2.21-coverity/defaults.h radvd-2.21-bdk-cms/defaults.h
+--- radvd-2.21-coverity/defaults.h	2026-05-18 23:31:17.000000000 +0800
++++ radvd/defaults.h	2026-06-08 13:00:03.896714979 +0800
+@@ -61,7 +61,7 @@
+ #define DFLT_AdvPreferredLifetime 14400 /* seconds */
+ #define DFLT_AdvAutonomousFlag 1
+ #define DFLT_AdvDHCPv6PDPreferredFlag 0
+-#define DFLT_DeprecatePrefixFlag 0
++#define DFLT_DeprecatePrefixFlag 1
+ #define DFLT_DecrementLifetimesFlag 0
+ 
+ /* RFC8781 section 4.1; this is the non-scaled value (8191 << 3) */
+diff -urN radvd-2.21-coverity/radvd.c radvd-2.21-bdk-cms/radvd.c
+--- radvd-2.21-coverity/radvd.c	2026-06-08 12:59:55.191904480 +0800
++++ radvd/radvd.c	2026-06-08 13:00:14.209675112 +0800
+@@ -73,30 +73,44 @@
+ 
+ #endif
+ 
++#if !defined(BRCM_CMS_BUILD) && !defined(BRCM_BDK_BUILD)
+ static volatile int sighup_received = 0;
+ static volatile int sigint_received = 0;
++#endif
+ static volatile int sigterm_received = 0;
++#if !defined(BRCM_CMS_BUILD) && !defined(BRCM_BDK_BUILD)
+ static volatile int sigusr1_received = 0;
++#endif
+ 
++#if !defined(BRCM_CMS_BUILD) && !defined(BRCM_BDK_BUILD)
+ static int check_conffile_perm(const char *, const char *);
++#endif
+ static int open_and_lock_pid_file(char const *daemon_pid_file_ident);
+ static int write_pid_file(char const *daemon_pid_file_ident, pid_t pid);
+ static pid_t daemonp(char const *daemon_pid_file_ident);
+ static pid_t do_daemonize(int log_method, char const *daemon_pid_file_ident);
+ static struct Interface *main_loop(int sock, struct Interface *ifaces, char const *conf_path);
++#if !defined(BRCM_CMS_BUILD) && !defined(BRCM_BDK_BUILD)
+ static struct Interface *reload_config(int sock, struct Interface *ifaces, char const *conf_path);
++#endif
+ static void check_pid_file(char const *daemon_pid_file_ident);
+ static void config_interface(struct Interface *iface);
+ static void kickoff_adverts(int sock, struct Interface *iface);
++#if !defined(BRCM_CMS_BUILD) && !defined(BRCM_BDK_BUILD)
+ static void reset_prefix_lifetimes(struct Interface *ifaces);
+ static void reset_prefix_lifetimes_foo(struct Interface *iface, void *data);
++#endif
+ static void setup_iface_foo(struct Interface *iface, void *data);
+ static void setup_ifaces(int sock, struct Interface *ifaces);
+ static void cleanup_ifaces(int sock, struct Interface *ifaces);
++#if !defined(BRCM_CMS_BUILD) && !defined(BRCM_BDK_BUILD)
+ static void sighup_handler(int sig);
+ static void sigint_handler(int sig);
++#endif
+ static void sigterm_handler(int sig);
++#if !defined(BRCM_CMS_BUILD) && !defined(BRCM_BDK_BUILD)
+ static void sigusr1_handler(int sig);
++#endif
+ static void stop_advert_foo(struct Interface *iface, void *data);
+ static void stop_adverts(int sock, struct Interface *ifaces);
+ static void timer_handler(int sock, struct Interface *iface);
+@@ -185,13 +199,17 @@
+ int main(int argc, char *argv[])
+ {
+ 	int c;
+-	int log_method = L_UNSPEC;
++	int log_method = L_STDERR_SYSLOG;
+ 	char *logfile = PATH_RADVD_LOG;
+-	int facility = LOG_FACILITY;
++	int facility = LOG_DAEMON;    //brcm
+ 	char *username = NULL;
+ 	char *chrootdir = NULL;
+ 	int configtest = 0;
++#if defined(BRCM_CMS_BUILD) || defined(BRCM_BDK_BUILD)
++	int daemonize = 0;
++#else
+ 	int daemonize = 1;
++#endif
+ 
+ 	char const *pname = ((pname = strrchr(argv[0], '/')) != NULL) ? pname + 1 : argv[0];
+ 
+@@ -317,6 +335,7 @@
+ 		flog(LOG_INFO, "version %s started", VERSION);
+ 	}
+ 
++#if !defined(BRCM_CMS_BUILD) && !defined(BRCM_BDK_BUILD)
+ 	/* check that 'other' cannot write the file
+ 	 * for non-root, also that self/own group can't either
+ 	 */
+@@ -327,6 +346,7 @@
+ 		} else
+ 			flog(LOG_WARNING, "Insecure file permissions, but continuing anyway");
+ 	}
++#endif
+ 
+ 	/* parse config file */
+ 	struct Interface *ifaces = NULL;
+@@ -347,10 +367,12 @@
+ 		exit(1);
+ 	}
+ 
++#if !defined(BRCM_CMS_BUILD) && !defined(BRCM_BDK_BUILD)
+ 	/* if we know how to do it, check whether forwarding is enabled */
+ 	if (check_ip6_forwarding()) {
+ 		flog(LOG_WARNING, "IPv6 forwarding seems to be disabled, but continuing anyway");
+ 	}
++#endif
+ 
+ 	int const pidfd = open_and_lock_pid_file(daemon_pid_file_ident);
+ 
+@@ -473,26 +495,52 @@
+ 	sigemptyset(&sigmask);
+ 	sigaddset(&sigmask, SIGHUP);
+ 	sigaddset(&sigmask, SIGTERM);
++#if defined(BRCM_CMS_BUILD) || defined(BRCM_BDK_BUILD)
++	sigaddset(&sigmask, SIGPIPE);
++#endif
+ 	sigaddset(&sigmask, SIGINT);
+ 	sigaddset(&sigmask, SIGUSR1);
+ 	sigprocmask(SIG_BLOCK, &sigmask, NULL);
+ 
++#if defined(BRCM_CMS_BUILD) || defined(BRCM_BDK_BUILD)
++	sa.sa_handler = SIG_IGN;
++#else
+ 	sa.sa_handler = sighup_handler;
++#endif
+ 	sigemptyset(&sa.sa_mask);
+ 	sa.sa_flags = 0;
+ 	sigaction(SIGHUP, &sa, 0);
+ 
+ 	sa.sa_handler = sigterm_handler;
+ 	sigemptyset(&sa.sa_mask);
++#if defined(BRCM_CMS_BUILD) || defined(BRCM_BDK_BUILD)
++	sa.sa_flags = SA_RESETHAND;
++#else
+ 	sa.sa_flags = 0;
++#endif
+ 	sigaction(SIGTERM, &sa, 0);
+ 
++#if defined(BRCM_CMS_BUILD) || defined(BRCM_BDK_BUILD)
++	sa.sa_handler = SIG_IGN;
++	sigemptyset(&sa.sa_mask);
++	sa.sa_flags = 0;
++	sigaction(SIGPIPE, &sa, 0);
++#endif
++
++#if defined(BRCM_CMS_BUILD) || defined(BRCM_BDK_BUILD)
++	sa.sa_handler = SIG_IGN;
++#else
+ 	sa.sa_handler = sigint_handler;
++#endif
+ 	sigemptyset(&sa.sa_mask);
+ 	sa.sa_flags = 0;
+ 	sigaction(SIGINT, &sa, 0);
+ 
++#if defined(BRCM_CMS_BUILD) || defined(BRCM_BDK_BUILD)
++	sa.sa_handler = SIG_IGN;
++#else
+ 	sa.sa_handler = sigusr1_handler;
++#endif
+ 	sigemptyset(&sa.sa_mask);
+ 	sa.sa_flags = 0;
+ 	sigaction(SIGUSR1, &sa, 0);
+@@ -563,19 +611,22 @@
+ 			if (next_iface_to_expire)
+ 				timer_handler(sock, next_iface_to_expire);
+ 		} else if (rc == -1) {
+-			dlog(LOG_INFO, 3, "poll returned early: %s", strerror(errno));
++			dlog(LOG_WARNING, 3, "poll returned early: %s", strerror(errno));
+ 		}
+ 
++#if !defined(BRCM_CMS_BUILD) && !defined(BRCM_BDK_BUILD)
+ 		if (sigint_received) {
+ 			flog(LOG_WARNING, "exiting, %d sigint(s) received", sigint_received);
+ 			break;
+ 		}
++#endif
+ 
+ 		if (sigterm_received) {
+ 			flog(LOG_WARNING, "exiting, %d sigterm(s) received", sigterm_received);
+ 			break;
+ 		}
+ 
++#if !defined(BRCM_CMS_BUILD) && !defined(BRCM_BDK_BUILD)
+ 		if (sighup_received) {
+ 			dlog(LOG_INFO, 3, "sig hup received");
+ 			ifaces = reload_config(sock, ifaces, conf_path);
+@@ -587,6 +638,7 @@
+ 			reset_prefix_lifetimes(ifaces);
+ 			sigusr1_received = 0;
+ 		}
++#endif
+ 	}
+ 
+ 	return ifaces;
+@@ -810,6 +862,7 @@
+ static void setup_ifaces(int sock, struct Interface *ifaces) { for_each_iface(ifaces, setup_iface_foo, &sock); }
+ static void cleanup_ifaces(int sock, struct Interface *ifaces) { for_each_iface(ifaces, cleanup_iface_foo, &sock); }
+ 
++#if !defined(BRCM_CMS_BUILD) && !defined(BRCM_BDK_BUILD)
+ static struct Interface *reload_config(int sock, struct Interface *ifaces, char const *conf_path)
+ {
+ 	cleanup_ifaces(sock, ifaces);
+@@ -831,6 +884,7 @@
+ }
+ 
+ static void sighup_handler(int sig) { sighup_received = 1; }
++#endif
+ 
+ static void sigterm_handler(int sig)
+ {
+@@ -841,6 +895,7 @@
+ 	}
+ }
+ 
++#if !defined(BRCM_CMS_BUILD) && !defined(BRCM_BDK_BUILD)
+ static void sigint_handler(int sig)
+ {
+ 	++sigint_received;
+@@ -871,7 +926,9 @@
+ }
+ 
+ static void reset_prefix_lifetimes(struct Interface *ifaces) { for_each_iface(ifaces, reset_prefix_lifetimes_foo, 0); }
++#endif
+ 
++#if !defined(BRCM_CMS_BUILD) && !defined(BRCM_BDK_BUILD)
+ static int check_conffile_perm(const char *username, const char *conf_file)
+ {
+ 	FILE *fp = fopen(conf_file, "r");
+@@ -909,6 +966,7 @@
+ 
+ 	return 0;
+ }
++#endif
+ 
+ static void version(void)
+ {
+@@ -917,7 +975,7 @@
+ 	fprintf(stderr, "  default config file		\"%s\"\n", PATH_RADVD_CONF);
+ 	fprintf(stderr, "  default pidfile		\"%s\"\n", PATH_RADVD_PID);
+ 	fprintf(stderr, "  default logfile		\"%s\"\n", PATH_RADVD_LOG);
+-	fprintf(stderr, "  default syslog facility	%d\n", LOG_FACILITY);
++	fprintf(stderr, "  default syslog facility	%d\n", LOG_DAEMON);
+ 	fprintf(stderr, "Please send bug reports or suggestions to %s.\n", CONTACT_EMAIL);
+ 
+ 	exit(1);
+diff -urN radvd-2.21-coverity/radvdump.c radvd-2.21-bdk-cms/radvdump.c
+--- radvd-2.21-coverity/radvdump.c	2026-05-26 05:04:37.000000000 +0800
++++ radvd/radvdump.c	2026-06-08 13:00:01.200463942 +0800
+@@ -300,7 +300,7 @@
+ 			secs = ts >> 16;
+ 			fracs = ts & 0xffff;
+ 
+-			printf("\tAdvTimestamp \"%lu secs, %hu fracs\";\n", secs, fracs);
++			printf("\tAdvTimestamp \"%lu secs, %hu fracs\";\n", (long unsigned int)secs, fracs);
+ 			break;
+ 		}
+ 		case ND_OPT_TARGET_LINKADDR:
+diff -urN radvd-2.21-coverity/send.c radvd-2.21-bdk-cms/send.c
+--- radvd-2.21-coverity/send.c	2026-05-18 23:31:17.000000000 +0800
++++ radvd/send.c	2026-06-08 13:00:01.200463942 +0800
+@@ -623,7 +623,7 @@
+ 		if(nd_opt_dnssli_len > 255) {
+ 			flog(LOG_ERR,
+ 				"Skipping option: RDNSS too long (%ld) for RA, must be <= %d bytes including header.",
+-				bytes, (255*8));
++				(long int)bytes, (255*8));
+ 			rdnss = rdnss->next;
+ 			continue;
+ 		}
+@@ -678,7 +678,7 @@
+ 		if(nd_opt_dnssli_len > 255) {
+ 			flog(LOG_ERR,
+ 				"Skipping option: DNSSL too long (%ld) for RA, must be <= %d bytes including header and padding.",
+-				bytes_with_padding, (255*8));
++				(long int)bytes_with_padding, (255*8));
+ 			dnssl = dnssl->next;
+ 			continue;
+ 		}
+@@ -974,7 +974,7 @@
+ 			if (cur->sb->used > iface->props.max_ra_option_size) {
+ 				flog(LOG_WARNING,
+ 				     "send_ra: RA option (type=%hhd) length %lu exceeds max RA option size %u, fragmenting anyway (violates RFC6980 section 2)",
+-				     (unsigned char)(cur->sb->buffer[0]), cur->sb->used, iface->props.max_ra_option_size);
++				     (unsigned char)(cur->sb->buffer[0]), (long unsigned int)cur->sb->used, iface->props.max_ra_option_size);
+ 			}
+ 			// Add this option to the buffer.
+ 			safe_buffer_append(sb, cur->sb->buffer, cur->sb->used);

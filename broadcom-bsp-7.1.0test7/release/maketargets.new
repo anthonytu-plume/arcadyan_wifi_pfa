@@ -1,0 +1,211 @@
+#!/usr/bin/perl
+
+use strict;
+use warnings;
+use Getopt::Long;
+use Data::Dumper;
+use FindBin qw($Bin);
+
+# figure out where target directory is (relative to the script source)
+my $targdir = $Bin;
+$targdir = "$targdir/../targets";
+my $currdir = $ENV{PWD};
+
+# build table of predefined profiles
+my %profiles;
+if ( open( PRF, "<$targdir/definitions/profiles" ) ) {
+    while ( my $l = <PRF> ) {
+        $l =~ s/\#.*$//;
+        $l =~ s/\s*$//;
+        if ( $l =~ /^\s*(\w+)\s*:\s*(\w.+)$/ ) {
+            $profiles{$1} = [ split( /\s*,\s*/, $2 ) ];
+        }
+    }
+    close(PRF);
+}
+
+my @tlist = @ARGV;
+
+my $plus_notation = 0;
+
+# Ensure dependency is found
+if ( !( -e "$Bin/../targets/config.in" ) ) {
+    die "\nRequired file targets/config.in not found.\n\n";
+}
+
+# iterate over targets
+while ( my $target = shift @tlist ) {
+
+    # validate
+    if ( $target =~ /^([\w_\+]+)$/ ) {
+        $target = $1;
+    }
+    else {
+        die("target $target has illegal characters");
+    }
+    $target =~ s/\+/_/g;
+
+    # don't overwrite a non-maketarget target unless forced
+    if ( -e "$targdir/$target/$target" ) {
+        print "No need to rebuild $target as it already exists\n";
+        next;
+    }
+
+    # identify base target and add on suffixes and make sure they exist
+    my @blocks   = split( /_/, $target );
+    my $base     = shift @blocks;
+    my $origbase = $base;
+
+    # Find the longest existing base
+    print "base is $base\n";
+    print "blocks " . Dumper(@blocks) . "\n";
+    for ( my $i = scalar(@blocks) ; $i > 0 ; $i-- ) {
+        my $check = join( '_', $base, @blocks[ 0 .. $i - 1 ] );
+        print "$i checking for $check\n";
+        if ( -r "$targdir/$check/$check" ) {
+            $base   = $check;
+            @blocks = @blocks[ $i .. scalar(@blocks) - 1 ];
+            print "found $base " . join( '+', @blocks ) . "\n";
+            last;
+        }
+    }
+
+    if ( ( $profiles{$base} ) && ( !-e "$targdir/$base/$base" ) ) {
+
+        # new base and additional blocks
+        @blocks = ( @{ $profiles{$base} }, @blocks );
+        $base = shift @blocks;
+    }
+
+    print "now base is $base\n";
+    print "now blocks " . Dumper(@blocks) . "\n";
+
+    # make a new target directory
+    my $outdir = $targdir;
+
+    -d "$outdir/$base" or die("$base is not an existing target");
+
+    foreach my $b (@blocks) {
+        $b = "$b.arch" unless $b =~ /\.arch$/;
+        die("$targdir/$base/$b not found")
+          unless ( -f "$targdir/$base/$b"
+            || -f "$targdir/$origbase/$b"
+            || -f "$targdir/arch/$b"
+            || -f "$b" );
+    }
+
+    # copy and patch target config
+    open( FI, "<$outdir/$base/$base" );
+    my $profile;
+    {
+        local $/;
+        $profile = (<FI>);
+    }
+    close(FI);
+
+    foreach my $b (@blocks) {
+        $b = "$b.arch" unless $b =~ /\.arch$/;
+             open( PF, "<$targdir/$base/$b" )
+          or open( PF, "<$targdir/$origbase/$b" )
+          or open( PF, "<$targdir/arch/$b" )
+          or open( PF, "<$b" )
+          or die("no $b found");
+        while ( my $l = (<PF>) ) { last if ( $l =~ /^\@\@/ ); }
+        while ( my $pl = (<PF>) ) {
+
+            # Handle stacking of partition configuration files
+            if ( $pl =~ /^\+BRCM_PARTITION_CFG_FILE="(.+)"\s*$/ ) {
+                my $arch_partcfg_file = $1;
+                if ( $profile =~ /BRCM_PARTITION_CFG_FILE="(.+)"/ ) {
+                    my $base_partcfg_file = $1;
+                    my $stacked_partcfg_files =
+                      $base_partcfg_file . "," . $arch_partcfg_file;
+                    $profile =~ s/BRCM_PARTITION_CFG_FILE="(.+)"//;
+                    $profile .=
+                      "\nBRCM_PARTITION_CFG_FILE=\"$stacked_partcfg_files\"\n";
+                    next;
+                }
+            }
+            if ( $pl =~ /^\-(.*)\s*$/ ) {
+                # Delete the variable from profile.
+                # A delete cmd (-) will delete all instances from profile.
+                # g=global, m=treat newline and carriage return as $ boundary.
+                my $s = $1;
+                $profile =~ s/^$s\s*$//gm
+                  or print "$s wasn't in original $base\n";
+            }
+            elsif ( $pl =~ /^\+(.*)\s*$/ ) {
+                my $s = $1;
+                if ( $s =~ /^\s*(\w+)\s+is not set/ ) {
+                    $s = "# $1 is not set";
+                }
+                $profile .= "\n$s";
+            }
+        }
+        close(PF);
+    }
+
+    my $regen;
+    if ($plus_notation) {
+
+        # create profile.base only if it does not exist
+        if ( !( -e "$outdir/$base/$base.base" ) ) {
+            system("mv -f $outdir/$base/$base $outdir/$base/$base.base");
+        }
+        system("touch $outdir/$base/.maketarget");
+        system("rm -f $outdir/$base/$base");
+        open( FO, ">$outdir/$base/$base" );
+        $regen = $base;
+    }
+    else {
+        system("rm -rf $outdir/$target");
+        mkdir("$outdir/$target") or die("mkdir $outdir/$target failed");
+
+        # ignore cp errors if there are no arch files in the profile dir
+        system("cp $outdir/$base/*.arch $outdir/$target 2> /dev/null");
+        system("touch $outdir/$target/.maketarget");
+
+        open( FO, ">$outdir/$target/$target" );
+        $regen = $target;
+    }
+
+    # print "$profile\n\n";
+    print FO "$profile\n\n";
+    close(FO);
+
+    system(
+"cd $Bin/..;make menuconfig PROFILE=$regen BCM_MENUCONFIG_IS_OLDCONFIG=1 >/dev/null 2>&1"
+    );
+}
+
+print "DONE\n";
+exit 0;
+
+sub usage {
+    print q[Usage:
+
+To generate a list of profiles, list their names as arguments
+
+./release/maketargets.pl PROFILE PROFILE_ARCH PROFILE_ARCH_ARCH ....
+
+in this mode, existing profiles from source will not be overwritten
+but profiles that are generated by combining a base profile with ARCH files
+either by referencing targets/definitions/profiles or by locating the ARCH 
+files will be created.
+
+Use the '+' notation in order to generate profile that overwrites the
+base profile. The original profile will be saved as 'profile.base'.
+
+./release/maketargets.pl PROFILE PROFILE+ARCH PROFILE+ARCH+ARCH ....
+
+To generate a specific profile even if it means overwriting the original 
+profile OR to apply specific ARCH files....
+
+./release/maketargets.pl --out=PROFILE --arch=ARCHNAME --arch=/path/to/ARCHfile.arch [...] PROFILE
+
+NOTE: if --out option is provided then the base profile and target profile will be generated 
+               relative to the current directory
+      The arch files are always read from the path relative to where maketargets exists
+];
+    exit 1;
+}

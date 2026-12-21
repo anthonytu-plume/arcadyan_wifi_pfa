@@ -1,0 +1,131 @@
+########################################
+# call_msg: ..\\..\\ONU\\Common\\M8__SerDes\\MSG\\General\serdes_prbs_gen_config
+########################################
+############################################################### 
+# SerDes PRBS Generator                                         
+############################################################### 
+# __ARG0 : pon_type_select =                                    
+#       itut_mode_select                                        
+#                   0 = XGS                                     
+#                   1 = XGPON                                   
+#                   2 = GPON                                    
+######                                                          
+#       ieee_mode_select                                        
+#               10 = EPON 10/10                                 
+#               11 = EPON 10/1                                  
+#               12 = EPON 2/1                                   
+#               13 = EPON 1/1                                   
+############################################################### 
+# __ARG1 : PRBS Type                                            
+#      0 = prbs7                                                
+#      1 = prbs9                                                
+#      2 = prbs11                                               
+#      3 = prbs15                                               
+#      4 = prbs23                                               
+#      5 = prbs31                                               
+#      6 = prbs58 (1 + x^39 + x^58)                             
+#      7 = TBD                                                  
+######                                                          
+# __ARG2 : PRBS_En  = PRBS Generator Enable(=1)/ Disable(=0)    
+#                                                               
+############################################################### 
+ 
+MOV __ARG0,pon_type_select
+MOV __ARG1,prbs_gen_type
+MOV __ARG2,prbs_gen_en
+MOV 0,prbs_gen_pol
+# enum pon_modes defines for atm/msg/vi_script 
+MOV 0,enum_xgs
+MOV 1,enum_xgpon
+MOV 2,enum_gpon
+MOV 10,enum_epon_10g10g
+MOV 11,enum_epon_10g1g
+MOV 12,enum_epon_2g1g
+MOV 13,enum_epon_1g1g
+ 
+# Set "tx_osr" based on TX-Data Rate 
+MOV 0,enum_tx_9p95
+MOV 4,enum_tx_2p48
+MOV 7,enum_tx_1p24
+MOV 0,enum_tx_10p31
+MOV 7,enum_tx_2p5
+MOV 7,enum_tx_1p25
+ 
+# Select TX setting based on pon_type 
+################################################# 
+CMP pon_type_select,enum_xgs
+JNE _L_ifelse_0_0_else
+    MOV 0,tx_osr_val
+    JMP _L_ifelse_0_end
+_L_ifelse_0_0_else:
+CMP pon_type_select,enum_xgpon
+JNE _L_ifelse_0_1_else
+    MOV 4,tx_osr_val
+    JMP _L_ifelse_0_end
+_L_ifelse_0_1_else:
+CMP pon_type_select,enum_gpon
+JNE _L_ifelse_0_2_else
+    MOV 7,tx_osr_val
+    JMP _L_ifelse_0_end
+_L_ifelse_0_2_else:
+CMP pon_type_select,enum_epon_10g10g
+JNE _L_ifelse_0_3_else
+    MOV 0,tx_osr_val
+    JMP _L_ifelse_0_end
+_L_ifelse_0_3_else:
+CMP pon_type_select,enum_epon_10g1g
+JNE _L_ifelse_0_4_else
+    MOV 8,tx_osr_val
+    JMP _L_ifelse_0_end
+_L_ifelse_0_4_else:
+CMP pon_type_select,enum_epon_2g1g
+JNE _L_ifelse_0_5_else
+    MOV 7,tx_osr_val
+    JMP _L_ifelse_0_end
+_L_ifelse_0_5_else:
+CMP pon_type_select,enum_epon_1g1g
+JNE _L_ifelse_0_6_else
+    MOV 7,tx_osr_val
+    JMP _L_ifelse_0_end
+_L_ifelse_0_6_else:
+    HALT -1
+_L_ifelse_0_end:
+ 
+################################################# 
+# load atm file: ..\\..\\ONU\\Common\\M8__SerDes\\ATM\m8_serdes_init.csv, val_select:general
+CMP prbs_gen_en,0
+JNE _L_ifelse_1_0_else
+    ########################################
+    # cfg_class: serdes_prbs_gen_dis
+    ########################################
+    # pre_order
+    MOV 0x0,@(0x801c4384{0x1})
+    MOV 0x1,@(0x801c4640{0x1}<<15)
+    MOV 0x0,@(0x801c4640{0xf})
+    # unorder
+    # post_order
+    ########################################
+    # end of cfg_class: serdes_prbs_gen_dis
+    ########################################
+    JMP _L_ifelse_1_end
+_L_ifelse_1_0_else:
+    ########################################
+    # cfg_class: serdes_prbs_gen_config
+    ########################################
+    # pre_order
+    MOV 0x0,@(0x801c4380{0x1})
+    MOV 0x1,@(0x801c4640{0x1}<<15)
+    MOV tx_osr_val,@(0x801c4640{0xf})
+    MOV prbs_gen_pol,@(0x801c4384{0x1}<<4)
+    MOV prbs_gen_type,@(0x801c4384{0x7}<<1)
+    MOV prbs_gen_en,@(0x801c4384{0x1})
+    # unorder
+    # post_order
+    ########################################
+    # end of cfg_class: serdes_prbs_gen_config
+    ########################################
+_L_ifelse_1_end:
+HALT 0
+########################################
+# end of call_msg: serdes_prbs_gen_config
+########################################

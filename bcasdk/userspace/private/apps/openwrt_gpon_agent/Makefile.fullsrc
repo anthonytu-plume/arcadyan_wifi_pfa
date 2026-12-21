@@ -1,0 +1,24 @@
+OBJS := openwrt_gpon_agent.o uci_intf.o
+
+LIBS := -lbcm_zbus_intf -lbcm_ubus_intf
+LIBS += $(CMS_COMMON_LIBS) -lcms_msg
+LIBS += -lubox -lubus -lblobmsg_json -luci
+
+CFLAGS += -Werror -Wfatal-errors
+
+$(EXE): $(OBJS)
+	$(CC) $(BCM_LD_FLAGS) -o $@ $(OBJS) $(BCM_RPATH_LINK_OPTION) $(CMS_LIB_PATH) $(BCM_LIB_PATH) $(LIBS)
+
+
+save_binaries:
+	-cp $(EXE) $(mdir)/$(SAVED)
+	-$(MAKE) -f $(name) clean
+
+# delete source files from source dir (does not know about multi-arch or mdir)
+delete_source:
+	rm -f *.c *.h Makefile.fullsrc
+
+
+# Generate and use dependencies.
+CFLAGS += -MD
+-include $(OBJS:.o=.d)

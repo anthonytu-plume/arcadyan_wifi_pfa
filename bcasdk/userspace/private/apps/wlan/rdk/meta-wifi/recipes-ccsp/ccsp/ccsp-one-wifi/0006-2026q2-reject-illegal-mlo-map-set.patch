@@ -1,0 +1,244 @@
+--- a/source/dml/tr_181/ml/cosa_wifi_dml.c
++++ b/source/dml/tr_181/ml/cosa_wifi_dml.c
+@@ -5989,6 +5989,111 @@
+     return FALSE;
+ }
+ 
++#if defined(_PLATFORM_BROADCOM_)
++/* Exported by the Broadcom HAL platform layer (platform/broadcom/platform.c). Takes the complete
++ * per-radio MLD link id assignment a set would produce and reports whether the wl driver can
++ * honour it. allow_incomplete tolerates a config that has no MAP yet, which is what a half-entered
++ * sequence of sets looks like. */
++extern int wifi_hal_validate_platform_mld_config(const int *link_ids, unsigned int count,
++    unsigned char allow_incomplete);
++
++/**
++ * mld_link_id_change_allowed - Refuse an X_RDK_MLDLinkID set the driver cannot honour.
++ *
++ * Nothing else on this path rejects an illegal assignment: the value lands in the DML cache, the
++ * HAL writes it to nvram "wl_mlo_config" during the next apply, and the wl driver deals with it
++ * silently on the following MLO bring-up. Two cases matter, taking a 6766GW (wl0/wl1 NIC 2G/5G,
++ * wl2 FD 6G) as the example:
++ *
++ *  - a link id outside the driver's own range makes it drop MLO for the radio altogether;
++ *  - a NIC radio holding link id 0 (the MAP role) while an FD radio is still in the MLD is
++ *    accepted by the driver, which then drops the FD radio out of the group - so asking for a
++ *    2GHz MAP leaves a 2-link 2G+5G MLD with 6GHz gone and no error anywhere the operator can
++ *    see. A deliberate 2-link 2G+5G MLD that leaves 6GHz out of the MLD entirely is legal, the
++ *    driver honours it as asked, and it is not refused.
++ *
++ * Both are properties of the *resulting* assignment, not of one radio, so the whole thing has to
++ * be handed to the HAL. It has to be assembled from the DML cache here, and cannot be read back
++ * from the platform: an X_RDK_MLDLinkID set only marks the cache dirty
++ * (set_dml_cache_vap_config_changed()), and nothing reaches the HAL until
++ * Device.WiFi.ApplyAccessPointSettings is set. Until then nvram and the HAL's mlo_config[] both
++ * still describe the *last applied* config, so a check based on either would refuse the second
++ * step of a legal two-step move (drop 6GHz out of the MLD, then give 2GHz the MAP role).
++ *
++ * Checked here, in the TR-181 setter, so dmcli reports the failure at set time. The platform owns
++ * the rule (which radio is Full-Dongle is a board property), and a platform that does not report
++ * one leaves behaviour unchanged.
++ *
++ * Note the order dependency this leaves: the dongle has to be taken out of the MLD before a NIC
++ * radio can be given the MAP role. The reverse order is refused, with the reason logged.
++ */
++static BOOL mld_link_id_change_allowed(unsigned int radio_index, ULONG new_link_id)
++{
++    int link_ids[MAX_NUM_RADIOS];
++    unsigned int num_radios = get_num_radio_dml();
++    unsigned int total_vaps = getTotalNumberVAPs();
++    wifi_mgr_t *mgr = get_wifimgr_obj();
++    char cfg_str[64] = { 0 };
++    int len = 0;
++    unsigned int i;
++
++    /* Guard the narrowing before the cast: a ULONG above INT_MAX would come out negative and be
++     * silently read as "not an MLD link". UNDEFINED_MLD_ID is the value the DB and the DML use for
++     * "no link", and it legitimately means "leave the MLD", so it stays allowed. */
++    if ((new_link_id >= (ULONG)MAX_NUM_MLD_LINKS) && (new_link_id != UNDEFINED_MLD_ID)) {
++        wifi_util_error_print(WIFI_DMCLI, "%s:%d MLD link id %lu is out of range for "
++            "radio_index:%u, rejecting the set\n", __FUNCTION__, __LINE__, new_link_id,
++            radio_index);
++        return FALSE;
++    }
++
++    if ((mgr == NULL) || (num_radios > MAX_NUM_RADIOS) || (radio_index >= num_radios)) {
++        wifi_util_error_print(WIFI_DMCLI, "%s:%d radio_index:%u is out of range (num_radios:%u), "
++            "rejecting the set\n", __FUNCTION__, __LINE__, radio_index, num_radios);
++        return FALSE;
++    }
++
++    for (i = 0; i < num_radios; i++) {
++        link_ids[i] = -1;
++    }
++
++    /* The DML cache holds the desired state, including any earlier set in this sequence. Every VAP
++     * of a radio carries the same mld_link_id (the setter below writes them all), so the first one
++     * found per radio is enough. vap_index is sparse and must go through VAP_INDEX(). */
++    for (i = 0; i < total_vaps; i++) {
++        unsigned int vap_idx = VAP_INDEX(mgr->hal_cap, i);
++        wifi_vap_info_t *vap = (wifi_vap_info_t *)get_dml_cache_vap_info(vap_idx);
++        UINT link_id;
++
++        if ((vap == NULL) || isVapSTAMesh(vap_idx) || (vap->radio_index >= num_radios)) {
++            continue;
++        }
++        if (link_ids[vap->radio_index] != -1) {
++            continue;
++        }
++        link_id = vap->u.bss_info.mld_info.common_info.mld_link_id;
++        if (link_id < MAX_NUM_MLD_LINKS) {
++            link_ids[vap->radio_index] = (int)link_id;
++        }
++    }
++
++    link_ids[radio_index] = (new_link_id < (ULONG)MAX_NUM_MLD_LINKS) ? (int)new_link_id : -1;
++
++    if (wifi_hal_validate_platform_mld_config(link_ids, num_radios, TRUE) == RETURN_OK) {
++        return TRUE;
++    }
++
++    for (i = 0; (i < num_radios) && (len >= 0) && (len < (int)sizeof(cfg_str)); i++) {
++        len += snprintf(cfg_str + len, sizeof(cfg_str) - len, "%s%d", (i == 0) ? "" : " ",
++            link_ids[i]);
++    }
++    wifi_util_error_print(WIFI_DMCLI, "%s:%d MLD link id %lu for radio_index:%u would produce the "
++        "assignment [%s], which the platform cannot honour - rejecting the set\n", __FUNCTION__,
++        __LINE__, new_link_id, radio_index, cfg_str);
++    return FALSE;
++}
++#endif /* _PLATFORM_BROADCOM_ */
++
+ /**********************************************************************  
+ 
+     caller:     owner of this object 
+@@ -6051,6 +6156,14 @@
+             return TRUE;
+         }
+ 
++#if defined(_PLATFORM_BROADCOM_)
++        /* Reject before the loop: mld_link_id is applied to every VAP of the radio below, so a
++         * late refusal would leave the DML cache half updated. */
++        if (mld_link_id_change_allowed(pcfg->radio_index, uValue) == FALSE) {
++            return FALSE;
++        }
++#endif /* _PLATFORM_BROADCOM_ */
++
+         /* MLD_Link_ID is per radio configuration. In current design, we store it in each VAP structure.
+          * So when MLD_Link_ID is updated for one VAP, we need to update it for all VAPs of the same radio.
+          */
+--- a/source/platform/common/data_model/wifi_dml_cb.c
++++ b/source/platform/common/data_model/wifi_dml_cb.c
+@@ -2520,6 +2520,97 @@
+     return true;
+ }
+ 
++#if defined(_PLATFORM_BROADCOM_)
++/* Exported by the Broadcom HAL platform layer (platform/broadcom/platform.c). Takes the complete
++ * per-radio MLD link id assignment a set would produce and reports whether the wl driver can
++ * honour it. allow_incomplete tolerates a config that has no MAP yet, which is what a half-entered
++ * sequence of sets looks like. */
++extern int wifi_hal_validate_platform_mld_config(const int *link_ids, unsigned int count,
++    unsigned char allow_incomplete);
++
++/**
++ * mld_link_id_change_allowed - Refuse an X_RDK_MLDLinkID set the driver cannot honour.
++ *
++ * Duplicated from source/dml/tr_181/ml/cosa_wifi_dml.c on purpose. That file and this one are
++ * alternative data models (ONEWIFI_DML_SUPPORT vs ONEWIFI_JSON_DML_SUPPORT) and are never
++ * compiled together, so there is no shared translation unit to put this in and no risk of a
++ * duplicate symbol. Keep the two copies in step. See that file for the full rationale; in short:
++ *
++ *  - a link id outside the driver's own range makes it drop MLO for the radio altogether;
++ *  - a NIC radio holding link id 0 (the MAP role) while a Full-Dongle radio is still in the MLD
++ *    is accepted by the driver, which then silently drops the FD radio out of the group.
++ *
++ * Both are properties of the resulting assignment, not of one radio, so the whole thing is built
++ * from the DML cache - the only place the pending config exists before
++ * Device.WiFi.ApplyAccessPointSettings runs - and handed to the platform.
++ */
++static bool mld_link_id_change_allowed(unsigned int radio_index, uint32_t new_link_id)
++{
++    int link_ids[MAX_NUM_RADIOS];
++    unsigned int num_radios = get_num_radio_dml();
++    unsigned int total_vaps = getTotalNumberVAPs();
++    wifi_mgr_t *mgr = get_wifimgr_obj();
++    char cfg_str[64] = { 0 };
++    int len = 0;
++    unsigned int i;
++
++    /* Guard the narrowing before the cast: a uint32_t above INT_MAX would come out negative and
++     * be silently read as "not an MLD link". UNDEFINED_MLD_ID is the value the DB and the DML use
++     * for "no link", and it legitimately means "leave the MLD", so it stays allowed. */
++    if ((new_link_id >= (uint32_t)MAX_NUM_MLD_LINKS) && (new_link_id != UNDEFINED_MLD_ID)) {
++        wifi_util_error_print(WIFI_DMCLI, "%s:%d MLD link id %u is out of range for "
++            "radio_index:%u, rejecting the set\n", __FUNCTION__, __LINE__, new_link_id,
++            radio_index);
++        return false;
++    }
++
++    if ((mgr == NULL) || (num_radios > MAX_NUM_RADIOS) || (radio_index >= num_radios)) {
++        wifi_util_error_print(WIFI_DMCLI, "%s:%d radio_index:%u is out of range (num_radios:%u), "
++            "rejecting the set\n", __FUNCTION__, __LINE__, radio_index, num_radios);
++        return false;
++    }
++
++    for (i = 0; i < num_radios; i++) {
++        link_ids[i] = -1;
++    }
++
++    /* The DML cache holds the desired state, including any earlier set in this sequence. Every VAP
++     * of a radio carries the same mld_link_id (the setter below writes them all), so the first one
++     * found per radio is enough. vap_index is sparse and must go through VAP_INDEX(). */
++    for (i = 0; i < total_vaps; i++) {
++        unsigned int vap_idx = VAP_INDEX(mgr->hal_cap, i);
++        wifi_vap_info_t *vap = (wifi_vap_info_t *)get_dml_cache_vap_info(vap_idx);
++        UINT link_id;
++
++        if ((vap == NULL) || isVapSTAMesh(vap_idx) || (vap->radio_index >= num_radios)) {
++            continue;
++        }
++        if (link_ids[vap->radio_index] != -1) {
++            continue;
++        }
++        link_id = vap->u.bss_info.mld_info.common_info.mld_link_id;
++        if (link_id < MAX_NUM_MLD_LINKS) {
++            link_ids[vap->radio_index] = (int)link_id;
++        }
++    }
++
++    link_ids[radio_index] = (new_link_id < (uint32_t)MAX_NUM_MLD_LINKS) ? (int)new_link_id : -1;
++
++    if (wifi_hal_validate_platform_mld_config(link_ids, num_radios, TRUE) == RETURN_OK) {
++        return true;
++    }
++
++    for (i = 0; (i < num_radios) && (len >= 0) && (len < (int)sizeof(cfg_str)); i++) {
++        len += snprintf(cfg_str + len, sizeof(cfg_str) - len, "%s%d", (i == 0) ? "" : " ",
++            link_ids[i]);
++    }
++    wifi_util_error_print(WIFI_DMCLI, "%s:%d MLD link id %u for radio_index:%u would produce the "
++        "assignment [%s], which the platform cannot honour - rejecting the set\n", __FUNCTION__,
++        __LINE__, new_link_id, radio_index, cfg_str);
++    return false;
++}
++#endif /* _PLATFORM_BROADCOM_ */
++
+ bool ssid_set_param_uint_value(void *obj_ins_context, char *param_name, uint32_t output_value)
+ {
+     wifi_util_info_print(WIFI_DMCLI, "%s:%d: param name:%s\n", __func__, __LINE__, param_name);
+@@ -2533,6 +2624,14 @@
+             return TRUE;
+         }
+ 
++#if defined(_PLATFORM_BROADCOM_)
++        /* Reject before the loop: mld_link_id is applied to every VAP of the radio below, so a
++         * late refusal would leave the DML cache half updated. */
++        if (mld_link_id_change_allowed(pcfg->radio_index, output_value) == false) {
++            return false;
++        }
++#endif /* _PLATFORM_BROADCOM_ */
++
+         /* MLD_Link_ID is per radio configuration. In current design, we store it in each VAP structure.
+          * So when MLD_Link_ID is updated for one VAP, we need to update it for all VAPs of the same radio.
+          */

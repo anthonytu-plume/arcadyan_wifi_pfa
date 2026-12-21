@@ -1,0 +1,108 @@
+#
+# In most cases, you only need to modify this first section.
+#
+EXE = rastatus6
+OBJS = rastatus6.o 
+
+all dynamic install: conditional_build
+
+clean: generic_clean
+	rm -f $(INSTALL_DIR)/bin/$(EXE)
+
+binaryonly_dist_clean: clean generic_binaryonly_dist_clean
+	rm -f Makefile.fullsrc
+
+
+
+#
+# Set our CommEngine directory (by splitting the pwd into two words
+# at /userspace and taking the first word only).
+# Then include the common defines under CommEngine.
+#
+CURR_DIR := $(shell pwd)
+BUILD_DIR:=$(subst /userspace, /userspace,$(CURR_DIR))
+BUILD_DIR:=$(subst $(eval) ,,$(wordlist 2,$(words $(BUILD_DIR)),x $(BUILD_DIR)))
+
+include $(BUILD_DIR)/make.common
+
+ifneq ($(strip $(BUILD_BRCM_BDK)),)
+# Remove all mdm_cbk_* and bcm_*_hal libs from CMS_CORE_LIBS.  In BDK, this
+# app runs in the sysmgmt component, so link with mdm_cbk_sysmgmt
+MDM_CORE_LIBS := $(patsubst -lmdm_cbk_%,,$(CMS_CORE_LIBS))
+MDM_CORE_LIBS := $(patsubst -lbcm_%_hal,,$(MDM_CORE_LIBS))
+MDM_CORE_LIBS += -lmdm_cbk_sysmgmt
+else
+# CMS mode: link with all CMS_CORE_LIBS as usual.
+MDM_CORE_LIBS := $(CMS_CORE_LIBS)
+endif
+
+LIBS = -lcms_msg $(CMS_COMMON_LIBS) $(MDM_CORE_LIBS)
+
+
+#
+# Private apps and libs are allowed to include header files from the
+# private and public directories.
+#
+# WARNING: Do not modify this section unless you understand the
+# license implications of what you are doing.
+#
+ALLOWED_INCLUDE_PATHS := -I.\
+                         -I$(BCM_FSBUILD_DIR)/public/include \
+                         -I$(BCM_FSBUILD_DIR)/private/include \
+                         -I$(BCM_FSBUILD_DIR)/private/include/cms_core
+
+#                         -I$(BUILD_DIR)/userspace/public/include  \
+#                         -I$(BUILD_DIR)/userspace/public/include/$(OALDIR) \
+#                         -I$(BUILD_DIR)/userspace/private/include  \
+#                         -I$(BUILD_DIR)/userspace/private/include/$(OALDIR)
+
+
+
+#
+# Private apps and libs are allowed to link with libraries from the
+# private and public directories.
+#
+# WARNING: Do not modify this section unless you understand the
+# license implications of what you are doing.
+#
+ALLOWED_LIB_DIRS := /lib:/private/lib:/public/lib
+
+
+# treat all warnings as errors
+CUSTOM_CFLAGS += -Werror -Wfatal-errors
+
+
+CUSTOM_CFLAGS +=$(SSP_TYP_COMPILER_OPTS)
+LIBS += $(SSP_TYP_LIBS)
+
+
+ifeq ($(strip $(BUILD_BRCM_OPENWRT)),)
+conditional_build: $(EXE) generic_exe_install
+else
+conditional_build:
+	@echo "Skipping $(EXE) (BUILD_BRCM_OPENWRT)"
+endif
+
+#
+# Implicit rule will make the .c into a .o
+# Implicit rule is $(CC) -c $(CPPFLAGS) $(CFLAGS)
+# See Section 10.2 of Gnu Make manual
+# 
+$(EXE): $(OBJS)
+	$(CC) $(BCM_LD_FLAGS) -o $@ $(OBJS) $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH) $(LIBS)
+
+
+
+#
+# Include the rule for making dependency files.
+# The '-' in front of the second include suppresses
+# error messages when make cannot find the .d files.
+# It will just regenerate them.
+# See Section 4.14 of Gnu Make.
+#
+
+include $(BUILD_DIR)/make.deprules
+
+-include $(OBJS:.o=.d)
+
+

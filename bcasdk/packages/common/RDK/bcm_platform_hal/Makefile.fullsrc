@@ -1,0 +1,26 @@
+OBJS := platform_hal_soc.o platform_hal_oem.o platform_hal_sw.o \
+        platform_hal_macsec.o
+
+CFLAGS += -Werror -Wfatal-errors
+
+
+all: $(LIB)
+
+$(LIB): $(OBJS)
+	# Added -L$(LIB_INSTALL_DIR) -L$(BCM_FSBUILD_DIR)/public/lib and -lbcm_util to fix undefined symbol ulog_log error
+	$(CC) -shared $(BCM_LD_FLAGS) -Wl,--whole-archive,-soname,$(notdir $@) -o $@ $(OBJS) -Wl,--no-whole-archive -L$(LIB_INSTALL_DIR) -L$(BCM_FSBUILD_DIR)/public/lib -lbcm_util
+
+
+clean:
+	rm -f *.o *.d $(LIB)
+	rm -f $(LIB_INSTALL_DIR)/$(LIB)
+
+binaryonly_prepare:
+	-cp $(LIB) $(mdir)/$(SAVED)
+	-$(MAKE) -f $(name) clean
+	rm -f $(mdir)/*.c $(mdir)/*.h $(mdir)/Makefile.fullsrc
+
+
+# Generate and use dependencies.
+CFLAGS += -MD
+-include $(OBJS:%.o=%.d)

@@ -1,0 +1,149 @@
+--- a/source/diagnostic/BbhmUdpEchoServer/bbhm_udpecho_action.c
++++ b/source/diagnostic/BbhmUdpEchoServer/bbhm_udpecho_action.c
+@@ -81,6 +81,8 @@
+ #include "bbhm_udpecho_global.h"
+ #include "ansc_xsocket_external_api.h"
+ #include "safec_lib_common.h"
++#include <sys/socket.h>
++#include <net/if.h>
+ 
+ #define  ECHO_MAX_MESSAGE                               255     /* Longest string to echo */
+ #define  UDP_ECHO_POLL_INTERVAL_MS                      5000    /* 5 seconds */
+@@ -124,6 +126,7 @@
+     ULONG                           uMsgSize             		= ECHO_MAX_MESSAGE;
+     int                             s_result             		= 0;
+     BOOL                            bFirst               		= TRUE;
++    BOOL                            bBindToDevice               = FALSE;
+     /*xskt_socket_addr_in             local_addr;*/
+     xskt_addrinfo*                  pxskt_local_addrinfo 		= NULL;
+     xskt_addrinfo*                  pxskt_src_addrinfo   		= NULL;
+@@ -203,7 +206,7 @@
+ 
+         }
+ 
+-        if (strcmp(pUdpEchoInfo->IfAddrName, "::") == 0)
++        if (strcmp(pUdpEchoInfo->IfAddrName, "::") == 0 || pUdpEchoInfo->IfAddrName[0] == '\0')
+         {
+             if (!pxskt_src_addrinfo)
+                 return ANSC_STATUS_FAILURE;
+@@ -254,11 +257,44 @@
+                      )
+                )
+             {
+-                CcspTraceError(("getaddrinfo %s returns error!\n", pUdpEchoInfo->IfAddrName));
+-		if(pxskt_src_addrinfo)
+-                   _xskt_freeaddrinfo(pxskt_src_addrinfo);
+-
+-                return  ANSC_STATUS_FAILURE;
++                CcspTraceInfo(("IfAddrName '%s' is an interface name, "
++                               "bind wildcard and use SO_BINDTODEVICE\n",
++                               pUdpEchoInfo->IfAddrName));
++                if ( pxskt_src_addrinfo && pxskt_src_addrinfo->ai_family == AF_INET6 )
++                {
++                    if ( _xskt_getaddrinfo
++                        (
++                            "::",
++                            port,
++                            &xskt_hints,
++                            &pxskt_local_addrinfo
++                        )
++                       )
++                    {
++                        CcspTraceError(("getaddrinfo :: returns error!\n"));
++                        if(pxskt_src_addrinfo)
++                           _xskt_freeaddrinfo(pxskt_src_addrinfo);
++                        return  ANSC_STATUS_FAILURE;
++                    }
++                }
++                else
++                {
++                    if ( _xskt_getaddrinfo
++                        (
++                            "0.0.0.0",
++                            port,
++                            &xskt_hints,
++                            &pxskt_local_addrinfo
++                        )
++                       )
++                    {
++                        CcspTraceError(("getaddrinfo 0.0.0.0 returns error!\n"));
++                        if(pxskt_src_addrinfo)
++                           _xskt_freeaddrinfo(pxskt_src_addrinfo);
++                        return  ANSC_STATUS_FAILURE;
++                    }
++                }
++                bBindToDevice = TRUE;
+             }
+         }
+ 
+@@ -296,6 +332,23 @@
+         goto EXIT1;
+     }
+ 
++    if ( bBindToDevice )
++    {
++        struct ifreq ifr;
++        memset(&ifr, 0, sizeof(ifr));
++        strncpy(ifr.ifr_name, pUdpEchoInfo->IfAddrName, sizeof(ifr.ifr_name) - 1);
++        if (setsockopt(aSocket, SOL_SOCKET, SO_BINDTODEVICE, (char *)&ifr, sizeof(ifr)) < 0)
++        {
++            CcspTraceError(("SO_BINDTODEVICE to interface %s error: %s\n",
++                            pUdpEchoInfo->IfAddrName, strerror(errno)));
++        }
++        else
++        {
++            CcspTraceInfo(("Successfully bound socket to device %s\n",
++                           pUdpEchoInfo->IfAddrName));
++        }
++    }
++
+     if ( _xskt_bind(aSocket, pxskt_local_addrinfo->ai_addr, pxskt_local_addrinfo->ai_addrlen) != 0 )
+     {
+         returnStatus = ANSC_STATUS_FAILURE;
+@@ -361,7 +414,9 @@
+ 
+ 
+                 /* check the client ip address */
+-                if (strcmp(address, srcIP) == 0)
++                if (strcmp(srcIP, "0.0.0.0") == 0 ||
++                    strcmp(srcIP, "::") == 0 ||
++                    strcmp(address, srcIP) == 0)
+                 {
+                     if ( bFirst )
+                     {
+--- a/source/dmltad/cosa_ip_dml.c
++++ b/source/dmltad/cosa_ip_dml.c
+@@ -5945,17 +5945,32 @@
+     if (AnscSizeOfString(pUdpEchoInfo->Interface))    
+     {
+-        pAddrName = CosaGetInterfaceAddrByName(pUdpEchoInfo->Interface);
++        char ifNameParam[128] = {0};
++        int ifLen = strlen(pUdpEchoInfo->Interface);
++
++        if (strncmp(pUdpEchoInfo->Interface, "Device.IP.Interface.", 20) == 0 &&
++            strstr(pUdpEchoInfo->Interface, ".Name") == NULL)
++        {
++            snprintf(ifNameParam, sizeof(ifNameParam), "%s%sName",
++                     pUdpEchoInfo->Interface,
++                     (pUdpEchoInfo->Interface[ifLen-1] == '.') ? "" : ".");
++            pAddrName = CosaGetInterfaceAddrByName(ifNameParam);
++        }
++        else
++        {
++            pAddrName = CosaGetInterfaceAddrByName(pUdpEchoInfo->Interface);
++        }
++
+         if (_ansc_strcmp(pAddrName, "::"))
+         {
+             rc = strcpy_s(pUdpEchoInfo->IfAddrName, sizeof(pUdpEchoInfo->IfAddrName) ,pAddrName);
+             ERR_CHK(rc);
+             AnscFreeMemory(pAddrName);
+         }
+         else
+         {
+             rc = strcpy_s(pReturnParamName, *puLength ,"Interface");
+             ERR_CHK(rc);
+             AnscFreeMemory(pAddrName);
+             return FALSE;  
+         }
+     }

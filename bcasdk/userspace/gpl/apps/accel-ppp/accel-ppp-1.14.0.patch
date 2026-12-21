@@ -1,0 +1,68 @@
+diff -Nru accel-ppp-1.14.0.orig/accel-ppp-1.14.0/accel-pppd/CMakeLists.txt accel-ppp-1.14.0/accel-pppd/CMakeLists.txt
+--- accel-ppp-1.14.0.orig/accel-ppp-1.14.0/accel-pppd/CMakeLists.txt	2026-01-25 10:31:19.000000000 +0800
++++ accel-ppp-1.14.0/accel-pppd/CMakeLists.txt	2026-07-15 13:00:27.060891426 +0800
+@@ -177,9 +177,10 @@
+ CHECK_FUNCTION_EXISTS(setcontext HAVE_SETCONTEXT)
+ 
+ IF (HAVE_GETCONTEXT AND HAVE_SETCONTEXT)
++	ADD_DEFINITIONS(-DHAVE_GETCONTEXT -DHAVE_SETCONTEXT)
+ 	TARGET_LINK_LIBRARIES(accel-pppd triton rt pthread ${crypto_lib} pcre2-8)
+ ELSE (HAVE_GETCONTEXT AND HAVE_SETCONTEXT)
+-	TARGET_LINK_LIBRARIES(accel-pppd triton rt pthread ${crypto_lib} pcre2-8 ucontext)
++	TARGET_LINK_LIBRARIES(accel-pppd triton rt pthread ${crypto_lib} pcre2-8)
+ ENDIF (HAVE_GETCONTEXT AND HAVE_SETCONTEXT)
+ 
+ set_property(TARGET accel-pppd PROPERTY CMAKE_SKIP_BUILD_RPATH FALSE)
+@@ -196,7 +197,7 @@
+ IF (NOT DEFINED CPACK_TYPE)
+ 	INSTALL(FILES accel-ppp.conf DESTINATION "${CMAKE_INSTALL_SYSCONFDIR}" RENAME accel-ppp.conf.dist)
+ 
+-	INSTALL(DIRECTORY DESTINATION "${CMAKE_INSTALL_LOCALSTATEDIR}/log/accel-ppp")
+-	INSTALL(DIRECTORY DESTINATION "${CMAKE_INSTALL_LOCALSTATEDIR}/lib/accel-ppp")
++	# INSTALL(DIRECTORY DESTINATION "${CMAKE_INSTALL_LOCALSTATEDIR}/log/accel-ppp")
++	# INSTALL(DIRECTORY DESTINATION "${CMAKE_INSTALL_LOCALSTATEDIR}/lib/accel-ppp")
+ ENDIF (NOT DEFINED CPACK_TYPE)
+ 
+diff -Nru accel-ppp-1.14.0.orig/accel-ppp-1.14.0/accel-pppd/log.c accel-ppp-1.14.0/accel-pppd/log.c
+--- accel-ppp-1.14.0.orig/accel-ppp-1.14.0/accel-pppd/log.c	2026-01-25 10:31:19.000000000 +0800
++++ accel-ppp-1.14.0/accel-pppd/log.c	2026-07-15 11:08:06.153170033 +0800
+@@ -78,7 +78,10 @@
+ 
+ 	if (!stat_buf) {
+ 		stat_buf = _malloc(LOG_MAX_SIZE + 1);
+-		pthread_setspecific(stat_buf_key, stat_buf);
++		if (stat_buf) {
++			stat_buf[0] = '\0';
++			pthread_setspecific(stat_buf_key, stat_buf);
++		}
+ 	}
+ 
+ 	vsnprintf(stat_buf, LOG_MAX_SIZE, fmt, ap);
+diff -Nru accel-ppp-1.14.0.orig/accel-ppp-1.14.0/accel-pppd/triton/triton_p.h accel-ppp-1.14.0/accel-pppd/triton/triton_p.h
+--- accel-ppp-1.14.0.orig/accel-ppp-1.14.0/accel-pppd/triton/triton_p.h	2026-01-25 10:31:19.000000000 +0800
++++ accel-ppp-1.14.0/accel-pppd/triton/triton_p.h	2026-07-15 11:08:06.153266883 +0800
+@@ -5,6 +5,12 @@
+ #include <ucontext.h>
+ #include <sys/epoll.h>
+ 
++#if !defined(HAVE_GETCONTEXT) || !defined(HAVE_SETCONTEXT)
++#include <setjmp.h>
++#define getcontext(uc) setjmp(*(jmp_buf *)(uc))
++#define setcontext(uc) longjmp(*(jmp_buf *)(uc), 1)
++#endif
++
+ #include "triton.h"
+ #include "list.h"
+ #include "spinlock.h"
+diff -Nru accel-ppp-1.14.0.orig/accel-ppp-1.14.0/CMakeLists.txt accel-ppp-1.14.0/CMakeLists.txt
+--- accel-ppp-1.14.0.orig/accel-ppp-1.14.0/CMakeLists.txt	2026-01-25 10:31:19.000000000 +0800
++++ accel-ppp-1.14.0/CMakeLists.txt	2026-07-15 13:00:19.832099631 +0800
+@@ -84,7 +84,7 @@
+ 	add_subdirectory(accel-pppd)
+ 	add_subdirectory(accel-cmd)
+ 
+-	install(DIRECTORY DESTINATION /var/log/accel-ppp)
++	# install(DIRECTORY DESTINATION /var/log/accel-ppp)
+ endif (NOT BUILD_DRIVER_ONLY)
+ 
+ if (BUILD_PPTP_DRIVER)

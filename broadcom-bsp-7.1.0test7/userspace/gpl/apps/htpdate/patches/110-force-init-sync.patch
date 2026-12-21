@@ -1,0 +1,50 @@
+--- htpdate-2.0.0/htpdate.c.orig	2024-09-03 02:34:34.000000000 +0800
++++ htpdate-2.0.0/htpdate.c	2024-09-09 11:59:23.260582920 +0800
+@@ -124,16 +124,16 @@
+ 
+     switch(logmode) {
+         case 0:
+-            fprintf(is_error?stderr:stdout, "%s\n", buf);
++            fprintf(is_error?stderr:stdout, "htpdate: %s\n", buf);
+             break;
+         case 1:
+-            syslog(is_error?LOG_WARNING:LOG_INFO, "%s", buf);
++            syslog(is_error?LOG_WARNING:LOG_INFO, "htpdate: %s", buf);
+             break;
+         case 2:
+-            fprintf(stderr, "%s\n", buf);
++            fprintf(stderr, "htpdate: %s\n", buf);
+             break;
+         default:
+-            fprintf(stderr, "%s\n", "Invalid logmode, aborting");
++            fprintf(stderr, "htpdate: %s\n", "Invalid logmode, aborting");
+             abort();
+     }
+ }
+@@ -739,6 +739,7 @@
+     unsigned int    sleeptime = minsleep;
+     unsigned int    sw_gid = 0, sw_uid = 0;
+     time_t          starttime = 0;
++    int                 initset = 1; /*different set method for init time set*/    
+ 
+     struct passwd   *pw;
+     struct group    *gr;
+@@ -974,8 +975,16 @@
+ 
+             /* Do I really need to change the time?  */
+             if (sumtimes || !(daemonize || foreground)) {
+-                if (setclock(timeavg, setmode) < 0)
+-                    printlog(1, "Time change failed");
++                if ( initset && (setmode == 1) && timeavg ) {
++                    printlog( 1, "Initial time set" );
++                    if ( setclock( timeavg, 2 ) == 0 )
++                        initset = 0;
++                }
++                else {
++		    /* Correct the clock, if not in "adjtimex" mode */
++		    if ( setclock( timeavg, setmode ) < 0 )                
++                        printlog(1, "Time change failed");
++                }
+ 
+                 /* Drop root privileges again */
+                 if (sw_uid) swuid(sw_uid);

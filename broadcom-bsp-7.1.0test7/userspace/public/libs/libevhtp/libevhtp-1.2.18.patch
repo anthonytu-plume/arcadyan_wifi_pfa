@@ -1,0 +1,22 @@
+--- libevhtp-1.2.18.orig/parser.c	2023-10-17 10:38:22
++++ libevhtp-1.2.18/parser.c	2023-10-17 10:39:10
+@@ -15,7 +15,7 @@
+ #error "You have somehow found a non-ASCII host. We can't build here."
+ #endif
+ 
+-#define PARSER_STACK_MAX 8192
++#define PARSER_STACK_MAX 16384
+ #define LF               (unsigned char)10
+ #define CR               (unsigned char)13
+ #define CRLF             "\x0d\x0a"
+--- libevhtp-1.2.18.orig/evhtp.c	2019-02-07 00:46:19.000000000 +0800
++++ libevhtp/evhtp.c	2024-06-21 05:49:05.037803065 +0800
+@@ -4140,7 +4140,7 @@
+         sin_len           = sizeof(struct sockaddr_un);
+         sockun.sun_family = AF_UNIX;
+ 
+-        strncpy(sockun.sun_path, baddr, strlen(baddr));
++        strncpy(sockun.sun_path, baddr, sizeof(sockun.sun_path) - 1);
+ 
+         sa = (struct sockaddr *)&sockun;
+ #else

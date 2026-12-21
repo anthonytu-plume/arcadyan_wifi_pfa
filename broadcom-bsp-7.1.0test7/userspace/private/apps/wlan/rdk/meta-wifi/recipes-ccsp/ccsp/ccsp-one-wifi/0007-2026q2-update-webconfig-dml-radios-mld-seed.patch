@@ -1,0 +1,141 @@
+--- a/source/core/wifi_ctrl.c
++++ b/source/core/wifi_ctrl.c
+@@ -3344,6 +3344,8 @@
+ }
+ 
+ #if defined(_PLATFORM_BROADCOM_)
++#include "dml_onewifi_api.h"
++
+ /* Exported by the Broadcom HAL platform layer (platform/broadcom/platform.c). Reports the MLD
+  * link id the platform provisioned for a radio in nvram "wl_mlo_config", or -1. */
+ extern int wifi_hal_get_platform_mld_link_id(unsigned int radio_index, int *mld_link_id);
+@@ -3365,9 +3367,10 @@
+  * this radio from the MLD" direction:
+  *
+  *   - mld_link_id is an OVSDB column (PJS_OVS_INT in schema_gen.h) and init_wifi_mld_groups()
+- *     persists whatever this seeds, via wifidb_update_wifi_vap_config(). So the bootstrap only
+- *     has to happen once; from the next pass on, the DB holds real link ids rather than the 255
+- *     default, and webconfig subdocs are encoded from that.
++ *     persists whatever this seeds, via wifidb_update_wifi_vap_config(). Additionally, the DML
++ *     webconfig cache (webconfig_dml.radios) is seeded so that subsequent subdocs encoded from
++ *     DML (e.g. on SSID changes via dmcli) carry the seeded MLD parameters rather than the 255
++ *     defaults.
+  *   - therefore a 255 arriving on a webconfig subdoc is a deliberate "not an MLD link", not an
+  *     unseeded default. Re-seeding it would silently undo the operator's set - and permanently,
+  *     because the value never reaches the HAL, so nvram never changes, so the platform keeps
+@@ -3392,6 +3395,7 @@
+     unsigned int mld_id = UNDEFINED_MLD_ID;
+     bool changed = false;
+     int link_id = -1;
++    wifi_vap_info_t *dml_vap = NULL;
+ 
+     if (wifi_hal_get_platform_mld_link_id(mgr_vap->radio_index, &link_id) != RETURN_OK ||
+         link_id < 0 || link_id >= MAX_NUM_MLD_LINKS) {
+@@ -3407,6 +3411,8 @@
+         mld_id = MLD_UNIT_MESH_BACKHAUL;
+     }
+ 
++    dml_vap = get_dml_cache_vap_info((uint8_t)mgr_vap->vap_index);
++
+     if (mld_conf->mld_link_id >= MAX_NUM_MLD_LINKS) {
+         wifi_util_info_print(WIFI_CTRL,
+             "%s:%d: seeding vap_index=%d mld_link_id %u -> %d from platform\n", __func__, __LINE__,
+@@ -3415,6 +3421,15 @@
+         changed = true;
+     }
+ 
++    if (dml_vap != NULL &&
++        dml_vap->u.bss_info.mld_info.common_info.mld_link_id >= MAX_NUM_MLD_LINKS) {
++        wifi_util_info_print(WIFI_CTRL,
++            "%s:%d: seeding webconfig_dml vap_index=%d mld_link_id %u -> %d from platform\n",
++            __func__, __LINE__, mgr_vap->vap_index,
++            dml_vap->u.bss_info.mld_info.common_info.mld_link_id, link_id);
++        dml_vap->u.bss_info.mld_info.common_info.mld_link_id = (unsigned int)link_id;
++    }
++
+     if (mld_id != UNDEFINED_MLD_ID && mld_conf->mld_id >= MLD_UNIT_COUNT) {
+         wifi_util_info_print(WIFI_CTRL, "%s:%d: seeding vap_index=%d mld_id %u -> %u\n", __func__,
+             __LINE__, mgr_vap->vap_index, mld_conf->mld_id, mld_id);
+@@ -3422,6 +3437,25 @@
+         changed = true;
+     }
+ 
++    if (dml_vap != NULL && mld_id != UNDEFINED_MLD_ID &&
++        dml_vap->u.bss_info.mld_info.common_info.mld_id >= MLD_UNIT_COUNT) {
++        wifi_util_info_print(WIFI_CTRL,
++            "%s:%d: seeding webconfig_dml vap_index=%d mld_id %u -> %u\n", __func__,
++            __LINE__, mgr_vap->vap_index,
++            dml_vap->u.bss_info.mld_info.common_info.mld_id, mld_id);
++        dml_vap->u.bss_info.mld_info.common_info.mld_id = mld_id;
++    }
++
++    if (dml_vap != NULL) {
++        /* Mirrors update_mld_groups()'s reset of mgr_vap's own mld_addr/mld_enable to the
++         * VAP's own BSSID, done unconditionally on the i == 0 pass just before this function
++         * is called. Compatible groups get the shared MLD address written over this later, in
++         * that same function's per-entry loop. */
++        dml_vap->u.bss_info.mld_info.common_info.mld_enable = false;
++        memcpy(dml_vap->u.bss_info.mld_info.common_info.mld_addr,
++               mgr_vap->u.bss_info.bssid, sizeof(mac_address_t));
++    }
++
+     return changed;
+ }
+ #endif /* _PLATFORM_BROADCOM_ */
+@@ -3595,6 +3629,18 @@
+                     "%s:%d: MLO group %d disabled (compatible_count=%u, main_link=%s)\n",
+                     __func__, __LINE__, i, compatible_count,
+                     main_link_vap ? "Found" : "Missing");
++#if defined(_PLATFORM_BROADCOM_)
++                {
++                    unsigned int j;
++                    for (j = 0; j < total_candidates; j++) {
++                        wifi_vap_info_t *dml_vap = get_dml_cache_vap_info(
++                            (uint8_t)entries[j].vap_info->vap_index);
++                        if (dml_vap != NULL) {
++                            dml_vap->u.bss_info.mld_info.common_info.mld_enable = false;
++                        }
++                    }
++                }
++#endif /* _PLATFORM_BROADCOM_ */
+             }
+             continue;
+         }
+@@ -3605,14 +3651,37 @@
+             for (j = 0; j < total_candidates; j++) {
+                 mld_group_entry_t *entry = &entries[j];
+ 
++#if defined(_PLATFORM_BROADCOM_)
++                if (!entry->is_compatible) {
++                    wifi_vap_info_t *dml_vap = get_dml_cache_vap_info(
++                        (uint8_t)entry->vap_info->vap_index);
++                    if (dml_vap != NULL) {
++                        dml_vap->u.bss_info.mld_info.common_info.mld_enable = false;
++                    }
++                    continue;
++                }
++#else
+                 if (!entry->is_compatible) {
+                     continue;
+                 }
++#endif
+ 
+                 entry->mld_conf->mld_enable = true;
+                 memcpy(entry->mld_conf->mld_addr, mlo_mac, sizeof(mac_address_t));
+                 radio_bitmap |= (1u << entry->vap_info->radio_index);
+ 
++#if defined(_PLATFORM_BROADCOM_)
++                {
++                    wifi_vap_info_t *dml_vap = get_dml_cache_vap_info(
++                        (uint8_t)entry->vap_info->vap_index);
++                    if (dml_vap != NULL) {
++                        dml_vap->u.bss_info.mld_info.common_info.mld_enable = true;
++                        memcpy(dml_vap->u.bss_info.mld_info.common_info.mld_addr,
++                               mlo_mac, sizeof(mac_address_t));
++                    }
++                }
++#endif /* _PLATFORM_BROADCOM_ */
++
+                 wifi_util_info_print(log_type,
+                     "%s:%d: MLO Enabled! mld_addr=%s for vap_index=%d (link_id=%d, mld_id=%d)\n",
+                     __func__, __LINE__, mac_str, entry->vap_info->vap_index,

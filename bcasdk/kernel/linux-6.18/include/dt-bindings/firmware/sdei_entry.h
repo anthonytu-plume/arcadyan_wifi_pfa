@@ -1,0 +1,2 @@
+#define SDEI_ENTRY_START 0xbad000
+#define SDEI_ENTRY_END 0xbb0000

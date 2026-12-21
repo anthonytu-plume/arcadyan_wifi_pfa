@@ -1,0 +1,25 @@
+OBJS := voice_sqm.o tflow_api_bstm.o
+
+LIBS := -lbcm_comp_md -lmdm_cli $(MDM_CORE_LIBS) -lmdm_cbk_voice -lcms_msg \
+        $(CMS_COMMON_LIBS) -lcms_dal
+LIBS += -lstdc++ -lm -lpthread -lrt -ldl
+# Brainstorm libraries
+LIBS += -lbstorm_delegate -lbstorm_core_unified
+
+CPPFLAGS += $(CFLAGS)
+
+$(EXE): $(OBJS)
+	$(CXX) $(BCM_LD_FLAGS) -o $@ $(OBJS) \
+          -Wl,-rpath-link=$(LIB_RPATH) $(LIBS)
+
+save_binaries:
+	-cp $(EXE) $(mdir)/$(SAVED)
+	-$(MAKE) -f $(name) clean
+
+# delete source files from source dir (does not know about multi-arch or mdir)
+delete_source:
+	rm -f *.c *.cc *.h Makefile.fullsrc
+
+# Generate and use dependencies.
+CFLAGS += -MD
+-include $(OBJS:.o=.d)

@@ -1,0 +1,44 @@
+diff --git a/src/wifi_hal_nl80211.c b/src/wifi_hal_nl80211.c
+index 8788cde..3ee2a91 100644
+--- a/src/wifi_hal_nl80211.c
++++ b/src/wifi_hal_nl80211.c
+@@ -1593,11 +1593,14 @@ int process_frame_mgmt(wifi_interface_info_t *interface, struct ieee80211_mgmt *
+ #else
+ #if defined(RDK_ONEWIFI) && (defined(TCXB7_PORT) || defined(CMXB7_PORT) || defined(TCXB8_PORT) || \
+     defined(XB10_PORT) || defined(SCXER10_PORT) || defined (TCHCBRV2_PORT) || defined(VNTXER5_PORT) || \
+-    defined (TARGET_GEMINI7_2) || defined(SCXF10_PORT) || defined(RDKB_ONE_WIFI_PROD))
++    defined (TARGET_GEMINI7_2) || defined(SCXF10_PORT))
+         callbacks->mgmt_frame_rx_callback(vap->vap_index, sta, (unsigned char *)mgmt, len, mgmt_type, dir, sig_dbm, phy_rate, recv_freq);
++#else
++#if defined(RDKB_ONE_WIFI_PROD)
+ #else
+         callbacks->mgmt_frame_rx_callback(vap->vap_index, sta, (unsigned char *)mgmt, len, mgmt_type, dir, recv_freq);
+ #endif
++#endif
+ #endif
+ 
+         for (unsigned int i = 0; i < hooks->num_hooks; i++) {
+diff --git a/src/wifi_hal_nl80211_events.c b/src/wifi_hal_nl80211_events.c
+index 51673c4..9754c3c 100644
+--- a/src/wifi_hal_nl80211_events.c
++++ b/src/wifi_hal_nl80211_events.c
+@@ -588,13 +588,18 @@ static void nl80211_frame_tx_status_event(wifi_interface_info_t *interface, stru
+ #else
+ #if defined(RDK_ONEWIFI) && (defined(TCXB7_PORT) || defined(CMXB7_PORT) || defined(TCXB8_PORT) || \
+     defined(XB10_PORT) || defined(SCXER10_PORT) || defined (TCHCBRV2_PORT) || defined(VNTXER5_PORT) || \
+-    defined (TARGET_GEMINI7_2) || defined(SCXF10_PORT) || defined(RDKB_ONE_WIFI_PROD))
++    defined (TARGET_GEMINI7_2) || defined(SCXF10_PORT))
+             callbacks->mgmt_frame_rx_callback(vap->vap_index, sta, (unsigned char *)event.tx_status.data,
+                 event.tx_status.data_len, mgmt_type, dir, sig_dbm, phy_rate, 0);
++#else
++#if defined(RDKB_ONE_WIFI_PROD)
++            callbacks->mgmt_frame_rx_callback(vap->vap_index, sta, (unsigned char *)event.tx_status.data,
++                event.tx_status.data_len, mgmt_type, dir, sig_dbm, phy_rate);
+ #else
+             callbacks->mgmt_frame_rx_callback(vap->vap_index, sta, (unsigned char *)event.tx_status.data,
+                 event.tx_status.data_len, mgmt_type, dir, 0);
+ #endif
++#endif
+ #endif
+         }
+     }

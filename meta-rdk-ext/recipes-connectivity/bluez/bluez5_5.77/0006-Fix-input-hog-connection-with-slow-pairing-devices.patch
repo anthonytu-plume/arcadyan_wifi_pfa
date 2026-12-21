@@ -1,0 +1,27 @@
+#########################################################################
+Date: Dec 20, 2024 13:19 PM
+Source: Sky
+Upstream-Status: Pending
+Signed-off-by: Ananth Marimuthu <ananth_marimuthu2@comcast.com>
+#########################################################################
+
+Index: bluez-5.76/profiles/input/hog.c
+===================================================================
+--- bluez-5.76.orig/profiles/input/hog.c
++++ bluez-5.76/profiles/input/hog.c
+@@ -191,7 +191,14 @@ static int hog_accept(struct btd_service
+ 		client = btd_device_get_gatt_client(device);
+ 		if (!bt_gatt_client_set_security(client,
+ 						BT_ATT_SECURITY_MEDIUM))
+-			return -ECONNREFUSED;
++        {
++            DBG("Device may be refused connection due to not being able to elevate security level");
++            DBG("Security level: %d (minimum level: 2)", bt_gatt_client_get_security(client));
++            if (bt_gatt_client_get_security(client) < BT_ATT_SECURITY_MEDIUM) {
++                error("Security level is too low to allow HoG device to connect, try bonding device");
++                return -ECONNREFUSED;
++            }
++        }
+ 	}
+ 
+ 	/* TODO: Replace GAttrib with bt_gatt_client */

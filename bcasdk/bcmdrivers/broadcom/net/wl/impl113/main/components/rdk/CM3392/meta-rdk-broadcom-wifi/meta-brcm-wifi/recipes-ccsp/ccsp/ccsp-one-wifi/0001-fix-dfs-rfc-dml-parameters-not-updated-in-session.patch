@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: OneWifi Fix <onewifi@fix.local>
+Date: Wed, 03 Jun 2026 00:00:00 +0000
+Subject: [PATCH] fix: sync rfc_dml_parameters.dfs_rfc in process_dfs_rfc
+
+process_dfs_rfc() updated ctrl.rfc_params.dfs_rfc and persisted the
+value to wifidb/OVS, but never wrote back into rfc_dml_parameters.
+The Radio_SetParamUlongValue DFS guard (cosa_wifi_dml.c) reads
+rfc_dml_parameters via get_wifi_db_rfc_parameters(), so it always
+saw the stale boot-time value (false after a factory-reset), blocking
+160 MHz bandwidth on 5 GHz even when DFS was correctly enabled via
+dmcli.
+
+Add a single write to rfc_dml_parameters.dfs_rfc immediately after
+the ctrl copy and wifidb persist, so the DML guard sees the correct
+value in the same session without requiring a WiFi agent restart.
+
+Signed-off-by: OneWifi Fix <onewifi@fix.local>
+---
+ source/core/wifi_ctrl_queue_handlers.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/source/core/wifi_ctrl_queue_handlers.c b/source/core/wifi_ctrl_queue_handlers.c
+index ebaccfed..586f92c4 100644
+--- a/source/core/wifi_ctrl_queue_handlers.c
++++ b/source/core/wifi_ctrl_queue_handlers.c
+@@ -2251,6 +2251,7 @@ void process_dfs_rfc(bool type)
+ 
+     rfc_param->dfs_rfc = type;
+     get_wifidb_obj()->desc.update_rfc_config_fn(0, rfc_param);
++    get_wifi_db_rfc_parameters()->dfs_rfc = type;
+ 
+     for(UINT rIdx = 0; rIdx < getNumberRadios(); rIdx++) {
+         wifi_radio_operationParam_t *radio_params = NULL;
+-- 
+2.39.0

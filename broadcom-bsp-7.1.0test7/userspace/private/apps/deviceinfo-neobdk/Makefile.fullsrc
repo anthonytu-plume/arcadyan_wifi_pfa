@@ -1,0 +1,32 @@
+OBJS := ../../src/devinfo_main.o ../../src/devinfo_probe.o ../../src/device_info_read.o
+
+CFLAGS += -I../../include_priv/ -I$(BCM_FSBUILD_DIR)/public/include
+CFLAGS += -Wall -Wextra -Werror \
+          -Wformat=2 -Wshadow -Wwrite-strings -Wredundant-decls -fPIC \
+          -Wmissing-declarations -Wno-attributes -Wno-format-nonliteral \
+          -DSAHTRACES_ENABLED -DSAHTRACES_LEVEL=500
+
+# Native probes (Strategy A): board ioctl, flash/CFE helpers, CPU count — same family as stl2_devinfo.c
+# libbcm_boardctl calls ulog_log in libbcm_util; with --as-needed the linker drops -lbcm_util because
+# devinfo.o has no direct refs — force NEEDED so dlopen does not fail with undefined symbol ulog_log.
+LDLIBS = -L$(INSTALL_DIR)/lib -L$(BCM_FSBUILD_DIR)/public/lib -L$(INSTALL_DIR)/usr/lib
+LDLIBS += -lbcm_boardctl -lbcm_flashutil -Wl,--no-as-needed -lbcm_util -Wl,--as-needed -lsys_util
+# AMX libraries
+LDLIBS += -lamxb $(BCM_RPATH_LINK_OPTION) -lsahtrace -lamxutils
+
+HEADERS :=
+
+all: $(LIB)
+	mkdir -p $(HEADER_INSTALL_DIR)
+
+$(LIB): $(OBJS)
+	$(CC) -shared $(BCM_LD_FLAGS) -Wl,--whole-archive,-soname,$(notdir $@) -o $@ $(OBJS) -Wl,--no-whole-archive $(LDLIBS)
+
+save_binaries:
+	-cp $(LIB) $(mdir)/$(SAVED)
+
+delete_source:
+	rm -rf ./src ./include_priv Makefile.fullsrc
+
+CFLAGS += -MD
+-include $(OBJS:%.o=%.d)

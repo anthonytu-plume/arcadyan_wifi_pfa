@@ -1,0 +1,62 @@
+#include "963158REF3D.dts"
+
+/* BCM963158D_XMC Daughter board with wifi8 DSPS GPIO support */
+
+#if defined(CONFIG_BCM_PCIE_HCD) || defined(CONFIG_BCM_PCIE_HCD_MODULE)
+/**********************************************************************/
+/* GPIO: Add one define per GPIO (individual or shared) regulator     */
+/*       - Skip if no GPIO regulators in use                          */
+/**********************************************************************/
+/* GPIO_91 -> EN_PCIE01_PWR -> DSPS_PCIE01_EN0 */
+#define PCIE0_REG_GPIO_EN0       91
+#define PCIE0_REG_POLARITY_EN0   GPIO_ACTIVE_HIGH
+
+/* GPIO_90 -> EN_PCIE2_PWR -> DSPS_PCIE2_EN0 */
+#define PCIE2_REG_GPIO_EN0       90
+#define PCIE2_REG_POLARITY_EN0   GPIO_ACTIVE_HIGH
+
+/* SGMII_SFP_RS0 -> EN_PCIE3_PWR -> DSPS_PCIE3_EN0 */
+#define PCIE3_REG_GPIO_EN0       17
+#define PCIE3_REG_POLARITY_EN0   GPIO_ACTIVE_HIGH
+
+/*
+ * PCIE EN1 Power Enables Options:  (C)
+ *
+ * a) Set to always ON (shunt J201-203 and remove shunts from J204-206)
+ * b) Control together with EN0 (J204-206, shunt pins 1-2 and remove J201-203)
+ * c) Control from motherboard's W_DISABLE_B signals (J204-206, shunt pins 2-3
+ *    and remove J201-203)
+ * d) Control from I2C bus (install U201, R219-221 and remove all J201-206)
+ */
+
+/* PCIE0_W_DISABLE_B -> DSPS_PCIE01_EN1 */
+#define PCIE0_REG_GPIO_EN1       86
+#define PCIE0_REG_POLARITY_EN1   GPIO_ACTIVE_HIGH
+
+/* PCIE2_W_DISABLE_B -> DSPS_PCIE2_EN1 */
+#define PCIE2_REG_GPIO_EN1       87
+#define PCIE2_REG_POLARITY_EN1   GPIO_ACTIVE_HIGH
+
+/* PCIE3_W_DISABLE_B -> DSPS_PCIE3_EN1 */
+#define PCIE3_REG_GPIO_EN1       88
+#define PCIE3_REG_POLARITY_EN1   GPIO_ACTIVE_HIGH
+
+#include "../bcm_pcie_regulator.dtsi"
+
+/**********************************************************************/
+/* Shared: Add brcm,supply-names = "vreg-pcieX" for shared PCIe nodes */
+/*         - Skip if not using shared GPIO regulators                 */
+/**********************************************************************/
+
+/**********************************************************************/
+/* PCIe: Add status = "okay" for each PCIe slots of this boiard       */
+/*       - Skip if this is a derivative board (already done in base)  */
+/**********************************************************************/
+&pcie {
+	/* !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! */
+	/* !!!!!!!!!! BROADCOM REFERENCE BOARDS ONLY !!!!!!!!!!!! */
+	/* !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! */
+	/* Auto reassign regulators on dual module XMC slot cores */
+	brcm,vreg-auto-reassign-xmcdm = <0x20>;
+};
+#endif //#if defined(CONFIG_BCM_PCIE_HCD) || defined(CONFIG_BCM_PCIE_HCD_MODULE)

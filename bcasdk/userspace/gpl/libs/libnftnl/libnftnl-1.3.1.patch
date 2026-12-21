@@ -1,0 +1,2246 @@
+diff -Naur libnftnl-1.3.0.orig/include/libnftnl/expr.h libnftnl-1.3.0.working/include/libnftnl/expr.h
+--- libnftnl-1.3.0.orig/include/libnftnl/expr.h	2025-12-23 16:27:13.415449532 +0800
++++ libnftnl-1.3.0.working/include/libnftnl/expr.h	2025-12-30 15:10:07.202998968 +0800
+@@ -251,6 +251,94 @@
+ };
+ 
+ enum {
++	NFTNL_EXPR_WMM_MARK_MARKPOS = NFTNL_EXPR_BASE,
++	NFTNL_EXPR_WMM_MARK_MARKSET,
++	__NFTNL_EXPR_WMM_MARK_MAX
++};
++
++enum {
++	NFTNL_EXPR_MSCS_UP_BITMAP = NFTNL_EXPR_BASE,
++	NFTNL_EXPR_MSCS_UP_LIMIT,
++	NFTNL_EXPR_MSCS_IS_GLOBAL,
++	__NFTNL_EXPR_MSCS_MAX
++};
++
++enum {
++	NFTNL_EXPR_SCS_UP_IS_SET = NFTNL_EXPR_BASE,
++	NFTNL_EXPR_SCS_UP_SET,
++	__NFTNL_EXPR_SCS_MAX
++};
++
++enum {
++	NFTNL_EXPR_BCMVLAN_ID = NFTNL_EXPR_BASE,
++	NFTNL_EXPR_BCMVLAN_PRIO,
++	NFTNL_EXPR_BCMVLAN_ENCAP,
++	NFTNL_EXPR_BCMVLAN_BITMASK,
++	NFTNL_EXPR_BCMVLAN_INVFLAGS,
++	NFTNL_EXPR_BCMVLAN_SVLAN0,
++	NFTNL_EXPR_BCMVLAN_SVLAN0_MASK,
++	NFTNL_EXPR_BCMVLAN_SVLAN1,
++	NFTNL_EXPR_BCMVLAN_SVLAN1_MASK,
++	NFTNL_EXPR_BCMVLAN_CVLAN0,
++	NFTNL_EXPR_BCMVLAN_CVLAN0_MASK,
++	NFTNL_EXPR_BCMVLAN_CVLAN1,
++	NFTNL_EXPR_BCMVLAN_CVLAN1_MASK,
++	__NFTNL_EXPR_BCMVLAN_MAX
++};
++
++enum {
++	NFTNL_EXPR_BCMMARK_INVERT = NFTNL_EXPR_BASE,
++	NFTNL_EXPR_BCMMARK_MATCH_OP,
++	NFTNL_EXPR_BCMMARK_MARK,
++	NFTNL_EXPR_BCMMARK_MASK,
++	NFTNL_EXPR_BCMMARK_SET_OP,
++	NFTNL_EXPR_BCMMARK_SET_MARK,
++	NFTNL_EXPR_BCMMARK_SET_MASK,
++	NFTNL_EXPR_BCMMARK_MARK_FROM,
++	NFTNL_EXPR_BCMMARK_MARK_TO,
++	NFTNL_EXPR_BCMMARK_SET_OP2,
++	NFTNL_EXPR_BCMMARK_SET_MASK2,
++	NFTNL_EXPR_BCMMARK_MATCH_OP2,
++	NFTNL_EXPR_BCMMARK_MATCH_MASK2,
++	NFTNL_EXPR_BCMMARK_IS_RANGE,
++	__NFTNL_EXPR_BCMMARK_MAX
++};
++
++enum {
++	NFTNL_EXPR_FSMARK_ID = NFTNL_EXPR_BASE,
++	__NFTNL_EXPR_FSMARK_MAX
++};
++
++enum {
++	NFTNL_EXPR_SCORE_CLEAR = NFTNL_EXPR_BASE,
++	NFTNL_EXPR_SCORE_DCP,
++	NFTNL_EXPR_SCORE_ORIG_BINIDX,
++	NFTNL_EXPR_SCORE_REPLY_BINIDX,
++	NFTNL_EXPR_SCORE_APP_GROUP_ID,
++	__NFTNL_EXPR_SCORE_MAX
++};
++
++enum {
++	NFTNL_EXPR_VTAG_PRIO = NFTNL_EXPR_BASE,
++	__NFTNL_EXPR_VTAG_MAX
++};
++
++enum {
++	NFTNL_EXPR_QOSMAP_DSCP2PBIT = NFTNL_EXPR_BASE,
++	NFTNL_EXPR_QOSMAP_DSCP2Q,
++	__NFTNL_EXPR_QOSMAP_MAX
++};
++
++enum {
++	NFTNL_EXPR_BCMNPT_TYPE		= NFTNL_EXPR_BASE,
++	NFTNL_EXPR_BCMNPT_REG_SRC_PFX_ADDR_MIN,
++	NFTNL_EXPR_BCMNPT_REG_SRC_PFX_ADDR_MAX,
++	NFTNL_EXPR_BCMNPT_REG_DST_PFX_ADDR_MIN,
++	NFTNL_EXPR_BCMNPT_REG_DST_PFX_ADDR_MAX,
++	__NFTNL_EXPR_BCMNPT_MAX
++};
++
++enum {
+ 	NFTNL_EXPR_QUEUE_NUM	= NFTNL_EXPR_BASE,
+ 	NFTNL_EXPR_QUEUE_TOTAL,
+ 	NFTNL_EXPR_QUEUE_FLAGS,
+--- libnftnl-1.3.0.orig/include/linux/netfilter/nf_tables.h	2025-12-03 20:01:22.058555121 +0800
++++ libnftnl-1.3.0.working/include/linux/netfilter/nf_tables.h	2026-08-04 09:08:33.889913774 +0800
+@@ -1478,6 +1478,40 @@
+ #define NFTA_NAT_MAX		(__NFTA_NAT_MAX - 1)
+ 
+ /**
++ * enum nft_npt_types - nf_tables npt expression NPT types
++ *
++ * @NFT_NPT_SNPT: source NPT
++ * @NFT_NPT_DNPT: destination NPT
++ */
++enum nft_npt_types {
++		NFT_NPT_SNPT,
++		NFT_NPT_DNPT,
++	};
++
++/**
++ * enum nft_bcmnpt_attributes - nf_tables npt expression netlink attributes
++ *
++ * @NFTA_BCMNPT_TYPE: NPT type (NLA_U32: nft_nat_types)
++ * @NFTA_BCMNPT_REG_SRC_PFX_ADDR_MIN: source register of address range start (NLA_U32: nft_registers)
++ * @NFTA_BCMNPT_REG_SRC_PFX_ADDR_MAX: source register of address range end (NLA_U32: nft_registers)
++ * @NFTA_BCMNPT_REG_DST_PFX_ADDR_MIN: source register of address range start (NLA_U32: nft_registers)
++ * @NFTA_BCMNPT_REG_DST_PFX_ADDR_MAX: source register of address range end (NLA_U32: nft_registers)
++ */
++enum nft_bcmnpt_attributes {
++	NFTA_BCMNPT_UNSPEC,
++	NFTA_BCMNPT_TYPE,
++	NFTA_BCMNPT_REG_SRC_PFX_ADDR_MIN,
++	NFTA_BCMNPT_REG_SRC_PFX_ADDR_MAX,
++	NFTA_BCMNPT_REG_DST_PFX_ADDR_MIN,
++	NFTA_BCMNPT_REG_DST_PFX_ADDR_MAX,
++	__NFTA_BCMNPT_MAX,
++};
++
++#define NFTA_BCMNPT_MAX (__NFTA_BCMNPT_MAX - 1)
++
++
++
++/**
+  * enum nft_tproxy_attributes - nf_tables tproxy expression netlink attributes
+  *
+  * NFTA_TPROXY_FAMILY: Target address family (NLA_U32: nft_registers)
+@@ -1873,6 +1907,7 @@
+ 	NFTA_TRACE_CT_DIRECTION,
+ 	NFTA_TRACE_CT_STATUS,
+ 	NFTA_TRACE_CT_STATE,
++	NFTA_TRACE_BCMMARK,
+ 	__NFTA_TRACE_MAX
+ };
+ #define NFTA_TRACE_MAX (__NFTA_TRACE_MAX - 1)
+diff -Naur libnftnl-1.3.0.orig/src/expr/bcmmark.c libnftnl-1.3.0.working/src/expr/bcmmark.c
+--- libnftnl-1.3.0.orig/src/expr/bcmmark.c	1970-01-01 08:00:00.000000000 +0800
++++ libnftnl-1.3.0.working/src/expr/bcmmark.c	2025-12-30 16:39:47.715898317 +0800
+@@ -0,0 +1,423 @@
++#include <stdio.h>
++#include <stdint.h>
++#include <string.h>
++#include <arpa/inet.h>
++#include <errno.h>
++#include <linux/netfilter/nf_tables.h>
++
++#include "internal.h"
++#include <libmnl/libmnl.h>
++#include <libnftnl/expr.h>
++#include <libnftnl/rule.h>
++
++/*
++
++nft bcmmark options:
++
++bcmmark is a 64-bit Broadcom-specific packet mark.
++
++=== Match Operations ===
++
++1. Exact match:
++   [!=] <value>                              : matches bcmmark value exactly
++   
++2. Single-op masked match:
++   <op> <mask> [==|!=] <value>               : matches (bcmmark op mask) == value
++   
++3. Single-op range match:
++   <op> <mask> [==] <from>-<to>              : matches if (bcmmark op mask) in range
++   
++4. Multi-op exact match:
++   <op1> <v1> <op2> <v2> <value>             : matches ((bcmmark op1 v1) op2 v2) == value
++   
++5. Multi-op range match:
++   <op1> <v1> <op2> <v2> [==] <from>-<to>    : matches if ((bcmmark op1 v1) op2 v2) in range
++
++   Note: op/op1/op2 can be: or, and, xor
++
++=== Set Operations ===
++
++1. Direct set:
++   set <value>                               : bcmmark = value
++   
++2. Single-op set:
++   set bcmmark <op> <mask>                   : bcmmark = bcmmark op mask
++   
++3. Multi-op set:
++   set bcmmark <op1> <v1> <op2> <v2>         : bcmmark = (bcmmark op1 v1) op2 v2
++
++   Note: op/op1/op2 can be: or, and, xor
++
++=== Examples ===
++
++# Flush rules
++nft flush chain ip ip_filter Forward
++
++# Exact match
++nft add rule ip ip_filter Forward bcmmark 0x68 counter
++nft add rule ip ip_filter Forward bcmmark != 0x68 counter
++
++# Single-op masked match (or/and/xor)
++nft add rule ip ip_filter Forward bcmmark and 0xf == 0xc counter
++nft add rule ip ip_filter Forward bcmmark and 0xf 0xc counter
++nft add rule ip ip_filter Forward bcmmark and 0xf != 0xc counter
++nft add rule ip ip_filter Forward bcmmark or 0xff == 0xff counter
++nft add rule ip ip_filter Forward bcmmark xor 0xf == 0x5 counter
++
++# Single-op range match (or/and/xor)
++nft add rule ip ip_filter Forward bcmmark and 0xf 1-3 counter
++nft add rule ip ip_filter Forward bcmmark and 0xf == 1-3 counter
++nft add rule ip ip_filter Forward bcmmark or 0xf0 == 0xf0-0xff counter
++nft add rule ip ip_filter Forward bcmmark xor 0xff 0-15 counter
++nft add rule ip ip_filter Forward bcmmark and 0xffffffff00000000 0x1000000000000000-0x3000000000000000 counter
++
++# Multi-op exact match
++nft add rule ip ip_filter Forward bcmmark xor 1 or 2 3 counter
++nft add rule ip ip_filter Forward bcmmark and 0xf xor 0x5 0xa counter
++
++# Multi-op range match
++nft add rule ip ip_filter Forward bcmmark and 0xf or 0xff000000 1-3 counter
++nft add rule ip ip_filter Forward bcmmark and 0xf or 0xff000000 == 1-3 counter
++nft add rule ip ip_filter Forward bcmmark xor 0x1 and 0xf 0-7 counter
++
++# Direct set
++nft add rule ip ip_filter Forward bcmmark set 0x68 counter
++
++# Single-op set (or/and/xor)
++nft add rule ip ip_filter Forward bcmmark set bcmmark or 0x5 counter
++nft add rule ip ip_filter Forward bcmmark set bcmmark and 0xffffff00 counter
++nft add rule ip ip_filter Forward bcmmark set bcmmark xor 0xff counter
++nft add rule ip ip_filter Forward bcmmark set bcmmark or 0x123456789abcdef0 counter
++
++# Multi-op set
++nft add rule ip ip_filter Forward bcmmark set bcmmark xor 0x12345678 or 0x9abcdef0 counter
++nft add rule ip ip_filter Forward bcmmark set bcmmark and 0xffffff00 or 0x55 counter
++
++# Display rules
++nft -a list chain ip ip_filter Forward
++
++*/
++
++enum nft_bcmmark_attributes {
++	NFTA_BCMMARK_UNSPEC,
++	NFTA_BCMMARK_INVERT,
++	NFTA_BCMMARK_MATCH_OP,
++	NFTA_BCMMARK_MARK,
++	NFTA_BCMMARK_MASK,
++	NFTA_BCMMARK_SET_OP,
++	NFTA_BCMMARK_SET_MARK,
++	NFTA_BCMMARK_SET_MASK,
++	NFTA_BCMMARK_MARK_FROM,
++	NFTA_BCMMARK_MARK_TO,
++	NFTA_BCMMARK_SET_OP2,
++	NFTA_BCMMARK_SET_MASK2,
++	NFTA_BCMMARK_MATCH_OP2,
++	NFTA_BCMMARK_MATCH_MASK2,
++	NFTA_BCMMARK_IS_RANGE,
++	__NFTA_BCMMARK_MAX,
++};
++
++#define NFTA_BCMMARK_MAX (__NFTA_BCMMARK_MAX - 1)
++
++struct nftnl_expr_bcmmark {
++	uint8_t invert;
++	uint8_t match_op;
++	uint64_t mark;
++	uint64_t mask;
++	uint8_t set_op;
++	uint64_t set_mark;
++	uint64_t set_mask;
++	uint64_t mark_from;
++	uint64_t mark_to;
++	uint8_t set_op2;
++	uint64_t set_mask2;
++	uint8_t match_op2;
++	uint64_t match_mask2;
++	uint8_t is_range;
++};
++
++static int nftnl_expr_bcmmark_set(struct nftnl_expr *e, uint16_t type,
++				 const void *data, uint32_t data_len)
++{
++	struct nftnl_expr_bcmmark *bcmmark = nftnl_expr_data(e);
++
++	switch(type){
++	case NFTNL_EXPR_BCMMARK_INVERT:
++		memcpy(&bcmmark->invert, data, data_len);
++		break;
++	case NFTNL_EXPR_BCMMARK_MATCH_OP:
++		memcpy(&bcmmark->match_op, data, data_len);
++		break;
++	case NFTNL_EXPR_BCMMARK_MARK:
++		memcpy(&bcmmark->mark, data, data_len);
++		break;
++	case NFTNL_EXPR_BCMMARK_MASK:
++		memcpy(&bcmmark->mask, data, data_len);
++		break;
++	case NFTNL_EXPR_BCMMARK_SET_OP:
++		memcpy(&bcmmark->set_op, data, data_len);
++		break;
++	case NFTNL_EXPR_BCMMARK_SET_MARK:
++		memcpy(&bcmmark->set_mark, data, data_len);
++		break;
++	case NFTNL_EXPR_BCMMARK_SET_MASK:
++		memcpy(&bcmmark->set_mask, data, data_len);
++		break;
++	case NFTNL_EXPR_BCMMARK_MARK_FROM:
++		memcpy(&bcmmark->mark_from, data, data_len);
++		break;
++	case NFTNL_EXPR_BCMMARK_MARK_TO:
++		memcpy(&bcmmark->mark_to, data, data_len);
++		break;
++	case NFTNL_EXPR_BCMMARK_SET_OP2:
++		memcpy(&bcmmark->set_op2, data, data_len);
++		break;
++	case NFTNL_EXPR_BCMMARK_SET_MASK2:
++		memcpy(&bcmmark->set_mask2, data, data_len);
++		break;
++	case NFTNL_EXPR_BCMMARK_MATCH_OP2:
++		memcpy(&bcmmark->match_op2, data, data_len);
++		break;
++	case NFTNL_EXPR_BCMMARK_MATCH_MASK2:
++		memcpy(&bcmmark->match_mask2, data, data_len);
++		break;
++	case NFTNL_EXPR_BCMMARK_IS_RANGE:
++		memcpy(&bcmmark->is_range, data, data_len);
++		break;
++	default:
++		return -1;
++	}
++	return 0;
++}
++
++static const void *
++nftnl_expr_bcmmark_get(const struct nftnl_expr *e, uint16_t type,
++		      uint32_t *data_len)
++{
++	struct nftnl_expr_bcmmark *bcmmark = nftnl_expr_data(e);
++
++	switch(type) {
++	case NFTNL_EXPR_BCMMARK_INVERT:
++		*data_len = sizeof(bcmmark->invert);
++		return &bcmmark->invert;
++	case NFTNL_EXPR_BCMMARK_MATCH_OP:
++		*data_len = sizeof(bcmmark->match_op);
++		return &bcmmark->match_op;
++	case NFTNL_EXPR_BCMMARK_MARK:
++		*data_len = sizeof(bcmmark->mark);
++		return &bcmmark->mark;
++	case NFTNL_EXPR_BCMMARK_MASK:
++		*data_len = sizeof(bcmmark->mask);
++		return &bcmmark->mask;
++	case NFTNL_EXPR_BCMMARK_SET_OP:
++		*data_len = sizeof(bcmmark->set_op);
++		return &bcmmark->set_op;
++	case NFTNL_EXPR_BCMMARK_SET_MARK:
++		*data_len = sizeof(bcmmark->set_mark);
++		return &bcmmark->set_mark;
++	case NFTNL_EXPR_BCMMARK_SET_MASK:
++		*data_len = sizeof(bcmmark->set_mask);
++		return &bcmmark->set_mask;
++	case NFTNL_EXPR_BCMMARK_MARK_FROM:
++		*data_len = sizeof(bcmmark->mark_from);
++		return &bcmmark->mark_from;
++	case NFTNL_EXPR_BCMMARK_MARK_TO:
++		*data_len = sizeof(bcmmark->mark_to);
++		return &bcmmark->mark_to;
++	case NFTNL_EXPR_BCMMARK_SET_OP2:
++		*data_len = sizeof(bcmmark->set_op2);
++		return &bcmmark->set_op2;
++	case NFTNL_EXPR_BCMMARK_SET_MASK2:
++		*data_len = sizeof(bcmmark->set_mask2);
++		return &bcmmark->set_mask2;
++	case NFTNL_EXPR_BCMMARK_MATCH_OP2:
++		*data_len = sizeof(bcmmark->match_op2);
++		return &bcmmark->match_op2;
++	case NFTNL_EXPR_BCMMARK_MATCH_MASK2:
++		*data_len = sizeof(bcmmark->match_mask2);
++		return &bcmmark->match_mask2;
++	case NFTNL_EXPR_BCMMARK_IS_RANGE:
++		*data_len = sizeof(bcmmark->is_range);
++		return &bcmmark->is_range;
++	}
++	return NULL;
++}
++
++static int nftnl_expr_bcmmark_cb(const struct nlattr *attr, void *data)
++{
++	const struct nlattr **tb = data;
++	int type = mnl_attr_get_type(attr);
++
++	if (mnl_attr_type_valid(attr, NFTA_BCMMARK_MAX) < 0)
++		return MNL_CB_OK;
++
++	switch(type) {
++	case NFTNL_EXPR_BCMMARK_INVERT:
++	case NFTNL_EXPR_BCMMARK_MATCH_OP:
++	case NFTNL_EXPR_BCMMARK_SET_OP:
++	case NFTNL_EXPR_BCMMARK_SET_OP2:
++	case NFTNL_EXPR_BCMMARK_MATCH_OP2:
++	case NFTNL_EXPR_BCMMARK_IS_RANGE:
++		if (mnl_attr_validate(attr, MNL_TYPE_U8) < 0)
++			abi_breakage();
++		break;
++	case NFTNL_EXPR_BCMMARK_MARK:
++	case NFTNL_EXPR_BCMMARK_MASK:
++	case NFTNL_EXPR_BCMMARK_SET_MARK:
++	case NFTNL_EXPR_BCMMARK_SET_MASK:
++	case NFTNL_EXPR_BCMMARK_MARK_FROM:
++	case NFTNL_EXPR_BCMMARK_MARK_TO:
++	case NFTNL_EXPR_BCMMARK_SET_MASK2:
++	case NFTNL_EXPR_BCMMARK_MATCH_MASK2:
++		if (mnl_attr_validate(attr, MNL_TYPE_U64) < 0)
++			abi_breakage();
++		break;
++	}
++
++	tb[type] = attr;
++	return MNL_CB_OK;
++}
++
++static void
++nftnl_expr_bcmmark_build(struct nlmsghdr *nlh, const struct nftnl_expr *e)
++{
++	struct nftnl_expr_bcmmark *bcmmark = nftnl_expr_data(e);
++	if (e->flags & (1 << NFTNL_EXPR_BCMMARK_INVERT))
++		mnl_attr_put_u8(nlh, NFTA_BCMMARK_INVERT, bcmmark->invert);
++	if (e->flags & (1 << NFTNL_EXPR_BCMMARK_MATCH_OP))
++		mnl_attr_put_u8(nlh, NFTA_BCMMARK_MATCH_OP, bcmmark->match_op);
++	if (e->flags & (1 << NFTNL_EXPR_BCMMARK_MARK))
++		mnl_attr_put_u64(nlh, NFTA_BCMMARK_MARK, bcmmark->mark);
++	if (e->flags & (1 << NFTNL_EXPR_BCMMARK_MASK))
++		mnl_attr_put_u64(nlh, NFTA_BCMMARK_MASK, bcmmark->mask);
++	if (e->flags & (1 << NFTNL_EXPR_BCMMARK_SET_OP))
++		mnl_attr_put_u8(nlh, NFTA_BCMMARK_SET_OP, bcmmark->set_op);
++	if (e->flags & (1 << NFTNL_EXPR_BCMMARK_SET_MARK))
++		mnl_attr_put_u64(nlh, NFTA_BCMMARK_SET_MARK, bcmmark->set_mark);
++	if (e->flags & (1 << NFTNL_EXPR_BCMMARK_SET_MASK))
++		mnl_attr_put_u64(nlh, NFTA_BCMMARK_SET_MASK, bcmmark->set_mask);
++	if (e->flags & (1 << NFTNL_EXPR_BCMMARK_MARK_FROM))
++		mnl_attr_put_u64(nlh, NFTA_BCMMARK_MARK_FROM, bcmmark->mark_from);
++	if (e->flags & (1 << NFTNL_EXPR_BCMMARK_MARK_TO))
++		mnl_attr_put_u64(nlh, NFTA_BCMMARK_MARK_TO, bcmmark->mark_to);
++	if (e->flags & (1 << NFTNL_EXPR_BCMMARK_SET_OP2))
++		mnl_attr_put_u8(nlh, NFTA_BCMMARK_SET_OP2, bcmmark->set_op2);
++	if (e->flags & (1 << NFTNL_EXPR_BCMMARK_SET_MASK2))
++		mnl_attr_put_u64(nlh, NFTA_BCMMARK_SET_MASK2, bcmmark->set_mask2);
++	if (e->flags & (1 << NFTNL_EXPR_BCMMARK_MATCH_OP2))
++		mnl_attr_put_u8(nlh, NFTA_BCMMARK_MATCH_OP2, bcmmark->match_op2);
++	if (e->flags & (1 << NFTNL_EXPR_BCMMARK_MATCH_MASK2))
++		mnl_attr_put_u64(nlh, NFTA_BCMMARK_MATCH_MASK2, bcmmark->match_mask2);
++	if (e->flags & (1 << NFTNL_EXPR_BCMMARK_IS_RANGE))
++		mnl_attr_put_u8(nlh, NFTA_BCMMARK_IS_RANGE, bcmmark->is_range);
++}
++
++static int
++nftnl_expr_bcmmark_parse(struct nftnl_expr *e, struct nlattr *attr)
++{
++	struct nftnl_expr_bcmmark *bcmmark = nftnl_expr_data(e);
++	struct nlattr *tb[NFTA_BCMMARK_MAX+1] = {};
++
++	if (mnl_attr_parse_nested(attr, nftnl_expr_bcmmark_cb, tb) < 0)
++		return -1;
++
++	if (tb[NFTA_BCMMARK_INVERT]) {
++		bcmmark->invert = mnl_attr_get_u8(tb[NFTA_BCMMARK_INVERT]);
++		e->flags |= (1 << NFTNL_EXPR_BCMMARK_INVERT);
++	}
++
++	if (tb[NFTA_BCMMARK_MATCH_OP]) {
++		bcmmark->match_op = mnl_attr_get_u8(tb[NFTA_BCMMARK_MATCH_OP]);
++		e->flags |= (1 << NFTNL_EXPR_BCMMARK_MATCH_OP);
++	}
++
++	if (tb[NFTA_BCMMARK_MARK]) {
++		bcmmark->mark = mnl_attr_get_u64(tb[NFTA_BCMMARK_MARK]);
++		e->flags |= (1 << NFTNL_EXPR_BCMMARK_MARK);
++	}
++
++	if (tb[NFTA_BCMMARK_MASK]) {
++		bcmmark->mask = mnl_attr_get_u64(tb[NFTA_BCMMARK_MASK]);
++		e->flags |= (1 << NFTNL_EXPR_BCMMARK_MASK);
++	}
++
++	if (tb[NFTA_BCMMARK_SET_OP]) {
++		bcmmark->set_op = mnl_attr_get_u8(tb[NFTA_BCMMARK_SET_OP]);
++		e->flags |= (1 << NFTNL_EXPR_BCMMARK_SET_OP);
++	}
++
++	if (tb[NFTA_BCMMARK_SET_MARK]) {
++		bcmmark->set_mark = mnl_attr_get_u64(tb[NFTA_BCMMARK_SET_MARK]);
++		e->flags |= (1 << NFTNL_EXPR_BCMMARK_SET_MARK);
++	}
++
++	if (tb[NFTA_BCMMARK_SET_MASK]) {
++		bcmmark->set_mask = mnl_attr_get_u64(tb[NFTA_BCMMARK_SET_MASK]);
++		e->flags |= (1 << NFTNL_EXPR_BCMMARK_SET_MASK);
++	}
++
++	if (tb[NFTA_BCMMARK_MARK_FROM]) {
++		bcmmark->mark_from = mnl_attr_get_u64(tb[NFTA_BCMMARK_MARK_FROM]);
++		e->flags |= (1 << NFTNL_EXPR_BCMMARK_MARK_FROM);
++	}
++
++	if (tb[NFTA_BCMMARK_MARK_TO]) {
++		bcmmark->mark_to = mnl_attr_get_u64(tb[NFTA_BCMMARK_MARK_TO]);
++		e->flags |= (1 << NFTNL_EXPR_BCMMARK_MARK_TO);
++	}
++
++	if (tb[NFTA_BCMMARK_SET_OP2]) {
++		bcmmark->set_op2 = mnl_attr_get_u8(tb[NFTA_BCMMARK_SET_OP2]);
++		e->flags |= (1 << NFTNL_EXPR_BCMMARK_SET_OP2);
++	}
++
++	if (tb[NFTA_BCMMARK_SET_MASK2]) {
++		bcmmark->set_mask2 = mnl_attr_get_u64(tb[NFTA_BCMMARK_SET_MASK2]);
++		e->flags |= (1 << NFTNL_EXPR_BCMMARK_SET_MASK2);
++	}
++
++	if (tb[NFTA_BCMMARK_MATCH_OP2]) {
++		bcmmark->match_op2 = mnl_attr_get_u8(tb[NFTA_BCMMARK_MATCH_OP2]);
++		e->flags |= (1 << NFTNL_EXPR_BCMMARK_MATCH_OP2);
++	}
++
++	if (tb[NFTA_BCMMARK_MATCH_MASK2]) {
++		bcmmark->match_mask2 = mnl_attr_get_u64(tb[NFTA_BCMMARK_MATCH_MASK2]);
++		e->flags |= (1 << NFTNL_EXPR_BCMMARK_MATCH_MASK2);
++	}
++
++	if (tb[NFTA_BCMMARK_IS_RANGE]) {
++		bcmmark->is_range = mnl_attr_get_u8(tb[NFTA_BCMMARK_IS_RANGE]);
++		e->flags |= (1 << NFTNL_EXPR_BCMMARK_IS_RANGE);
++	}
++
++	return 0;
++}
++
++static struct attr_policy bcmmark_attr_policy[__NFTNL_EXPR_BCMMARK_MAX] = {
++	[NFTNL_EXPR_BCMMARK_INVERT] = { .maxlen = sizeof(uint8_t) },
++	[NFTNL_EXPR_BCMMARK_MATCH_OP] = { .maxlen = sizeof(uint8_t) },
++	[NFTNL_EXPR_BCMMARK_MARK] = { .maxlen = sizeof(uint64_t) },
++	[NFTNL_EXPR_BCMMARK_MASK] = { .maxlen = sizeof(uint64_t) },
++	[NFTNL_EXPR_BCMMARK_SET_OP] = { .maxlen = sizeof(uint8_t) },
++	[NFTNL_EXPR_BCMMARK_SET_MARK] = { .maxlen = sizeof(uint64_t) },
++	[NFTNL_EXPR_BCMMARK_SET_MASK] = { .maxlen = sizeof(uint64_t) },
++	[NFTNL_EXPR_BCMMARK_MARK_FROM] = { .maxlen = sizeof(uint64_t) },
++	[NFTNL_EXPR_BCMMARK_MARK_TO] = { .maxlen = sizeof(uint64_t) },
++	[NFTNL_EXPR_BCMMARK_SET_OP2] = { .maxlen = sizeof(uint8_t) },
++	[NFTNL_EXPR_BCMMARK_SET_MASK2] = { .maxlen = sizeof(uint64_t) },
++	[NFTNL_EXPR_BCMMARK_MATCH_OP2] = { .maxlen = sizeof(uint8_t) },
++	[NFTNL_EXPR_BCMMARK_MATCH_MASK2] = { .maxlen = sizeof(uint64_t) },
++	[NFTNL_EXPR_BCMMARK_IS_RANGE] = { .maxlen = sizeof(uint8_t) },
++};
++
++struct expr_ops expr_ops_bcmmark = {
++	.name      = "bcmmark",
++	.alloc_len = sizeof(struct nftnl_expr_bcmmark),
++	.nftnl_max_attr  = __NFTNL_EXPR_BCMMARK_MAX - 1,
++	.attr_policy	= bcmmark_attr_policy,
++	.set       = nftnl_expr_bcmmark_set,
++	.get       = nftnl_expr_bcmmark_get,
++	.parse     = nftnl_expr_bcmmark_parse,
++	.build     = nftnl_expr_bcmmark_build,
++};
+diff -Naur libnftnl-1.3.0.orig/src/expr/bcmnpt.c libnftnl-1.3.0.working/src/expr/bcmnpt.c
+--- libnftnl-1.3.0.orig/src/expr/bcmnpt.c	1970-01-01 08:00:00.000000000 +0800
++++ libnftnl-1.3.0.working/src/expr/bcmnpt.c	2025-12-26 13:16:43.143314965 +0800
+@@ -0,0 +1,170 @@
++#include <stdio.h>
++#include <stdint.h>
++#include <string.h>
++#include <arpa/inet.h>
++#include <errno.h>
++#include <linux/netfilter/nf_tables.h>
++
++#include "internal.h"
++#include <libmnl/libmnl.h>
++#include <libnftnl/expr.h>
++#include <libnftnl/rule.h>
++
++
++struct nftnl_expr_bcmnpt {
++	enum nft_registers	sreg_src_pfx_addr_min;
++	enum nft_registers	sreg_src_pfx_addr_max;
++	enum nft_registers	sreg_dst_pfx_addr_min;
++	enum nft_registers	sreg_dst_pfx_addr_max;
++	enum nft_npt_types  type;
++};
++
++static int nftnl_expr_bcmnpt_set(struct nftnl_expr *e, uint16_t type,
++				 const void *data, uint32_t data_len)
++{
++	struct nftnl_expr_bcmnpt *bcmnpt = nftnl_expr_data(e);
++
++	switch(type) {
++	case NFTNL_EXPR_BCMNPT_TYPE:
++		memcpy(&bcmnpt->type, data, data_len);
++		break;
++	case NFTNL_EXPR_BCMNPT_REG_SRC_PFX_ADDR_MIN:
++		memcpy(&bcmnpt->sreg_src_pfx_addr_min, data, data_len);
++		break;
++	case NFTNL_EXPR_BCMNPT_REG_SRC_PFX_ADDR_MAX:
++		memcpy(&bcmnpt->sreg_src_pfx_addr_max, data, data_len);
++		break;
++	case NFTNL_EXPR_BCMNPT_REG_DST_PFX_ADDR_MIN:
++		memcpy(&bcmnpt->sreg_dst_pfx_addr_min, data, data_len);
++		break;
++	case NFTNL_EXPR_BCMNPT_REG_DST_PFX_ADDR_MAX:
++		memcpy(&bcmnpt->sreg_dst_pfx_addr_max, data, data_len);
++		break;
++	default:
++		return -1;
++	}
++
++		return 0;
++}
++
++static const void *
++nftnl_expr_bcmnpt_get(const struct nftnl_expr *e, uint16_t type,
++		      uint32_t *data_len)
++{
++	struct nftnl_expr_bcmnpt *bcmnpt = nftnl_expr_data(e);
++
++	switch(type) {
++	case NFTNL_EXPR_BCMNPT_TYPE:
++		*data_len = sizeof(bcmnpt->type);
++		return &bcmnpt->type;
++	case NFTNL_EXPR_BCMNPT_REG_SRC_PFX_ADDR_MIN:
++		*data_len = sizeof(bcmnpt->sreg_src_pfx_addr_min);
++		return &bcmnpt->sreg_src_pfx_addr_min;
++	case NFTNL_EXPR_BCMNPT_REG_SRC_PFX_ADDR_MAX:
++		*data_len = sizeof(bcmnpt->sreg_src_pfx_addr_max);
++		return &bcmnpt->sreg_src_pfx_addr_max;
++	case NFTNL_EXPR_BCMNPT_REG_DST_PFX_ADDR_MIN:
++		*data_len = sizeof(bcmnpt->sreg_dst_pfx_addr_min);
++		return &bcmnpt->sreg_dst_pfx_addr_min;
++	case NFTNL_EXPR_BCMNPT_REG_DST_PFX_ADDR_MAX:
++		*data_len = sizeof(bcmnpt->sreg_dst_pfx_addr_max);
++		return &bcmnpt->sreg_dst_pfx_addr_max;
++	}
++	return NULL;
++}
++
++static int nftnl_expr_bcmnpt_cb(const struct nlattr *attr, void *data)
++{
++	const struct nlattr **tb = data;
++	int type = mnl_attr_get_type(attr);
++
++	if (mnl_attr_type_valid(attr, NFTA_BCMNPT_MAX) < 0)
++		return MNL_CB_OK;
++
++	switch(type) {
++	case NFTA_BCMNPT_TYPE:
++	case NFTA_BCMNPT_REG_SRC_PFX_ADDR_MIN:
++	case NFTA_BCMNPT_REG_SRC_PFX_ADDR_MAX:
++	case NFTA_BCMNPT_REG_DST_PFX_ADDR_MIN:
++	case NFTA_BCMNPT_REG_DST_PFX_ADDR_MAX:
++		if (mnl_attr_validate(attr, MNL_TYPE_U32) < 0)
++			abi_breakage();
++		break;
++	}
++
++	tb[type] = attr;
++	return MNL_CB_OK;
++}
++
++static void
++nftnl_expr_bcmnpt_build(struct nlmsghdr *nlh, const struct nftnl_expr *e)
++{
++	struct nftnl_expr_bcmnpt *bcmnpt = nftnl_expr_data(e);
++	
++	if (e->flags & (1 << NFTNL_EXPR_BCMNPT_TYPE))
++		mnl_attr_put_u32(nlh, NFTA_BCMNPT_TYPE, htonl(bcmnpt->type));
++	if (e->flags & (1 << NFTNL_EXPR_BCMNPT_REG_SRC_PFX_ADDR_MIN))
++		mnl_attr_put_u32(nlh, NFTA_BCMNPT_REG_SRC_PFX_ADDR_MIN, htonl(bcmnpt->sreg_src_pfx_addr_min));
++	if (e->flags & (1 << NFTNL_EXPR_BCMNPT_REG_SRC_PFX_ADDR_MAX))
++		mnl_attr_put_u32(nlh, NFTA_BCMNPT_REG_SRC_PFX_ADDR_MAX,
++				 htonl(bcmnpt->sreg_src_pfx_addr_max));
++	if (e->flags & (1 << NFTNL_EXPR_BCMNPT_REG_DST_PFX_ADDR_MIN))
++		mnl_attr_put_u32(nlh, NFTA_BCMNPT_REG_DST_PFX_ADDR_MIN, htonl(bcmnpt->sreg_dst_pfx_addr_min));
++	if (e->flags & (1 << NFTNL_EXPR_BCMNPT_REG_DST_PFX_ADDR_MAX))
++		mnl_attr_put_u32(nlh, NFTA_BCMNPT_REG_DST_PFX_ADDR_MAX,
++				 htonl(bcmnpt->sreg_dst_pfx_addr_max));
++}
++
++static int
++nftnl_expr_bcmnpt_parse(struct nftnl_expr *e, struct nlattr *attr)
++{
++		struct nftnl_expr_bcmnpt *bcmnpt = nftnl_expr_data(e);
++		struct nlattr *tb[NFTA_BCMNPT_MAX+1] = {};
++
++		if (mnl_attr_parse_nested(attr, nftnl_expr_bcmnpt_cb, tb) < 0)
++			return -1;
++	
++		if (tb[NFTA_BCMNPT_TYPE]) {
++			bcmnpt->type = ntohl(mnl_attr_get_u32(tb[NFTA_BCMNPT_TYPE]));
++			e->flags |= (1 << NFTNL_EXPR_BCMNPT_TYPE);
++		}
++		if (tb[NFTA_BCMNPT_REG_SRC_PFX_ADDR_MIN]) {
++			bcmnpt->sreg_src_pfx_addr_min = ntohl(mnl_attr_get_u32(tb[NFTA_BCMNPT_REG_SRC_PFX_ADDR_MIN]));
++			e->flags |= (1 << NFTNL_EXPR_BCMNPT_REG_SRC_PFX_ADDR_MIN);
++		}
++		if (tb[NFTA_BCMNPT_REG_SRC_PFX_ADDR_MAX]) {
++			bcmnpt->sreg_src_pfx_addr_max =
++				ntohl(mnl_attr_get_u32(tb[NFTA_BCMNPT_REG_SRC_PFX_ADDR_MAX]));
++			e->flags |= (1 << NFTNL_EXPR_BCMNPT_REG_SRC_PFX_ADDR_MAX);
++		}
++		if (tb[NFTA_BCMNPT_REG_DST_PFX_ADDR_MIN]) {
++			bcmnpt->sreg_dst_pfx_addr_min = ntohl(mnl_attr_get_u32(tb[NFTA_BCMNPT_REG_DST_PFX_ADDR_MIN]));
++			e->flags |= (1 << NFTNL_EXPR_BCMNPT_REG_DST_PFX_ADDR_MIN);
++		}
++		if (tb[NFTA_BCMNPT_REG_DST_PFX_ADDR_MAX]) {
++			bcmnpt->sreg_dst_pfx_addr_max =
++				ntohl(mnl_attr_get_u32(tb[NFTA_BCMNPT_REG_DST_PFX_ADDR_MAX]));
++			e->flags |= (1 << NFTNL_EXPR_BCMNPT_REG_DST_PFX_ADDR_MAX);
++		}
++
++		return 0;
++}
++
++static struct attr_policy bcmnpt_attr_policy[__NFTNL_EXPR_BCMNPT_MAX] = {
++	[NFTNL_EXPR_BCMNPT_TYPE] = { .maxlen = sizeof(uint32_t) },
++	[NFTNL_EXPR_BCMNPT_REG_SRC_PFX_ADDR_MIN] = { .maxlen = sizeof(uint32_t) },
++	[NFTNL_EXPR_BCMNPT_REG_SRC_PFX_ADDR_MAX] = { .maxlen = sizeof(uint32_t) },
++	[NFTNL_EXPR_BCMNPT_REG_DST_PFX_ADDR_MIN] = { .maxlen = sizeof(uint32_t) },
++	[NFTNL_EXPR_BCMNPT_REG_DST_PFX_ADDR_MAX] = { .maxlen = sizeof(uint32_t) },
++};
++
++struct expr_ops expr_ops_bcmnpt = {
++	.name		= "bcmnpt",
++	.alloc_len = sizeof(struct nftnl_expr_bcmnpt),
++	.nftnl_max_attr  = __NFTNL_EXPR_BCMNPT_MAX - 1,
++	.attr_policy	= bcmnpt_attr_policy,
++	.set       = nftnl_expr_bcmnpt_set,
++	.get       = nftnl_expr_bcmnpt_get,
++	.parse     = nftnl_expr_bcmnpt_parse,
++	.build     = nftnl_expr_bcmnpt_build,
++};
+diff -Naur libnftnl-1.3.0.orig/src/expr/bcmvlan.c libnftnl-1.3.0.working/src/expr/bcmvlan.c
+--- libnftnl-1.3.0.orig/src/expr/bcmvlan.c	1970-01-01 08:00:00.000000000 +0800
++++ libnftnl-1.3.0.working/src/expr/bcmvlan.c	2025-12-26 13:16:43.143314965 +0800
+@@ -0,0 +1,333 @@
++#include <stdio.h>
++#include <stdint.h>
++#include <string.h>
++#include <arpa/inet.h>
++#include <errno.h>
++#include <linux/netfilter/nf_tables.h>
++
++#include "internal.h"
++#include <libmnl/libmnl.h>
++#include <libnftnl/expr.h>
++#include <libnftnl/rule.h>
++
++/*
++nft bcmvlan options:
++prio [!=] <value>: matches bcm vlan header user priority, 0-7.
++svlan0/svlan1/cvlan0/cvlan1 and mask [!=] <value> 
++svlan0/svlan1/cvlan0/cvlan1 and mask [!=] <min value-max value> 
++
++e.g.
++nft add rule bridge br_nat Prerouting bcmvlan prio 3 counter
++nft add rule bridge br_nat Prerouting bcmvlan prio != 5 counter
++nft add rule bridge br_nat Prerouting bcmvlan svlan0 and 0xffff0000 != 0x88a80000 counter
++nft add rule bridge br_nat Prerouting bcmvlan cvlan1 and 0xffff0000 != 0x88a80064-0x88a800c0 counter 
++
++More about svlan0/svlan1/cvlan0/cvlan1:
++svlan0 means the first vlan which matches the svlan tipd, does not mean the first vlan of skb.
++svlan1 means the second vlan which matches the svlan tipd, does not mean the second vlan of skb.
++The same is true for cvlan0/cvlan1.
++(vlan can be svlan0/svlan1/cvlan0/cvlan1, tpid can be 0x88a8/0x8100/...)
++
++currently, it can support:
++nft add rule netdev dpoe_netdev dpoe_eth1_VLAN bcmvlan svlan0 and 0xffff0000 == 0x88a80000 counter //field exists (value ignored)
++nft add rule netdev dpoe_netdev dpoe_eth1_VLAN bcmvlan svlan0 and 0xffff0000 != 0x88a80000 counter //field does not exist (value ignored)
++nft add rule netdev dpoe_netdev dpoe_eth1_VLAN bcmvlan svlan0 0x88a80064 counter
++nft add rule netdev dpoe_netdev dpoe_eth1_VLAN bcmvlan svlan0 != 0x88a80064 counter 
++nft add rule netdev dpoe_netdev dpoe_eth1_VLAN bcmvlan svlan0 0x88a80064-0x88a800c0 counter
++nft add rule netdev dpoe_netdev dpoe_eth1_VLAN bcmvlan svlan0 != 0x88a80064-0x88a800c0 counter 
++nft add rule netdev dpoe_netdev dpoe_eth1_VLAN bcmvlan svlan0 and 0x0000ffff 0x00000064 counter 
++nft add rule netdev dpoe_netdev dpoe_eth1_VLAN bcmvlan svlan0 and 0x0000ffff != 0x00000064 counter
++nft add rule netdev dpoe_netdev dpoe_eth1_VLAN bcmvlan svlan0 and 0x0000ffff 0x00000064-0x000000c0 counter 
++nft add rule netdev dpoe_netdev dpoe_eth1_VLAN bcmvlan svlan0 and 0x0000ffff != 0x00000064-0x000000c0 counter 
++*/
++
++enum nft_bcmvlan_attributes {
++	NFTA_BCMVLAN_UNSPEC,
++	NFTA_BCMVLAN_ID,
++	NFTA_BCMVLAN_PRIO,
++	NFTA_BCMVLAN_ENCAP,
++	NFTA_BCMVLAN_BITMASK,
++	NFTA_BCMVLAN_INVFLAGS,
++	NFTA_BCMVLAN_SVLAN0,
++	NFTA_BCMVLAN_SVLAN0_MASK,
++	NFTA_BCMVLAN_SVLAN1,
++	NFTA_BCMVLAN_SVLAN1_MASK,
++	NFTA_BCMVLAN_CVLAN0,
++	NFTA_BCMVLAN_CVLAN0_MASK,
++	NFTA_BCMVLAN_CVLAN1,
++	NFTA_BCMVLAN_CVLAN1_MASK,
++	__NFTA_BCMVLAN_MAX,
++};
++
++#define NFTA_BCMVLAN_MAX (__NFTA_BCMVLAN_MAX - 1)
++
++struct nftnl_expr_bcmvlan {
++	uint16_t id;
++	uint8_t  prio;
++	uint16_t encap;
++	uint16_t bitmask;
++	uint16_t invflags;
++	uint32_t svlan0[2];
++	uint32_t svlan0_mask;
++	uint32_t svlan1[2];
++	uint32_t svlan1_mask;
++	uint32_t cvlan0[2];
++	uint32_t cvlan0_mask;
++	uint32_t cvlan1[2];
++	uint32_t cvlan1_mask;
++};
++
++static int nftnl_expr_bcmvlan_set(struct nftnl_expr *e, uint16_t type,
++				 const void *data, uint32_t data_len)
++{
++	struct nftnl_expr_bcmvlan *bcmvlan = nftnl_expr_data(e);
++
++	switch(type){
++	case NFTNL_EXPR_BCMVLAN_ID:
++		memcpy(&bcmvlan->id, data, data_len);
++		break;
++	case NFTNL_EXPR_BCMVLAN_PRIO:
++		memcpy(&bcmvlan->prio, data, data_len);
++		break;
++	case NFTNL_EXPR_BCMVLAN_ENCAP:
++		memcpy(&bcmvlan->encap, data, data_len);
++		break;        
++	case NFTNL_EXPR_BCMVLAN_BITMASK:
++		memcpy(&bcmvlan->bitmask, data, data_len);
++		break;
++	case NFTNL_EXPR_BCMVLAN_INVFLAGS:
++		memcpy(&bcmvlan->invflags, data, data_len);
++		break;
++	case NFTNL_EXPR_BCMVLAN_SVLAN0:
++		memcpy(&bcmvlan->svlan0[0], data, data_len);
++		break;
++	case NFTNL_EXPR_BCMVLAN_SVLAN0_MASK:
++		memcpy(&bcmvlan->svlan0_mask, data, data_len);
++		break;
++	case NFTNL_EXPR_BCMVLAN_SVLAN1:
++		memcpy(&bcmvlan->svlan1[0], data, data_len);
++		break;
++	case NFTNL_EXPR_BCMVLAN_SVLAN1_MASK:
++		memcpy(&bcmvlan->svlan1_mask, data, data_len);
++		break;
++	case NFTNL_EXPR_BCMVLAN_CVLAN0:
++		memcpy(&bcmvlan->cvlan0[0], data, data_len);
++		break;
++	case NFTNL_EXPR_BCMVLAN_CVLAN0_MASK:
++		memcpy(&bcmvlan->cvlan0_mask, data, data_len);
++		break;
++	case NFTNL_EXPR_BCMVLAN_CVLAN1:
++		memcpy(&bcmvlan->cvlan1[0], data, data_len);
++		break;
++	case NFTNL_EXPR_BCMVLAN_CVLAN1_MASK:
++		memcpy(&bcmvlan->cvlan1_mask, data, data_len);
++		break;
++
++	default:
++		return -1;
++	}
++	return 0;
++}
++
++static const void *
++nftnl_expr_bcmvlan_get(const struct nftnl_expr *e, uint16_t type,
++		      uint32_t *data_len)
++{
++	struct nftnl_expr_bcmvlan *bcmvlan = nftnl_expr_data(e);
++
++	switch(type) {
++	case NFTNL_EXPR_BCMVLAN_ID:
++		*data_len = sizeof(bcmvlan->id);
++		return &bcmvlan->id;        
++	case NFTNL_EXPR_BCMVLAN_PRIO:
++		*data_len = sizeof(bcmvlan->prio);
++		return &bcmvlan->prio;
++	case NFTNL_EXPR_BCMVLAN_ENCAP:
++		*data_len = sizeof(bcmvlan->encap);
++		return &bcmvlan->encap;        
++	case NFTNL_EXPR_BCMVLAN_BITMASK:
++		*data_len = sizeof(bcmvlan->bitmask);
++		return &bcmvlan->bitmask;
++	case NFTNL_EXPR_BCMVLAN_INVFLAGS:
++		*data_len = sizeof(bcmvlan->invflags);
++		return &bcmvlan->invflags;
++	case NFTNL_EXPR_BCMVLAN_SVLAN0:
++		*data_len = sizeof(bcmvlan->svlan0);
++		return &bcmvlan->svlan0[0];   
++	case NFTNL_EXPR_BCMVLAN_SVLAN0_MASK:
++		*data_len = sizeof(bcmvlan->svlan0_mask);
++		return &bcmvlan->svlan0_mask; 
++	case NFTNL_EXPR_BCMVLAN_SVLAN1:
++		*data_len = sizeof(bcmvlan->svlan1);
++		return &bcmvlan->svlan1[0];   
++	case NFTNL_EXPR_BCMVLAN_SVLAN1_MASK:
++		*data_len = sizeof(bcmvlan->svlan1_mask);
++		return &bcmvlan->svlan1_mask;
++	case NFTNL_EXPR_BCMVLAN_CVLAN0:
++		*data_len = sizeof(bcmvlan->cvlan0);
++		return &bcmvlan->cvlan0[0];   
++	case NFTNL_EXPR_BCMVLAN_CVLAN0_MASK:
++		*data_len = sizeof(bcmvlan->cvlan0_mask);
++		return &bcmvlan->cvlan0_mask; 
++	case NFTNL_EXPR_BCMVLAN_CVLAN1:
++		*data_len = sizeof(bcmvlan->cvlan1);
++		return &bcmvlan->cvlan1[0];   
++	case NFTNL_EXPR_BCMVLAN_CVLAN1_MASK:
++		*data_len = sizeof(bcmvlan->cvlan1_mask);
++		return &bcmvlan->cvlan1_mask;        
++	}
++	return NULL;
++}
++
++static int nftnl_expr_bcmvlan_cb(const struct nlattr *attr, void *data)
++{
++	const struct nlattr **tb = data;
++	int type = mnl_attr_get_type(attr);
++
++	if (mnl_attr_type_valid(attr, NFTA_BCMVLAN_MAX) < 0)
++		return MNL_CB_OK;
++
++	switch(type) {
++	case NFTNL_EXPR_BCMVLAN_PRIO:
++		if (mnl_attr_validate(attr, MNL_TYPE_U8) < 0)
++			abi_breakage();
++		break;	
++	case NFTNL_EXPR_BCMVLAN_ID:
++	case NFTNL_EXPR_BCMVLAN_ENCAP:
++	case NFTNL_EXPR_BCMVLAN_BITMASK:
++	case NFTNL_EXPR_BCMVLAN_INVFLAGS:
++		if (mnl_attr_validate(attr, MNL_TYPE_U16) < 0)
++			abi_breakage();
++		break;
++	case NFTNL_EXPR_BCMVLAN_SVLAN0_MASK:
++	case NFTNL_EXPR_BCMVLAN_SVLAN1_MASK:   
++	case NFTNL_EXPR_BCMVLAN_CVLAN0_MASK:
++	case NFTNL_EXPR_BCMVLAN_CVLAN1_MASK:
++		if (mnl_attr_validate(attr, MNL_TYPE_U32) < 0)
++			abi_breakage();
++		break;
++	case NFTNL_EXPR_BCMVLAN_SVLAN0:
++	case NFTNL_EXPR_BCMVLAN_SVLAN1: 
++	case NFTNL_EXPR_BCMVLAN_CVLAN0:
++	case NFTNL_EXPR_BCMVLAN_CVLAN1:     
++		if (mnl_attr_validate2(attr, MNL_TYPE_UNSPEC, 2*sizeof(uint32_t)) < 0)
++			abi_breakage();
++		break;
++	}
++
++	tb[type] = attr;
++	return MNL_CB_OK;
++}
++
++
++#define NFTNL_BCM_VLAN_BUILD(VLAN,FLAG) \
++{ \
++	if (e->flags & (1 << NFTNL_EXPR_BCMVLAN_##FLAG)) \
++		mnl_attr_put(nlh, NFTA_BCMVLAN_##FLAG, sizeof(bcmvlan->VLAN), (char *)&bcmvlan->VLAN[0]); \
++	if (e->flags & (1 << NFTNL_EXPR_BCMVLAN_##FLAG##_MASK)) \
++		mnl_attr_put_u32(nlh, NFTA_BCMVLAN_##FLAG##_MASK, bcmvlan->VLAN##_mask); \
++}
++
++static void
++nftnl_expr_bcmvlan_build(struct nlmsghdr *nlh, const struct nftnl_expr *e)
++{
++	struct nftnl_expr_bcmvlan *bcmvlan = nftnl_expr_data(e);
++
++	if (e->flags & (1 << NFTNL_EXPR_BCMVLAN_ID))
++		mnl_attr_put_u16(nlh, NFTA_BCMVLAN_ID, bcmvlan->id);
++	if (e->flags & (1 << NFTNL_EXPR_BCMVLAN_PRIO))
++		mnl_attr_put_u8(nlh, NFTA_BCMVLAN_PRIO, bcmvlan->prio);
++	if (e->flags & (1 << NFTNL_EXPR_BCMVLAN_ENCAP))
++		mnl_attr_put_u16(nlh, NFTA_BCMVLAN_ENCAP, bcmvlan->encap);    
++	if (e->flags & (1 << NFTNL_EXPR_BCMVLAN_BITMASK))
++		mnl_attr_put_u16(nlh, NFTA_BCMVLAN_BITMASK, bcmvlan->bitmask);
++	if (e->flags & (1 << NFTNL_EXPR_BCMVLAN_INVFLAGS))
++		mnl_attr_put_u16(nlh, NFTA_BCMVLAN_INVFLAGS, bcmvlan->invflags);
++
++	NFTNL_BCM_VLAN_BUILD(svlan0,SVLAN0);
++	NFTNL_BCM_VLAN_BUILD(svlan1,SVLAN1);
++	NFTNL_BCM_VLAN_BUILD(cvlan0,CVLAN0);
++	NFTNL_BCM_VLAN_BUILD(cvlan1,CVLAN1);
++}
++
++#define NFTNL_BCM_VLAN_PARSE(VLAN,FLAG) \
++{ \
++	if (tb[NFTA_BCMVLAN_##FLAG]) {  \
++		memcpy(&bcmvlan->VLAN[0], mnl_attr_get_payload(tb[NFTA_BCMVLAN_##FLAG]), sizeof(bcmvlan->VLAN)); \
++		e->flags |= (1 << NFTNL_EXPR_BCMVLAN_##FLAG); \
++	} \
++	if (tb[NFTA_BCMVLAN_##FLAG##_MASK]) { \
++		bcmvlan->VLAN##_mask = mnl_attr_get_u32(tb[NFTA_BCMVLAN_##FLAG##_MASK]); \
++		e->flags |= (1 << NFTNL_EXPR_BCMVLAN_##FLAG##_MASK); \
++	} \
++}
++
++static int
++nftnl_expr_bcmvlan_parse(struct nftnl_expr *e, struct nlattr *attr)
++{
++	struct nftnl_expr_bcmvlan *bcmvlan = nftnl_expr_data(e);
++	struct nlattr *tb[NFTA_BCMVLAN_MAX+1] = {};
++
++	if (mnl_attr_parse_nested(attr, nftnl_expr_bcmvlan_cb, tb) < 0)
++		return -1;
++
++	if (tb[NFTA_BCMVLAN_ID]) {
++		bcmvlan->id = mnl_attr_get_u16(tb[NFTA_BCMVLAN_ID]);
++		e->flags |= (1 << NFTNL_EXPR_BCMVLAN_ID);
++	}
++
++	if (tb[NFTA_BCMVLAN_PRIO]) {
++		bcmvlan->prio = mnl_attr_get_u8(tb[NFTA_BCMVLAN_PRIO]);
++		e->flags |= (1 << NFTNL_EXPR_BCMVLAN_PRIO);
++	}
++
++	if (tb[NFTA_BCMVLAN_ENCAP]) {
++		bcmvlan->encap = mnl_attr_get_u16(tb[NFTA_BCMVLAN_ENCAP]);
++		e->flags |= (1 << NFTNL_EXPR_BCMVLAN_ENCAP);
++	}
++
++	if (tb[NFTA_BCMVLAN_BITMASK]) {
++		bcmvlan->bitmask = mnl_attr_get_u16(tb[NFTA_BCMVLAN_BITMASK]);
++		e->flags |= (1 << NFTNL_EXPR_BCMVLAN_BITMASK);
++	}
++
++	if (tb[NFTA_BCMVLAN_INVFLAGS]) {
++		bcmvlan->invflags = mnl_attr_get_u16(tb[NFTA_BCMVLAN_INVFLAGS]);
++		e->flags |= (1 << NFTNL_EXPR_BCMVLAN_INVFLAGS);
++	}
++
++	NFTNL_BCM_VLAN_PARSE(svlan0,SVLAN0);
++	NFTNL_BCM_VLAN_PARSE(svlan1,SVLAN1);
++	NFTNL_BCM_VLAN_PARSE(cvlan0,CVLAN0);
++	NFTNL_BCM_VLAN_PARSE(cvlan1,CVLAN1);
++
++	return 0;
++}
++
++static struct attr_policy bcmvlan_attr_policy[__NFTNL_EXPR_BCMVLAN_MAX] = {
++	[NFTNL_EXPR_BCMVLAN_ID] = { .maxlen = sizeof(uint16_t) },
++	[NFTNL_EXPR_BCMVLAN_PRIO] = { .maxlen = sizeof(uint8_t) },
++	[NFTNL_EXPR_BCMVLAN_ENCAP] = { .maxlen = sizeof(uint16_t) },
++	[NFTNL_EXPR_BCMVLAN_BITMASK] = { .maxlen = sizeof(uint16_t) },
++	[NFTNL_EXPR_BCMVLAN_INVFLAGS] = { .maxlen = sizeof(uint16_t) },
++	[NFTNL_EXPR_BCMVLAN_SVLAN0] = { .maxlen = 2*sizeof(uint32_t) },
++	[NFTNL_EXPR_BCMVLAN_SVLAN0_MASK] = { .maxlen = sizeof(uint32_t) },
++	[NFTNL_EXPR_BCMVLAN_SVLAN1] = { .maxlen = 2*sizeof(uint32_t) },
++	[NFTNL_EXPR_BCMVLAN_SVLAN1_MASK] = { .maxlen = sizeof(uint32_t) },
++	[NFTNL_EXPR_BCMVLAN_CVLAN0] = { .maxlen = 2*sizeof(uint32_t) },
++	[NFTNL_EXPR_BCMVLAN_CVLAN0_MASK] = { .maxlen = sizeof(uint32_t) },
++	[NFTNL_EXPR_BCMVLAN_CVLAN1] = { .maxlen = 2*sizeof(uint32_t) },
++	[NFTNL_EXPR_BCMVLAN_CVLAN1_MASK] = { .maxlen = sizeof(uint32_t) },
++};
++
++struct expr_ops expr_ops_bcmvlan = {
++	.name      = "bcmvlan",
++	.alloc_len = sizeof(struct nftnl_expr_bcmvlan),
++	.nftnl_max_attr  = __NFTNL_EXPR_BCMVLAN_MAX - 1,
++	.attr_policy	= bcmvlan_attr_policy,	
++	.set       = nftnl_expr_bcmvlan_set,
++	.get       = nftnl_expr_bcmvlan_get,
++	.parse     = nftnl_expr_bcmvlan_parse,
++	.build     = nftnl_expr_bcmvlan_build,
++};
++
+diff -Naur libnftnl-1.3.0.orig/src/expr/fsmark.c libnftnl-1.3.0.working/src/expr/fsmark.c
+--- libnftnl-1.3.0.orig/src/expr/fsmark.c	1970-01-01 08:00:00.000000000 +0800
++++ libnftnl-1.3.0.working/src/expr/fsmark.c	2025-12-26 13:16:43.143314965 +0800
+@@ -0,0 +1,112 @@
++#include <stdio.h>
++#include <stdint.h>
++#include <string.h>
++#include <arpa/inet.h>
++#include <errno.h>
++#include <linux/netfilter/nf_tables.h>
++
++#include "internal.h"
++#include <libmnl/libmnl.h>
++#include <libnftnl/expr.h>
++#include <libnftnl/rule.h>
++
++enum nft_fsmark_attributes {
++	NFTA_FSMARK_UNSPEC,
++	NFTA_FSMARK_ID,
++	__NFTA_FSMARK_MAX,
++};
++
++#define NFTA_FSMARK_MAX (__NFTA_FSMARK_MAX - 1)
++
++struct nftnl_expr_fsmark {
++	uint16_t id;
++};
++
++static int nftnl_expr_fsmark_set(struct nftnl_expr *e, uint16_t type,
++				 const void *data, uint32_t data_len)
++{
++	struct nftnl_expr_fsmark *fsmark = nftnl_expr_data(e);
++
++	switch(type){
++	case NFTNL_EXPR_FSMARK_ID:
++		memcpy(&fsmark->id, data, data_len);
++		break;
++	default:
++		return -1;
++	}
++	return 0;
++}
++
++static const void *
++nftnl_expr_fsmark_get(const struct nftnl_expr *e, uint16_t type,
++		      uint32_t *data_len)
++{
++	struct nftnl_expr_fsmark *fsmark = nftnl_expr_data(e);
++
++	switch(type) {
++	case NFTNL_EXPR_FSMARK_ID:
++		*data_len = sizeof(fsmark->id);
++		return &fsmark->id;
++	}
++	return NULL;
++}
++
++static int nftnl_expr_fsmark_cb(const struct nlattr *attr, void *data)
++{
++	const struct nlattr **tb = data;
++	int type = mnl_attr_get_type(attr);
++
++	if (mnl_attr_type_valid(attr, NFTA_FSMARK_MAX) < 0)
++		return MNL_CB_OK;
++
++	switch(type) {
++	case NFTNL_EXPR_FSMARK_ID:
++		if (mnl_attr_validate(attr, MNL_TYPE_U16) < 0)
++			abi_breakage();
++		break;
++	}
++
++	tb[type] = attr;
++	return MNL_CB_OK;
++}
++
++static void
++nftnl_expr_fsmark_build(struct nlmsghdr *nlh, const struct nftnl_expr *e)
++{
++	struct nftnl_expr_fsmark *fsmark = nftnl_expr_data(e);
++
++	if (e->flags & (1 << NFTNL_EXPR_FSMARK_ID))
++		mnl_attr_put_u16(nlh, NFTA_FSMARK_ID, fsmark->id);
++}
++
++static int
++nftnl_expr_fsmark_parse(struct nftnl_expr *e, struct nlattr *attr)
++{
++	struct nftnl_expr_fsmark *fsmark = nftnl_expr_data(e);
++	struct nlattr *tb[NFTA_FSMARK_MAX+1] = {};
++
++	if (mnl_attr_parse_nested(attr, nftnl_expr_fsmark_cb, tb) < 0)
++		return -1;
++
++	if (tb[NFTA_FSMARK_ID]) {
++		fsmark->id = mnl_attr_get_u16(tb[NFTA_FSMARK_ID]);
++		e->flags |= (1 << NFTNL_EXPR_FSMARK_ID);
++	}
++
++	return 0;
++}
++
++static struct attr_policy fsmark_attr_policy[__NFTNL_EXPR_FSMARK_MAX] = {
++	[NFTNL_EXPR_FSMARK_ID] = { .maxlen = sizeof(uint16_t) },
++};
++
++struct expr_ops expr_ops_fsmark = {
++	.name		= "fsmark",
++	.alloc_len = sizeof(struct nftnl_expr_fsmark),
++	.nftnl_max_attr  = __NFTNL_EXPR_FSMARK_MAX - 1,
++	.attr_policy	= fsmark_attr_policy,
++	.set       = nftnl_expr_fsmark_set,
++	.get       = nftnl_expr_fsmark_get,
++	.parse     = nftnl_expr_fsmark_parse,
++	.build     = nftnl_expr_fsmark_build,
++};
+diff -Naur libnftnl-1.3.0.orig/src/expr/mscs.c libnftnl-1.3.0.working/src/expr/mscs.c
+--- libnftnl-1.3.0.orig/src/expr/mscs.c	1970-01-01 08:00:00.000000000 +0800
++++ libnftnl-1.3.0.working/src/expr/mscs.c	2025-12-26 13:16:43.143314965 +0800
+@@ -0,0 +1,158 @@
++#include <stdio.h>
++#include <stdint.h>
++#include <string.h>
++#include <arpa/inet.h>
++#include <errno.h>
++#include <linux/netfilter/nf_tables.h>
++
++#include "internal.h"
++#include <libmnl/libmnl.h>
++#include <libnftnl/expr.h>
++#include <libnftnl/rule.h>
++
++/*
++nft mscs options:
++up-bitmap <value>: Matches upstream traffic with priorities present in the UP bitmap.
++up-limit <value>: Limits the downstream priority when upstream is matched.
++global: Specifies a global rule. For downstream direction, it mirrors the traffic,
++        and for upstream direction, it updates the priority if necessary.
++
++e.g.
++nft add rule ip ip_mangle mscs-rules ct state { related, established } mscs global counter return
++nft add rule ip ip_mangle mscs-rules ether saddr 02:10:20:00:00:02 mscs up-bitmap 0xf0 up-limit 7 counter
++*/
++
++enum nft_mscs_attributes {
++	NFTA_MSCS_UNSPEC,
++	NFTA_MSCS_UP_BITMAP,
++	NFTA_MSCS_UP_LIMIT,
++	NFTA_MSCS_IS_GLOBAL,
++	__NFTA_MSCS_MAX,
++};
++
++#define NFTA_MSCS_MAX (__NFTA_MSCS_MAX - 1)
++
++struct nftnl_expr_mscs {
++	uint8_t up_bitmap;
++	uint8_t up_limit;
++	uint8_t is_global;	
++};
++
++static int nftnl_expr_mscs_set(struct nftnl_expr *e, uint16_t type,
++				 const void *data, uint32_t data_len)
++{
++	struct nftnl_expr_mscs *mscs = nftnl_expr_data(e);
++
++	switch(type){
++	case NFTNL_EXPR_MSCS_UP_BITMAP:
++		memcpy(&mscs->up_bitmap, data, data_len);
++		break;
++	case NFTNL_EXPR_MSCS_UP_LIMIT:
++		memcpy(&mscs->up_limit, data, data_len);
++		break;
++	case NFTNL_EXPR_MSCS_IS_GLOBAL:
++		memcpy(&mscs->is_global, data, data_len);
++		break;
++	default:
++		return -1;
++	}
++	return 0;
++}
++
++static const void *
++nftnl_expr_mscs_get(const struct nftnl_expr *e, uint16_t type,
++		      uint32_t *data_len)
++{
++	struct nftnl_expr_mscs *mscs = nftnl_expr_data(e);
++
++	switch(type) {
++	case NFTNL_EXPR_MSCS_UP_BITMAP:
++		*data_len = sizeof(mscs->up_bitmap);
++		return &mscs->up_bitmap;
++	case NFTNL_EXPR_MSCS_UP_LIMIT:
++		*data_len = sizeof(mscs->up_limit);
++		return &mscs->up_limit;
++	case NFTNL_EXPR_MSCS_IS_GLOBAL:
++		*data_len = sizeof(mscs->is_global);
++		return &mscs->is_global;
++	}
++	return NULL;
++}
++
++static int nftnl_expr_mscs_cb(const struct nlattr *attr, void *data)
++{
++	const struct nlattr **tb = data;
++	int type = mnl_attr_get_type(attr);
++
++	if (mnl_attr_type_valid(attr, NFTA_MSCS_MAX) < 0)
++		return MNL_CB_OK;
++
++	switch(type) {
++	case NFTNL_EXPR_MSCS_UP_BITMAP:
++	case NFTNL_EXPR_MSCS_UP_LIMIT:
++	case NFTNL_EXPR_MSCS_IS_GLOBAL:
++		if (mnl_attr_validate(attr, MNL_TYPE_U8) < 0)
++			abi_breakage();
++		break;
++	}
++
++	tb[type] = attr;
++	return MNL_CB_OK;
++}
++
++static void
++nftnl_expr_mscs_build(struct nlmsghdr *nlh, const struct nftnl_expr *e)
++{
++	struct nftnl_expr_mscs *mscs = nftnl_expr_data(e);
++
++	if (e->flags & (1 << NFTNL_EXPR_MSCS_UP_BITMAP))
++		mnl_attr_put_u8(nlh, NFTA_MSCS_UP_BITMAP, mscs->up_bitmap);
++	if (e->flags & (1 << NFTNL_EXPR_MSCS_UP_LIMIT))
++		mnl_attr_put_u8(nlh, NFTA_MSCS_UP_LIMIT, mscs->up_limit);
++	if (e->flags & (1 << NFTNL_EXPR_MSCS_IS_GLOBAL))
++		mnl_attr_put_u8(nlh, NFTA_MSCS_IS_GLOBAL, mscs->is_global);
++}
++
++static int
++nftnl_expr_mscs_parse(struct nftnl_expr *e, struct nlattr *attr)
++{
++	struct nftnl_expr_mscs *mscs = nftnl_expr_data(e);
++	struct nlattr *tb[NFTA_MSCS_MAX+1] = {};
++
++	if (mnl_attr_parse_nested(attr, nftnl_expr_mscs_cb, tb) < 0)
++		return -1;
++
++	if (tb[NFTA_MSCS_UP_BITMAP]) {
++		mscs->up_bitmap = mnl_attr_get_u8(tb[NFTA_MSCS_UP_BITMAP]);
++		e->flags |= (1 << NFTNL_EXPR_MSCS_UP_BITMAP);
++	}
++
++	if (tb[NFTA_MSCS_UP_LIMIT]) {
++		mscs->up_limit = mnl_attr_get_u8(tb[NFTA_MSCS_UP_LIMIT]);
++		e->flags |= (1 << NFTNL_EXPR_MSCS_UP_LIMIT);
++	}
++
++	if (tb[NFTA_MSCS_IS_GLOBAL]) {
++		mscs->is_global = mnl_attr_get_u8(tb[NFTA_MSCS_IS_GLOBAL]);
++		e->flags |= (1 << NFTNL_EXPR_MSCS_IS_GLOBAL);
++	}
++
++	return 0;
++}
++
++static struct attr_policy mscs_attr_policy[__NFTNL_EXPR_MSCS_MAX] = {
++	[NFTNL_EXPR_MSCS_UP_BITMAP] = { .maxlen = sizeof(uint8_t) },
++	[NFTNL_EXPR_MSCS_UP_LIMIT] = { .maxlen = sizeof(uint8_t) },
++	[NFTNL_EXPR_MSCS_IS_GLOBAL] = { .maxlen = sizeof(uint8_t) },
++};
++
++struct expr_ops expr_ops_mscs = {
++	.name		= "mscs",
++	.alloc_len = sizeof(struct nftnl_expr_mscs),
++	.nftnl_max_attr  = __NFTNL_EXPR_MSCS_MAX - 1,
++	.attr_policy	= mscs_attr_policy,
++	.set       = nftnl_expr_mscs_set,
++	.get       = nftnl_expr_mscs_get,
++	.parse     = nftnl_expr_mscs_parse,
++	.build     = nftnl_expr_mscs_build,
++};
+diff -Naur libnftnl-1.3.0.orig/src/expr/qosmap.c libnftnl-1.3.0.working/src/expr/qosmap.c
+--- libnftnl-1.3.0.orig/src/expr/qosmap.c	1970-01-01 08:00:00.000000000 +0800
++++ libnftnl-1.3.0.working/src/expr/qosmap.c	2025-12-26 13:16:43.143314965 +0800
+@@ -0,0 +1,129 @@
++#include <stdio.h>
++#include <stdint.h>
++#include <string.h>
++#include <arpa/inet.h>
++#include <errno.h>
++#include <linux/netfilter/nf_tables.h>
++
++#include "internal.h"
++#include <libmnl/libmnl.h>
++#include <libnftnl/expr.h>
++#include <libnftnl/rule.h>
++
++enum nft_qosmap_attributes {
++	NFTA_QOSMAP_UNSPEC,
++	NFTA_QOSMAP_DSCP2PBIT,
++	NFTA_QOSMAP_DSCP2Q,
++	__NFTA_QOSMAP_MAX,
++};
++
++#define NFTA_QOSMAP_MAX (__NFTA_QOSMAP_MAX - 1)
++
++struct nftnl_expr_qosmap {
++	uint8_t dscp2pbit;
++	uint8_t dscp2q;
++};
++
++static int nftnl_expr_qosmap_set(struct nftnl_expr *e, uint16_t type,
++				 const void *data, uint32_t data_len)
++{
++	struct nftnl_expr_qosmap *qosmap = nftnl_expr_data(e);
++
++	switch(type){
++	case NFTNL_EXPR_QOSMAP_DSCP2PBIT:
++		memcpy(&qosmap->dscp2pbit, data, data_len);
++		break;
++	case NFTNL_EXPR_QOSMAP_DSCP2Q:
++		memcpy(&qosmap->dscp2q, data, data_len);
++		break;
++	default:
++		return -1;
++	}
++	return 0;
++}
++
++static const void *
++nftnl_expr_qosmap_get(const struct nftnl_expr *e, uint16_t type,
++		      uint32_t *data_len)
++{
++	struct nftnl_expr_qosmap *qosmap = nftnl_expr_data(e);
++
++	switch(type) {
++	case NFTNL_EXPR_QOSMAP_DSCP2PBIT:
++		*data_len = sizeof(qosmap->dscp2pbit);
++		return &qosmap->dscp2pbit;
++	case NFTNL_EXPR_QOSMAP_DSCP2Q:
++		*data_len = sizeof(qosmap->dscp2q);
++		return &qosmap->dscp2q;
++	}
++	return NULL;
++}
++
++static int nftnl_expr_qosmap_cb(const struct nlattr *attr, void *data)
++{
++	const struct nlattr **tb = data;
++	int type = mnl_attr_get_type(attr);
++
++	if (mnl_attr_type_valid(attr, NFTA_QOSMAP_MAX) < 0)
++		return MNL_CB_OK;
++
++	switch(type) {
++	case NFTNL_EXPR_QOSMAP_DSCP2PBIT:
++	case NFTNL_EXPR_QOSMAP_DSCP2Q:
++		if (mnl_attr_validate(attr, MNL_TYPE_U8) < 0)
++			abi_breakage();
++		break;
++	}
++
++	tb[type] = attr;
++	return MNL_CB_OK;
++}
++
++static void
++nftnl_expr_qosmap_build(struct nlmsghdr *nlh, const struct nftnl_expr *e)
++{
++	struct nftnl_expr_qosmap *qosmap = nftnl_expr_data(e);
++
++	if (e->flags & (1 << NFTNL_EXPR_QOSMAP_DSCP2PBIT))
++		mnl_attr_put_u8(nlh, NFTA_QOSMAP_DSCP2PBIT, qosmap->dscp2pbit);
++	if (e->flags & (1 << NFTNL_EXPR_QOSMAP_DSCP2Q))
++		mnl_attr_put_u8(nlh, NFTA_QOSMAP_DSCP2Q, qosmap->dscp2q);
++}
++
++static int
++nftnl_expr_qosmap_parse(struct nftnl_expr *e, struct nlattr *attr)
++{
++	struct nftnl_expr_qosmap *qosmap = nftnl_expr_data(e);
++	struct nlattr *tb[NFTA_QOSMAP_MAX+1] = {};
++
++	if (mnl_attr_parse_nested(attr, nftnl_expr_qosmap_cb, tb) < 0)
++		return -1;
++
++	if (tb[NFTA_QOSMAP_DSCP2PBIT]) {
++		qosmap->dscp2pbit = mnl_attr_get_u8(tb[NFTA_QOSMAP_DSCP2PBIT]);
++		e->flags |= (1 << NFTNL_EXPR_QOSMAP_DSCP2PBIT);
++	}
++
++	if (tb[NFTA_QOSMAP_DSCP2Q]) {
++		qosmap->dscp2q = mnl_attr_get_u8(tb[NFTA_QOSMAP_DSCP2Q]);
++		e->flags |= (1 << NFTNL_EXPR_QOSMAP_DSCP2Q);
++	}
++
++	return 0;
++}
++
++static struct attr_policy qosmap_attr_policy[__NFTNL_EXPR_QOSMAP_MAX] = {
++	[NFTNL_EXPR_QOSMAP_DSCP2PBIT] = { .maxlen = sizeof(uint8_t) },
++	[NFTNL_EXPR_QOSMAP_DSCP2Q] = { .maxlen = sizeof(uint8_t) },
++};
++
++struct expr_ops expr_ops_qosmap = {
++	.name		= "qosmap",
++	.alloc_len = sizeof(struct nftnl_expr_qosmap),
++	.nftnl_max_attr  = __NFTNL_EXPR_QOSMAP_MAX - 1,
++	.attr_policy	= qosmap_attr_policy,
++	.set       = nftnl_expr_qosmap_set,
++	.get       = nftnl_expr_qosmap_get,
++	.parse     = nftnl_expr_qosmap_parse,
++	.build     = nftnl_expr_qosmap_build,
++};
+diff -Naur libnftnl-1.3.0.orig/src/expr/score.c libnftnl-1.3.0.working/src/expr/score.c
+--- libnftnl-1.3.0.orig/src/expr/score.c	1970-01-01 08:00:00.000000000 +0800
++++ libnftnl-1.3.0.working/src/expr/score.c	2025-12-26 13:16:43.143314965 +0800
+@@ -0,0 +1,186 @@
++#include <stdio.h>
++#include <stdint.h>
++#include <string.h>
++#include <arpa/inet.h>
++#include <errno.h>
++#include <linux/netfilter/nf_tables.h>
++
++#include "internal.h"
++#include <libmnl/libmnl.h>
++#include <libnftnl/expr.h>
++#include <libnftnl/rule.h>
++
++/*
++nft score options:
++set-dcp <value> o-binidx <value> r-binidx <value> app-group-id <value>: set score parameters
++clear-dcp <value>: clear parameters with dcp <value>
++*/
++
++enum nft_score_attributes {
++	NFTA_SCORE_UNSPEC,
++	NFTA_SCORE_CLEAR,
++	NFTA_SCORE_DCP,
++	NFTA_SCORE_ORIG_BINIDX,
++	NFTA_SCORE_REPLY_BINIDX,
++	NFTA_SCORE_APP_GROUP_ID,
++	__NFTA_SCORE_MAX,
++};
++
++#define NFTA_SCORE_MAX (__NFTA_SCORE_MAX - 1)
++
++struct nftnl_expr_score {
++	uint8_t clear;
++	uint8_t dcp;
++	uint8_t orig_binidx;
++	uint8_t reply_binidx;
++	uint8_t app_group_id;	
++};
++
++static int nftnl_expr_score_set(struct nftnl_expr *e, uint16_t type,
++				 const void *data, uint32_t data_len)
++{
++	struct nftnl_expr_score *score = nftnl_expr_data(e);
++
++	switch(type){
++	case NFTNL_EXPR_SCORE_CLEAR:
++		memcpy(&score->clear, data, data_len);
++		break;
++	case NFTNL_EXPR_SCORE_DCP:
++		memcpy(&score->dcp, data, data_len);
++		break;
++	case NFTNL_EXPR_SCORE_ORIG_BINIDX:
++		memcpy(&score->orig_binidx, data, data_len);
++		break;
++	case NFTNL_EXPR_SCORE_REPLY_BINIDX:
++		memcpy(&score->reply_binidx, data, data_len);
++		break;
++	case NFTNL_EXPR_SCORE_APP_GROUP_ID:
++		memcpy(&score->app_group_id, data, data_len);
++		break;
++	default:
++		return -1;
++	}
++	return 0;
++}
++
++static const void *
++nftnl_expr_score_get(const struct nftnl_expr *e, uint16_t type,
++		      uint32_t *data_len)
++{
++	struct nftnl_expr_score *score = nftnl_expr_data(e);
++
++	switch(type) {
++	case NFTNL_EXPR_SCORE_CLEAR:
++		*data_len = sizeof(score->clear);
++		return &score->clear;
++	case NFTNL_EXPR_SCORE_DCP:
++		*data_len = sizeof(score->dcp);
++		return &score->dcp;
++	case NFTNL_EXPR_SCORE_ORIG_BINIDX:
++		*data_len = sizeof(score->orig_binidx);
++		return &score->orig_binidx;
++	case NFTNL_EXPR_SCORE_REPLY_BINIDX:
++		*data_len = sizeof(score->reply_binidx);
++		return &score->reply_binidx;
++	case NFTNL_EXPR_SCORE_APP_GROUP_ID:
++		*data_len = sizeof(score->app_group_id);
++		return &score->app_group_id;
++	}
++	return NULL;
++}
++
++static int nftnl_expr_score_cb(const struct nlattr *attr, void *data)
++{
++	const struct nlattr **tb = data;
++	int type = mnl_attr_get_type(attr);
++
++	if (mnl_attr_type_valid(attr, NFTA_SCORE_MAX) < 0)
++		return MNL_CB_OK;
++
++	switch(type) {
++	case NFTNL_EXPR_SCORE_CLEAR:
++	case NFTNL_EXPR_SCORE_DCP:
++	case NFTNL_EXPR_SCORE_ORIG_BINIDX:
++	case NFTNL_EXPR_SCORE_REPLY_BINIDX:
++	case NFTNL_EXPR_SCORE_APP_GROUP_ID:
++		if (mnl_attr_validate(attr, MNL_TYPE_U8) < 0)
++			abi_breakage();
++		break;
++	}
++
++	tb[type] = attr;
++	return MNL_CB_OK;
++}
++
++static void
++nftnl_expr_score_build(struct nlmsghdr *nlh, const struct nftnl_expr *e)
++{
++	struct nftnl_expr_score *score = nftnl_expr_data(e);
++	if (e->flags & (1 << NFTNL_EXPR_SCORE_CLEAR))
++		mnl_attr_put_u8(nlh, NFTA_SCORE_CLEAR, score->clear);
++	if (e->flags & (1 << NFTNL_EXPR_SCORE_DCP))
++		mnl_attr_put_u8(nlh, NFTA_SCORE_DCP, score->dcp);
++	if (e->flags & (1 << NFTNL_EXPR_SCORE_ORIG_BINIDX))
++		mnl_attr_put_u8(nlh, NFTA_SCORE_ORIG_BINIDX, score->orig_binidx);
++	if (e->flags & (1 << NFTNL_EXPR_SCORE_REPLY_BINIDX))
++		mnl_attr_put_u8(nlh, NFTA_SCORE_REPLY_BINIDX, score->reply_binidx);
++	if (e->flags & (1 << NFTNL_EXPR_SCORE_APP_GROUP_ID))
++		mnl_attr_put_u8(nlh, NFTA_SCORE_APP_GROUP_ID, score->app_group_id);
++}
++
++static int
++nftnl_expr_score_parse(struct nftnl_expr *e, struct nlattr *attr)
++{
++	struct nftnl_expr_score *score = nftnl_expr_data(e);
++	struct nlattr *tb[NFTA_SCORE_MAX+1] = {};
++
++	if (mnl_attr_parse_nested(attr, nftnl_expr_score_cb, tb) < 0)
++		return -1;
++
++	if (tb[NFTA_SCORE_CLEAR]) {
++		score->clear = mnl_attr_get_u8(tb[NFTA_SCORE_CLEAR]);
++		e->flags |= (1 << NFTNL_EXPR_SCORE_CLEAR);
++	}
++
++	if (tb[NFTA_SCORE_DCP]) {
++		score->dcp = mnl_attr_get_u8(tb[NFTA_SCORE_DCP]);
++		e->flags |= (1 << NFTNL_EXPR_SCORE_DCP);
++	}
++
++	if (tb[NFTA_SCORE_ORIG_BINIDX]) {
++		score->orig_binidx = mnl_attr_get_u8(tb[NFTA_SCORE_ORIG_BINIDX]);
++		e->flags |= (1 << NFTNL_EXPR_SCORE_ORIG_BINIDX);
++	}
++
++	if (tb[NFTA_SCORE_REPLY_BINIDX]) {
++		score->reply_binidx = mnl_attr_get_u8(tb[NFTA_SCORE_REPLY_BINIDX]);
++		e->flags |= (1 << NFTNL_EXPR_SCORE_REPLY_BINIDX);
++	}
++
++	if (tb[NFTA_SCORE_APP_GROUP_ID]) {
++		score->app_group_id = mnl_attr_get_u8(tb[NFTA_SCORE_APP_GROUP_ID]);
++		e->flags |= (1 << NFTNL_EXPR_SCORE_APP_GROUP_ID);
++	}
++
++	return 0;
++}
++
++static struct attr_policy score_attr_policy[__NFTNL_EXPR_SCORE_MAX] = {
++	[NFTNL_EXPR_SCORE_CLEAR] = { .maxlen = sizeof(uint8_t) },
++	[NFTNL_EXPR_SCORE_DCP] = { .maxlen = sizeof(uint8_t) },
++	[NFTNL_EXPR_SCORE_ORIG_BINIDX] = { .maxlen = sizeof(uint8_t) },
++	[NFTNL_EXPR_SCORE_REPLY_BINIDX] = { .maxlen = sizeof(uint8_t) },
++	[NFTNL_EXPR_SCORE_APP_GROUP_ID] = { .maxlen = sizeof(uint8_t) },
++};
++
++struct expr_ops expr_ops_score = {
++	.name      = "score",
++	.alloc_len = sizeof(struct nftnl_expr_score),
++	.nftnl_max_attr  = __NFTNL_EXPR_SCORE_MAX - 1,
++	.attr_policy	= score_attr_policy,
++	.set       = nftnl_expr_score_set,
++	.get       = nftnl_expr_score_get,
++	.parse     = nftnl_expr_score_parse,
++	.build     = nftnl_expr_score_build,
++};
++
+diff -Naur libnftnl-1.3.0.orig/src/expr/scs.c libnftnl-1.3.0.working/src/expr/scs.c
+--- libnftnl-1.3.0.orig/src/expr/scs.c	1970-01-01 08:00:00.000000000 +0800
++++ libnftnl-1.3.0.working/src/expr/scs.c	2025-12-26 13:16:43.143314965 +0800
+@@ -0,0 +1,129 @@
++#include <stdio.h>
++#include <stdint.h>
++#include <string.h>
++#include <arpa/inet.h>
++#include <errno.h>
++#include <linux/netfilter/nf_tables.h>
++
++#include "internal.h"
++#include <libmnl/libmnl.h>
++#include <libnftnl/expr.h>
++#include <libnftnl/rule.h>
++
++enum nft_scs_attributes {
++	NFTA_SCS_UNSPEC,
++	NFTA_SCS_UP_IS_SET,
++	NFTA_SCS_UP_SET,
++	__NFTA_SCS_MAX,
++};
++
++#define NFTA_SCS_MAX (__NFTA_SCS_MAX - 1)
++
++struct nftnl_expr_scs {
++	uint8_t up_is_set;
++	uint8_t up_set;
++};
++
++static int nftnl_expr_scs_set(struct nftnl_expr *e, uint16_t type,
++				 const void *data, uint32_t data_len)
++{
++	struct nftnl_expr_scs *scs = nftnl_expr_data(e);
++
++	switch(type){
++	case NFTNL_EXPR_SCS_UP_IS_SET:
++		memcpy(&scs->up_is_set, data, data_len);
++		break;
++	case NFTNL_EXPR_SCS_UP_SET:
++		memcpy(&scs->up_set, data, data_len);
++		break;
++	default:
++		return -1;
++	}
++	return 0;
++}
++
++static const void *
++nftnl_expr_scs_get(const struct nftnl_expr *e, uint16_t type,
++		      uint32_t *data_len)
++{
++	struct nftnl_expr_scs *scs = nftnl_expr_data(e);
++
++	switch(type) {
++	case NFTNL_EXPR_SCS_UP_IS_SET:
++		*data_len = sizeof(scs->up_is_set);
++		return &scs->up_is_set;
++	case NFTNL_EXPR_SCS_UP_SET:
++		*data_len = sizeof(scs->up_set);
++		return &scs->up_set;
++	}
++	return NULL;
++}
++
++static int nftnl_expr_scs_cb(const struct nlattr *attr, void *data)
++{
++	const struct nlattr **tb = data;
++	int type = mnl_attr_get_type(attr);
++
++	if (mnl_attr_type_valid(attr, NFTA_SCS_MAX) < 0)
++		return MNL_CB_OK;
++
++	switch(type) {
++	case NFTNL_EXPR_SCS_UP_IS_SET:
++	case NFTNL_EXPR_SCS_UP_SET:
++		if (mnl_attr_validate(attr, MNL_TYPE_U8) < 0)
++			abi_breakage();
++		break;
++	}
++
++	tb[type] = attr;
++	return MNL_CB_OK;
++}
++
++static void
++nftnl_expr_scs_build(struct nlmsghdr *nlh, const struct nftnl_expr *e)
++{
++	struct nftnl_expr_scs *scs = nftnl_expr_data(e);
++
++	if (e->flags & (1 << NFTNL_EXPR_SCS_UP_IS_SET))
++		mnl_attr_put_u8(nlh, NFTA_SCS_UP_IS_SET, scs->up_is_set);
++	if (e->flags & (1 << NFTNL_EXPR_SCS_UP_SET))
++		mnl_attr_put_u8(nlh, NFTA_SCS_UP_SET, scs->up_set);
++}
++
++static int
++nftnl_expr_scs_parse(struct nftnl_expr *e, struct nlattr *attr)
++{
++	struct nftnl_expr_scs *scs = nftnl_expr_data(e);
++	struct nlattr *tb[NFTA_SCS_MAX+1] = {};
++
++	if (mnl_attr_parse_nested(attr, nftnl_expr_scs_cb, tb) < 0)
++		return -1;
++
++	if (tb[NFTA_SCS_UP_IS_SET]) {
++		scs->up_is_set = mnl_attr_get_u8(tb[NFTA_SCS_UP_IS_SET]);
++		e->flags |= (1 << NFTNL_EXPR_SCS_UP_IS_SET);
++	}
++
++	if (tb[NFTA_SCS_UP_SET]) {
++		scs->up_set = mnl_attr_get_u8(tb[NFTA_SCS_UP_SET]);
++		e->flags |= (1 << NFTNL_EXPR_SCS_UP_SET);
++	}
++
++	return 0;
++}
++
++static struct attr_policy scs_attr_policy[__NFTNL_EXPR_SCS_MAX] = {
++	[NFTNL_EXPR_SCS_UP_IS_SET] = { .maxlen = sizeof(uint8_t) },
++	[NFTNL_EXPR_SCS_UP_SET] = { .maxlen = sizeof(uint8_t) },
++};
++
++struct expr_ops expr_ops_scs = {
++	.name		= "scs",
++	.alloc_len = sizeof(struct nftnl_expr_scs),
++	.nftnl_max_attr  = __NFTNL_EXPR_SCS_MAX - 1,
++	.attr_policy	= scs_attr_policy,
++	.set       = nftnl_expr_scs_set,
++	.get       = nftnl_expr_scs_get,
++	.parse     = nftnl_expr_scs_parse,
++	.build     = nftnl_expr_scs_build,
++};
+diff -Naur libnftnl-1.3.0.orig/src/expr/skiplog.c libnftnl-1.3.0.working/src/expr/skiplog.c
+--- libnftnl-1.3.0.orig/src/expr/skiplog.c	1970-01-01 08:00:00.000000000 +0800
++++ libnftnl-1.3.0.working/src/expr/skiplog.c	2025-12-26 13:16:43.143314965 +0800
+@@ -0,0 +1,17 @@
++#include <stdio.h>
++#include <stdint.h>
++#include <string.h>
++#include <arpa/inet.h>
++#include <errno.h>
++#include <linux/netfilter/nf_tables.h>
++
++#include "internal.h"
++#include <libmnl/libmnl.h>
++#include <libnftnl/expr.h>
++#include <libnftnl/rule.h>
++
++struct expr_ops expr_ops_skiplog = {
++	.name		= "skiplog",
++	.alloc_len	= 0,
++	.nftnl_max_attr	= 0
++};
+diff -Naur libnftnl-1.3.0.orig/src/expr/tcp_pureack.c libnftnl-1.3.0.working/src/expr/tcp_pureack.c
+--- libnftnl-1.3.0.orig/src/expr/tcp_pureack.c	1970-01-01 08:00:00.000000000 +0800
++++ libnftnl-1.3.0.working/src/expr/tcp_pureack.c	2025-12-26 13:16:43.143314965 +0800
+@@ -0,0 +1,17 @@
++#include <stdio.h>
++#include <stdint.h>
++#include <string.h>
++#include <arpa/inet.h>
++#include <errno.h>
++#include <linux/netfilter/nf_tables.h>
++
++#include "internal.h"
++#include <libmnl/libmnl.h>
++#include <libnftnl/expr.h>
++#include <libnftnl/rule.h>
++
++struct expr_ops expr_ops_tcp_pureack = {
++	.name		= "tcp_pureack",
++	.alloc_len	= 0,
++	.nftnl_max_attr	= 0
++};
+diff -Naur libnftnl-1.3.0.orig/src/expr/vtag.c libnftnl-1.3.0.working/src/expr/vtag.c
+--- libnftnl-1.3.0.orig/src/expr/vtag.c	1970-01-01 08:00:00.000000000 +0800
++++ libnftnl-1.3.0.working/src/expr/vtag.c	2025-12-26 13:16:43.143314965 +0800
+@@ -0,0 +1,122 @@
++#include <stdio.h>
++#include <stdint.h>
++#include <string.h>
++#include <arpa/inet.h>
++#include <errno.h>
++#include <linux/netfilter/nf_tables.h>
++
++#include "internal.h"
++#include <libmnl/libmnl.h>
++#include <libnftnl/expr.h>
++#include <libnftnl/rule.h>
++
++/*
++nft vtag-set options:
++prio <value>: sets vlan header user priority, 0-7.
++
++e.g.
++nft add rule bridge br_filter Postrouting vtag-set prio 5 counter
++*/
++
++enum nft_vtag_attributes {
++	NFTA_VTAG_UNSPEC,
++	NFTA_VTAG_PRIO,
++	__NFTA_VTAG_MAX,
++};
++
++#define NFTA_VTAG_MAX (__NFTA_VTAG_MAX - 1)
++
++struct nftnl_expr_vtag {
++	uint8_t prio;
++};
++
++static int nftnl_expr_vtag_set(struct nftnl_expr *e, uint16_t type,
++				 const void *data, uint32_t data_len)
++{
++	struct nftnl_expr_vtag *vtag = nftnl_expr_data(e);
++	
++	switch(type){
++	case NFTNL_EXPR_VTAG_PRIO:
++		memcpy(&vtag->prio, data, data_len);
++		break;
++	default:
++		return -1;
++	}
++	return 0;
++}
++
++static const void *
++nftnl_expr_vtag_get(const struct nftnl_expr *e, uint16_t type,
++		      uint32_t *data_len)
++{
++	struct nftnl_expr_vtag *vtag = nftnl_expr_data(e);
++
++	switch(type) {
++	case NFTNL_EXPR_VTAG_PRIO:
++		*data_len = sizeof(vtag->prio);
++		return &vtag->prio;
++	}
++	return NULL;
++}
++
++static int nftnl_expr_vtag_cb(const struct nlattr *attr, void *data)
++{
++	const struct nlattr **tb = data;
++	int type = mnl_attr_get_type(attr);
++
++	if (mnl_attr_type_valid(attr, NFTA_VTAG_MAX) < 0)
++		return MNL_CB_OK;
++
++	switch(type) {
++	case NFTNL_EXPR_VTAG_PRIO:
++		if (mnl_attr_validate(attr, MNL_TYPE_U8) < 0)
++			abi_breakage();
++		break;	
++	}
++
++	tb[type] = attr;
++	return MNL_CB_OK;
++}
++
++static void
++nftnl_expr_vtag_build(struct nlmsghdr *nlh, const struct nftnl_expr *e)
++{
++	struct nftnl_expr_vtag *vtag = nftnl_expr_data(e);
++
++	if (e->flags & (1 << NFTNL_EXPR_VTAG_PRIO))
++		mnl_attr_put_u8(nlh, NFTA_VTAG_PRIO, vtag->prio);
++}
++
++static int
++nftnl_expr_vtag_parse(struct nftnl_expr *e, struct nlattr *attr)
++{
++	struct nftnl_expr_vtag *vtag = nftnl_expr_data(e);
++	struct nlattr *tb[NFTA_VTAG_MAX+1] = {};
++	
++	if (mnl_attr_parse_nested(attr, nftnl_expr_vtag_cb, tb) < 0)
++		return -1;
++		
++	if (tb[NFTA_VTAG_PRIO]) {
++		vtag->prio = mnl_attr_get_u8(tb[NFTA_VTAG_PRIO]);
++		e->flags |= (1 << NFTNL_EXPR_VTAG_PRIO);
++	}
++
++	return 0;
++}
++
++static struct attr_policy vtag_attr_policy[__NFTNL_EXPR_VTAG_MAX] = {
++	[NFTNL_EXPR_VTAG_PRIO] = { .maxlen = sizeof(uint8_t) },
++};
++
++
++struct expr_ops expr_ops_vtag = {
++	.name      = "vtag",
++	.alloc_len = sizeof(struct nftnl_expr_vtag),
++	.nftnl_max_attr  = __NFTNL_EXPR_VTAG_MAX - 1,
++	.attr_policy	= vtag_attr_policy,
++	.set       = nftnl_expr_vtag_set,
++	.get       = nftnl_expr_vtag_get,
++	.parse     = nftnl_expr_vtag_parse,
++	.build     = nftnl_expr_vtag_build,
++};
++
+diff -Naur libnftnl-1.3.0.orig/src/expr/wmm_mark.c libnftnl-1.3.0.working/src/expr/wmm_mark.c
+--- libnftnl-1.3.0.orig/src/expr/wmm_mark.c	1970-01-01 08:00:00.000000000 +0800
++++ libnftnl-1.3.0.working/src/expr/wmm_mark.c	2025-12-26 13:16:43.143314965 +0800
+@@ -0,0 +1,140 @@
++#include <stdio.h>
++#include <stdint.h>
++#include <string.h>
++#include <arpa/inet.h>
++#include <errno.h>
++#include <linux/netfilter/nf_tables.h>
++
++#include "internal.h"
++#include <libmnl/libmnl.h>
++#include <libnftnl/expr.h>
++#include <libnftnl/rule.h>
++
++/*
++nft wmm_mark options:
++set <value> [pos <value>]: set skb mark with an optional position shift.
++
++e.g.
++nft add rule ip ip_filter Output ip protocol icmp wmm_mark set 1 pos 1 counter
++*/
++
++enum nft_wmm_mark_attributes {
++	NFTA_WMM_MARK_UNSPEC,
++	NFTA_WMM_MARK_MARKPOS,
++	NFTA_WMM_MARK_MARKSET,
++	__NFTA_WMM_MARK_MAX,
++};
++
++#define NFTA_WMM_MARK_MAX (__NFTA_WMM_MARK_MAX - 1)
++
++struct nftnl_expr_wmm_mark {
++	uint32_t markpos;
++	uint32_t markset;
++};
++
++static int nftnl_expr_wmm_mark_set(struct nftnl_expr *e, uint16_t type,
++				 const void *data, uint32_t data_len)
++{
++	struct nftnl_expr_wmm_mark *wmm_mark = nftnl_expr_data(e);
++
++	switch(type){
++	case NFTNL_EXPR_WMM_MARK_MARKPOS:
++		memcpy(&wmm_mark->markpos, data, data_len);
++		break;
++	case NFTNL_EXPR_WMM_MARK_MARKSET:
++		memcpy(&wmm_mark->markset, data, data_len);
++		break;
++	default:
++		return -1;
++	}
++	return 0;
++}
++
++static const void *
++nftnl_expr_wmm_mark_get(const struct nftnl_expr *e, uint16_t type,
++		      uint32_t *data_len)
++{
++	struct nftnl_expr_wmm_mark *wmm_mark = nftnl_expr_data(e);
++
++	switch(type) {
++	case NFTNL_EXPR_WMM_MARK_MARKPOS:
++		*data_len = sizeof(wmm_mark->markpos);
++		return &wmm_mark->markpos;
++	case NFTNL_EXPR_WMM_MARK_MARKSET:
++		*data_len = sizeof(wmm_mark->markset);
++		return &wmm_mark->markset;
++	}
++	return NULL;
++}
++
++static int nftnl_expr_wmm_mark_cb(const struct nlattr *attr, void *data)
++{
++	const struct nlattr **tb = data;
++	int type = mnl_attr_get_type(attr);
++
++	if (mnl_attr_type_valid(attr, NFTA_WMM_MARK_MAX) < 0)
++		return MNL_CB_OK;
++
++	switch(type) {
++	case NFTNL_EXPR_WMM_MARK_MARKPOS:
++	case NFTNL_EXPR_WMM_MARK_MARKSET:
++		if (mnl_attr_validate(attr, MNL_TYPE_U32) < 0)
++			abi_breakage();
++		break;
++	}
++
++	tb[type] = attr;
++	return MNL_CB_OK;
++}
++
++static void
++nftnl_expr_wmm_mark_build(struct nlmsghdr *nlh, const struct nftnl_expr *e)
++{
++	struct nftnl_expr_wmm_mark *wmm_mark = nftnl_expr_data(e);
++
++	if (e->flags & (1 << NFTNL_EXPR_WMM_MARK_MARKPOS))
++		mnl_attr_put_u32(nlh, NFTA_WMM_MARK_MARKPOS,
++				 htonl(wmm_mark->markpos));
++	if (e->flags & (1 << NFTNL_EXPR_WMM_MARK_MARKSET))
++		mnl_attr_put_u32(nlh, NFTA_WMM_MARK_MARKSET,
++				 htonl(wmm_mark->markset));
++}
++
++static int
++nftnl_expr_wmm_mark_parse(struct nftnl_expr *e, struct nlattr *attr)
++{
++	struct nftnl_expr_wmm_mark *wmm_mark = nftnl_expr_data(e);
++	struct nlattr *tb[NFTA_WMM_MARK_MAX+1] = {};
++
++	if (mnl_attr_parse_nested(attr, nftnl_expr_wmm_mark_cb, tb) < 0)
++		return -1;
++
++	if (tb[NFTA_WMM_MARK_MARKPOS]) {
++		wmm_mark->markpos =
++			ntohl(mnl_attr_get_u32(tb[NFTA_WMM_MARK_MARKPOS]));
++		e->flags |= (1 << NFTNL_EXPR_WMM_MARK_MARKPOS);
++	}
++	if (tb[NFTA_WMM_MARK_MARKSET]) {
++		wmm_mark->markset =
++			ntohl(mnl_attr_get_u32(tb[NFTA_WMM_MARK_MARKSET]));
++		e->flags |= (1 << NFTNL_EXPR_WMM_MARK_MARKSET);
++	}
++
++	return 0;
++}
++
++static struct attr_policy wmm_mark_attr_policy[__NFTNL_EXPR_WMM_MARK_MAX] = {
++	[NFTNL_EXPR_WMM_MARK_MARKPOS] = { .maxlen = sizeof(uint32_t) },
++	[NFTNL_EXPR_WMM_MARK_MARKSET] = { .maxlen = sizeof(uint32_t) },
++};
++
++struct expr_ops expr_ops_wmm_mark = {
++	.name		= "wmm_mark",
++	.alloc_len = sizeof(struct nftnl_expr_wmm_mark),
++	.nftnl_max_attr  = __NFTNL_EXPR_WMM_MARK_MAX - 1,
++	.attr_policy	= wmm_mark_attr_policy,
++	.set       = nftnl_expr_wmm_mark_set,
++	.get       = nftnl_expr_wmm_mark_get,
++	.parse     = nftnl_expr_wmm_mark_parse,
++	.build     = nftnl_expr_wmm_mark_build,
++};
+diff -Naur libnftnl-1.3.0.orig/src/expr_ops.c libnftnl-1.3.0.working/src/expr_ops.c
+--- libnftnl-1.3.0.orig/src/expr_ops.c	2025-12-23 16:27:13.419449907 +0800
++++ libnftnl-1.3.0.working/src/expr_ops.c	2025-12-26 13:16:43.143314965 +0800
+@@ -43,6 +43,19 @@
+ extern struct expr_ops expr_ops_tunnel;
+ extern struct expr_ops expr_ops_osf;
+ extern struct expr_ops expr_ops_xfrm;
++extern struct expr_ops expr_ops_skiplog;
++extern struct expr_ops expr_ops_tcp_pureack;
++extern struct expr_ops expr_ops_wmm_mark;
++extern struct expr_ops expr_ops_mscs;
++extern struct expr_ops expr_ops_scs;
++extern struct expr_ops expr_ops_bcmvlan;
++extern struct expr_ops expr_ops_bcmmark;
++extern struct expr_ops expr_ops_fsmark;
++extern struct expr_ops expr_ops_score;
++extern struct expr_ops expr_ops_vtag;
++extern struct expr_ops expr_ops_qosmap;
++extern struct expr_ops expr_ops_bcmnpt;
++
+ 
+ static struct expr_ops expr_ops_notrack = {
+ 	.name	= "notrack",
+@@ -89,6 +102,18 @@
+ 	&expr_ops_tunnel,
+ 	&expr_ops_osf,
+ 	&expr_ops_xfrm,
++	&expr_ops_skiplog,
++	&expr_ops_tcp_pureack,
++	&expr_ops_wmm_mark,
++	&expr_ops_mscs,
++	&expr_ops_scs,
++	&expr_ops_bcmvlan,
++	&expr_ops_bcmmark,
++	&expr_ops_fsmark,
++	&expr_ops_score,
++	&expr_ops_vtag,
++	&expr_ops_qosmap,
++	&expr_ops_bcmnpt,
+ 	NULL,
+ };
+ 
+diff -Naur libnftnl-1.3.0.orig/src/Makefile.am libnftnl-1.3.0.working/src/Makefile.am
+--- libnftnl-1.3.0.orig/src/Makefile.am	2025-12-23 16:27:13.419449907 +0800
++++ libnftnl-1.3.0.working/src/Makefile.am	2025-12-26 13:16:43.143314965 +0800
+@@ -52,6 +52,18 @@
+ 		      expr/queue.c	\
+ 		      expr/quota.c	\
+ 		      expr/reject.c	\
++		      expr/skiplog.c	\
++		      expr/tcp_pureack.c	\
++		      expr/wmm_mark.c	\
++		      expr/mscs.c	\
++		      expr/scs.c	\
++		      expr/bcmvlan.c	\
++		      expr/bcmmark.c	\
++		      expr/fsmark.c	\
++		      expr/score.c	\
++		      expr/vtag.c	\
++		      expr/qosmap.c	\
++		      expr/bcmnpt.c	\
+ 		      expr/rt.c		\
+ 		      expr/target.c	\
+ 		      expr/tunnel.c	\
+--- libnftnl-1.3.0.orig/include/libnftnl/trace.h	2025-12-03 20:01:22.058555121 +0800
++++ libnftnl-1.3.0.working/include/libnftnl/trace.h	2026-08-04 09:08:36.357009194 +0800
+@@ -32,6 +32,7 @@
+ 	NFTNL_TRACE_CT_ID,
+ 	NFTNL_TRACE_CT_STATE,
+ 	NFTNL_TRACE_CT_STATUS,
++	NFTNL_TRACE_BCMMARK,
+ 	__NFTNL_TRACE_MAX,
+ };
+ #define NFTNL_TRACE_MAX (__NFTNL_TRACE_MAX - 1)
+--- libnftnl-1.3.0.orig/src/trace.c	2025-12-03 20:01:22.062555150 +0800
++++ libnftnl-1.3.0.working/src/trace.c	2026-08-04 09:08:45.814374986 +0800
+@@ -39,6 +39,7 @@
+ 	uint32_t iif;
+ 	uint32_t oif;
+ 	uint32_t mark;
++	uint64_t bcmmark;
+ 	uint32_t verdict;
+ 	uint32_t nfproto;
+ 	uint32_t policy;
+@@ -122,6 +123,7 @@
+ 			abi_breakage();
+ 		break;
+ 	case NFTA_TRACE_RULE_HANDLE:
++	case NFTA_TRACE_BCMMARK:
+ 		if (mnl_attr_validate(attr, MNL_TYPE_U64) < 0)
+ 			abi_breakage();
+ 		break;
+@@ -167,6 +169,9 @@
+ 	case NFTNL_TRACE_MARK:
+ 		*data_len = sizeof(uint32_t);
+ 		return &trace->mark;
++	case NFTNL_TRACE_BCMMARK:
++		*data_len = sizeof(uint64_t);
++		return &trace->bcmmark;
+ 	case NFTNL_TRACE_NETWORK_HEADER:
+ 		*data_len = trace->nh.len;
+ 		return trace->nh.data;
+@@ -457,5 +462,10 @@
+ 		t->flags |= (1 << NFTNL_TRACE_CT_STATUS);
+ 	}
+ 
++	if (tb[NFTA_TRACE_BCMMARK]) {
++		t->bcmmark = be64toh(mnl_attr_get_u64(tb[NFTA_TRACE_BCMMARK]));
++		t->flags |= (1 << NFTNL_TRACE_BCMMARK);
++	}
++
+ 	return 0;
+ }

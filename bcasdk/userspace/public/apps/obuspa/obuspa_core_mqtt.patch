@@ -1,0 +1,444 @@
+--- obuspa_orig/src/core/mqtt.c	2026-09-02 15:45:27.614967068 -0700
++++ obuspa_new/src/core/mqtt.c	2026-09-02 15:45:27.618967415 -0700
+@@ -54,6 +54,9 @@
+ #include <openssl/err.h>
+ #include <openssl/x509v3.h>
+ #include <mosquitto.h>
++#ifdef BDK_USP
++#include "mqtt_protocol.h"   // for MQTT_PROP_SERVER_KEEP_ALIVE
++#endif
+ 
+ #include "mqtt.h"
+ #include "common_defs.h"
+@@ -262,6 +265,16 @@
+ void SaveMqttPublishErrMsg(const char *fmt, ...);
+ int InitMqttSSLContexts(void);
+ 
++#ifdef BDK_USP
++static void setMqttClientStatus(const mqtt_client_t *client);
++static void setMqttSubscriptionStatus(const mqtt_client_t *client, const mqtt_subscription_t *sub);
++extern int DEVICE_MTP_SetAgentMqttResponseTopic(int instance, const char *topic);
++extern int DEVICE_MQTT_CLIENT_SetClientId(int instance, const char *id);
++extern int DEVICE_MQTT_CLIENT_SetStatus(int instance, const char *status);
++extern int DEVICE_MQTT_SUBSCRIPTION_SetStatus(int instance, int sub_instance, const char *status);
++static int mosq_connect_err = MOSQ_ERR_SUCCESS;
++#endif
++
+ //------------------------------------------------------------------------------------
+ #define DEFINE_MQTT_TrustCertVerifyCallbackIndex(index) \
+ int MQTT_TrustCertVerifyCallback_##index (int preverify_ok, X509_STORE_CTX *x509_ctx) \
+@@ -517,6 +530,21 @@
+     mtp_reconnect_scheduled = true;     // Set flag to ensure that data model thread subsequently calls MQTT_ActivateScheduledActions()
+     err = USP_ERR_OK;
+ 
++#ifdef BDK_USP
++    // jira58986: If a MQTT connection is deleted from the WEBUI, there
++    // is a case when the connection is deleted from the MDM but not in
++    // the obuspa stack. The stack only cleans the connection when it
++    // completes sending all the pending messages for the connection --
++    // transition the state from signalled to activated. The only way
++    // this is checked now is when there is an incoming traffic. In the
++    // case when the connection is not connected to a server,
++    // there is no incoming traffic
++    if (client->usp_record_send_queue.head == NULL)
++    {
++       client->schedule_close = kScheduledAction_Activated;
++    }
++#endif
++
+ exit:
+     OS_UTILS_UnlockMutex(&mqtt_access_mutex);
+ 
+@@ -642,11 +670,24 @@
+     // Make sure we use the same instance
+     client->next_params.instance = client->conn_params.instance;
+ 
++#ifdef BDK_USP
++    // usp_conformance_11_16: set schedule_reconnect to kScheduledAction_Activated
++    // instead of waiting for MQTT_ActivateScheduledActions()
++    // to change it since MQTT_ScheduleReconnect() is called by
++    // DEVICE_MQTT_CLIENT_ConfigChange() AFTER MQTT_ActivateScheduledActions()
++    // is called by MTP_EXEC_ActivateScheduledActions() when HandleUspMessage()
++    if (schedule_reconnect)
++    {
++        client->schedule_reconnect = kScheduledAction_Activated;
++        mtp_reconnect_scheduled = true;     // Set flag to ensure that data model thread subsequently calls MQTT_ActivateScheduledActions()
++    }
++#else
+     if (schedule_reconnect)
+     {
+         client->schedule_reconnect = kScheduledAction_Signalled;
+         mtp_reconnect_scheduled = true;     // Set flag to ensure that data model thread subsequently calls MQTT_ActivateScheduledActions()
+     }
++#endif
+ 
+ exit:
+     OS_UTILS_UnlockMutex(&mqtt_access_mutex);
+@@ -1157,6 +1198,12 @@
+         }
+     }
+ 
++#ifdef BDK_USP
++    // usp_conformance_11_9: call setMqttSubscriptionStatus() to
++    // change MQTT subscription status when its state is changed
++    setMqttSubscriptionStatus(client, sub);
++#endif
++
+     // If the code gets here, the resubscription was successful
+     err = USP_ERR_OK;
+ 
+@@ -2058,6 +2105,9 @@
+     }
+ 
+     MoveState(&client->state, kMqttState_Idle, "Disable Client");
++#ifdef BDK_USP
++    setMqttClientStatus(client);
++#endif
+ 
+     // Exit if this function is being called as part of a reconnect sequence
+     if (is_reconnect)
+@@ -2182,6 +2232,9 @@
+     {
+         // Start the connection!
+         MoveState(&client->state, kMqttState_SendingConnect, "Starting Connection");
++#ifdef BDK_USP
++        setMqttClientStatus(client);
++#endif
+     }
+ 
+     return err;
+@@ -2612,7 +2665,6 @@
+ 
+     // Start the MQTT Connect
+     err = PerformMqttClientConnect(client);
+-
+     // Exit if failed to connect
+     if (err != USP_ERR_OK)
+     {
+@@ -2626,6 +2678,9 @@
+     if (err == USP_ERR_OK)
+     {
+         MoveState(&client->state, kMqttState_AwaitingConnect, "Connect sent");
++#ifdef BDK_USP
++        setMqttClientStatus(client);
++#endif
+     }
+     else
+     {
+@@ -2653,7 +2708,12 @@
+     int keep_alive;
+ 
+     // Exit if unable to configure username/password for this mosquitto context
++#ifdef BDK_USP
++    if (client->conn_params.username != NULL &&
++        strlen(client->conn_params.username) > 0)
++#else
+     if (strlen(client->conn_params.username) > 0)
++#endif
+     {
+         if (mosquitto_username_pw_set(client->mosq, client->conn_params.username, client->conn_params.password) != MOSQ_ERR_SUCCESS)
+         {
+@@ -2733,6 +2793,12 @@
+     // Take the access mutex again
+     OS_UTILS_LockMutex(&mqtt_access_mutex);
+ 
++#ifdef BDK_USP
++    // Keep the MQTT connection error for checking DNS look up error
++    // in MQTT_ProcessAllSocketActivity() function
++    mosq_connect_err = mosq_err;
++#endif
++
+     // Exit if failed to connect
+     if (mosq_err != MOSQ_ERR_SUCCESS)
+     {
+@@ -2887,6 +2953,9 @@
+         MoveState(&client->state, kMqttState_Running, "Connect Callback Received");
+         SubscribeToAll(client);
+         QueueUspMqttConnectRecords(client);
++#ifdef BDK_USP
++        setMqttClientStatus(client);
++#endif
+     }
+ 
+ exit:
+@@ -2969,6 +3038,9 @@
+             client->conn_params.client_id = USP_STRDUP(client_id_ptr);
+             USP_SAFE_FREE(client->next_params.client_id);
+             client->next_params.client_id = USP_STRDUP(client_id_ptr);
++#ifdef BDK_USP
++            DEVICE_MQTT_CLIENT_SetClientId(instance, client_id_ptr);
++#endif
+             free(client_id_ptr);
+         }
+ 
+@@ -2980,6 +3052,9 @@
+             // Then replace the response_topic in subscription with this
+             FRAME_TRACE_ADD(client, "response_information_topic: %s", response_info_ptr);
+             SaveAgentTopicFromConnack(client, response_info_ptr);
++#ifdef BDK_USP
++            DEVICE_MTP_SetAgentMqttResponseTopic(instance, response_info_ptr);
++#endif
+             free(response_info_ptr);
+         }
+ 
+@@ -2994,6 +3069,9 @@
+         MoveState(&client->state, kMqttState_Running, "Connect Callback Received");
+         SubscribeToAll(client);
+         QueueUspMqttConnectRecords(client);
++#ifdef BDK_USP
++        setMqttClientStatus(client);
++#endif
+     }
+ 
+ exit:
+@@ -3053,7 +3131,13 @@
+         }
+ 
+         // Parse this first user property if it is a 'subscribe-topic'
++#ifdef BDK_USP
++        // NOTE: name may be NULL if the broker sent a zero-length string
++        // (mosquitto_property_read_string_pair() returns NULL, not "", in that case)
++        if ((name != NULL) && (strcmp(name, subscribe_topic_name) == 0))
++#else
+         if (strcmp(name, subscribe_topic_name) == 0)
++#endif
+         {
+             FRAME_TRACE_ADD(client, "user_property: %s = %s", name, topic);
+             AddConnackSubscription(client, topic);
+@@ -3083,7 +3167,13 @@
+     mqtt_subscription_t *sub;
+ 
+     // Exit if no topic was given (we can't subscribe to an empty string topic)
++#ifdef BDK_USP
++    // NOTE: topic may be NULL if the broker sent a zero-length string property value
++    // (mosquitto_property_read_string_pair() returns NULL, not "", in that case)
++    if ((topic == NULL) || (*topic == '\0'))
++#else
+     if (*topic == '\0')
++#endif
+     {
+         return;
+     }
+@@ -3281,6 +3371,11 @@
+     int version = client->conn_params.version;
+ 
+     sub->state = kMqttSubState_Subscribing;
++#ifdef BDK_USP
++    // usp_conformance_11_9: call setMqttSubscriptionStatus() to
++    // change MQTT subscription status when its state is changed
++    setMqttSubscriptionStatus(client, sub);
++#endif
+     if (version == kMqttProtocol_5_0)
+     {
+         err = SubscribeV5(client, sub);
+@@ -3647,6 +3742,11 @@
+     // If the code gets here, then the subscription was successful
+     sub->state = kMqttSubState_Subscribed;
+     client->is_subscribed = true;
++#ifdef BDK_USP
++    // usp_conformance_11_9: call setMqttSubscriptionStatus() to
++    // change MQTT subscription status when its state is changed
++    setMqttSubscriptionStatus(client, sub);
++#endif
+ 
+ exit:
+     OS_UTILS_UnlockMutex(&mqtt_access_mutex);
+@@ -3703,6 +3803,11 @@
+     int err = USP_ERR_OK;
+ 
+     sub->state = kMqttSubState_Unsubscribing;
++#ifdef BDK_USP
++    // usp_conformance_11_9: call setMqttSubscriptionStatus() to
++    // change MQTT subscription status when its state is changed
++    setMqttSubscriptionStatus(client, sub);
++#endif
+     if (version == kMqttProtocol_5_0)
+     {
+         err = UnsubscribeV5(client, sub);
+@@ -4359,6 +4464,9 @@
+ 
+     // Move to retrying state
+     MoveState(&client->state, kMqttState_ErrorRetrying, message);
++#ifdef BDK_USP
++    setMqttClientStatus(client);
++#endif
+ 
+     // Increment retry count
+     client->retry_count++;
+@@ -4539,6 +4647,14 @@
+     for (i = 0; i < MAX_MQTT_SUBSCRIPTIONS; i++)
+     {
+         subs = &client->subscriptions[i];
++#ifdef BDK_USP
++        // usp_conformance_11_9: return available subscription if
++        // subinstance is INVALID
++        if (subs->instance == 0 && subinstance == INVALID)
++        {
++            return subs;
++        }
++#endif
+         if (subs->instance == subinstance)
+         {
+             return subs;
+@@ -4828,4 +4944,147 @@
+     USP_LOG_Error("%s", mqtt_publish_err_msg);
+ }
+ 
++#ifdef BDK_USP
++static void setMqttClientStatus(const mqtt_client_t *client)
++{
++   int ret = 0;
++   char *status = NULL;
++
++   /* This function simply reads the mqtt client status and update the MDM.
++    * The logic is copied from MQTT_GetClientStatus() function. And the main
++    * reason is to avoid using the MUTEX code.
++    */
++
++   if (client)
++   {
++      switch (client->state)
++      {
++         case kMqttState_SendingConnect:
++         case kMqttState_AwaitingConnect:
++            status = "Connecting";
++            break;
++         case kMqttState_Running:
++            status = "Connected";
++            break;
++         case kMqttState_ErrorRetrying:
++            {
++               switch (client->failure_code)
++               {
++                  case kMqttFailure_Misconfigured:
++                     status = "Error_Misconfigured";
++                     break;
++                  case kMqttFailure_Connect:
++                     status = "Error_BrokerUnreachable";
++                     break;
++                  default:
++                     status = "Error";
++               }
++            }
++            break;
++         case kMqttState_Idle: // Fallthrough, for completeness
++         default:
++             status = "Disabled";
++             break;
++      }
++   }
++   else
++   {
++      status = "Disabled";
++   }
++
++   ret = DEVICE_MQTT_CLIENT_SetStatus(client->conn_params.instance, status);
++
++   if (ret)
++   {
++      USP_LOG_Error("%s: Cannot set MQTT client status <%s>, ret<%d>",
++         __FUNCTION__, status, ret);
++   }
++}
++
++// usp_conformance_11_9: add setMqttSubscriptionStatus() to
++// change MQTT subscription status
++static void setMqttSubscriptionStatus
++   (const mqtt_client_t *client, const mqtt_subscription_t *sub)
++{
++   int ret = 0;
++   char *status = NULL;
++
++   if (client == NULL || sub == NULL)
++   {
++      return;
++   }
++
++   if (sub->instance <= 0)
++   {
++      return;
++   }
++
++   if (sub->enabled == true)
++   {
++      switch (sub->state)
++      {
++         case kMqttSubState_Subscribing:
++         case kMqttSubState_Resubscribing:
++            status = "Subscribing";
++            break;
++         case kMqttSubState_Subscribed:
++            status = "Subscribed";
++            break;
++         case kMqttSubState_Unsubscribing:
++            status = "Unsubscribing";
++            break;
++         case kMqttSubState_Unsubscribed:
++            status = "Unsubscribed";
++            break;
++         default:
++             status = "Error";
++             break;
++      }
++   }
++   else
++   {
++      status = "Unsubscribed";
++   }
++   
++   ret = DEVICE_MQTT_SUBSCRIPTION_SetStatus
++      (client->conn_params.instance, sub->instance, status);
++
++   if (ret)
++   {
++      USP_LOG_Error("%s: Cannot set MQTT subscription status <%s>, ret<%d>",
++         __FUNCTION__, status, ret);
++   }
++}
++
++/*********************************************************************//**
++**
++** MQTT_FindSubscriptionByInstances
++**
++** Finds the specified MQTT subscription, given the client and subscription instance numbers
++**
++** \param   instance - Client instance in Device.MQTT.Client.{i}
++** \param   subinstance - Subscription instance in Device.MQTT.Client.{i}.Subscription.{i}
++**                        or INVALID if we are trying to find an unused entry
++**
++** \return  pointer to MQTT subscription or NULL if no matching subscription found
++**
++**************************************************************************/
++// usp_conformance_11_9: add MQTT_FindSubscriptionByInstances() to
++// change get the MQTT sucscription by MQTT client and subscription instance
++mqtt_subscription_t *MQTT_FindSubscriptionByInstances(int instance, int subinstance)
++{
++    mqtt_client_t *client = NULL;
++    mqtt_subscription_t *subs = NULL;
++
++    client = FindMqttClientByInstance(instance);
++    if (client != NULL)
++    {
++        subs = FindMqttSubscriptionByInstance(client, subinstance);
++    }
++
++    return subs;
++}
++
++#endif   /* BDK_USP */
++
+ #endif
+
+diff -Naur obuspa_orig/src/core/mqtt.h obuspa_new/src/core/mqtt.h
+--- obuspa_orig/src/core/mqtt.h	2026-06-29 07:19:23.000000000 -0700
++++ obuspa_new/src/core/mqtt.h	2026-07-21 10:19:54.956069392 -0700
+@@ -171,6 +171,9 @@
+ void MQTT_DestroyConnParams(mqtt_conn_params_t* params);
+ int MQTT_GetAgentResponseTopicDiscovered(int instance, char *buf, int len);
+ void MQTT_AllowConnect(void);
++#ifdef BDK_USP
++mqtt_subscription_t *MQTT_FindSubscriptionByInstances(int instance, int subinstance);
++#endif   /* BDK_USP */
+ int MQTT_ForceTrustStoreReload(void);
+ 
+ #endif

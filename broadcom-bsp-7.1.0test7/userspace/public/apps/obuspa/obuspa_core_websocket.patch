@@ -1,0 +1,96 @@
+diff -Naur obuspa_orig/src/core/wsclient.c obuspa_new/src/core/wsclient.c
+--- obuspa_orig/src/core/wsclient.c
++++ obuspa_new/src/core/wsclient.c
+@@ -94,6 +94,9 @@
+     kWebSockCloseReason_ConnParamsChanged,       // We forced the closure because the connection parameters changed
+     kWebSockCloseReason_BadUspRecord,            // We forced the closure, because we received a badly formed USP record
+     kWebSockCloseReason_MissingPong,             // We forced the closure, because too many pong heartbeat frames were missing
++#ifdef BDK_USP
++    kWebSockCloseReason_ClosedBeforeConn,        // Libwebsockets had an error to close before connecting
++#endif
+ 
+     kWebSockCloseReason_Max
+ } wsclient_close_reason_t;
+@@ -1185,6 +1188,10 @@
+ {
+     USP_LOG_Info("%s: Client connection parameters changed for controller.%d.MTP.%d", __FUNCTION__, scm->cont_instance, scm->mtp_instance);
+ 
++    // SWBCACPE-57642: all parameters of wc object and scm object should
++    // have valid values when this function is called since their values
++    // are validated at UI level, and at RCL level already.
++
+     // Copy new retry algorithm parameters. They will be used, the next time a retry is triggered
+     wc->retry_interval = scm->retry_interval;
+     wc->retry_multiplier = scm->retry_multiplier;
+@@ -1363,7 +1370,9 @@
+     {
+         // NOTE: No need to call ScheduleWsclientRetry() here, as it will have been handled by the LWS_CALLBACK_WSI_DESTROY event within the lws_client_connect_via_info() call
+         USP_LOG_Error("%s: lws_client_connect_via_info() failed", __FUNCTION__);
++#ifndef BDK_USP
+         USP_ASSERT(wc->state == kWebsockState_Retrying);
++#endif
+         return;
+     }
+ }
+@@ -1679,7 +1688,19 @@
+     // Set the root cause of error, if none set yet
+     if (wc->close_reason == kWebSockCloseReason_Unknown)
+     {
++#ifdef BDK_USP
++        if (strcmp(err_msg, "Closed before conn"))
++        {
++            wc->close_reason = kWebSockCloseReason_LibWebSocketsError;
++        }
++        else
++        {
++            /* specify close_reason as "ClosedBeforeConn" */
++            wc->close_reason = kWebSockCloseReason_ClosedBeforeConn;
++        }
++#else
+         wc->close_reason = kWebSockCloseReason_LibWebSocketsError;
++#endif
+     }
+ 
+     return 0;
+@@ -1770,6 +1791,9 @@
+         case kWebSockCloseReason_InternalError:
+         case kWebSockCloseReason_BadUspRecord:
+         case kWebSockCloseReason_MissingPong:
++#ifdef BDK_USP
++        case kWebSockCloseReason_ClosedBeforeConn:
++#endif
+             ScheduleWsclientRetry(wc);
+             break;
+ 
+@@ -2177,6 +2201,11 @@
+     send_item->expiry_time = END_OF_TIME;
+ 
+     DLLIST_LinkToHead(&wc->usp_record_send_queue, send_item);
++#ifdef BDK_USP
++    // Reset tx_index since we add a new item to the head
++    // This is to address HandleWscEvent_Transmit() asserting at bytes_remaining > 0
++    wc->tx_index=0;
++#endif    
+ }
+ 
+ /*********************************************************************//**
+@@ -2279,7 +2308,19 @@
+     // NOTE: libwebsockets will have automatically deallocated its handle, in the cases where this function is called
+     wc->state = kWebsockState_Retrying;
+     wc->ws_handle = NULL;
++#ifdef BDK_USP
++    if (wc->retry_count == 0 && wc->close_reason == kWebSockCloseReason_ClosedBeforeConn)
++    {
++        /* This should be bootup without WAN case. Do not increment retry_count */
++        USP_LOG_Info("%s: Bootup without WAN case", __FUNCTION__);
++    }
++    else
++    {
++        wc->retry_count++;
++    }
++#else
+     wc->retry_count++;
++#endif
+ 
+     // Calculate time until next retry
+     wait_time = RETRY_WAIT_Calculate(wc->retry_count, wc->retry_interval, wc->retry_multiplier);

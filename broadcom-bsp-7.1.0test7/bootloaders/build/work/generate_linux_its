@@ -1,0 +1,783 @@
+#!/usr/bin/env perl
+
+use strict;
+use warnings;
+use Getopt::Long;
+use Digest::SHA;
+use File::stat;
+use File::Basename;
+
+my $dir;
+my $arch = "arm64";
+my $armtf;
+my $optee;
+my $loadables;
+my $chip;
+my $kcompression;
+my $ksuffix;
+my $kentry = "0x100000";
+my $uboot_out;
+my $kernel_out;
+my $combined_out;
+my $pmcfw_code_addr;
+my $pmcfw_data_addr;
+my $securitydefs;
+my $security_policy;
+my $security_policy_sig;
+my @keyrings;
+my %keyring;
+my $mapper;
+my $rootfs_key_enc;
+my $rootfs_key_cypher;
+my $nohash;
+my $smc;
+my $smc_size = "64";
+my $fit_sign;
+my $fit_cypher;
+my $ksm;
+my $img_enc_list;
+my $img_pre_enc_cfg_file;
+my %img_pre_enc_data;
+my %img_cipher;
+my $uentry = "0x1000000";
+my $oentry = "0x0100000";
+my $ramdisk;
+my $ramdisk_offset = 0x2000000; # 32MB above kernel load address
+
+# Place holder for empty hash node
+my $hashnode = q{
+			hash-1 {
+				algo = "sha256";
+			};
+};
+
+# Placeholder for filled hash node, pre-allocates space for hashes, avoids out-of-memory errors during FIT generation
+my $hashnv = q{
+			hash-1 {
+				algo = "sha256";
+				value = [0000000000000000000000000000000000000000000000000000000000000000];
+			};
+};
+
+my $support_fallback="0";
+my $usage = q[
+Usage:
+  Combined uboot+linux FIT to stdout (default):
+    generate_linux_its --dir=directory_with_dtbs --arch=arch [--armtf] [--optee] --chip=chipid
+
+  Combined uboot+linux FIT to file:
+    generate_linux_its --combined-out=file --dir=directory_with_dtbs --arch=arch [--armtf] [--optee] --chip=chipid
+
+  U-Boot-only FIT (e.g. bootstrap FIT):
+    generate_linux_its --uboot-out=file --dir=directory_with_dtbs --arch=arch [--armtf] [--optee] --chip=chipid
+
+  Split FITs, one for u-boot and one for linux:
+    generate_linux_its --uboot-out=file --kernel-out=file --dir=directory_with_dtbs --arch=arch --chip=chipid
+
+  Common options:
+   [--pmcfw_code_addr=caddr] [--pmcfw_data_addr=daddr] [--support_fallback=<support_fallback>]
+   [--securitydefs=file] [--security_policy=file] [--security_policy_sig=file] [--keyring=keyring_file ... ]
+   [--mapper=file] [--rootfs_key_enc=file] [rootfs_key_cypher=cypher] [--nohash] [--smc] [--smc_size=smc_size]
+   [--fit_sign=<key-name-hint>] [--fit_cypher=<key-name-hint>] [--ksm=file] [--fit_img_enc_list=kernel uboot ...]
+   [--fit_img_pre_enc_cfg=file]
+];
+
+# Generate cipher node for binaries needing encryption
+# args: uboot_FILE build/scripts/uboot_key.bin
+sub GenImgCipherNode {
+    my ($img, $filename) = (@_);
+    my @img_enc_array = split(' ', $img_enc_list);
+
+    if ( $img =~ /^(\S+)_FILE$/ ) {
+        my $img_name = $1;
+
+        if ( grep( /^$img_name$/, @img_enc_array ) ) {
+            my $aes_bit = ( ( -s $filename ) - 16 ) * 8; # filesize iv size is fixed 16 bytes
+
+            # remove the leading path and extension
+            $filename =~ s{^.*/}{};
+            $filename =~ s/.bin//;
+
+            # mkimage uses these hints to read actual key files for encryption, so must be based on filenames
+            # TPL uses hints to generate <key-algo-key_hint-iv-_hint> node which contains actual decryption key
+            my $ek = $filename."_ek";
+            my $iv = $filename."_iv";
+            my $cipher = qq[
+			cipher {
+				algo = "aes$aes_bit";
+				key-name-hint = "$ek";
+				iv-name-hint = "$iv";
+			};
+            ];
+            $img_cipher{$img_name} = $cipher;
+        }
+    }
+}
+
+GetOptions(
+    "dir=s",                \$dir,
+    "armtf",                \$armtf,
+    "optee",                \$optee,
+    "arch=s",               \$arch,
+    "chip=s",               \$chip,
+    "keyring=s",            \@keyrings,
+    "pmcfw_code_addr=s",    \$pmcfw_code_addr,
+    "pmcfw_data_addr=s",    \$pmcfw_data_addr,
+    "securitydefs=s",       \$securitydefs,
+    "security_policy=s",    \$security_policy,
+    "security_policy_sig=s",\$security_policy_sig,
+    "kernel_compression:s", \$kcompression,
+    "ramdisk=s",            \$ramdisk,
+    "mapper=s",             \$mapper,
+    "rootfs_key_enc=s",	    \$rootfs_key_enc,
+    "rootfs_key_cypher=s",  \$rootfs_key_cypher,
+    "nohash",               \$nohash,
+    "support_fallback=s",   \$support_fallback,
+    "smc",                  \$smc,
+    "smc_size=s",           \$smc_size,
+    "fit_sign=s",           \$fit_sign,
+    "fit_cypher=s",         \$fit_cypher,
+    "ksm=s",                \$ksm,
+    "fit_img_enc_list=s",   \$img_enc_list,
+    "fit_img_pre_enc_cfg=s",\$img_pre_enc_cfg_file,
+    "uboot-out=s",          \$uboot_out,
+    "kernel-out=s",         \$kernel_out,
+    "combined-out=s",       \$combined_out,
+) or die("$usage");
+
+die($usage) unless ( $dir && $chip );
+die("--kernel-out requires --uboot-out\n$usage") if ( $kernel_out && !$uboot_out );
+die("--combined-out cannot be combined with --uboot-out/--kernel-out\n$usage")
+    if ( $combined_out && ( $uboot_out || $kernel_out ) );
+
+if ( $kcompression && ( $kcompression ne 'none' ) ) {
+    $ksuffix = ".$kcompression";
+}
+else {
+    $ksuffix      = "";
+    $kcompression = "none";
+}
+
+# Generate cipher node for pre-encrypted binaries
+# pre-encrypted binaries are specified via an encryption record. Each line in the encryption
+# record contains information about an encrypted binary. Each entry is encoded as follows:
+#     fit_image_name:aes_length:unencrypted_size:encrypted_file:encryption_key
+if ( defined $img_pre_enc_cfg_file && $img_pre_enc_cfg_file ne '' ) {
+    open( PREENC, "<$img_pre_enc_cfg_file" ) or die("couldnt open $img_pre_enc_cfg_file");
+
+    # Cfg file path is absolute, preenc file path is relative to cfg file, get prefix
+    my $path_prefix = dirname($img_pre_enc_cfg_file);
+
+    # Process preenc configs
+    while ( my $l = <PREENC> ) {
+        chomp $l;
+
+        # Skip comments
+        next if $l =~ /^\s*#/;
+
+        # Extract tokens and remove whitespace
+        my ($preenc_img_name, $preenc_algo, $preenc_unciph_size, $preenc_file, $preenc_key_name)
+            = map { s/^\s+|\s+$//g; $_ } split(':', $l);
+
+        # Add proper prefix to get absolute path
+        $preenc_file = "" . $path_prefix . "/" . $preenc_file;
+
+        # Construct preencrypted node data
+        my $preenc_data = qq[
+			data = /incbin/("$preenc_file");
+			data-size-unciphered = <$preenc_unciph_size>;
+			cipher {
+				algo = "$preenc_algo";
+				key-name-hint = "${preenc_key_name}_ek";
+				iv-name-hint = "${preenc_key_name}_iv";
+			};
+        ];
+        $img_pre_enc_data{$preenc_img_name} = $preenc_data;
+    }
+    close(PREENC);
+}
+
+# Parse keyring containing encoded keys
+@keyrings = ( split( /,/, join( ',', @keyrings ) ) );
+foreach my $k (@keyrings) {
+    open( K, "<$k" ) or die("couldnt open $k");
+    my $n;
+    my $v;
+    while ( my $l = <K> ) {
+        chomp $l;
+        if ( $l =~ /^(\S+):(.*)$/ ) {
+            $n = $1;
+            $v = $2;
+            if ( $keyring{$n} ) {
+                die("key $n redefined");
+            }
+            if ( defined $img_enc_list && $img_enc_list ne '' ) {
+                GenImgCipherNode($n,$v);
+            }
+        }
+        else {
+            $v = $l;
+        }
+        $keyring{$n} .= $v;
+    }
+    close(K);
+}
+
+my @loadables;
+push @loadables, "atf" if ( $armtf || $optee );
+push @loadables, "optee"      if $optee;
+push @loadables, "uboot";
+push @loadables, "pmcfw_code" if $pmcfw_code_addr;
+push @loadables, "pmcfw_data" if $pmcfw_data_addr;
+$loadables = join( ",", map( qq["$_"], @loadables ) );
+
+if ( $arch eq "aarch64" ) {
+    $arch = "arm64";
+    if ($smc) {
+
+        print STDERR "generate_linux_its: smc_size = $smc_size\n";
+        if ( $smc_size eq "64" ) {
+            $kentry = $optee ? "0x4600000" : "0x4000000";
+            $oentry = $optee ? "0x4000000" : $oentry;
+        }
+        elsif ($smc_size eq "32" ) {
+            $kentry = $optee ? "0x2600000" : "0x2000000";
+            $oentry = $optee ? "0x2000000" : $oentry;
+        }
+        elsif ($smc_size eq "24" ) {
+            $kentry = $optee ? "0x1E00000" : "0x1800000";
+            $oentry = $optee ? "0x1800000" : $oentry;
+        }
+        elsif ($smc_size eq "16" ) {
+            $kentry = $optee ? "0x1600000" : "0x1000000";
+            $oentry = $optee ? "0x1000000" : $oentry;
+        }
+        elsif ($smc_size eq "8" ) {
+            $kentry = $optee ? "0x0E00000" : "0x0800000";
+            $oentry = $optee ? "0x0800000" : $oentry;
+        }
+        else {
+            $kentry = $optee ? "0x4600000" : "0x4000000";
+            $oentry = $optee ? "0x4000000" : $oentry;
+        }
+        $uentry = "0x6000000";
+    }
+    else {
+        $kentry = $optee ? "0x600000" : "0x200000";
+        $uentry = "0x1000000";
+    }
+}
+elsif ( $arch eq "arm" ) {
+    $arch = "arm";
+    $kentry = $optee ? "0x608000" : "0x108000";
+    $uentry = "0x1000000";
+}
+
+if ($nohash) {
+    $hashnode = "";
+    $hashnv = "";
+}
+
+my @dtbs = glob("$dir/*.dtb");
+# device tree overlays
+my @dtbo = glob("$dir/*.dtbo");
+
+# $mode is one of:
+#   "combined" - single FIT containing both u-boot and linux kernel (legacy/non-split behavior)
+#   "uboot"    - u-boot-only FIT (e.g. bootstrap FIT, formerly --simple)
+#   "kernel"   - linux-kernel-only FIT (SPLIT_FIT kernel FIT)
+sub generate_fit {
+    my ($mode) = @_;
+
+my $fitout = q[
+/*
+ * Copyright (C) 2017 Rockchip Electronic Co.,Ltd
+ * Copyright (C) 2019 Broadcom
+ *
+ * Simple U-boot fit source file containing U-Boot, dtb and optee
+ */
+
+/dts-v1/;
+
+/ {
+	description = "Simple image with ATF and optional OP-TEE support";
+	#address-cells = <1>;
+];
+
+
+if ( $support_fallback eq "1" && $mode ne "kernel" ) {
+    $fitout .= "\tsupport_fallback;\n";
+}
+
+if ( open( IDENT, "<", "$dir/image_ident" ) ) {
+    my $iline = 1;
+    while ( my $ident = <IDENT> ) {
+        chomp $ident;
+        if ( $ident =~ /\$.*\$/ ) {
+            $fitout .= qq[\tident_$iline = "$ident";\n];
+            $iline++;
+        }
+    }
+    close(IDENT);
+}
+
+# Generate delegate's trust node and insert encrypted keys
+if ($securitydefs) {
+    open( E, "<$securitydefs" )
+      or die("couldnt open $securitydefs");
+    local $/;
+    my $e = <E>;
+    close(E);
+
+    # Insert leading tabs for alignment
+    $e =~ s/^/\t\t/gm;
+
+    # Swap in encoded keys in place of %placeholder%
+    while ( $e =~ /^\s*\w.*%(\w+)%/m ) {
+        my $k = $1;
+        my $v = $keyring{$k};
+        if ($v) {
+            if (!($e =~ s/^(\s*\w.*)%$k%/$1$v/m)) {
+                die "fail to swap $k";
+            }
+        }
+        else {
+            # Remove data value
+            $e =~ s/^(\s*\w.*)%$k%.*$//m;
+        }
+    }
+    $fitout .= qq[
+	trust {
+$e
+	};
+];
+}
+
+# Generate rootfs encryption node with device mapper config — combined/kernel FIT only
+if ($mapper && $mode ne "uboot") {
+    my $dmdev = '';
+    open(M,"<$mapper") or die("couldnt open $mapper");
+    my $m = <M>;
+    close(M);
+    chomp($m);
+    if ($m =~ s|^(/dev/\S*?):||) {
+        $dmdev = qq[dev = "$1";];
+    }
+    $m =~ s/\d+:\d+/%DEVICE%/;
+    $m =~ s/(crypt .*?)\s[0-9a-fA-F]{64}\s/$1 %IMAGE_KEY% /;
+
+    my $image_key_cypher_data = "";
+    if ($rootfs_key_enc && $rootfs_key_cypher) {
+	open(R, "<$rootfs_key_enc" ) or die("couldn't open $rootfs_key_enc");
+	local $/;
+	my $r = <R>;
+	close(R);
+	my $encrypted_key= unpack("H*", $r);
+
+	$image_key_cypher_data = qq[value = [$encrypted_key];
+		key_hint = "$rootfs_key_cypher";];
+    }
+
+    $fitout .= qq[
+	brcm_rootfs_encrypt {
+        	mapper = "$m";
+        	$dmdev
+        	type = "squashfs";
+		$image_key_cypher_data
+	};
+       ];
+}
+
+# GEN4 Only
+if ($fit_sign && $fit_cypher) {
+    $fitout .= "brcm_sec_fit {\n";
+    $fitout .= qq[
+        sec_fit {
+            description = "Secured FIT";
+            key-name-hint-sign = "$fit_sign";
+            key-name-hint-cypher = "$fit_cypher";
+        };
+       \n];
+
+    if ($img_enc_list && $img_enc_list ne '') {
+        my @img_enc_array = split(' ', $img_enc_list);
+        $fitout .= "\tsec_keys {\n";
+
+        foreach my $img (@img_enc_array) {
+            $fitout .= "\t\t$img = [$keyring{$img}];\n";
+        }
+        $fitout .= "\t};\n";
+    }
+
+    $fitout .= "};\n";
+}
+
+# GEN4 Only
+if ($ksm) {
+    $fitout .= "brcm_sec_ksm {\n";
+    $fitout .= qq[
+        sec_ksm {
+            description = "Secured KSM";
+            data = /incbin/("$ksm");
+        };
+       \n];
+
+    $fitout .= "};\n";
+}
+
+# Insert signed security node from the key-owner
+if ($security_policy) {
+    my $s;
+
+    open( S, "<$security_policy" )
+      or die("couldnt open $security_policy");
+    local $/;
+    $s = <S>;
+    close(S);
+    my $security_policy_bin= unpack( "H*", $s );
+
+    open( S, "<$security_policy_sig" )
+      or die("couldnt open $security_policy_sig");
+    $s = <S>;
+    close(S);
+    my $security_policy_sig_bin = unpack( "H*", $s );
+
+    $fitout .= qq[
+		security {
+			description = "Security Node";
+			data = [$security_policy_bin];
+			signature = [$security_policy_sig_bin];
+		};
+       \n];
+}
+
+# Default Binary locations
+my %data_loc;
+$data_loc{"uboot"}  = "data = /incbin/(\"../../obj/uboot/u-boot-nodtb.bin\");";
+$data_loc{"kernel"} = "data = /incbin/(\"../../obj/uboot/vmlinux.bin$ksuffix\");";
+$data_loc{"atf"}    = "data = /incbin/(\"../../obj/atf/armtf.bin\");";
+$data_loc{"optee"}  = "data = /incbin/(\"../../obj/optee/tee.bin\");";
+my $ramdisk_exists = 0;
+if ($ramdisk) {
+    if ( -e "obj/uboot/$ramdisk" ) {
+        $ramdisk_exists = 1;
+    } else {
+        print STDERR "WARNING: ramdisk \"$ramdisk\" not found in obj/uboot/, skipping ramdisk FIT node\n";
+    }
+}
+my $rentry = sprintf( "0x%x", hex($kentry) + $ramdisk_offset );
+$data_loc{"ramdisk"} = $ramdisk_exists ? "data = /incbin/(\"../../obj/uboot/$ramdisk\");" : "";
+
+# Set Cipher nodes for preencrypted and plain-txt images. Preencrypted DTBs are not supported
+my @supported_preenc_img = ("atf", "optee", "kernel", "uboot");
+my %cipher_node;
+foreach my $imagename (@supported_preenc_img) {
+    if($img_pre_enc_data{"$imagename"}) {
+        # Clear data location as loc of pre-encrypted binary will be passed with cipher node
+        $data_loc{"$imagename"} = "";
+        $cipher_node{"$imagename"} = $img_pre_enc_data{"$imagename"};
+        print STDERR "Generating cipher node for preenc image: $imagename\n";
+    } elsif ($img_cipher{"$imagename"}) {
+        $cipher_node{"$imagename"} = $img_cipher{"$imagename"};
+        print STDERR "Generating cipher node for image: $imagename\n";
+    } else {
+        $cipher_node{"$imagename"} = "";
+    }
+}
+
+$fitout .= q[
+
+	images {
+] . (
+    ( $armtf && $mode ne "kernel" )
+    ? qq[
+		atf {
+			description = "ATF";
+			$data_loc{"atf"}
+			type = "firmware";
+			arch = "$arch";
+			os = "arm-trusted-firmware";
+			compression = "none";
+			load = <0x4000>;
+			entry = <0x4000>;
+			$cipher_node{"atf"}
+			$hashnode
+		};
+]
+    : ""
+  )
+  . (
+    ( $optee && $mode ne "kernel" )
+    ? qq[
+		optee {
+			description = "OPTEE";
+			$data_loc{"optee"}
+			type = "optee";
+			os = "tee";
+			arch = "$arch";
+			compression = "none";
+			load = <$oentry>;
+			entry = <$oentry>;
+			$cipher_node{"optee"}
+			$hashnode
+		};
+]
+    : ""
+  )
+  . (
+    ( $mode ne "kernel" )
+    ? qq[
+		uboot {
+			description = "U-Boot";
+			$data_loc{"uboot"}
+			type = "uboot";
+			os = "U-Boot";
+			arch = "$arch";
+			compression = "none";
+			load = <$uentry>;
+			entry = <$uentry>;
+			$cipher_node{"uboot"}
+			$hashnode
+		};
+		fdt_uboot {
+			description = "dtb";
+			data = /incbin/("../../obj/uboot/dts/dt.dtb");
+			type = "flat_dt";
+			compression = "none";
+			$hashnode
+		};
+]
+    : ""
+  )
+  . (
+    ( $mode ne "uboot" )
+    ? qq[
+		kernel {
+			description = "Linux kernel";
+			$data_loc{"kernel"}
+			type = "kernel";
+			os = "linux";
+			arch = "$arch";
+			compression = "$kcompression";
+			load = <$kentry>;
+			entry = <$kentry>;
+			$cipher_node{"kernel"}
+			$hashnode
+		};
+]
+      . (
+        $pmcfw_code_addr
+        ? qq[
+		pmcfw_code {
+			description = "pmc firmware code";
+			data = /incbin/("../../obj/binaries/pmc_firmware_${chip}_code.bin");
+			type = "firmware";
+			os = "bcmbca-firepath";
+			arch = "maestro";
+			compression = "none";
+			load = <$pmcfw_code_addr>;
+			$hashnv
+		};
+]
+        : ""
+      )
+      . (
+        $pmcfw_data_addr
+        ? qq[
+		pmcfw_data {
+			description = "pmc firmware data";
+			data = /incbin/("../../obj/binaries/pmc_firmware_${chip}_data.bin");
+			type = "firmware";
+			os = "bcmbca-firepath";
+			arch = "maestro";
+			compression = "none";
+			load = <$pmcfw_data_addr>;
+			$hashnv
+		};
+]
+        : ""
+      )
+      . (
+        ( $ramdisk_exists )
+        ? qq[
+		ramdisk-1 {
+			description = "Pivoting ramdisk";
+			$data_loc{"ramdisk"}
+			type = "ramdisk";
+			os = "linux";
+			arch = "$arch";
+			load = <$rentry>;
+			entry = <$rentry>;
+			$hashnode
+		};
+]
+        : ""
+      )
+    : ""
+);
+
+# insert more DTBs here
+my %dtbseen;
+my $dtbcipher = "";
+if ($img_cipher{"dtb"}) {
+    $dtbcipher = $img_cipher{"dtb"};
+}
+
+foreach my $dtb (@dtbs) {
+    if ( $dtb =~ /((?:\-|\w)+)\.dtb$/ ) {
+        my $fdtname = "fdt_" . $1;
+        if ( $dtbseen{ uc($1) }++ ) {
+            die(
+                "ERROR: $1 is ambiguous with another dtb differing in case only\n"
+            );
+        }
+        $fitout .= qq[
+		$fdtname {
+			description = "dtb";
+			data = /incbin/("../../$dtb");
+			arch = "$arch";
+			type = "flat_dt";
+			compression = "none";
+			$dtbcipher
+			$hashnv
+		};
+       \n];
+    }
+}
+
+# insert DTB overlays -- not needed for the u-boot-only FIT (bootstrap FIT / split u-boot FIT)
+my %dtboseen;
+if ( $mode ne "uboot" ) {
+    foreach my $dtb (@dtbo) {
+        if ( $dtb =~ /((?:\-|\w)+)\.dtbo$/ ) {
+            my $fdtname = "ovl_" . $1;
+            if ( $dtboseen{ uc($1) }++ ) {
+                die(
+                    "ERROR: $1 is ambiguous with another dtb differing in case only"
+                );
+            }
+            $fitout .= qq[
+        $fdtname {
+            description = "dtb overlay";
+            data = /incbin/("../../$dtb");
+            arch = "$arch";
+            type = "flat_dt";
+            compression = "none";
+            $dtbcipher
+            $hashnv
+        };
+       \n];
+        }
+    }
+}
+
+my $conf_default = ( $mode eq "kernel" ) ? "conf_linux" : "conf_uboot";
+
+$fitout .= qq[
+	};
+	configurations {
+		default = "$conf_default";
+	] . (
+    ( $mode ne "kernel" )
+    ? qq[
+		conf_uboot {
+			description = "BRCM 63xxx with uboot";
+			fdt = "fdt_uboot";
+			loadables = $loadables;
+		};
+]
+    : ""
+  ) . (
+    ( $mode ne "uboot" )
+    ? qq[
+		conf_linux {
+			description = "BRCM 63xxx linux";
+			kernel = "kernel";
+			fdt = "fdt_9$chip";
+			] . ( $ramdisk_exists ? qq[ramdisk = "ramdisk-1";] : "" ) . qq[
+		};
+]
+    : ""
+);
+
+# insert more CONFIGs here
+foreach my $dtb (@dtbs) {
+    if ( $dtb =~ /((?:\-|\w)+)\.dtb$/ ) {
+        my $cfgname_lx = "conf_lx_" . $1;
+        my $cfgname_ub = "conf_ub_" . $1;
+        my $fdtname    = "fdt_" . $1;
+        $fitout .= (
+            ( $mode ne "uboot" )
+            ? qq[
+		$cfgname_lx {
+			description = "BRCM 63xxx linux";
+			kernel = "kernel";
+			fdt = "$fdtname";
+			] . ( $ramdisk_exists ? qq[ramdisk = "ramdisk-1";] : "" ) . qq[
+		};
+	]
+            : ""
+          )
+          . (
+            ( $mode ne "kernel" )
+            ? qq[
+		$cfgname_ub {
+			description = "$1";
+			fdt = "$fdtname";
+			loadables = $loadables;
+		};
+        \n]
+            : ""
+          );
+    }
+}
+
+# insert overlay CONFIGs here -- not needed for the u-boot-only FIT (bootstrap FIT / split u-boot FIT)
+if ( $mode ne "uboot" ) {
+    foreach my $dtb (@dtbo) {
+        if ( $dtb =~ /((?:\-|\w)+)\.dtbo$/ ) {
+            my $cfgname_ovl = "conf_ovl_" . $1;
+            my $fdtname    = "ovl_" . $1;
+            $fitout .= qq[
+        $cfgname_ovl {
+            description = "BRCM overlay";
+            fdt = "$fdtname";
+        };
+    ];
+        }
+    }
+}
+
+$fitout .= q[
+
+	};
+};
+];
+
+    return $fitout;
+}
+
+if ( !$uboot_out && !$kernel_out && !$combined_out ) {
+    # Legacy/non-split behavior: single combined FIT with both u-boot and linux, to stdout
+    print generate_fit("combined");
+}
+elsif ($combined_out) {
+    # Single combined FIT with both u-boot and linux, to file
+    open( my $cf, ">", $combined_out ) or die("cannot open $combined_out: $!");
+    print $cf generate_fit("combined");
+    close($cf);
+}
+elsif ( $uboot_out && !$kernel_out ) {
+    # U-Boot-only FIT (e.g. bootstrap FIT), formerly --simple
+    open( my $uf, ">", $uboot_out ) or die("cannot open $uboot_out: $!");
+    print $uf generate_fit("uboot");
+    close($uf);
+}
+else {
+    # SPLIT_FIT: separate u-boot FIT and linux kernel FIT
+    open( my $uf, ">", $uboot_out )  or die("cannot open $uboot_out: $!");
+    open( my $kf, ">", $kernel_out ) or die("cannot open $kernel_out: $!");
+    print $uf generate_fit("uboot");
+    print $kf generate_fit("kernel");
+    close($uf); close($kf);
+}

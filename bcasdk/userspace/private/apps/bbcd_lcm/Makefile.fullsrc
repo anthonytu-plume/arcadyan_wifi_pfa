@@ -1,0 +1,58 @@
+FULL_SOURCE_OBJS = targets.o list.o log.o util.o \
+                   bbc_main.o beep.o beep_demo.o openplat_core.o
+BINARY_ONLY_OBJS = client.o server.o protocol.o notify.o
+
+HAVESRC := $(wildcard ../protocol.c)
+
+LIBS = -lwebsockets -ljson-c -lpthread
+LIBS += -lcms_msg -lcms_util -lbeeputil
+LIBS += -lbcm_util -lsys_util -lgen_util
+
+OBJS = $(FULL_SOURCE_OBJS) $(BINARY_ONLY_OBJS)
+
+# treat all warnings as errors
+CFLAGS += -Werror -Wfatal-errors
+
+
+#
+# Implicit rule will make the .c into a .o
+# Implicit rule is $(CC) -c $(CPPFLAGS) $(CFLAGS)
+# See Section 10.2 of Gnu Make manual
+# 
+$(EXE): $(OBJS)
+	$(CC) $(BCM_LD_FLAGS) -o $@ $(OBJS) \
+          $(BCM_RPATH_LINK_OPTION) $(BCM_LIB_PATH) $(LIBS)
+
+
+binaryonly_prepare:
+	-cp $(EXE) $(mdir)/$(SAVED)
+	-$(MAKE) -f $(name) clean
+	rm -f $(mdir)/*.c $(mdir)/*.h $(mdir)/*.o.*.save $(mdir)/Makefile.fullsrc
+
+#
+# Include the rule for making dependency files.
+# The '-' in front of the second include suppresses
+# error messages when make cannot find the .d files.
+# It will just regenerate them.
+# See Section 4.14 of Gnu Make.
+#
+
+#include $(BUILD_DIR)/make.deprules
+
+ifeq ($(strip $(HAVESRC)),)
+
+client.o: client.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+server.o: server.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+protocol.o: protocol.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+notify.o: notify.o.$(PROFILE_ARCH_PREBUILT).save
+	cat $< > $@
+
+
+-include $(FULL_SOURCE_OBJS:.o=.d)
+
+else
+-include $(OBJS:.o=.d)
+endif

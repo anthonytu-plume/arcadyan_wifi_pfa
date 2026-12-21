@@ -1,0 +1,157 @@
+diff --git a/CuTest.c b/CuTest.c
+index fb4950d..544d802 100644
+--- a/CuTest.c
++++ b/CuTest.c
+@@ -76,15 +76,6 @@ void CuStringAppendChar(CuString* str, char ch)
+ 	CuStringAppend(str, text);
+ }
+ 
+-void CuStringAppendFormat(CuString* str, const char* format, ...)
+-{
+-	va_list argp;
+-	char buf[HUGE_STRING_LEN];
+-	va_start(argp, format);
+-	vsprintf(buf, format, argp);
+-	va_end(argp);
+-	CuStringAppend(str, buf);
+-}
+ 
+ void CuStringInsert(CuString* str, const char* text, int pos)
+ {
+@@ -220,16 +211,18 @@ void CuAssertPtrEquals_LineMsg(CuTest* tc, const char* file, int line, const cha
+  * CuSuite
+  *-------------------------------------------------------------------------*/
+ 
+-void CuSuiteInit(CuSuite* testSuite)
++void CuSuiteInit(CuSuite* testSuite, const char *name)
+ {
+ 	testSuite->count = 0;
+ 	testSuite->failCount = 0;
++	memset(testSuite->name, 0, MAX_SUITE_NAME_LEN);
++	snprintf(testSuite->name, MAX_SUITE_NAME_LEN - 1, "%s", name);
+ }
+ 
+-CuSuite* CuSuiteNew(void)
++CuSuite* CuSuiteNew(const char *name)
+ {
+ 	CuSuite* testSuite = CU_ALLOC(CuSuite);
+-	CuSuiteInit(testSuite);
++	CuSuiteInit(testSuite, name);
+ 	return testSuite;
+ }
+ 
+@@ -264,6 +257,18 @@ void CuSuiteRun(CuSuite* testSuite)
+ void CuSuiteSummary(CuSuite* testSuite, CuString* summary)
+ {
+ 	int i;
++	if (testSuite->failCount == 0)
++	{
++		printf("%s SUMMARY: PASS (%d)\n", testSuite->name, testSuite->count);
++	}
++	else
++	{
++		printf("%s SUMMARY: FAILED! (%d/%d)\n",
++		       testSuite->name,
++		       testSuite->failCount,
++		       testSuite->count);
++	}
++
+ 	for (i = 0 ; i < testSuite->count ; ++i)
+ 	{
+ 		CuTest* testCase = testSuite->list[i];
+@@ -276,19 +281,27 @@ void CuSuiteDetails(CuSuite* testSuite, CuString* details)
+ {
+ 	int i;
+ 	int failCount = 0;
++	/* brcm uclibc does not have vsprintf, so do our own version of CuStringAppendFormat here */
++	char buf[HUGE_STRING_LEN]; 
+ 
+ 	if (testSuite->failCount == 0)
+ 	{
+ 		int passCount = testSuite->count - testSuite->failCount;
+ 		const char* testWord = passCount == 1 ? "test" : "tests";
+-		CuStringAppendFormat(details, "OK (%d %s)\n", passCount, testWord);
++		snprintf(buf, HUGE_STRING_LEN, "OK (%d %s)\n", passCount, testWord);
++		CuStringAppend(details, buf);
+ 	}
+ 	else
+ 	{
+ 		if (testSuite->failCount == 1)
++		{
+ 			CuStringAppend(details, "There was 1 failure:\n");
++		}
+ 		else
+-			CuStringAppendFormat(details, "There were %d failures:\n", testSuite->failCount);
++		{
++			snprintf(buf, HUGE_STRING_LEN, "There were %d failures:\n", testSuite->failCount); 
++			CuStringAppend(details, buf);
++		}
+ 
+ 		for (i = 0 ; i < testSuite->count ; ++i)
+ 		{
+@@ -296,14 +309,20 @@ void CuSuiteDetails(CuSuite* testSuite, CuString* details)
+ 			if (testCase->failed)
+ 			{
+ 				failCount++;
+-				CuStringAppendFormat(details, "%d) %s: %s\n",
++				snprintf(buf, HUGE_STRING_LEN, "%d) %s: %s\n",
+ 					failCount, testCase->name, testCase->message);
++				CuStringAppend(details, buf);
+ 			}
+ 		}
+ 		CuStringAppend(details, "\n!!!FAILURES!!!\n");
+ 
+-		CuStringAppendFormat(details, "Runs: %d ",   testSuite->count);
+-		CuStringAppendFormat(details, "Passes: %d ", testSuite->count - testSuite->failCount);
+-		CuStringAppendFormat(details, "Fails: %d\n",  testSuite->failCount);
++		snprintf(buf, HUGE_STRING_LEN, "Runs: %d ",   testSuite->count);
++		CuStringAppend(details, buf);
++
++		snprintf(buf, HUGE_STRING_LEN, "Passes: %d ", testSuite->count - testSuite->failCount);
++		CuStringAppend(details, buf);
++
++		snprintf(buf, HUGE_STRING_LEN, "Fails: %d\n",  testSuite->failCount);
++		CuStringAppend(details, buf);
+ 	}
+ }
+diff --git a/CuTest.h b/CuTest.h
+index 78c4146..4ccc19b 100644
+--- a/CuTest.h
++++ b/CuTest.h
+@@ -88,6 +88,7 @@ void CuAssertPtrEquals_LineMsg(CuTest* tc,
+ /* CuSuite */
+ 
+ #define MAX_TEST_CASES	1024
++#define MAX_SUITE_NAME_LEN  64
+ 
+ #define SUITE_ADD_TEST(SUITE,TEST)	CuSuiteAdd(SUITE, CuTestNew(#TEST, TEST))
+ 
+@@ -96,16 +97,25 @@ typedef struct
+ 	int count;
+ 	CuTest* list[MAX_TEST_CASES];
+ 	int failCount;
+-
++	char name[MAX_SUITE_NAME_LEN];
+ } CuSuite;
+ 
+ 
+-void CuSuiteInit(CuSuite* testSuite);
+-CuSuite* CuSuiteNew(void);
++void CuSuiteInit(CuSuite* testSuite, const char *name);
++CuSuite* CuSuiteNew(const char *name);
+ void CuSuiteAdd(CuSuite* testSuite, CuTest *testCase);
+ void CuSuiteAddSuite(CuSuite* testSuite, CuSuite* testSuite2);
+ void CuSuiteRun(CuSuite* testSuite);
+ void CuSuiteSummary(CuSuite* testSuite, CuString* summary);
+ void CuSuiteDetails(CuSuite* testSuite, CuString* details);
+ 
++/* BRCM additions */
++/** Diff 2 files.
++ *
++ * @param filename1 fullpath to first filename.
++ * @param filename2 fullpath to second filename.
++ * @return 0 if both files are same, 1 otherwise.
++ */
++int CuDiff(const char *filename1, const char *filename2);
++
+ #endif /* CU_TEST_H */

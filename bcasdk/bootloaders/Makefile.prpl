@@ -1,0 +1,129 @@
+# prpl-specific additions to bootloaders/Makefile.
+# Included from Makefile.orig only when BLD_PRPL=y.
+SPLIT_FIT := y
+pkgtb_bootfs_cfg_name := u-boot
+pkgtb_kernelfs_cfg_name := kernel
+pkgtb_rootfs_cfg_name := rootfs_prpl
+pkgtb_image_type := 1
+
+# prpl variant of gen_emmc_raw_imgs: passes the separate kernel FIT (no combined bootfs+kernel
+# image like the non-prpl case) and drops the metadata partition entirely (unused under prpl).
+define gen_emmc_raw_imgs_prpl
+	if [ -z "$(BLD_EMMC_PKGTB)" ]; then \
+		echo "NOT Building EMMC Raw Images!"; \
+	else \
+	PATH=${HOSTTOOLS_DIR}/gptfdisk/:${PATH} \
+	./build/work/gen_emmc_linux_raw_img_prpl.sh $(opts_gen_emmc_linux_raw) \
+		obj/binaries/$(BOOTFSFIT) obj/binaries/$(KERNELFIT) obj/binaries/$1 \
+		obj/binaries/linux_raw_emmc_userdata_part.bin ; \
+	fi
+endef
+
+# PRPL arch includes
+bcm_extra_arch     := $(bcm_extra_arch) prpl
+bcm_extra_spl_arch := $(bcm_extra_spl_arch) prpl
+
+# The above guarantees bcm_extra_spl_arch is non-empty, which guarantees Makefile.orig's
+# tmpconfig target gets defined (its ifneq gate on bcm_uboot_spl_arch/bcm_extra_spl_arch is
+# forced true) before any target defined below in this file. Without this, whichever target
+# happens to be defined first in this file would become the bare-`make`-with-no-target default,
+# instead of the tmpconfig that the original combined Makefile always resolves to under BLD_PRPL=y.
+.DEFAULT_GOAL := tmpconfig
+
+# PRPL related additional make targets and prerequisites
+image_gen_fit             := image_prpl_fit
+tpl_prereq                := prpl_inject_tpl_dtb_keys
+uboot_extra_tools_targets += scripts_dtc
+prepare_ramdisk           := prpl_prepare_ramdisk
+
+# PRPL related image building redefinitions
+ubinize_scheme           := prpl
+linux_ubinize_scheme     := prpl
+bstrap_bootfs_part_label := uboot-active
+emmc_raw_img_gen         := gen_emmc_raw_imgs_prpl
+
+# PRPL FIT images
+PRPL_SMD_FIT      := brcm_smd.itb
+
+
+prpl_inject_tpl_dtb_keys: configure
+	# Insert KERNEL/SMD public keys into intermediate uboot DTB
+	echo "Inserting preload auth keys into tpl dtb"
+	$(MAKE) -C $(UB) O=$(ubootobjdir) dts/dt.dtb CROSS_COMPILE=$(UBOOT_CROSS_COMPILE) \
+		HOSTCC="$(HOSTCC)" BUILD_TAG=$(LOADER_BUILD_TAG) $(KCFL)
+ifneq ($(strip $(bcm_uboot_prpl_smd_sign)),)
+	#FIXME: Add handling of public key for externally signed SMD
+	$(mdir)/build/work/inject_preload_key_prpl.sh \
+		-d $(ubootobjdir)/dts/dt.dtb \
+		-k $(mdir)/../$(bcm_uboot_prpl_smd_sign_pub_key) \
+		-o $(ubootobjdir)/dts/dt.dtb \
+		-n /mfg/sig
+else
+		echo "Error! Cannot find SMD public key!";
+endif
+ifneq ($(strip $(bcm_uboot_prpl_kernel_sign)),)
+	$(mdir)/build/work/inject_preload_key_prpl.sh \
+		-d $(ubootobjdir)/dts/dt.dtb \
+		-k $(mdir)/../$(bcm_uboot_prpl_kernel_sign_pub_key) \
+		-o $(ubootobjdir)/dts/dt.dtb
+else
+		echo "Error! Cannot find Kernel public key!";
+endif
+
+prpl_gen_smd:
+	#FIXME: Skip SMD dtb generation for externally signed SMD
+	echo "Generating SMD itb"
+	dtc -I dts -O dtb $(bcm_uboot_prpl_smd) -o obj/binaries/$(PRPL_SMD_FIT)_unsigned
+	echo "Adding preload signature to $(PRPL_SMD_FIT)"
+	build/work/gen_preload_itb_prpl	obj/binaries/$(PRPL_SMD_FIT)_unsigned $(mdir)/../$(bcm_uboot_prpl_smd_sign) obj/binaries/$(PRPL_SMD_FIT)
+
+# Macro definition (Note: Ensure the indented lines use a TAB character)
+define PROCESS_ROOTFS_ITB
+	if [ -f "obj/binaries/$($(1))" ]; then \
+		build/work/gen_rootfs_itb_prpl obj/binaries/$($(1)) obj/binaries/$($(1)).itb && \
+		echo "Adding preload signature to $($(1)).itb" && \
+		build/work/gen_preload_itb_prpl obj/binaries/$($(1)).itb $(mdir)/../$(bcm_uboot_prpl_rootfs_sign) obj/binaries/$($(1))_preload.itb; \
+	else \
+		echo "obj/binaries/$($(1)) not found --> Skipping its ITB generation"; \
+	fi
+	$(eval $(1) := $($(1))_preload.itb)
+endef
+
+prpl_gen_rootfs_itb: generate_keys_encrypt_rootfs
+	echo "Generating ROOTFS itb"
+	$(call PROCESS_ROOTFS_ITB,uboot_squash_fname)
+	$(call PROCESS_ROOTFS_ITB,uboot_ubifs_128_fname)
+	$(call PROCESS_ROOTFS_ITB,uboot_ubifs_256_fname)
+	$(call PROCESS_ROOTFS_ITB,uboot_ext4_fname)
+	#FIXME: Copy rootfs signing key to /etc in initramfs
+
+# Debug flag to build feat29 without requireing PRPLOS artifacts (ramdisk/swugenerator) to be built
+ifeq ($(strip $(BLD_PRPL_FEEDS)),y)
+debug_feat29_only_bld = 0
+else
+debug_feat29_only_bld = 1
+endif
+
+prpl_prepare_ramdisk:
+ifneq ($(strip $(bcm_uboot_ramdisk)),)
+ifeq ($(strip $(debug_feat29_only_bld)),1)
+	echo "WARNING: debug_feat29_only_bld=1: skipping ramdisk prep"
+	$(eval bcm_uboot_ramdisk := )
+else
+	cp ../targets/$(PROFILE)/$(bcm_uboot_ramdisk) $(objdir)/binaries/linux/
+	build/scripts/prpl_ramdisk_inject_pubkey.sh $(objdir)/binaries/linux/$(bcm_uboot_ramdisk) \
+		../$(bcm_uboot_prpl_smd_sign_pub_key) ../$(bcm_uboot_prpl_rootfs_sign_pub_key)  ../$(bcm_uboot_smd_kdf_key)
+	cp $(objdir)/binaries/linux/$(bcm_uboot_ramdisk) $(objdir)/uboot/
+endif
+endif
+
+image_prpl_fit: image_linux_fit prpl_gen_smd prpl_gen_rootfs_itb
+	echo "Adding preload signature to $(KERNELFIT)"
+	mv obj/binaries/$(KERNELFIT) obj/binaries/$(KERNELFIT)_unsigned
+	build/work/gen_preload_itb_prpl obj/binaries/$(KERNELFIT)_unsigned $(mdir)/../$(bcm_uboot_prpl_kernel_sign) obj/binaries/$(KERNELFIT)
+	#\rm obj/binaries/$(KERNELFIT)_unsigned
+ifeq ($(strip $(debug_feat29_only_bld)),1)
+	echo "WARNING: debug_feat29_only_bld=1: skipping swugenerator .swu generation"
+else
+	swugenerator -o obj/binaries/uboot_kernel_rootfs.swu -a build/configs/prpl,obj/binaries -k "RSAPSS,$(mdir)/../$(bcm_uboot_prpl_swu_sign)" -s build/configs/prpl/sw_description_broadcom create
+endif

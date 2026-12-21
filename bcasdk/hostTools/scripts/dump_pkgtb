@@ -1,0 +1,272 @@
+#!/usr/bin/env perl
+
+use FindBin qw[$Bin];
+use lib "$Bin/../PerlLib";
+use YAML;
+use Digest::SHA qw[sha256 sha256_hex];
+use Digest::CRC qw(crc32);
+use Getopt::Long;
+use File::Basename;
+use bytes;
+my $fdtget = "$Bin/../local_install/fdtget";
+use strict;
+use warnings;
+
+my $recurse;
+my $check;
+my $outdir = "out";
+
+my $usage = "$0 [--recursive] [--check] [--outdir dir] file.pkgtb";
+GetOptions( "outdir=s", \$outdir, "recursive", \$recurse, "check", \$check )
+  or die($usage);
+my $pkgtb = shift @ARGV or die($usage);
+
+unpack_image( $pkgtb, $outdir, $recurse );
+exit;
+
+sub unpack_image {
+    my $dtb     = shift;
+    my $outdir  = shift;
+    my $recurse = shift;
+    open( F, "<$dtb" ) or die("cant open $dtb");
+    my $img;
+    {
+        local $/;
+        $img = <F>;
+    }
+
+    close(F);
+    my @a = unpack( "NN", $img );
+    if ( $a[0] != 0xd00dfeed ) {
+        print "$dtb is not a dtb\n";
+        return;
+    }
+    my $len = $a[1];
+    $len = ( $len + 3 ) & ~3;
+    if ( !$check ) {
+        mkdir($outdir);
+        if ( !-d $outdir ) {
+            die("cant create $outdir");
+        }
+    }
+    open( D, "$fdtget -p $dtb /security data 2>/dev/null|" );
+    my @props = <D>;
+    close(D);
+    if (@props) {
+        system("$fdtget -t r $dtb /security data > $outdir/security_node.bin");
+        system("$fdtget -t r $dtb /security signature > $outdir/security_node_sig.bin");
+        system("perl -pi -e 'chomp if eof' $outdir/security_node_sig.bin");
+        print "created $outdir/security_node.bin and $outdir/security_node_sig.bin\n";
+    }
+    open( D, "$fdtget -l $dtb /images 2>/dev/null|" ) or die("$!");
+    my @images = <D>;
+    close(D);
+
+    my $min_soff = -1;
+    foreach my $image (@images) {
+        chomp($image);
+        print "$image\n";
+        my $soff = undef;
+        my $dataoffset =
+          `$fdtget -t u $dtb /images/$image data-offset 2>/dev/null`;
+        my $dataposition =
+          `$fdtget -t u $dtb /images/$image data-position 2>/dev/null`;
+        my $datasize = `$fdtget -t u $dtb /images/$image data-size`;
+        my $datahash = `$fdtget -t bx $dtb /images/$image/hash-1 value`;
+        $datahash = " $datahash ";
+        $datahash =~ s/\s(\S)\s/ 0$1 /g;
+        $datahash =~ s/\s+//g;
+
+        if ($dataposition) {
+            $soff = $dataposition;
+        }
+        else {
+            $soff = $len + $dataoffset;
+        }
+
+        if ($min_soff == -1 || $soff < $min_soff) {
+            $min_soff=$soff;
+        }
+
+
+        my $fnam = "$outdir/file_$image.bin";
+        if ($check) {
+            print "hash should be:  " . $datahash . "\n";
+            my $calculated = sha256_hex( substr( $img, $soff, $datasize ) );
+            print "hash calculated: $calculated\n";
+            if ( $datahash ne $calculated ) {
+                die("pkgtb corrupted");
+            }
+        }
+        else {
+            open( O, ">$fnam" );
+            print O substr( $img, $soff, $datasize );
+            close(O);
+            print "created $fnam of size $datasize\n";
+            if ($recurse) {
+                unpack_image( $fnam, "$outdir/$image", $recurse );
+            }
+        }
+    }
+
+    # Dump the entire PKGTB/FIT header
+    open( F, "<$dtb" ) or die("cant open $dtb");
+    seek(F, 0, 0) or die "Seek failed: $!";
+    read(F, my $buf, $len) ==  $len or die "Failed to read 4 bytes";
+
+    my $bin_name = "fit";
+    if (index($buf, "package tree binary") != -1) {
+        $bin_name = "pkgtb";
+    }
+
+    my $fnam = "$outdir/${bin_name}_header.bin";
+    open( S, ">$fnam" ) or die("cant open $fnam");
+    print S $buf;
+    print "created $fnam of size $len \n";
+    close(S);
+
+    # Dump PKGTB/FIT footer (space between header and start of image data)
+    my $fit_footer_size = $min_soff-$len;
+    seek(F, $len, 0) or die "Seek failed: $!";
+    read(F, $buf, $fit_footer_size) ==  $fit_footer_size or die "Failed to read 4 bytes";
+    $fnam = "$outdir/${bin_name}_footer.bin";
+    open( S, ">$fnam" ) or die("cant open $fnam");
+    print S $buf;
+    print "created $fnam of size $fit_footer_size \n";
+    close(S);
+
+    # Dumpout SDR and FIT signature if processing a FIT
+    if ($bin_name =~ /fit/) {
+        my $fit_sig_offs = index($buf, "STIF");
+        my $sdr_offs = index($buf, "GLED");
+        my $sdr_sig_len;  # Declare at outer scope for use in FIT signature block
+        
+        if ($sdr_offs != -1) {
+            my $fnam = "$outdir/signed_sdr.bin";
+            open( S, ">$fnam" ) or die("cant open $fnam");
+            # SDR includes the 'GLED' string
+            print S substr( $buf, $sdr_offs, $fit_sig_offs - $sdr_offs );
+            print "created $fnam of size " . ($fit_sig_offs - $sdr_offs) . "\n";
+            close(S);
+
+            # Check if we have legacy SDR
+            my $sdr_key_offs = $sdr_offs + 12;
+            my $leg_sdr = substr( $buf, $sdr_offs + 4, 4);
+            if ($leg_sdr =~ /^\x00+$/) {
+                # Non legacy SDR
+                $sdr_key_offs =  $sdr_offs + 16;
+                print "Non-legacy SDR detected!\n";
+            } else {
+                print "Legacy SDR detected!\n";
+            }
+
+            # Extract public key length from SDR header
+            # SDR header is first 16 bytes. Last 4 bytes contain:
+            # [31:8] = delegate public key size, [7:0] = rollback level
+            # kauth_delg_pub_len = (*(u32*)psdr) >> 8
+            my $sdr_header_last_word = substr( $buf, $sdr_offs + 12, 4);
+            my $combined_value = unpack('V', $sdr_header_last_word);  # little-endian 32-bit
+            my $kauth_delg_pub_len = ($combined_value >> 8) & 0xFFFFFF;
+            
+            # If length is zero (legacy RSA2048), default to 256 bytes
+            if ($kauth_delg_pub_len == 0) {
+                $kauth_delg_pub_len = 256;
+                print "Delegate public key length from SDR header: 0 (defaulting to 256 for RSA2048)\n";
+            } else {
+                print "Delegate public key length from SDR header: $kauth_delg_pub_len bytes\n";
+            }
+
+            # Determine offset of SDR signature using the actual public key length
+            # SDR structure: [SDR header][Public Key][Signature]
+            # Signature length equals public key length
+            my $sdr_sig_offs = $sdr_key_offs + $kauth_delg_pub_len;
+
+            $fnam = "$outdir/sdr.bin";
+            open( S, ">$fnam" ) or die("cant open $fnam");
+            print S substr( $buf, $sdr_offs, $sdr_sig_offs - $sdr_offs );
+            print "created $fnam of size " . ($sdr_sig_offs - $sdr_offs) . "\n";
+            close(S);
+
+            $fnam = "$outdir/sdr_sig.bin";
+            open( S, ">$fnam" ) or die("cant open $fnam");
+            print S substr( $buf, $sdr_sig_offs, $fit_sig_offs - $sdr_sig_offs );
+            $sdr_sig_len = $fit_sig_offs - $sdr_sig_offs;  # Save signature length for FIT signature
+            print "created $fnam of size " . $sdr_sig_len . "\n";
+            close(S);
+        }
+        if ($fit_sig_offs != -1) {
+            # FIT signature does not include the 'STIF' string
+            
+            # If SDR was parsed, use the same signature length as SDR signature
+            if (defined($sdr_sig_len)) {
+                print "Using FIT signature length from SDR signature: $sdr_sig_len bytes\n";
+                my $sig_end_offs = $fit_sig_offs + 4 + $sdr_sig_len;
+                
+                # Check if signature would go out of bounds
+                my $available_sig_bytes = $fit_footer_size - ($fit_sig_offs + 4);
+                if ($sdr_sig_len > $available_sig_bytes) {
+                    print "ERROR: Expected FIT signature length ($sdr_sig_len bytes) exceeds available data ($available_sig_bytes bytes)\n";
+                    print "       Dumping truncated signature...\n";
+                    $sig_end_offs = $fit_sig_offs + 4 + $available_sig_bytes;
+                }
+                
+                my $fnam = "$outdir/fit_signature.bin";
+                open( S, ">$fnam" ) or die("cant open $fnam");
+                print S substr( $buf, $fit_sig_offs+4, $sig_end_offs - ($fit_sig_offs + 4) );
+                print "created $fnam of size " . ($sig_end_offs - ($fit_sig_offs + 4)) . " (expected: $sdr_sig_len)\n";
+                close(S);
+            } else {
+                # SDR not parsed, use hardcoded signature lengths to find FIT signature
+                # Try common signature lengths from smallest to largest
+                print "SDR not found, trying hardcoded signature lengths for FIT signature\n";
+                
+                # Hash of algorithm name => signature length
+                my %sig_types = (
+                    "ECDSA" => 64,
+                    "RSA2048" => 256,
+                    "RSA3072" => 384,
+                    "RSA4096" => 512,
+                    "MLDSA87" => 4627,
+                    "MLDSA87_ECDSA" => 4627+64,
+                    "MLDSA87_RSA4096" => 4627+512,
+                );
+                
+                my $found_signature = 0;
+                
+                # Sort by signature length (smallest to largest)
+                for my $sig_name (sort { $sig_types{$a} <=> $sig_types{$b} } keys %sig_types) {
+                    my $sig_len = $sig_types{$sig_name};
+                    my $sig_end_offs = $fit_sig_offs + 4 + $sig_len;
+
+                    # Check if we have enough data for this signature length
+                    if ($sig_end_offs > $fit_footer_size) {
+                        print "Skipping $sig_name ($sig_len bytes) - not enough data\n";
+                        next;
+                    }
+                    
+                    # Check if bytes after signature are all zero
+                    my $remaining_bytes = $fit_footer_size - $sig_end_offs;
+                    if ($remaining_bytes > 0) {
+                        my $extra = substr($buf, $sig_end_offs, $remaining_bytes);
+                        if ($extra =~ /^\x00+$/) {
+                            print "Found valid $sig_name signature ($sig_len bytes) - bytes after signature are all zero\n";
+                            my $fnam = "$outdir/fit_signature.bin";
+                            open( S, ">$fnam" ) or die("cant open $fnam");
+                            print S substr( $buf, $fit_sig_offs+4, $sig_len );
+                            print "created $fnam of size $sig_len ($sig_name)\n";
+                            close(S);
+                            $found_signature = 1;
+                            last;
+                        }
+                    }
+                }
+                
+                if (!$found_signature) {
+                    print "WARNING: Could not determine FIT signature length using hardcoded values\n";
+                }
+            }
+        }
+    }
+    close(F);
+
+}

@@ -1,0 +1,85 @@
+#!/usr/bin/env perl
+
+use strict;
+use warnings;
+use File::Basename;
+use File::Temp qw(tempfile);
+use Cwd qw(abs_path);
+
+my $usage = q[
+Usage: generate_rootfs_itb <input_rootfs> <output_itb> [mkimage_path]
+
+  input_rootfs   Full path to rootfs filesystem image (e.g. obj/binaries/rootfs.ext4)
+  output_itb     Path to the FIT image (.itb) to generate
+  mkimage_path   Optional override for the mkimage binary
+                 (default: obj/uboot/tools/mkimage)
+
+Wraps input_rootfs into a FIT image using mkimage, with the rootfs payload
+placed at a 4096-byte aligned external offset (mkimage -E -B 4096).
+];
+
+die $usage unless @ARGV == 2 || @ARGV == 3;
+
+my ($input, $output, $mkimage) = @ARGV;
+$mkimage = "obj/uboot/tools/mkimage" unless defined $mkimage;
+
+die "Input rootfs not found: $input\n" unless -f $input;
+die "mkimage not found or not executable: $mkimage\n" unless -x $mkimage;
+
+my $input_abs = abs_path($input);
+die "Could not resolve absolute path for input rootfs: $input\n" unless $input_abs;
+
+print "generate_rootfs_itb: " . basename($input) . " -> $output\n";
+
+# Generate the FIT .its source into a temp file
+my ($tmp_fh, $tmp_its) = tempfile("generate_rootfs_itb_XXXXXX", SUFFIX => ".its", TMPDIR => 1);
+
+print $tmp_fh <<ITS;
+/dts-v1/;
+
+/ {
+	description = "Wrapped rootfs FIT image";
+	#address-cells = <1>;
+
+	images {
+		rootfs-1 {
+			description = "Root filesystem";
+			data = /incbin/("$input_abs");
+			type = "filesystem";
+			compression = "none";
+			hash-1 {
+				algo = "sha256";
+			};
+		};
+	};
+
+	configurations {
+		default = "nominal";
+		nominal {
+			description = "nominal rootfs";
+			rootfs = "rootfs-1";
+		};
+	};
+};
+ITS
+
+close($tmp_fh);
+
+my $cmd = "$mkimage -f $tmp_its -E -p 0x1000 $output";
+print "  Running: $cmd\n";
+my $ret = system($cmd);
+unlink $tmp_its;
+
+if ($ret == -1) {
+    die "Failed to execute mkimage: $!\n";
+}
+elsif ($ret & 127) {
+    die "mkimage died from signal " . ($ret & 127) . "\n";
+}
+elsif ( ($ret >> 8) != 0 ) {
+    die "mkimage failed (exit " . ($ret >> 8) . ")\n";
+}
+
+die "mkimage reported success but output was not created: $output\n" unless -f $output;
+
+print "  Output: $output\n";

@@ -1,0 +1,18 @@
+diff --git a/pppd/sys-linux.c b/pppd/sys-linux.c
+index 1572245..51b3aad 100644
+--- a/pppd/sys-linux.c
++++ b/pppd/sys-linux.c
+@@ -684,8 +684,12 @@ static int make_ppp_unit()
+ 		x = ioctl(sock_fd, SIOCSIFNAME, &ifr);
+ 		if (x < 0)
+ 		    error("Couldn't rename interface %s to %s: %m", t, req_ifname);
+-		else
++		else {
++		    char cmd[256];
++		    slprintf(cmd, sizeof(cmd), "bcmcli setLowerDev %s %s", req_ifname, devnam);
++		    system(cmd);
+ 		    info("Renamed interface %s to %s", t, req_ifname);
++		}
+ 	}
+ 
+ 	return x;

@@ -1,0 +1,196 @@
+/****************************************************************************
+**
+   <:copyright-BRCM:2026:DUAL/GPL:standard
+
+      Copyright (c) 2026 Broadcom
+      All Rights Reserved
+
+   Unless you and Broadcom execute a separate written software license
+   agreement governing use of this software, this software is licensed
+   to you under the terms of the GNU General Public License version 2
+   (the "GPL"), available at http://www.broadcom.com/licenses/GPLv2.php,
+   with the following added to such license:
+
+      As a special exception, the copyright holders of this software give
+      you permission to link this software with independent modules, and
+      to copy and distribute the resulting executable under terms of your
+      choice, provided that you also meet, for each linked independent
+      module, the terms and conditions of the license of that module.
+      An independent module is a module which is not derived from this
+      software.  The special exception does not apply to any modifications
+      of the software.
+
+   Not withstanding the above, under no circumstances may you combine
+   this software in any way with any other Broadcom software provided
+   under a license other than the GPL, without Broadcom's express prior
+   written consent.
+
+   :>
+**
+****************************************************************************/
+
+%define {
+
+    /**
+     * TR-181 Device.DeviceInfo singleton object.
+     *
+     * Exposes device identification and version information on the ubus,
+     * allowing amxb_get("DeviceInfo.", ...) callers (e.g. httpd via
+     * dal2_main.c getDeviceInfo_dev2()) to read these parameters without
+     * going through the CMS/MDM layer.
+     *
+     * Volatile fields use on action read (native probes, same sources
+     * as CMS STL in stl2_devinfo.c). Other parameters stay populated defaults.
+     */
+        object DeviceInfo {
+
+            /* ----------------------------------------------------------------
+             * TR-181 standard identification parameters
+             * ---------------------------------------------------------------- */
+
+            /** Manufacturer name (TR-181 Device.DeviceInfo.Manufacturer) */
+            %read-only string manufacturer {
+                default "";
+                on action validate call check_maximum_length 64;
+            }
+
+            /** OUI of the manufacturer 6 hex digits (TR-181 ManufacturerOUI) */
+            %read-only string manufacturerOUI {
+                default "";
+                on action validate call check_maximum_length 6;
+            }
+
+            /** Device model name (TR-181 ModelName) */
+            %read-only string modelName {
+                default "";
+                on action validate call check_maximum_length 64;
+            }
+
+            /** Human-readable description (TR-181 Description) */
+            %read-only string description {
+                default "";
+                on action validate call check_maximum_length 256;
+            }
+
+            /** Product class (TR-181 ProductClass) */
+            %read-only string productClass {
+                default "";
+                on action validate call check_maximum_length 64;
+            }
+
+            /** Device serial number (TR-181 SerialNumber) */
+            %read-only string serialNumber {
+                default "";
+                on action validate call check_maximum_length 64;
+            }
+
+            /**
+             * Volatile reads: dlsym devicenfo.so symbol _deviceinfo_param_read (explicit import).
+             */
+            /** Primary hardware version string (TR-181 HardwareVersion) */
+            %read-only string hardwareVersion {
+                default "";
+                on action validate call check_maximum_length 64;
+                on action read call deviceinfo_param_read;
+            }
+
+            /**
+             * Comma-separated list of additional hardware version strings.
+             * (TR-181 AdditionalHardwareVersion)
+             *
+             * httpd reads this to extract webVar->boardID:
+             *   the string contains "BoardId=<id>" as a sub-field, e.g.
+             *   "BoardId=963178GW,Rev=A0"
+             */
+            %read-only string additionalHardwareVersion {
+                default "";
+                on action validate call check_maximum_length 256;
+                on action read call deviceinfo_param_read deviceinfo;
+            }
+
+            /**
+             * Active firmware/software version string.
+             * (TR-181 SoftwareVersion)
+             *
+             * httpd reads this into webVar->swVers.
+             */
+            %read-only string softwareVersion {
+                default "";
+                on action validate call check_maximum_length 64;
+                on action read call deviceinfo_param_read;
+            }
+
+            /**
+             * Comma-separated list of additional software version strings.
+             * (TR-181 AdditionalSoftwareVersion)
+             *
+             * httpd reads this into webVar->cfeVers (CFE bootloader version).
+             */
+            %read-only string additionalSoftwareVersion {
+                default "";
+                on action validate call check_maximum_length 256;
+                on action read call deviceinfo_param_read;
+            }
+
+            /**
+             * Build timestamp of the CMS/BDK software image.
+             * (Broadcom extension)
+             *
+             * httpd reads this into webVar->cmsBuildTimestamp.
+             * Format: "Mon Jan  1 00:00:00 UTC 2026"
+             */
+            %read-only string X_BROADCOM_COM_SwBuildTimestamp {
+                default "";
+                on action validate call check_maximum_length 64;
+                on action read call deviceinfo_param_read;
+            }
+
+            /**
+             * DSL PHY / driver version string.
+             * (Broadcom extension)
+             *
+             * httpd reads this into webVar->dslPhyDrvVersion when
+             * DMP_X_BROADCOM_COM_DSL_1 is defined.
+             */
+            %read-only string X_BROADCOM_COM_DslPhyDrvVersion {
+                default "";
+                on action validate call check_maximum_length 64;
+                on action read call deviceinfo_param_read;
+            }
+
+            /**
+             * Voice service version string.
+             * (Broadcom extension)
+             *
+             * httpd reads this into webVar->voiceServiceVersion when
+             * DMP_X_BROADCOM_COM_PSTNENDPOINT_1 is defined.
+             */
+            %read-only string X_BROADCOM_COM_VoiceServiceVersion {
+                default "";
+                on action validate call check_maximum_length 64;
+                on action read call deviceinfo_param_read ;
+            }
+
+            /* ----------------------------------------------------------------
+             * TR-181 Processor sub-table (multi-instance)
+             * "counted with" create the counter parameter. It tracks the number 
+             * of Processor.{i} instances
+             * (add instances in %populate or at runtime to match CPUs if needed).
+             * ---------------------------------------------------------------- */
+            object Processor[] {
+                counted with processorNumberOfEntries;
+
+                /** Unique alias for this processor instance */
+                %unique %key string Alias {
+                    default "";
+                    on action validate call check_maximum_length 64;
+                }
+
+                /** CPU architecture string, e.g. "MIPS", "ARM" */
+                %read-only string Architecture {
+                    default "";
+                    on action validate call check_maximum_length 64;
+                }
+            }
+        }
+}

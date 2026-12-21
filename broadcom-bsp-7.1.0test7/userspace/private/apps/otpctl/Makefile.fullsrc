@@ -1,0 +1,31 @@
+OBJS := otpctl.o
+
+LIBS :=
+
+
+$(EXE): $(OBJS)
+	$(CC) $(BCM_LD_FLAGS) -o $@ $(OBJS) $(CMS_OPTION_RPATH)
+
+
+binaryonly_prepare:
+	-cp $(EXE) $(mdir)/$(SAVED)
+	-$(MAKE) -f $(name) clean
+	rm -f $(mdir)/*.c $(mdir)/*.h $(mdir)/Makefile.fullsrc
+
+ifeq ($(findstring _$(strip $(BRCM_CHIP))_,_68880_6837_68375_68565_68850_68565B0_),_$(strip $(BRCM_CHIP))_)
+CFLAGS += -DCONFIG_BRCM_SMC_BASED
+endif
+
+ifeq ($(findstring _$(strip $(BRCM_CHIP))_,_6858_),_$(strip $(BRCM_CHIP))_)
+CFLAGS += -DCONFIG_BRCM_OTP_V1
+else
+ifeq ($(findstring _$(strip $(BRCM_CHIP))_,_63158_6756_6846_6856_),_$(strip $(BRCM_CHIP))_)
+CFLAGS += -DCONFIG_BRCM_OTP_V2
+else
+CFLAGS += -DCONFIG_BRCM_OTP_V3
+endif
+endif
+
+# Generate and use dependencies.
+CFLAGS += -MD
+-include $(OBJS:%.o=%.d)

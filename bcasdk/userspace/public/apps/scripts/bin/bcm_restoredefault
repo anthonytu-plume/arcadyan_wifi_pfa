@@ -1,0 +1,191 @@
+#!/bin/sh
+
+# <:copyright-BRCM:2024:DUAL/GPL:standard
+# 
+#    Copyright (c) 2024 Broadcom 
+#    All Rights Reserved
+# 
+# Unless you and Broadcom execute a separate written software license
+# agreement governing use of this software, this software is licensed
+# to you under the terms of the GNU General Public License version 2
+# (the "GPL"), available at http://www.broadcom.com/licenses/GPLv2.php,
+# with the following added to such license:
+# 
+#    As a special exception, the copyright holders of this software give
+#    you permission to link this software with independent modules, and
+#    to copy and distribute the resulting executable under terms of your
+#    choice, provided that you also meet, for each linked independent
+#    module, the terms and conditions of the license of that module.
+#    An independent module is a module which is not derived from this
+#    software.  The special exception does not apply to any modifications
+#    of the software.
+# 
+# Not withstanding the above, under no circumstances may you combine
+# this software in any way with any other Broadcom software provided
+# under a license other than the GPL, without Broadcom's express prior
+# written consent.
+# 
+# :>
+
+# Our read-write partition is usually mounted at /data
+RWPART=/data
+
+deleteWifiNvram()
+{
+    echo "delete wifi nvram files"
+    rm -f ${RWPART}/.kernel_nvram.setting
+    rm -f ${RWPART}/.user_nvram.setting
+}
+
+deleteOmciPersist()
+{
+    if [ -d ${RWPART}/omci ]; then
+        rm -f ${RWPART}/omci/mib_persist.bin
+        rm -f ${RWPART}/omci/mib_persist.bin.bak
+    fi
+}
+
+# TODO: move all restoredefault logic from cmsMgm_invalidateConfigFlashEx() to here
+# The default restoreAll operation, usually BDK-Only
+restoreAll()
+{
+    echo "restore all configs to default"
+    rm -f ${RWPART}/psi
+    rm -f ${RWPART}/psi_*
+    rm -f ${RWPART}/psibackup*
+
+    rm -f ${RWPART}/udhcpd.leases
+
+    deleteWifiNvram
+
+    deleteOmciPersist
+
+    # TODO: openplat files
+
+    rm -rf ${RWPART}/bas
+
+    rm -rf ${RWPART}/config/*
+
+    sync
+}
+
+# Usually BDK-Only
+restoreComp()
+{
+    echo "restore $1 component to default config"
+    rm -f ${RWPART}/psi_$1
+    rm -f ${RWPART}/psibackup_$1
+
+    if [ "$1" = "wifi" ]; then
+        deleteWifiNvram
+    fi
+
+    sync
+}
+
+usage()
+{
+    echo "Usage:"
+    echo "  bcm_restoredefault [ -a | -A | -c component | -s requester | -r | -h ]"
+    echo "    a: restore all configs to default(BDK-only)"
+    echo "    A: restore all configs to default AUTO(figure out system is CMS/BDK/..., then do the proper things)"
+    echo "    c: restore component's config to default(BDK-only)"
+    echo "    s: the source requester(e.g. httpd, reset button, ...)"
+    echo "    r: reboot"
+    echo "    h: help"
+    # Example:
+    # 1. To restore all configs and reboot system: bcm_restoredefault -ar
+    # 2. To restore all configs auto and with requester: bcm_restoredefault -A -s "reset button"
+}
+
+is_BDK()
+{
+    if [ -x /bin/sysmgmt_md ]; then
+        true;  return
+    else
+        false; return
+    fi
+}
+
+is_CMS()
+{
+    # TODO: complete CMS judgement
+    false; return
+}
+
+restoreAll_CMS()
+{
+    # TODO: complete CMS restores
+
+    sync
+}
+
+logged_reboot()
+{
+    echo "Rebooting System ..."
+    bcmcli reboot "$requester" "$reboot_reason"
+}
+
+auto_restoreAll()
+{
+    if is_CMS; then
+        restoreAll_CMS
+        logged_reboot
+    #elif is_XYZ
+    #   restoreAll_XYZ
+
+    # default
+    else
+        restoreAll
+        logged_reboot
+    fi
+}
+
+
+requester="bcm_restoredefault"
+reboot_reason="restoredefault"
+is_auto_restoreAll=false
+is_reboot=false
+
+while getopts "aAc:rhs:" o; do
+    case "${o}" in
+        a)
+            restoreAll
+            ;;
+        c)
+            comp=${OPTARG}
+            if [ -z "${comp}" ]; then
+                usage
+                exit -1
+            fi
+            restoreComp ${comp}
+            ;;
+        A)
+            is_auto_restoreAll=true
+            ;;
+        s)
+            requester=${OPTARG}
+            ;;
+        r)
+            is_reboot=true
+            reboot_reason="management"
+            ;;
+        h)
+            usage
+            ;;
+        *)
+            usage
+            ;;
+    esac
+done
+
+if $is_auto_restoreAll; then
+    auto_restoreAll
+elif $is_reboot; then
+    logged_reboot
+fi
+
+if [ "$#" -lt 1 ]; then
+    echo "Must have at least 1 arg"
+    usage
+fi

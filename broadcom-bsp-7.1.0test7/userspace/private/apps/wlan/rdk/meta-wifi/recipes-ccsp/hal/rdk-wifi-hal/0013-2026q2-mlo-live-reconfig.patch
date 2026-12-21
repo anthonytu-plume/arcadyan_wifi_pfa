@@ -1,0 +1,547 @@
+--- a/platform/broadcom/platform.c
++++ b/platform/broadcom/platform.c
+@@ -475,6 +475,8 @@ static int mlo_radio_cnt = 0; /* Number
+ static int mlo_radio_map = 0; /* Bitmap, set if a radio is MLO enabled */
+ static int mlo_init_map = -1; /* Bitmap, set if creatVAP is called to init this radio */
+ static int mlo_fd_map = 0; /* Bitmap, set if a radio operates in Full-Dongle (FD) mode */
++static int mlo_cap_map = 0; /* Bitmap, set if the driver advertises the "mlo" capability */
++static int mlo_reconfig_pending = FALSE; /* nvram wl_mlo_config changed, driver not told yet */
+ static int mld_vapidx[MLD_UNIT_COUNT][MAX_MLO_RADIOS];
+ static int _mld_enable[MLD_UNIT_COUNT] = { 0 };
+ static int _vap_enable[MAX_VAP] = { 0 };
+@@ -657,7 +659,13 @@ int platform_bss_up(int vap_index, bool
+     return rc;
+ }
+ 
+-#define MLO_IPC_STATUS_PATH "/proc/mlo_ipc/status"
++#define MLO_IPC_STATUS_PATH           "/proc/mlo_ipc/status"
++#define MLO_IPC_MAIN_PATH             "/proc/mlo_ipc/main"
++#define MLO_IPC_MLO_CONFIG_PATH       "/proc/mlo_ipc/mlo_config"
++#define MLO_IPC_DISABLE_RECONFIG_PATH "/proc/mlo_ipc/disable_reconfig"
++
++#define MLO_MAP_LINK_ID      0 /* MLD link id of the Main AP (MAP) */
++#define MLO_AAP_LINK_ID      1 /* MLD link id of the first Affiliated AP (AAP) */
+ #define MLO_MAX_LINKS        3 /* Only 3 radios may join an MLD, so a link id is 0..2 */
+ 
+ /*
+@@ -732,7 +740,7 @@ int platform_mlo_init(void)
+     int i;
+     char *value = nvram_get("wl_mlo_config");
+ 
+-    mlo_radio_cnt = mlo_radio_map = 0;
++    mlo_radio_cnt = mlo_radio_map = mlo_cap_map = 0;
+     mlo_MAP = mlo_init_map = -1;
+     mlo_config[0] = mlo_config[1] = mlo_config[2] = mlo_config[3] = -1;
+     if (value == NULL)
+@@ -752,6 +760,8 @@ int platform_mlo_init(void)
+         if (wl_iovar_get(osifname, "cap", (void *)buf, sizeof(buf)) ||
+             strstr(buf, " mlo ") == NULL) {
+             mlo_config[i] = -1;
++        } else {
++            mlo_cap_map |= 1 << i;
+         }
+ 
+         if (mlo_config[i] == -1)
+@@ -784,6 +794,397 @@ int platform_mlo_up(void)
+ }
+ 
+ /*
++ * Read one of the MLO IPC proc entries into buf.
++ *
++ * The driver's read handlers refuse any read whose buffer is smaller than their own - 16 bytes for
++ * disable_reconfig, 32 for main and mlo_config - and return nothing rather than a short read, so
++ * buf_size must stay comfortably above 32. read()/write() are used directly instead of stdio to
++ * keep each proc access a single syscall of a known size.
++ */
++static int mlo_ipc_proc_read(const char *path, char *buf, size_t buf_size)
++{
++    ssize_t len;
++    int fd;
++
++    if ((fd = open(path, O_RDONLY)) < 0) {
++        wifi_hal_info_print("### %s: open %s failed, err: %d (%s) ###\n", __func__, path, errno,
++            strerror(errno));
++        return -1;
++    }
++    len = read(fd, buf, buf_size - 1);
++    close(fd);
++
++    if (len <= 0) {
++        wifi_hal_error_print("### %s: read %s returned %zd, err: %d (%s) ###\n", __func__, path,
++            len, errno, strerror(errno));
++        return -1;
++    }
++    buf[len] = '\0';
++    return 0;
++}
++
++/*
++ * Write a value to one of the MLO IPC proc entries.
++ *
++ * The newline is not cosmetic: the mlo_config write handler drops the last character of whatever
++ * it is given, because it expects the trailing newline that echo(1) writes.
++ */
++static int mlo_ipc_proc_write(const char *path, const char *value)
++{
++    char line[64];
++    ssize_t written;
++    int len, fd;
++
++    len = snprintf(line, sizeof(line), "%s\n", value);
++    if (len <= 0 || len >= (int)sizeof(line)) {
++        wifi_hal_error_print("### %s: value [%s] too long for %s ###\n", __func__, value, path);
++        return -1;
++    }
++
++    if ((fd = open(path, O_WRONLY)) < 0) {
++        wifi_hal_error_print("### %s: open %s failed, err: %d (%s) ###\n", __func__, path, errno,
++            strerror(errno));
++        return -1;
++    }
++    written = write(fd, line, len);
++    close(fd);
++
++    if (written != len) {
++        wifi_hal_error_print("### %s: cmd=[echo \"%s\" > %s] wrote %zd of %d, err: %d (%s) ###\n",
++            __func__, value, path, written, len, errno, strerror(errno));
++        return -1;
++    }
++    wifi_hal_info_print("### %s: cmd=[echo \"%s\" > %s] ###\n", __func__, value, path);
++    return 0;
++}
++
++/*
++ * Check an mlo_config the way the driver will before it accepts one.
++ *
++ * Mirrors _is_mlo_config_validated() in the driver's shared/mlo_ipc.c: four values, each -1 or a
++ * link id below MLO_MAX_LINKS, no link id claimed twice, and - unless MLO is off altogether - both
++ * a MAP (link 0) and an AAP (link 1). A radio that never advertised the "mlo" capability cannot
++ * join either.
++ *
++ * Checking here rather than letting the driver reject the write matters because OneWifi applies a
++ * role move one radio at a time: moving the MAP from wl2 to wl1 turns "2 1 0 -1" into "2 0 0 -1"
++ * before it becomes "2 0 1 -1", and that intermediate has two radios claiming link 0. Pushing it
++ * would tear the MLD down for a config the driver then refuses; skipping it lets the next radio's
++ * apply carry the complete config down instead.
++ *
++ * allow_incomplete is for validating a config that is still being assembled - the TR-181 setter
++ * checks each set against the data model's desired state, which legitimately has no MAP yet while
++ * the operator is part-way through a sequence. It skips the two rules that are properties of a
++ * finished config ("must have a MAP and an AAP", "a NIC MAP needs two NIC links") and keeps the
++ * ones a later set cannot repair. Pass false for the config actually being pushed.
++ */
++static bool mlo_config_is_valid(const int cfg[MAX_MLO_RADIOS], int *map_index,
++    bool allow_incomplete)
++{
++    int link_map = 0, nlinks = 0, map = -1;
++    int fd_links = 0, nic_links = 0;
++    int i;
++
++    for (i = 0; i < MAX_MLO_RADIOS; i++) {
++        if (cfg[i] == -1) {
++            continue; /* Not an MLD link. -1 may repeat */
++        }
++        if (cfg[i] < 0 || cfg[i] >= MLO_MAX_LINKS) {
++            wifi_hal_error_print("### %s: wl%d link id %d out of range (0..%d) ###\n", __func__, i,
++                cfg[i], MLO_MAX_LINKS - 1);
++            return false;
++        }
++        if ((mlo_cap_map & (1 << i)) == 0) {
++            wifi_hal_error_print("### %s: wl%d is not MLO capable (cap_map 0x%x) ###\n", __func__,
++                i, mlo_cap_map);
++            return false;
++        }
++        if ((link_map & (1 << cfg[i])) != 0) {
++            wifi_hal_error_print("### %s: link id %d claimed by more than one radio ###\n",
++                __func__, cfg[i]);
++            return false;
++        }
++        link_map |= 1 << cfg[i];
++        nlinks++;
++        if ((mlo_fd_map & (1 << i)) != 0) {
++            fd_links++;
++        } else {
++            nic_links++;
++        }
++        if (cfg[i] == MLO_MAP_LINK_ID) {
++            map = i;
++        }
++    }
++
++    /* A NIC MAP with FD radios still in the group. The driver does not refuse this - it takes the
++     * config and then silently drops every FD radio out of MLO (mlo_disable_ap_bm + mlo_down in
++     * _is_mlo_config_validated()), so the MLD comes up a link short with nothing in the data model
++     * explaining why. Refuse it instead. A NIC MAP with no FD link is legal and is left alone; so
++     * is any config here if /proc/mlo_ipc/status could not be read, since mlo_fd_map is then 0. */
++    if ((map >= 0) && ((mlo_fd_map & (1 << map)) == 0) && (fd_links > 0)) {
++        wifi_hal_error_print("### %s: wl%d is a NIC radio and cannot be the MAP while %d FD "
++            "radio(s) are in the MLD - the driver would drop them (fd_map 0x%x) ###\n", __func__,
++            map, fd_links, mlo_fd_map);
++        return false;
++    }
++
++    if (allow_incomplete) {
++        *map_index = map;
++        return true;
++    }
++
++    /* An all -1 config is legal and simply means no MLO */
++    if (nlinks != 0 && (map < 0 || (link_map & (1 << MLO_AAP_LINK_ID)) == 0)) {
++        wifi_hal_error_print("### %s: needs both a MAP (link %d) and an AAP (link %d), "
++            "link_map 0x%x ###\n", __func__, MLO_MAP_LINK_ID, MLO_AAP_LINK_ID, link_map);
++        return false;
++    }
++
++    /* The driver's own rejection: a NIC MAP needs at least two NIC units in the config
++     * (_is_mlo_config_validated(), "Must have at least 2 MLO unis operated in NIC mode"). */
++    if ((map >= 0) && ((mlo_fd_map & (1 << map)) == 0) && (nic_links < 2)) {
++        wifi_hal_error_print("### %s: wl%d is a NIC MAP but only %d NIC radio(s) are in the MLD, "
++            "the driver needs 2 (fd_map 0x%x) ###\n", __func__, map, nic_links, mlo_fd_map);
++        return false;
++    }
++
++    *map_index = map;
++    return true;
++}
++
++/*
++ * Put nvram wl_mlo_config back to the config the driver is actually running.
++ *
++ * The driver refused what we pushed, so leaving the refused value in nvram would hand it straight
++ * back on the next boot - where platform_mlo_init() does no validation at all and the driver just
++ * drops MLO. Restoring mlo_config[] keeps nvram, the driver and our own bookkeeping in agreement.
++ *
++ * mlo_reconfig_pending is deliberately not set: there is nothing new to push. If the data model
++ * still holds the refused value it will be written to nvram again on the next apply and refused
++ * again, which is noisy but self-limiting - and the TR-181 setter should have rejected it before
++ * it ever got into the data model (wifi_hal_validate_platform_mld_config()).
++ */
++static void nvram_restore_wl_mlo_config(void)
++{
++    char value[BUF_SIZE];
++
++    snprintf(value, sizeof(value), "%d %d %d %d", mlo_config[0], mlo_config[1], mlo_config[2],
++        mlo_config[3]);
++    set_string_nvram_param("wl_mlo_config", value);
++    nvram_commit();
++    wifi_hal_info_print("### %s: restored nvram wl_mlo_config=[%s] ###\n", __func__, value);
++}
++
++/*
++ * Adopt an mlo_config the driver has taken.
++ *
++ * mlo_MAP, mlo_radio_map and mlo_config[] were previously only ever set by platform_mlo_init(), so
++ * everything derived from them - is_mlo_radio(), platform_mlo_up(), the MAP-eligibility rule, and
++ * the link ids reported back to OneWifi - kept describing the boot-time roles for the rest of the
++ * process lifetime. Refresh them here so a live role move stays consistent.
++ */
++static void mlo_config_adopt(const int cfg[MAX_MLO_RADIOS])
++{
++    int i;
++
++    mlo_MAP = -1;
++    mlo_radio_cnt = 0;
++    mlo_radio_map = 0;
++
++    for (i = 0; i < MAX_MLO_RADIOS; i++) {
++        mlo_config[i] = cfg[i];
++        if (cfg[i] == -1) {
++            continue;
++        }
++        if (cfg[i] == MLO_MAP_LINK_ID) {
++            mlo_MAP = i;
++        }
++        mlo_radio_cnt++;
++        mlo_radio_map |= 1 << i;
++    }
++
++    mlo_fd_map_init(); /* Cheap, and the op-mode table is the driver's, not ours */
++    wifi_hal_info_print("### %s: wl_mlo_config=[%d %d %d %d] MAP=%d radio_cnt %d radio_map %d "
++        "fd_map 0x%x ###\n", __func__, mlo_config[0], mlo_config[1], mlo_config[2],
++        mlo_config[3], mlo_MAP, mlo_radio_cnt, mlo_radio_map, mlo_fd_map);
++}
++
++/*
++ * Bring the MLO group up: the MAP first, then every other participating radio.
++ *
++ * The AAPs attach to the MAP, so the MAP has to be up before them - "wl -i wl<MAP> mlo_up" and
++ * then one "wl -i wl<AAP> mlo_up" per remaining MLO radio. Radios the config dropped out of the
++ * MLD are deliberately left alone: they are plain non-MLO APs now, and platform_vap_enable_update()
++ * restores their BSS state right after this.
++ */
++static void platform_mlo_up_all(void)
++{
++    char cmd[BUFLEN_256];
++    int i, rc;
++
++    if (mlo_MAP < 0) {
++        wifi_hal_info_print("### %s: no MAP, skip ###\n", __func__);
++        return;
++    }
++
++    snprintf(cmd, sizeof(cmd), "wl -i wl%d mlo_up", mlo_MAP);
++    rc = system(cmd);
++    wifi_hal_info_print("### %s: cmd=[%s] rc=%d (MAP) ###\n", __func__, cmd, rc);
++
++    for (i = 0; i < MAX_MLO_RADIOS; i++) {
++        if (i == mlo_MAP || (mlo_radio_map & (1 << i)) == 0) {
++            continue;
++        }
++        snprintf(cmd, sizeof(cmd), "wl -i wl%d mlo_up", i);
++        rc = system(cmd);
++        wifi_hal_info_print("### %s: cmd=[%s] rc=%d (AAP) ###\n", __func__, cmd, rc);
++    }
++}
++
++/*
++ * Push a changed wl_mlo_config into the running driver.
++ *
++ * Updating nvram is not enough: the driver latches its MLO roles when it loads, so until this runs
++ * "wl mlo info" keeps naming the boot-time MAP even though nvram, hostapd and the data model all
++ * agree on the new one. The driver publishes the live role table at /proc/mlo_ipc/mlo_config and
++ * accepts a rewrite, but mlo_ipc_proc_mlo_config_write() (driver shared/mlo_ipc.c) drops the write
++ * unless three things hold, which is what the sequence below sets up:
++ *
++ *   - reconfiguration is not disabled     -> echo 0 > /proc/mlo_ipc/disable_reconfig
++ *   - MLO is down, and only the radio that currently holds the MAP role can take the group down
++ *                                         -> wl -i wl<old MAP> mlo_down
++ *   - the new config validates            -> mlo_config_is_valid()
++ *
++ * then the group is brought back with mlo_up, MAP first (platform_mlo_up_all()). For a MAP move
++ * from wl2 to wl1 on a three-radio board that is:
++ *
++ *   echo 0 > /proc/mlo_ipc/disable_reconfig
++ *   wl -i wl2 mlo_down
++ *   echo "2 0 1 -1" > /proc/mlo_ipc/mlo_config
++ *   wl -i wl1 mlo_up; wl -i wl0 mlo_up; wl -i wl2 mlo_up
++ *
++ * The write handler reports success even when it rejected the config, so the outcome is taken from
++ * reading the role table back, not from the write.
++ *
++ * Returns 0 when the driver was reconfigured or already agreed with nvram, -1 otherwise - in which
++ * case nvram keeps the new value and it takes effect on the next boot.
++ */
++static int platform_mlo_reconfig(void)
++{
++    int cfg[MAX_MLO_RADIOS] = { -1, -1, -1, -1 };
++    int readback[MAX_MLO_RADIOS] = { -1, -1, -1, -1 };
++    char buf[64];
++    char cmd[BUFLEN_256];
++    char *value;
++    bool applied = true;
++    int old_MAP = mlo_MAP;
++    int new_MAP = -1;
++    int disable_reconfig = -1;
++    int i, rc;
++
++    if ((value = nvram_get("wl_mlo_config")) == NULL) {
++        wifi_hal_error_print("### %s: nvram wl_mlo_config is not set ###\n", __func__);
++        return -1;
++    }
++    if (sscanf(value, "%d %d %d %d", &cfg[0], &cfg[1], &cfg[2], &cfg[3]) != MAX_MLO_RADIOS) {
++        wifi_hal_error_print("### %s: wl_mlo_config=[%s] must have %d values ###\n", __func__,
++            value, MAX_MLO_RADIOS);
++        return -1;
++    }
++    if (memcmp(cfg, mlo_config, sizeof(cfg)) == 0) {
++        wifi_hal_info_print("### %s: wl_mlo_config=[%s] already applied, nothing to do ###\n",
++            __func__, value);
++        return 0;
++    }
++    if (!mlo_config_is_valid(cfg, &new_MAP, false)) {
++        wifi_hal_info_print("### %s: wl_mlo_config=[%s] not pushed to the driver ###\n", __func__,
++            value);
++        return -1;
++    }
++    if (access(MLO_IPC_MLO_CONFIG_PATH, W_OK) != 0) {
++        wifi_hal_info_print("### %s: %s unavailable, wl_mlo_config=[%s] takes effect on the next "
++            "boot ###\n", __func__, MLO_IPC_MLO_CONFIG_PATH, value);
++        return -1;
++    }
++
++    /* Which radio holds the MAP role right now is the driver's business, and only that radio can
++     * tear the group down, so prefer /proc/mlo_ipc/main over our own bookkeeping. */
++    if (mlo_ipc_proc_read(MLO_IPC_MAIN_PATH, buf, sizeof(buf)) == 0 &&
++        sscanf(buf, "%d", &i) == 1 && i >= 0 && i < MAX_MLO_RADIOS) {
++        old_MAP = i;
++    }
++
++    wifi_hal_info_print("### %s: applying wl_mlo_config=[%s], MAP wl%d -> wl%d ###\n", __func__,
++        value, old_MAP, new_MAP);
++
++    /* A disabled - or unreadable - reconfig state means the mlo_config write would be dropped */
++    if (mlo_ipc_proc_read(MLO_IPC_DISABLE_RECONFIG_PATH, buf, sizeof(buf)) != 0 ||
++        sscanf(buf, "%d", &disable_reconfig) != 1 || disable_reconfig != 0) {
++        wifi_hal_info_print("### %s: MLO reconfig is disabled (%d), enabling it ###\n", __func__,
++            disable_reconfig);
++        if (mlo_ipc_proc_write(MLO_IPC_DISABLE_RECONFIG_PATH, "0") != 0) {
++            return -1;
++        }
++    }
++
++    if (old_MAP >= 0) {
++        snprintf(cmd, sizeof(cmd), "wl -i wl%d mlo_down", old_MAP);
++        rc = system(cmd);
++        wifi_hal_info_print("### %s: cmd=[%s] rc=%d ###\n", __func__, cmd, rc);
++    }
++
++    snprintf(buf, sizeof(buf), "%d %d %d %d", cfg[0], cfg[1], cfg[2], cfg[3]);
++    rc = mlo_ipc_proc_write(MLO_IPC_MLO_CONFIG_PATH, buf);
++
++    /* Confirm what the driver took. Slots the new config gives up (-1) are not compared: the
++     * driver hands every radio it drops out of the MLD a spare link id rather than -1. */
++    if (rc != 0) {
++        applied = false;
++    } else if (mlo_ipc_proc_read(MLO_IPC_MLO_CONFIG_PATH, buf, sizeof(buf)) != 0 ||
++        sscanf(buf, "%d %d %d %d", &readback[0], &readback[1], &readback[2],
++            &readback[3]) != MAX_MLO_RADIOS) {
++        /* Unverifiable, not failed: the write went through and nvram is the source of truth for
++         * the next boot either way, so keep our view aligned with it. */
++        wifi_hal_error_print("### %s: cannot read %s back, assuming [%s] was applied ###\n",
++            __func__, MLO_IPC_MLO_CONFIG_PATH, value);
++    } else {
++        for (i = 0; i < MAX_MLO_RADIOS; i++) {
++            if (cfg[i] >= 0 && readback[i] != cfg[i]) {
++                applied = false;
++            }
++        }
++        if (!applied) {
++            wifi_hal_error_print("### %s: driver refused [%s], %s still reads [%d %d %d %d] ###\n",
++                __func__, value, MLO_IPC_MLO_CONFIG_PATH, readback[0], readback[1], readback[2],
++                readback[3]);
++        }
++    }
++
++    if (applied) {
++        mlo_config_adopt(cfg);
++    } else {
++        nvram_restore_wl_mlo_config();
++    }
++
++    if (!applied && (old_MAP != mlo_MAP)) {
++        /* The group was taken down on old_MAP - read from /proc/mlo_ipc/main, which the driver
++         * keeps as the live MAP unit and which therefore outranks our own bookkeeping. The driver
++         * kept its old roles, so bring the group back up on that radio rather than on a stale
++         * mlo_MAP. mlo_radio_map is deliberately left alone: the driver still has the old
++         * membership, which is exactly the set of radios platform_mlo_up_all() needs. */
++        wifi_hal_info_print("### %s: restoring MAP wl%d -> wl%d after refusal ###\n", __func__,
++            mlo_MAP, old_MAP);
++        mlo_MAP = old_MAP;
++    }
++
++    /* Either way the group was taken down and has to come back - on the new roles if the driver
++     * took them, on the old ones if it did not. */
++    platform_mlo_up_all();
++
++    return applied ? 0 : -1;
++}
++
++/*
+  * Bring all BSSes up per mld_unit.
+  */
+ void platform_mld_up(int mld_unit, bool up)
+@@ -2706,8 +3107,25 @@ int platform_create_vap(wifi_radio_index
+     }
+ #endif /* FEATURE_HOSTAP_MGMT_FRAME_CTRL */
+ 
+-    if (_platform_init_done)
++    if (!_platform_init_done) {
++        /* Boot: the driver is coming up on whatever nvram held when it loaded, so a change made
++         * during this apply needs no live reconfiguration. Drop the request here -
++         * _platform_init_done only becomes TRUE in platform_post_init(), after every createVAP, so
++         * a flag left set during boot would instead fire on the first unrelated post-boot apply
++         * and bounce the MLD then. The change is not lost: nvram keeps it for the next boot, and
++         * the next nvram change sets the flag again and pushes the whole config. */
++        mlo_reconfig_pending = FALSE;
++    } else {
++        if (mlo_reconfig_pending) {
++            /* update_hostap_mlo() has written every VAP of this radio by now, so nvram holds the
++             * complete config for this apply. Clear the request either way: an incomplete config
++             * (a MAP move is applied one radio at a time) is retried by the next radio's apply,
++             * which sets the flag again when it changes nvram. */
++            mlo_reconfig_pending = FALSE;
++            platform_mlo_reconfig();
++        }
+         platform_vap_enable_update(map, 1, -1, NULL); /* Bring all VAPs up, including MLDs */
++    }
+ #endif /* MLO_ENAB */
+ 
+ #if defined(FEATURE_HOSTAP_MGMT_FRAME_CTRL)
+@@ -5336,6 +5754,64 @@ INT wifi_hal_get_platform_mld_link_id(un
+     return RETURN_OK;
+ }
+ 
++/*
++ * Validate a complete MLD link-id assignment a TR-181/webconfig set wants to produce.
++ *
++ * OneWifi calls this from the Device.WiFi.SSID.{i}.X_RDK_MLDLinkID setter so an illegal config
++ * fails at set time (dmcli reports it) rather than being written to nvram and silently degrading
++ * the MLD on the next MLO bring-up.
++ *
++ * It takes the whole assignment, not one radio, because every rule that matters is a property of
++ * the resulting config: whether the MAP is a NIC radio is only a problem if an FD radio is still
++ * in the group, and whether a link id is free depends on what the other radios hold. A per-radio
++ * check cannot see either, and - worse - has nothing correct to compare against: X_RDK_MLDLinkID
++ * only marks the DML cache dirty, so nvram and mlo_config[] both still hold the *last applied*
++ * config until Device.WiFi.ApplyAccessPointSettings runs. The DML cache is the only place the
++ * pending config exists, which is why OneWifi assembles link_ids[] and passes it down here.
++ *
++ * link_ids is indexed by radio_index and holds the desired MLD link id per radio, or -1 for "not
++ * an MLD link"; count is how many entries it has. Radios beyond count are treated as -1.
++ *
++ * allow_incomplete must be set for set-time validation: the operator is part-way through a
++ * sequence of sets and the config legitimately has no MAP yet. See mlo_config_is_valid().
++ *
++ * Returns RETURN_OK when the config is allowed, RETURN_ERR when it must be refused. The reason is
++ * logged by mlo_config_is_valid().
++ */
++INT wifi_hal_validate_platform_mld_config(const int *link_ids, unsigned int count,
++    unsigned char allow_incomplete)
++{
++#if defined(MLO_ENAB)
++    int cfg[MAX_MLO_RADIOS] = { -1, -1, -1, -1 };
++    int map = -1;
++    unsigned int i;
++
++    if (link_ids == NULL) {
++        return RETURN_ERR;
++    }
++
++    if (mlo_init_map == -1) {
++        return RETURN_OK; /* platform_mlo_init() has not run, or no MLO radio: no rule to enforce */
++    }
++
++    for (i = 0; (i < count) && (i < MAX_MLO_RADIOS); i++) {
++        cfg[i] = link_ids[i];
++    }
++
++    if (!mlo_config_is_valid(cfg, &map, allow_incomplete ? true : false)) {
++        wifi_hal_error_print("%s:%d: refusing mld link ids [%d %d %d %d]\n", __func__, __LINE__,
++            cfg[0], cfg[1], cfg[2], cfg[3]);
++        return RETURN_ERR;
++    }
++#else
++    (void)link_ids;
++    (void)count;
++    (void)allow_incomplete;
++#endif /* MLO_ENAB */
++
++    return RETURN_OK;
++}
++
+ #if 0
+ static unsigned char platform_iface_is_mlo_ap(const char *iface)
+ {
+@@ -5430,6 +5906,12 @@ static void nvram_update_wl_mlo_config(u
+     *nvram_changed |=1;
+     wifi_hal_info_print("%s:%d Updating nvram wl_mlo_config with new value: %s\n", __func__,
+         __LINE__, new_nvram_val);
++#if defined(MLO_ENAB)
++    /* The driver latched its MLO roles when it loaded, so nvram and the driver now disagree. Ask
++     * platform_create_vap() to push the new value down once the apply has finished writing every
++     * radio's slot - this runs once per VAP, and a role move changes two radios. */
++    mlo_reconfig_pending = TRUE;
++#endif /* MLO_ENAB */
+ }
+ 
+ static struct hostapd_mld *get_mlo_mld(unsigned char mld_unit, char *mac)

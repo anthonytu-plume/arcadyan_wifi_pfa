@@ -1,0 +1,22 @@
+--- git.orig/source/firewall/firewall.c
++++ git/source/firewall/firewall.c
+@@ -3156,6 +3156,11 @@ static int prepare_globals_from_configur
+    return(0);
+ }
+ 
++char *get_current_wan_ifname()
++{
++    return current_wan_ifname;
++}
++
+ /*
+  ****************************************************************
+  *               IPv4 Firewall                                  *
+@@ -5549,6 +5554,7 @@ static int do_wan_nat_lan_clients(FILE *
+ #endif
+       } else if(!IS_EMPTY_STRING(natip4))
+       {
++         fprintf(fp, "-A postrouting_towan -s %s/%s  -j SNAT --to-source %s\n", lan_ipaddr, lan_netmask, natip4);
+          fprintf(fp, "-A postrouting_towan -s 10.0.0.0/8 -j SNAT --to-source %s\n", natip4);
+          fprintf(fp, "-A postrouting_towan -s 192.168.0.0/16 -j SNAT --to-source %s\n", natip4);
+          fprintf(fp, "-A postrouting_towan -s 172.16.0.0/12 -j SNAT --to-source %s\n", natip4);

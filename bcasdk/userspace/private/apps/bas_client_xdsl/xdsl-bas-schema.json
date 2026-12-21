@@ -1,0 +1,5880 @@
+{
+  "definitions": {
+    "range": {
+      "title": "carrier range",
+      "type": "object",
+      "required": ["start", "stop"],
+      "properties": {
+        "start": {
+          "title": "band start tone",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8191,
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": []
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "hardcoded or derived from stp answer"
+            }
+          }
+        },
+        "stop": {
+          "title": "band stop tone",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8191,
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": []
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "hardcoded or derived from stp answer"
+            }
+          }
+        },
+        "increment": {
+          "title": "increment in case of non consecutive items",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64,
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": []
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "hardcoded or derived from stp answer"
+            }
+          }
+        }
+      }
+    },
+    "vectorBinMetadata": {
+      "title": "meta data to scale and represent binary data",
+      "type": "object",
+      "required": ["offset", "scale", "size", "isComplex"],
+      "properties": {
+        "offset": {
+          "title": "offset to add to scaled data",
+          "type": "number"
+        },
+        "scale": {
+          "title": "scale from integer to real data",
+          "type": "number"
+        },
+        "size": {
+          "title": "data item size",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4,
+          "mapping": {
+            "1": "uint8",
+            "2": "uint16",
+            "3": "uint32",
+            "4": "uint64"
+          }
+        },
+        "isComplex": {
+          "title": "flag if data is made of complex numbers (interlaced real/imag parts)",
+          "type": "boolean"
+        }
+      }
+    },
+    "oamPeriodCounters": {
+      "title": "OAM period counters",
+      "type": "object",
+      "required": [
+        "fecs",
+        "loss",
+        "es",
+        "ses",
+        "uas",
+        "as",
+        "lofs",
+        "lols",
+        "lors",
+        "lprs",
+        "los",
+        "lof",
+        "lom",
+        "lollpr",
+        "lor",
+        "ese",
+        "rmcr"
+      ],
+      "properties": {
+        "fecs": {
+          "title": "Forward Error Correction Seconds",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Count of 1 second intervals with one or more FEC corrections on either one of the active latencies",
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented"
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "periodCounters[i].derivedCounts[1].FECS"
+            }
+          }
+        },
+        "loss": {
+          "title": "Loss of Signal Seconds",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Count of 1 second intervals with one or more LOS defects present",
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented"
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "periodCounters[i].derivedCounts[1].LOSS"
+            }
+          }
+        },
+        "es": {
+          "title": "Errored Second",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Count of 1 second intervals with one or more FEBE anomalies, or 1 or more LOS defects, or one or more RDI defects",
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented"
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "periodCounters[i].derivedCounts[1].ES"
+            }
+          }
+        },
+        "ses": {
+          "title": "Severely Errored Second",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Count of 1-second intervals with 18 or more FEBE anomalies, or one or more LOS defects, or one or more RDI defects",
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented"
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "periodCounters[i].derivedCounts[1].SES"
+            }
+          }
+        },
+        "uas": {
+          "title": "Unavailable seconds",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Count of 1-second intervals for which the line is not available (the line becomes unavailable at the onset of 10 continuous SES)",
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented"
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "periodCounters[i].derivedCounts[1].UAS"
+            }
+          }
+        },
+        "as": {
+          "title": "Available seconds",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Count of 1-second intervals for which the line is available",
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented"
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "periodCounters[i].derivedCounts[1].AS"
+            }
+          }
+        },
+        "lofs": {
+          "title": "Loss of framing seconds",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Count of 1-second intervals containing one or more SEF defects",
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented"
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "periodCounters[i].derivedCounts[1].LOFS"
+            }
+          }
+        },
+        "lols": {
+          "title": "Loss of Link Seconds",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Count of 1-second intervals containing one or more Loss Of Link (LOL) defect, i.e., loss of signal defect without FE loss of power",
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented"
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "periodCounters[i].derivedCounts[1].LPRS"
+            }
+          }
+        },
+        "lors": {
+          "title": "Loss of RMC seconds, G.9701 only",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Count of 1-second intervals containing one or more Loss Of Rmc (LOR) defect",
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented"
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "periodCounters[i].derivedCounts[1].LORS"
+            }
+          }
+        },
+        "lprs": {
+          "title": "Loss of power seconds",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Count of 1-second intervals containing one or more Loss Of Power (LPR) defect",
+          "implementation": {
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "periodCounters[i].derivedCounts[1].LPRS"
+            },
+            "BCM63xx": {
+              "implemented": "not implementable",
+              "comment": "CPE side is not functional when unpowered"
+            }
+          }
+        },
+        "los": {
+          "title": "LOS event counter",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Count of LOS events",
+          "implementation": {
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "eventCounters[i].LOS[1]"
+            },
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": []
+            }
+          }
+        },
+        "lof": {
+          "title": "LOF event counter",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Count of LOF events",
+          "implementation": {
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "eventCounters[i].LOF[1]"
+            },
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": []
+            }
+          }
+        },
+        "lom": {
+          "title": "LOM event counter",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Count of LOM events",
+          "implementation": {
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "eventCounters[i].LOM[1]"
+            },
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": []
+            }
+          }
+        },
+        "lollpr": {
+          "title": "LOL (US) - LPR (DS) event counter",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Count of LOL/LPR events",
+          "implementation": {
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "eventCounters[i].LOL"
+            },
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": []
+            }
+          }
+        },
+        "lor": {
+          "title": "LOR event counter",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Count of LOR events",
+          "implementation": {
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "eventCounters[i].LOR"
+            },
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": []
+            }
+          }
+        },
+        "ese": {
+          "title": "ESE event counter",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Count of ESE events",
+          "implementation": {
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "eventCounters[i].ESE"
+            },
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": []
+            }
+          }
+        },
+        "rmcr": {
+          "title": "RMCR event counter",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Count of RMCR events",
+          "implementation": {
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "eventCounters[i].RMCR"
+            },
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": []
+            }
+          }
+        }
+      }
+    },
+    "derivedOamCounters": {
+      "type": "object",
+      "required": ["us", "ds"],
+      "properties": {
+        "us": {
+          "$ref": "#/definitions/oamPeriodCounters"
+        },
+        "ds": {
+          "$ref": "#/definitions/oamPeriodCounters"
+        }
+      }
+    },
+    "oamInitCounters": {
+      "title": "OAM init counters",
+      "type": "object",
+      "required": ["time", "fullInitCnt", "failedFullInitCnt"],
+      "properties": {
+        "time": {
+          "title": "elapsed time",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": []
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "periodCounters[i].periodDuration"
+            }
+          }
+        },
+        "fullInitCnt": {
+          "title": "full init count",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": [
+                "xdsl info --stats",
+                "adslMib.adslPerfData.fail[Total|Cur15Min|CurDay|PrevDay].adslRetr"
+              ]
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": [
+                "SDK-FUNCTION",
+                "bcmGetPeriodCounters",
+                "PeriodCounters.fullInitCount"
+              ]
+            }
+          }
+        },
+        "failedFullInitCnt": {
+          "title": "failed full init count",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": [
+                "xdsl info --stats",
+                "adslMib.adslPerfData.fail[Total|Cur15Min|CurDay|PrevDay].adslInitErr + adslInitTo"
+              ]
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": [
+                "SDK-FUNCTION",
+                "bcmGetPeriodCounters",
+                "PeriodCounters.failedFullInitCount"
+              ]
+            }
+          }
+        },
+        "fastInitCnt": {
+          "title": "fast init count",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": [
+                "xdsl info --stats",
+                "adslMib.adslPerfData.fail[Total|Cur15Min|CurDay|PrevDay].xdslFastRetr"
+              ]
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": [
+                "SDK-FUNCTION",
+                "bcmGetPeriodCounters",
+                "PeriodCounters.fastInitCounter"
+              ]
+            }
+          }
+        },
+        "failedFastInitCnt": {
+          "title": "failed fast init count",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": [
+                "xdsl info --stats",
+                "adslMib.adslPerfData.fail[Total|Cur15Min|CurDay|PrevDay].xdslFastInitErr"
+              ]
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": [
+                "SDK-FUNCTION",
+                "bcmGetPeriodCounters",
+                "PeriodCounters.failedFastInitCounter"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "oamCounters": {
+      "title": "OAM counters",
+      "type": "object",
+      "required": ["init", "derived"],
+      "properties": {
+        "init": {
+          "$ref": "#/definitions/oamInitCounters"
+        },
+        "derived": {
+          "$ref": "#/definitions/derivedOamCounters"
+        }
+      }
+    },
+    "xtuInventory": {
+      "title": "inventory data",
+      "type": "object",
+      "required": [
+        "g994VendorId",
+        "systemVendorId",
+        "versionNumber",
+        "serialNumber",
+        "transmissionSystemCapabilities"
+      ],
+      "properties": {
+        "g994VendorId": {
+          "type": "string",
+          "title": "ITU handshake vendor Id",
+          "default": "BDCM",
+          "examples": ["BDCM", "INTC", "IKNS"],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "LT": "adslMib.adslAtucPhys.adslVendorID",
+                "NT": "adslMib.adslPhys.adslVendorID"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "NT": ["SDK-FUNCTION", "bcmGetCPEvendorInfo"],
+                "LT": ["SDK-MACRO", "TBD"]
+              }
+            }
+          }
+        },
+        "systemVendorId": {
+          "type": "string",
+          "title": "system vendor Id",
+          "default": "",
+          "examples": [""],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "LT": "adslMib.adslAtucPhys.adslSysVendorID",
+                "NT": "adslMib.adslPhys.adslSysVendorID"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "NT": ["SDK-FUNCTION", "bcmGetFarEndSystemId", "fieldTBD"],
+                "LT": [
+                  "SDK-FIXED",
+                  "(default is BCM_COUNTRY_CODE, BCM_PROVIDER_CODE, 0)"
+                ]
+              }
+            }
+          }
+        },
+        "versionNumber": {
+          "type": "string",
+          "title": "version number",
+          "default": "",
+          "examples": [""],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "LT": "adslMib.adslAtucPhys.adslVersionNumber"
+              },
+              "oemData": {
+                "NT": "kDslOemEocVersion"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "NT": ["SDK-FUNCTION", "bcmGetFarEndSystemId", "versionNbr"],
+                "LT": ["SDK-FUNCTION", "bcmGetOEMinventory", "versionNbr"]
+              }
+            }
+          }
+        },
+        "serialNumber": {
+          "type": "string",
+          "title": "serial number",
+          "default": "",
+          "examples": [""],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "LT": "adslMib.adslAtucPhys.adslSerialNumber"
+              },
+              "oemData": {
+                "NT": "kDslOemEocSerNum"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "NT": ["SDK-FUNCTION", "bcmGetFarEndSystemId", "serialNbr"],
+                "LT": ["SDK-FUNCTION", "bcmGetOEMinventory", "serialNbr"]
+              }
+            }
+          }
+        },
+        "selfTestResult": {
+          "type": "object",
+          "required": ["progress", "results"],
+          "properties": {
+            "progress": {
+              "title": "progress",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "implementation": {
+                "BCM63xx": {
+                  "implemented": "not implementable",
+                  "comment": "TBD: ?"
+                },
+                "BCM65xx": {
+                  "implemented": "fully implemented",
+                  "SDK": ["SDK-FUNCTION", "bcmGetSelfTestResults", "progress"]
+                }
+              }
+            },
+            "results": {
+              "title": "results",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "implementation": {
+                "BCM63xx": {
+                  "implemented": "not implementable",
+                  "comment": "TBD: ?"
+                },
+                "BCM65xx": {
+                  "implemented": "fully implemented",
+                  "SDK": ["SDK-FUNCTION", "bcmGetSelfTestResults", "results"]
+                }
+              }
+            }
+          }
+        },
+        "transmissionSystemCapabilities": {
+          "type": "integer",
+          "title": "transmission canabilities bitmap",
+          "default": 0,
+          "examples": [""],
+          "minimum": 0,
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "not implementable",
+              "comment": "TBD: ?"
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "NT": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineFeatures",
+                  "supportedStandards[FE].bitMap"
+                ],
+                "LT": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineFeatures",
+                  "supportedStandards[NE].bitMap"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "bearerFramingParameters": {
+      "title": "direct framing paramters",
+      "type": "object",
+      "required": ["nfec", "rfec", "d", "l", "delay", "inpShine", "inpRein"],
+      "properties": {
+        "rfec": {
+          "title": "RS redundancy bytes",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16,
+          "examples": [0, 16],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": "adslMib.xdslInfo.dirInfo[US_DIRECTION].lpInfo[0].R",
+                "DS": "adslMib.xdslInfo.dirInfo[DS_DIRECTION].lpInfo[0].R"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[US].bearerLatencyInfo[B0/B1].options.R"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[DS].bearerLatencyInfo[B0/B1].options.R"
+                ]
+              }
+            }
+          }
+        },
+        "nfec": {
+          "title": "RS codeword size",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255,
+          "examples": [0, 255],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": "adslMib.xdslInfo.dirInfo[US_DIRECTION].lpInfo[0].N",
+                "DS": "adslMib.xdslInfo.dirInfo[DS_DIRECTION].lpInfo[0].N"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[US].bearerLatencyInfo[B0/B1].options.N"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[DS].bearerLatencyInfo[B0/B1].options.N"
+                ]
+              }
+            }
+          }
+        },
+        "q": {
+          "title": "DTU-Q",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2048,
+          "examples": [],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": "adslMib.xdslInfo.dirInfo[US_DIRECTION].lpInfo[0].Q",
+                "DS": "adslMib.xdslInfo.dirInfo[DS_DIRECTION].lpInfo[0].Q"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[US].bearerLatencyInfo[B0/B1].options.Q"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[DS].bearerLatencyInfo[B0/B1].options.Q"
+                ]
+              }
+            }
+          }
+        },
+        "d": {
+          "title": "INTLVDEPTH",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2048,
+          "examples": [],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": "adslMib.xdslInfo.dirInfo[US_DIRECTION].lpInfo[0].D",
+                "DS": "adslMib.xdslInfo.dirInfo[DS_DIRECTION].lpInfo[0].D"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[US].bearerLatencyInfo[B0/B1].options.D"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[DS].bearerLatencyInfo[B0/B1].options.D"
+                ]
+              }
+            }
+          }
+        },
+        "i": {
+          "title": "INTLVBLOCK",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2048,
+          "examples": [],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": "adslMib.xdslInfo.dirInfo[US_DIRECTION].lpInfo[0].I",
+                "DS": "adslMib.xdslInfo.dirInfo[DS_DIRECTION].lpInfo[0].I"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[US].bearerLatencyInfo[B0/B1].options.I"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[DS].bearerLatencyInfo[B0/B1].options.I"
+                ]
+              }
+            }
+          }
+        },
+        "l": {
+          "title": "LSYMB",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65536,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": "adslMib.xdslInfo.dirInfo[US_DIRECTION].lpInfo[0].L",
+                "DS": "adslMib.xdslInfo.dirInfo[DS_DIRECTION].lpInfo[0].L"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[US].bearerLatencyInfo[B0/B1].options.L"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[DS].bearerLatencyInfo[B0/B1].options.L"
+                ]
+              }
+            }
+          }
+        },
+        "lrmc": {
+          "title": "Lrmc",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65536,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": "adslMib.xdslInfo.dirInfo[US_DIRECTION].lpInfo[0].Lrmc",
+                "DS": "adslMib.xdslInfo.dirInfo[DS_DIRECTION].lpInfo[0].Lrmc"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[US].bearerLatencyInfo[1].L"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[DS].bearerLatencyInfo[1].L"
+                ]
+              }
+            }
+          }
+        },
+        "ldoi": {
+          "title": "Ldoi",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65536,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": "adslMib.xdslInfo.dirInfo[US_DIRECTION].lpInfo[0].Ldoi",
+                "DS": "adslMib.xdslInfo.dirInfo[DS_DIRECTION].lpInfo[0].Ldoi"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "not implementable",
+              "comment": "65xx has no doi implementation in FW"
+            }
+          }
+        },
+        "rrmc": {
+          "title": "Rrmc",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": "adslMib.xdslInfo.dirInfo[US_DIRECTION].lpInfo[0].Rrmc",
+                "DS": "adslMib.xdslInfo.dirInfo[DS_DIRECTION].lpInfo[0].Rrmc"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[US].bearerLatencyInfo[0].rmcDelay"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[DS].bearerLatencyInfo[0].rmcDelay"
+                ]
+              }
+            }
+          }
+        },
+        "drmc": {
+          "title": "Drmc",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": "adslMib.xdslInfo.dirInfo[US_DIRECTION].lpInfo[0].Drmc",
+                "DS": "adslMib.xdslInfo.dirInfo[DS_DIRECTION].lpInfo[0].Drmc"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[US].bearerLatencyInfo[1].D"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[DS].bearerLatencyInfo[1].D"
+                ]
+              }
+            }
+          }
+        },
+        "mf": {
+          "title": "symbols period per TDD frame MF",
+          "type": "integer",
+          "minimum": 23,
+          "maximum": 36,
+          "examples": [23, 36],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": "adslMib.xdslInfo.dirInfo[US_DIRECTION].lpInfo[0].Mf",
+                "DS": "adslMib.xdslInfo.dirInfo[DS_DIRECTION].lpInfo[0].Mf"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": [
+                "SDK-FUNCTION",
+                "stpApiGetTddFraming",
+                "gfast_tdd_params_Mf"
+              ]
+            }
+          }
+        },
+        "mds": {
+          "title": "symbols period per TTD frame DS",
+          "type": "integer",
+          "minimum": 6,
+          "maximum": 32,
+          "default": 28,
+          "examples": [28],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": "adslMib.xdslInfo.dirInfo[US_DIRECTION].lpInfo[0].M",
+                "DS": "adslMib.xdslInfo.dirInfo[DS_DIRECTION].lpInfo[0].M"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": [
+                "SDK-FUNCTION",
+                "stpApiGetTddFraming",
+                "gfast_tdd_params_Mds"
+              ]
+            }
+          }
+        },
+        "mndsnoi": {
+          "title": "MNDSNOI",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": "adslMib.xdslInfo.dirInfo[US_DIRECTION].lpInfo[0].MNDSNOI",
+                "DS": "adslMib.xdslInfo.dirInfo[DS_DIRECTION].lpInfo[0].MNDSNOI"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "hardcoded to 2"
+            }
+          }
+        },
+        "ackWindowShift": {
+          "title": "ackWindowShift",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": "adslMib.xdslInfo.dirInfo[US_DIRECTION].lpInfo[0].ackWindowShift",
+                "DS": "adslMib.xdslInfo.dirInfo[DS_DIRECTION].lpInfo[0].ackWindowShift"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[US].bearerLatencyInfo[0].ackWindowShift"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[DS].bearerLatencyInfo[0].ackWindowShift"
+                ]
+              }
+            }
+          }
+        },
+        "ldr": {
+          "title": "Ldr",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": "adslMib.xdslInfo.dirInfo[US_DIRECTION].lpInfo[0].Ldr",
+                "DS": "adslMib.xdslInfo.dirInfo[DS_DIRECTION].lpInfo[0].Ldr"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[US].bearerLatencyInfo[0].etru"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[DS].bearerLatencyInfo[0].etru"
+                ]
+              }
+            }
+          }
+        },
+        "etru": {
+          "title": "etru",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": "adslMib.xdslInfo.dirInfo[US_DIRECTION].lpInfo[0].etru",
+                "DS": "adslMib.xdslInfo.dirInfo[DS_DIRECTION].lpInfo[0].etru"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[US].bearerLatencyInfo[0].etru"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[DS].bearerLatencyInfo[0].etru"
+                ]
+              }
+            }
+          }
+        },
+        "etrMinEoc": {
+          "title": "etrMinEoc",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": "adslMib.xdslInfo.dirInfo[US_DIRECTION].lpInfo[0].ETRminEoc",
+                "DS": "adslMib.xdslInfo.dirInfo[DS_DIRECTION].lpInfo[0].ETRminEoc"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "stpApiConfig->traffic.bearer[0].config[direction].minBitRate"
+            }
+          }
+        },
+        "tpsTestMode": {
+          "title": "TPS_TESTMODE",
+          "type": "boolean",
+          "examples": [false],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": "adslMib.xdslInfo.dirInfo[US_DIRECTION].lpInfo[0].tpsTcOptions",
+                "DS": "adslMib.xdslInfo.dirInfo[DS_DIRECTION].lpInfo[0].tpsTcOptions"
+              },
+              "comment": "TBD: Confirm if TPS_TESTMODE is set there"
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "stpApiGetConfig",
+                  "gfastConfig.trafficConfig[US].tpsTcTestMode"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "stpApiGetConfig",
+                  "gfastConfig.trafficConfig[DS].tpsTcTestMode"
+                ]
+              }
+            }
+          }
+        },
+        "draTestMode": {
+          "title": "DRA_TESTMODE",
+          "type": "boolean",
+          "examples": [false],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "not implementable",
+              "comment": "TBD: Get from PHY"
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "stpApiGetConfig",
+                  "gfastConfig.trafficConfig[US].draTestMode"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "stpApiGetConfig",
+                  "gfastConfig.trafficConfig[DS].draTestMode"
+                ]
+              }
+            }
+          }
+        },
+        "msgc": {
+          "title": "MSGc",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65536,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": "adslMib.xdslInfo.dirInfo[US_DIRECTION].lpInfo[0].U*G - 6",
+                "DS": "adslMib.xdslInfo.dirInfo[DS_DIRECTION].lpInfo[0].U*G - 6"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "stpApiGetLineStatus",
+                  "lineSatus.linkStatus[US].MSGc"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "stpApiGetLineStatus",
+                  "lineSatus.linkStatus[DS].MSGc"
+                ]
+              }
+            }
+          }
+        },
+        "b": {
+          "title": "B",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 254,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": "adslMib.xdslInfo.dirInfo[US_DIRECTION].lpInfo[0].B[0]",
+                "DS": "adslMib.xdslInfo.dirInfo[DS_DIRECTION].lpInfo[0].B[0]"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "stpApiGetLineStatus",
+                  "lineSatus.linkStatus[US].bearerLatencyInfo[0].B"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "stpApiGetLineStatus",
+                  "lineSatus.linkStatus[DS].bearerLatencyInfo[0].B"
+                ]
+              }
+            }
+          }
+        },
+        "t": {
+          "title": "T",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": "adslMib.xdslInfo.dirInfo[US_DIRECTION].lpInfo[0].T",
+                "DS": "adslMib.xdslInfo.dirInfo[DS_DIRECTION].lpInfo[0].T"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "stpApiGetLineStatus",
+                  "lineSatus.linkStatus[US].bearerLatencyInfo[0].T"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "stpApiGetLineStatus",
+                  "lineSatus.linkStatus[DS].bearerLatencyInfo[0].T"
+                ]
+              }
+            }
+          }
+        },
+        "s": {
+          "title": "S",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 64,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": "adslMib.xdslInfo.dirInfo[US_DIRECTION].lpInfo[0].S.num / S.denom",
+                "DS": "adslMib.xdslInfo.dirInfo[DS_DIRECTION].lpInfo[0].S.nun / S.denom"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "stpApiGetLineStatus",
+                  "(8 * lineSatus.linkStatus[US].bearerLatencyInfo[0].N) / lineSatus.linkStatus[US].bearerLatencyInfo[0].L"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "stpApiGetLineStatus",
+                  "(8 * lineSatus.linkStatus[US].bearerLatencyInfo[0].N) / lineSatus.linkStatus[US].bearerLatencyInfo[0].L"
+                ]
+              }
+            }
+          }
+        },
+        "v": {
+          "title": "V",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65536,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": "adslMib.xdslInfo.dirInfo[US_DIRECTION].lpInfo[0].V",
+                "DS": "adslMib.xdslInfo.dirInfo[DS_DIRECTION].lpInfo[0].V"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "stpApiGetLineStatus",
+                  "lineSatus.linkStatus[US].bearerLatencyInfo[0].V"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "stpApiGetLineStatus",
+                  "lineSatus.linkStatus[DS].bearerLatencyInfo[0].V"
+                ]
+              }
+            }
+          }
+        },
+        "rxQueue": {
+          "title": "rxQueue",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65536,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": "adslMib.xdslInfo.dirInfo[US_DIRECTION].lpInfo[0].rxQueue",
+                "DS": "adslMib.xdslInfo.dirInfo[DS_DIRECTION].lpInfo[0].rxQueue"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "stpApiGetLineStatus",
+                  "lineSatus.linkStatus[US].bearerLatencyInfo[0].rtxRxQueue"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "stpApiGetLineStatus",
+                  "lineSatus.linkStatus[DS].bearerLatencyInfo[0].rtxRxQueue"
+                ]
+              }
+            }
+          }
+        },
+        "txQueue": {
+          "title": "txQueue",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65536,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": "adslMib.xdslInfo.dirInfo[US_DIRECTION].lpInfo[0].txQueue",
+                "DS": "adslMib.xdslInfo.dirInfo[DS_DIRECTION].lpInfo[0].txQueue"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "stpApiGetLineStatus",
+                  "lineSatus.linkStatus[US].bearerLatencyInfo[0].rtxTxQueue"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "stpApiGetLineStatus",
+                  "lineSatus.linkStatus[DS].bearerLatencyInfo[0].rtxTxQueue"
+                ]
+              }
+            }
+          }
+        },
+        "delay": {
+          "title": "interleaving delay",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 64,
+          "examples": [0, 8],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": "adslMib.xdslInfo.dirInfo[US_DIRECTION].lpInfo[0].delay",
+                "DS": "adslMib.xdslInfo.dirInfo[DS_DIRECTION].lpInfo[0].delay"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[US].bearerLatencyInfo[B0/B1].options.delay"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[DS].bearerLatencyInfo[B0/B1].options.delay"
+                ]
+              }
+            }
+          }
+        },
+        "inpShine": {
+          "title": "INP SHINE in DMT symbols",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4096,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": "adslMib.xdslInfo.dirInfo[US_DIRECTION].lpInfo[0].INP/2",
+                "DS": "adslMib.xdslInfo.dirInfo[DS_DIRECTION].lpInfo[0].INP/2"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[US].bearerLatencyInfo[B0/B1].options.INP"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[DS].bearerLatencyInfo[B0/B1].options.INP"
+                ]
+              }
+            }
+          }
+        },
+        "inpRein": {
+          "title": "INP REIN in DMT symbols",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4096,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": "adslMib.xdslInfo.dirInfo[US_DIRECTION].lpInfo[0].INPrein/2",
+                "DS": "adslMib.xdslInfo.dirInfo[DS_DIRECTION].lpInfo[0].INPrein/2"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[US].bearerLatencyInfo[B0/B1].options.INPrein"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[DS].bearerLatencyInfo[B0/B1].options.INPrein"
+                ]
+              }
+            }
+          }
+        },
+        "inpReport": {
+          "title": "G.997.1 INPREPORT",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4096,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "not implementable",
+              "comment": "TBD: ?"
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[US].bearerLatencyInfo[B0/B1].options.INPreport"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[DS].bearerLatencyInfo[B0/B1].options.INPreport"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "framingParameters": {
+      "title": "line framing parameters",
+      "type": "object",
+      "required": ["trellis", "data"],
+      "properties": {
+        "trellis": {
+          "title": "trellis",
+          "type": "boolean",
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": "adslMib.adslConnection.trellisCoding2 & kAdsl2TrellisTxEnabled",
+                "DS": "adslMib.adslConnection.trellisCoding2 & kAdsl2TrellisRxEnabled"
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[US].bearerLatencyInfo[B0/B1].codingType"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[DS].bearerLatencyInfo[B0/B1].codingType"
+                ]
+              }
+            }
+          }
+        },
+        "data": {
+          "$ref": "#/definitions/bearerFramingParameters"
+        },
+        "roc": {
+          "$ref": "#/definitions/bearerFramingParameters"
+        }
+      }
+    },
+    "lineState": {
+      "title": "compact line state object essentials",
+      "type": "object",
+      "required": [
+        "state",
+        "uptimeInSec",
+        "operationMode",
+        "profile",
+        "linkPowerState",
+        "tpsTcEncapsulation",
+        "actVectorMode"
+      ],
+      "properties": {
+        "state": {
+          "title": "line state",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8,
+          "default": "",
+          "examples": [0],
+          "description": "0: disabled/not configured, 1: configured/down, 2: handshake, 3: training, 4: showtime/datamode",
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": [
+                "adslctl: GetTrainingStatusStr",
+                "MIB: adslMib.adslTrainingState"
+              ]
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": ["SDK-FUNCTION", "bcmGetLineState", "state"]
+            }
+          }
+        },
+        "uptimeInSec": {
+          "title": "time in that showtime state",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "default": "",
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": [
+                "adslctl: InfoHandler()",
+                "MIB: adslMib.adslPerfData.perfTotal.adslAS"
+              ]
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": ["SDK-FUNCTION", "bcmGetPeriodCounters", "upTime"]
+            }
+          }
+        },
+        "operationMode": {
+          "title": "ITU-T operation mode",
+          "type": "integer",
+          "default": "",
+          "minimum": -1,
+          "maximum": 9,
+          "description": "protocol id",
+          "mapping": {
+            "-1": "No Protocol Selected",
+            "0": "G.992.1",
+            "1": "T.1413",
+            "2": "G.992.2",
+            "4": "G.992.3",
+            "5": "G.992.5",
+            "7": "G.993.2",
+            "8": "G.9701",
+            "9": "G.9710"
+          },
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": [
+                "adslctl: GetModulationStr[2]()",
+                "MIB: adslMib.adslConnection.modType adslMib.xdslInfo.xdslMode"
+              ]
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": ["SDK-FUNCTION", "bcmGetLineState", "selectedProtocol"]
+            }
+          }
+        },
+        "profile": {
+          "title": "ITU-T modulation profile bitmap",
+          "type": "integer",
+          "minimum": 0,
+          "maxLength": 16777216,
+          "mapping": {
+            "0x01": "PROFILE8a",
+            "0x02": "PROFILE8b",
+            "0x04": "PROFILE8c",
+            "0x08": "PROFILE8d",
+            "0x10": "PROFILE12a",
+            "0x20": "PROFILE12b",
+            "0x40": "PROFILE17a",
+            "0x80": "PROFILE30a",
+            "0x100": "PROFILE30e",
+            "0x200": "PROFILE70a",
+            "0x400": "PROFILEVDSLLR",
+            "0x1000": "PROFILEGFAST106A",
+            "0x2000": "PROFILEGFAST212A",
+            "0x4000": "PROFILEGFAST106B",
+            "0x8000": "PROFILEGFAST106C",
+            "0x10000": "PROFILEGFAST212C",
+            "0x20000": "PROFILEMGFASTP424A",
+            "0x40000": "PROFILEMGFASTP424D",
+            "0x80000": "PROFILEMGFASTQ424C",
+            "0x100000": "PROFILEMGFASTQ424D",
+            "0x200000": "PROFILEMGFASTP424AMP",
+            "0x400000": "PROFILEMGFASTP424DMP",
+            "0x800000": "PROFILEMGFASTQ424CMP",
+            "0x1000000": "PROFILEMGFASTQ424DMP"
+          },
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": [
+                "adslctl: GetSelectedProfileStr()",
+                "MIB: adslMib.vdslInfo[0].vdsl2Profile"
+              ]
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": [
+                "SDK-FUNCTION",
+                "bcmGetLineState",
+                "vdsl2Profile|gfastProfile"
+              ]
+            }
+          }
+        },
+        "annex": {
+          "title": "Protocol annex",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6,
+          "mapping": {
+            "0": "NoAnnex",
+            "1": "AnnexA",
+            "2": "AnnexB",
+            "3": "AnnexC",
+            "4": "AnnexL1",
+            "5": "AnnexL2",
+            "6": "AnnexM"
+          },
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": []
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "map lineStatus.selectedProtocol to annex value"
+            }
+          }
+        },
+        "linkPowerState": {
+          "title": "DSL link power state",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 515,
+          "mapping": {
+            "0": "L0",
+            "2": "L2",
+            "3": "L3",
+            "256": "L2.1",
+            "512": "L2.2"
+          },
+          "description": "Link power state",
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": [
+                "adslctl: InfoHandler()",
+                "MIB: adslMib.xdslInfo.pwrState"
+              ]
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": ["SDK-FUNCTION", "bcmGetLineState", "f(state)"]
+            }
+          }
+        },
+        "actVectorMode": {
+          "title": "ACTVECTORMODE",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3,
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": [
+                "adslctl: InfoHandler() INFO_TYPE_VECTORING_STATE",
+                "MIB:  { kOidAdslPrivate, kOIdAdslPrivGetVectState }"
+              ]
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": ["SDK-FUNCTION", "bcmGetLineState", "f(vectoringState)"]
+            }
+          }
+        },
+        "tpsTcEncapsulation": {
+          "title": "TPS-TC encapsulation shortname",
+          "type": "string",
+          "default": "",
+          "examples": ["ATM", "PTM", "Nitro", "Raw", "Inactivate", "Invalid"],
+          "description": "TPS-TC encapsulation short name",
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": [
+                "adslctl: GetConnectionTypeStr()",
+                "MIB:  adslMib.xdslInfo.dirInfo[1].lpInfo[0].tmType[0]"
+              ]
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": [
+                "SDK-FUNCTION",
+                "bcmGetLineState",
+                "tpsTcType & tpsTcOptions"
+              ]
+            }
+          }
+        },
+        "direction": {
+          "type": "object",
+          "required": ["us", "ds"],
+          "properties": {
+            "us": {
+              "$ref": "#/definitions/dirParam"
+            },
+            "ds": {
+              "$ref": "#/definitions/dirParam"
+            }
+          }
+        }
+      }
+    },
+    "atmIndicator": {
+      "type": "object",
+      "required": ["lcd", "ncd"],
+      "properties": {
+        "lcd": {
+          "title": "loss of cell delineation",
+          "type": "boolean",
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.atmStat2lp[0].xmtStat.cntLCD"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.atmStat2lp[0].rcvStat.cntLCD"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "currentFailures[US] & LINE_STATUS_FAILURE_LCD_B0"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "currentFailures[DS] & LINE_STATUS_FAILURE_LCD_B0"
+                ]
+              }
+            }
+          }
+        },
+        "ncd": {
+          "title": "number of ATM no cell delineation",
+          "type": "boolean",
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.atmStat2lp[0].xmtStat.cntOCD"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.atmStat2lp[0].rcvStat.cntOCD"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "currentFailures[US] & LINE_STATUS_FAILURE_NCD_B0"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "currentFailures[DS] & LINE_STATUS_FAILURE_NCD_B0"
+                ]
+              }
+            }
+          }
+        },
+        "hec": {
+          "title": "number of ATM HEC errors",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.atmStat2lp[0].xmtStat.cntHEC"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.atmStat2lp[0].rcvStat.cntHEC"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "not implementable",
+              "comment": "hec is ATM only, which is not used for vdsl&gfast"
+            }
+          }
+        }
+      }
+    },
+    "atmCounter": {
+      "title": "ATM counter",
+      "type": "object",
+      "required": ["hec", "cellTotal", "cellData"],
+      "properties": {
+        "hec": {
+          "title": "number of ATM HEC errors",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.atmStat2lp[0].xmtStat.cntHEC"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.atmStat2lp[0].rcvStat.cntHEC"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetPeriodCounters",
+                  "atmPerfCounts[B0/B1].ne.hecErrors"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetPeriodCounters",
+                  "atmPerfCounts[B0/B1].fe.hecErrors"
+                ]
+              }
+            }
+          }
+        },
+        "cellTotal": {
+          "title": "number of total cells",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.atmStat2lp[0].xmtStat.cntCellTotal"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.atmStat2lp[0].rcvStat.cntCellTotal"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetPeriodCounters",
+                  "atmPerfCounts[B0/B1].ne.totalCells"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetPeriodCounters",
+                  "atmPerfCounts[B0/B1].fe.totalCells"
+                ]
+              }
+            }
+          }
+        },
+        "cellData": {
+          "title": "number of user cells",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.atmStat2lp[0].xmtStat.cntCellData"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.atmStat2lp[0].rcvStat.cntCellData"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetPeriodCounters",
+                  "atmPerfCounts[B0/B1].ne.totalUserCells"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetPeriodCounters",
+                  "atmPerfCounts[B0/B1].fe.totalUserCells"
+                ]
+              }
+            }
+          }
+        },
+        "cellDrop": {
+          "title": "number of reported cell drops",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.atmStat2lp[0].xmtStat.cntCellDrop"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.atmStat2lp[0].rcvStat.cntCellDrop"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "not implementable",
+              "comment": "not available"
+            }
+          }
+        }
+      }
+    },
+    "singleOlrCounter": {
+      "type": "object",
+      "required": ["bs"],
+      "properties": {
+        "bs": {
+          "title": "number of bitswaps",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.gfastOlrXoiCounterData[0].cntUS.perfSinceShowTime.bswCompleted"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.gfastOlrXoiCounterData[0].cntUS.perfSinceShowTime.bswCompleted"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetEventCounters",
+                  "EventCounters.BS"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetEventCounters",
+                  "EventCounters.BS"
+                ]
+              }
+            }
+          }
+        },
+        "sos": {
+          "title": "save-our-showtime for vdsl2",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.gfastOlrCounterData.cntUS.perfSinceShowTime.fraCompleted"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.gfastOlrCounterData.cntDS.perfSinceShowTime.fraCompleted"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "eventCounters->SOS[direction]"
+            }
+          }
+        },
+        "sra": {
+          "title": "number of sra",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.gfastOlrXoiCounterData[0].cntUS.perfSinceShowTime.sraCompleted"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.gfastOlrXoiCounterData[0].cntUS.perfSinceShowTime.sraCompleted"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetEventCounters",
+                  "EventCounters.RAU"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetEventCounters",
+                  "EventCounters.RAD"
+                ]
+              }
+            }
+          }
+        },
+        "fra": {
+          "title": "number of fra",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.gfastOlrXoiCounterData[0].cntUS.perfSinceShowTime.fraCompleted"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.gfastOlrXoiCounterData[0].cntUS.perfSinceShowTime.fraCompleted"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetEventCounters",
+                  "EventCounters.FRA"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetEventCounters",
+                  "EventCounters.FRA"
+                ]
+              }
+            }
+          }
+        },
+        "rpa": {
+          "title": "number of rpa",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.gfastOlrXoiCounterData[0].cntUS.perfSinceShowTime.rpaCompleted"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.gfastOlrXoiCounterData[0].cntUS.perfSinceShowTime.rpaCompleted"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetEventCounters",
+                  "EventCounters.RPA"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetEventCounters",
+                  "EventCounters.RPA"
+                ]
+              }
+            }
+          }
+        },
+        "tiga": {
+          "title": "number of tiga",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.gfastOlrXoiCounterData[0].cntUS.perfSinceShowTime.tigaCompleted"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.gfastOlrXoiCounterData[0].cntUS.perfSinceShowTime.tigaCompleted"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": [
+                "SDK-FUNCTION",
+                "bcmGetEventCounters",
+                "EventCounters.TIGA"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "olrCounter": {
+      "title": "olr counters",
+      "type": "object",
+      "required": ["total"],
+      "properties": {
+        "total": {
+          "$ref": "#/definitions/singleOlrCounter"
+        },
+        "doi": {
+          "$ref": "#/definitions/singleOlrCounter",
+          "implementation": {
+            "BCM65xx": {
+              "implemented": "not implementable",
+              "comment": "65xx has no doi implementation in FW"
+            }
+          }
+        }
+      }
+    },
+    "dtaCounter": {
+      "type": "object",
+      "required": ["dtaEvCount"],
+      "properties": {
+        "dtaEvCount": {
+          "title": "count of successfull DTA events over associated time interval",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.gfastDtaCntrs.successDTA"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "not implemented"
+            }
+          }
+        },
+        "minMds": {
+          "title": "Minimal Mds over over associated time interval",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 34,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.gfastDtaCntrs.minMds"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": ["SDK-FUNCTION", "bcmGetLineDtaConfig", "dtaMinMds"],
+                "DS": ["SDK-FUNCTION", "bcmGetLineDtaConfig", "dtaMinMds"]
+              }
+            }
+          }
+        },
+        "maxMds": {
+          "title": "Maximum Mds over associated time interval",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 34,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.gfastDtaCntrs.maxMds"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": ["SDK-FUNCTION", "bcmGetLineDtaConfig", "dtaMaxMds"],
+                "DS": ["SDK-FUNCTION", "bcmGetLineDtaConfig", "dtaMaxMds"]
+              }
+            }
+          }
+        }
+      }
+    },
+    "inmData": {
+      "type": "object",
+      "required": ["enabled", "inmHistogram", "inmIat", "inmTotalSymbols"],
+      "properties": {
+        "enabled": {
+          "title": "enabled",
+          "type": "boolean",
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": []
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "inmConfig.enabled"
+            }
+          }
+        },
+        "inmHistogram": {
+          "title": "G.997.2 INMINPEQ1..17-L",
+          "type": "array",
+          "maxLength": 17,
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "DS": [
+                  "adslctl: INMHandler (adsl inm --show)",
+                  "OID: { kOidAdslPrivate, kOidAdslPrivPLNDurationHist, kOidAdslExtraPLNInfo,kOidAdslExtraPLNDataUpdate }"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": [
+                "SDK-FUNCTION",
+                "GetNeInmParameters",
+                "InmCounters.equivalentInpHistogram"
+              ]
+            }
+          }
+        },
+        "inmIat": {
+          "title": "G.997.2 INMIAT0..7-L",
+          "type": "array",
+          "maxLength": 8,
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "DS": [
+                  "adslctl: INMHandler (adsl inm --show)",
+                  "OID: { kOidAdslPrivate, kOidAdslPrivPLNIntrArvlBins, kOidAdslExtraPLNInfo,kOidAdslExtraPLNDataUpdate }"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": [
+                "SDK-FUNCTION",
+                "GetNeInmParameters",
+                "InmCounters.interArrivalHistogram"
+              ]
+            }
+          }
+        },
+        "inmIatBins": {
+          "title": "Bins for IAT",
+          "type": "array",
+          "maxLength": 16,
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented"
+            },
+            "BCM65xx": {
+              "implemented": "not implementable",
+              "comment": "not available"
+            }
+          }
+        },
+        "inmTotalSymbols": {
+          "title": "G.997.2 INMME-L",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented"
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": [
+                "SDK-FUNCTION",
+                "GetNeInmParameters",
+                "InmCounters.totalSymbols"
+              ]
+            }
+          }
+        },
+        "inpeqMode": {
+          "title": "G.997.1 INPEQ_MODE",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4,
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented"
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "inmConfig.params.equivalentInpMode"
+            }
+          }
+        },
+        "inpeqFormat": {
+          "title": "G.997.1 INPEQ_FORMAT",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented"
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "inmConfig.params.equivalentInpFormat"
+            }
+          }
+        },
+        "cc": {
+          "title": "G.997.1 CC",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64,
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented"
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "inmConfig.params.clusterContinuationParameter"
+            }
+          }
+        },
+        "iato": {
+          "title": "G.997.1 IATO",
+          "type": "integer",
+          "minimum": 3,
+          "maximum": 511,
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented"
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "inmConfig.params.interArrivalTimeOffset"
+            }
+          }
+        },
+        "iats": {
+          "title": "G.997.1 IATS",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7,
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented"
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "inmConfig.params.interArrivalTimeStep"
+            }
+          }
+        },
+        "ame": {
+          "title": "G.997.1 ME-LFE",
+          "comment": "total anomalies",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented"
+            },
+            "BCM65xx": {
+              "implemented": "not implementable",
+              "comment": "not available"
+            }
+          }
+        }
+      }
+    },
+    "dtaData": {
+      "type": "object",
+      "required": ["dtaFlags"],
+      "properties": {
+        "dtaFlags": {
+          "title": "dtaFlags",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "DS": ["adslctl: InfoHandler", "MIB: adslMib.gfastDta.dtaFlags"]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "lineStatus->iDtaEnabled | lineStatus->annexDenabled"
+            }
+          }
+        },
+        "dsCurRate": {
+          "title": "Current DS rate",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.gfastDta.dsCurRate"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "lineStatus->linkStatus[DS].bearerLatencyInfo[0].idr"
+            }
+          }
+        },
+        "usCurRate": {
+          "title": "Current US rate",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.gfastDta.usCurRate"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "lineStatus->linkStatus[US].bearerLatencyInfo[0].idr"
+            }
+          }
+        },
+        "curMds": {
+          "title": "Current Mds - downstream symbols",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 34,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "DS": ["adslctl: InfoHandler", "MIB: adslMib.gfastDta.curMds"]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": ["SDK-FUNCTION", "bcmGetLineDtaConfig", "dtaMds"],
+                "DS": ["SDK-FUNCTION", "bcmGetLineDtaConfig", "dtaMds"]
+              }
+            }
+          }
+        },
+        "maxMds": {
+          "title": "Maximum allowed Mds",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 34,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": ["adslctl: InfoHandler", "MIB: adslMib.gfastDta.maxMds"],
+                "DS": ["adslctl: InfoHandler", "MIB: adslMib.gfastDta.maxMds"]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": ["SDK-FUNCTION", "bcmGetLineDtaConfig", "dtaMaxMds"],
+                "DS": ["SDK-FUNCTION", "bcmGetLineDtaConfig", "dtaMaxMds"]
+              }
+            }
+          }
+        },
+        "minMds": {
+          "title": "Minimal allowed Mds",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 34,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": ["adslctl: InfoHandler", "MIB: adslMib.gfastDta.minMds"],
+                "DS": ["adslctl: InfoHandler", "MIB: adslMib.gfastDta.minMds"]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": ["SDK-FUNCTION", "bcmGetLineDtaConfig", "dtaMinMds"],
+                "DS": ["SDK-FUNCTION", "bcmGetLineDtaConfig", "dtaMinMds"]
+              }
+            }
+          }
+        },
+        "hsMds": {
+          "title": "Mds negotiated in G.994",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 34,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "DS": ["adslctl: InfoHandler", "MIB: adslMib.gfastDta.hsMds"]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": ["SDK-FUNCTION", "bcmGetLineDtaConfig", "hsMds"],
+                "DS": ["SDK-FUNCTION", "bcmGetLineDtaConfig", "hsMds"]
+              }
+            }
+          }
+        },
+        "dtaEventCnt": {
+          "title": "Count of DTA events",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.gfastDta.dtaEventCnt"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "dtaConfig->dtaCounter"
+            }
+          }
+        },
+        "lastMdsIdx": {
+          "title": "Index of last Mds in lastMds array",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.gfastDta.lastMdsIdx"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "dtaConfig->dtaCounter < 8 ? dtaConfig->dtaCounter - 1 : 7"
+            }
+          }
+        },
+        "lastMds": {
+          "title": "Most recent Mds values",
+          "type": "array",
+          "maxLength": 8,
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 34
+          },
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.gfastDta.lastMds[]"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "dtaConfig->lastMds"
+            }
+          }
+        },
+        "annexXenabled": {
+          "title": "annexXenabled",
+          "type": "boolean",
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.gfastDta.annexXenabled"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": ["SDK-FUNCTION", "bcmGetLineStatus", "annexXenabled"],
+                "DS": ["SDK-FUNCTION", "bcmGetLineStatus", "annexXenabled"]
+              }
+            }
+          }
+        },
+        "iDtaEnabled": {
+          "title": "iDtaEnabled",
+          "type": "boolean",
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.gfastDta.iDtaEnabled"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": ["SDK-FUNCTION", "bcmGetLineStatus", "iDtaEnabled"],
+                "DS": ["SDK-FUNCTION", "bcmGetLineStatus", "iDtaEnabled"]
+              }
+            }
+          }
+        },
+        "annexDenabled": {
+          "title": "annexDenabled",
+          "type": "boolean",
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.gfastDta.annexDenabled"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": ["SDK-FUNCTION", "bcmGetLineStatus", "annexDenabled"],
+                "DS": ["SDK-FUNCTION", "bcmGetLineStatus", "annexDenabled"]
+              }
+            }
+          }
+        },
+        "cDtaEnabled": {
+          "title": "cDtaEnabled",
+          "type": "boolean",
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.gfastDta.cDtaEnabled"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": ["SDK-FUNCTION", "bcmGetLineStatus", "cDtaEnabled"],
+                "DS": ["SDK-FUNCTION", "bcmGetLineStatus", "cDtaEnabled"]
+              }
+            }
+          }
+        }
+      }
+    },
+    "frameCounter": {
+      "type": "object",
+      "required": ["ohfErr"],
+      "properties": {
+        "ohf": {
+          "title": "number of sync frames",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.xdslStat[0].xmtStat.cntSF"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.xdslStat[0].rcvStat.cntSF"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "not implementable",
+              "comment": "Not in HMI"
+            }
+          }
+        },
+        "ohfErr": {
+          "title": "number of sync frames in error",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.xdslStat[0].xmtStat.cntSFErr"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.xdslStat[0].rcvStat.cntSFErr"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetPeriodCounter",
+                  "adslAnomalyCount[B0/B1].ne.CV]"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetPeriodCounter",
+                  "adslAnomalyCount[B0/B1].fe.CV]"
+                ]
+              }
+            }
+          }
+        },
+        "rsCW": {
+          "title": "number of RS codewords",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.xdslStat[0].xmtStat.cntRS"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.xdslStat[0].rcvStat.cntRS"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "not implementable",
+              "comment": "Not in HMI"
+            }
+          }
+        },
+        "rsCorr": {
+          "title": "number of corrected RS codewords",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.xdslStat[0].xmtStat.cntRSCor"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.xdslStat[0].rcvStat.cntRSCor"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetPeriodCounter",
+                  "adslAnomalyCount[B0/B1].ne.FEC]"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetPeriodCounter",
+                  "adslAnomalyCount[B0/B1].fe.FEC]"
+                ]
+              }
+            }
+          }
+        },
+        "rsUnCorr": {
+          "title": "number of uncorrectable RS codewords",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.xdslStat[0].xmtStat.cntRSUncor"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.xdslStat[0].rcvStat.cntRSUncor"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetPeriodCounter",
+                  "adslAnomalyCount[B0/B1].ne.uncorrectableCodeword]"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetPeriodCounter",
+                  "adslAnomalyCount[B0/B1].fe.uncorrectableCodeword]"
+                ]
+              }
+            }
+          }
+        },
+        "rtxTx": {
+          "title": "number of transmit retransmitted DTU",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.adslStat.ginpStat.cntUS.rtx_tx"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.adslStat.ginpStat.cntUS.rtx_tx"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetPeriodCounter",
+                  "adslAnomalyCount[B0/B1].ne.rtxCW]"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetPeriodCounter",
+                  "adslAnomalyCount[B0/B1].fe.rtxCW]"
+                ]
+              }
+            }
+          }
+        },
+        "rtxC": {
+          "title": "number of correctly retransmitted DTU",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.adslStat.ginpStat.cntUS.rtx_c"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.adslStat.ginpStat.cntUS.rtx_c"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetPeriodCounter",
+                  "adslAnomalyCount[B0/B1].ne.rtxCorrectedCW]"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetPeriodCounter",
+                  "adslAnomalyCount[B0/B1].fe.rtxCorrectedCW]"
+                ]
+              }
+            }
+          }
+        },
+        "rtxUC": {
+          "title": "number of uncorrectable DTU",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.adslStat.ginpStat.cntUS.rtx_uc"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.adslStat.ginpStat.cntUS.rtx_uc"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetPeriodCounter",
+                  "adslAnomalyCount[B0/B1].ne.rtxUncorrectedCW]"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetPeriodCounter",
+                  "adslAnomalyCount[B0/B1].fe.rtxUncorrectedCW]"
+                ]
+              }
+            }
+          }
+        },
+        "eocBytes": {
+          "title": "number of EOC bytes",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.adslStat.eocStat.bytesSent"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.adslStat.eocStat.bytesReceived"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "not implementable",
+              "comment": "not available"
+            }
+          }
+        },
+        "eocPackets": {
+          "title": "number of EOC packets",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.adslStat.eocStat.packetsSent"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.adslStat.eocStat.packetsReceived"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "not implementable",
+              "comment": "not available"
+            }
+          }
+        },
+        "minEftr": {
+          "title": "minimum error free throughput",
+          "type": "integer",
+          "minimum": -1,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.adslStat.ginpStat.cntUS.minEFTR"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.adslStat.ginpStat.cntDS.minEFTR"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetPeriodCounter",
+                  "ginpCounters[NE].minEFTR]"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetPeriodCounter",
+                  "ginpCounters[FE].minEFTR]"
+                ]
+              }
+            }
+          }
+        },
+        "errFreeBits": {
+          "title": "number of error free transmitted bits",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.adslStat.ginpStat.cntUS.errFreeBits"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.adslStat.ginpStat.cntDS.errFreeBits"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetPeriodCounter",
+                  "ginpCounters[NE].errFreeBits]"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetPeriodCounter",
+                  "ginpCounters[FE].errFreeBits]"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "dirParam": {
+      "title": "directional essential parameters of a line state",
+      "type": "object",
+      "required": [
+        "ndr",
+        "snrm",
+        "txPower",
+        "kl0",
+        "snrmRocRmc",
+        "loadedToneCount"
+      ],
+      "properties": {
+        "ndr": {
+          "title": "ACTNDR in kbps",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2000000,
+          "default": "",
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: _GetConnectionRate",
+                  "MIB: pMib->xdslInfo.dirInfo[US_DIRECTION].lpInfo[0].dataRate"
+                ],
+                "DS": [
+                  "adslctl: _GetConnectionRate",
+                  "MIB: pMib->xdslInfo.dirInfo[DS_DIRECTION].lpInfo[0].dataRate"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[US].bearerLatencyInfo[B0/B1].actualBitRate"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[DS].bearerLatencyInfo[B0/B1].actualBitRate"
+                ]
+              }
+            }
+          }
+        },
+        "rtxMode": {
+          "title": "retransmission mode used",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5,
+          "description": "G.997.1 RTX_USED",
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.xdslStat[0].ginpStat.status & kGinpUsEnabled"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.xdslStat[0].ginpStat.status & kGinpDsEnabled"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[US].rtxMode"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[DS].rtxMode"
+                ]
+              }
+            }
+          }
+        },
+        "snrm": {
+          "title": "SNR Margin in dB",
+          "type": "number",
+          "minimum": -31.0,
+          "maximum": 31.0,
+          "examples": [6.0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.xdslAtucPhys.adslCurrSnrMgn"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.xdslPhys.adslCurrSnrMgn"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[US].snrMargin"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[DS].snrMargin"
+                ]
+              }
+            }
+          }
+        },
+        "snrmRocRmc": {
+          "title": "SNR Margin of ROC or RMC in dB",
+          "type": "number",
+          "minimum": -31.0,
+          "maximum": 31.0,
+          "examples": [6.0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": ["adslctl: ", "MIB: adslMib.xdslAtucPhys.snrmRoc"],
+                "DS": ["adslctl: ", "MIB: adslMib.xdslPhys.snrmRoc"]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[US].snrMarginROC"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[DS].snrMarginROC"
+                ]
+              }
+            }
+          }
+        },
+        "kl0": {
+          "title": "Electrical Length in dB",
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 127.0,
+          "examples": [6.0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.xdslAtucPhys.kl0PerBand[0]"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.xdslPhys.kl0PerBand[0]"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[US].electricalLength"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[DS].electricalLength"
+                ]
+              }
+            }
+          }
+        },
+        "attndr": {
+          "title": "ATTNDR",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2000000,
+          "examples": [0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.xdslAtucPhys.adslCurrAttainableRate"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.xdslPhys.adslCurrAttainableRate"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[US].attainableBitRate"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[DS].attainableBitRate"
+                ]
+              }
+            }
+          }
+        },
+        "txPower": {
+          "title": "power in dBm",
+          "type": "number",
+          "minimum": -31.0,
+          "maximum": 31.0,
+          "examples": [12.0],
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.xdslPhys.adslCurrOutputPwr"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.xdslAtucPhys.adslCurrOutputPwr"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[US].outputPower"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "linkStatus[DS].outputPower"
+                ]
+              }
+            }
+          }
+        },
+        "loadedToneCount": {
+          "$id": "#root/items/data/items/lines/items/testParameters/band/loadedToneCount",
+          "title": "number of tones with a loading higher than zero",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8192,
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": [
+                "xdsl info --Bits",
+                "{ kOidAdslPrivate, kOidAdslPrivBitAlloc }"
+              ]
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": ["SDK-FUNCTION", "bcmGetLineBitAlloc", "direction=[US/DS]"]
+            }
+          }
+        }
+      }
+    },
+    "testParam": {
+      "type": "object",
+      "properties": {
+        "snr": {
+          "title": "SNR per bin",
+          "type": "object",
+          "required": ["range", "dataB64", "metadata"],
+          "join": true,
+          "properties": {
+            "range": {
+              "$ref": "#/definitions/range"
+            },
+            "metadata": {
+              "$ref": "#/definitions/vectorBinMetadata"
+            },
+            "dataB64": {
+              "type": "string",
+              "contentEncoding": "base64",
+              "maxLength": 21846
+            }
+          },
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": [
+                "xdsl info --SNR",
+                "{ kOidAdslPrivate, kOidAdslPrivSNR }"
+              ]
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": ["SDK-FUNCTION", "bcmGetLineSnr", "direction=[US/DS]"]
+            }
+          }
+        },
+        "snrMin": {
+          "title": "Lowest SNR per bin",
+          "type": "object",
+          "required": ["range", "dataB64", "metadata"],
+          "join": true,
+          "properties": {
+            "range": {
+              "$ref": "#/definitions/range"
+            },
+            "metadata": {
+              "$ref": "#/definitions/vectorBinMetadata"
+            },
+            "dataB64": {
+              "type": "string",
+              "contentEncoding": "base64",
+              "maxLength": 21846
+            }
+          },
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "libxdslctl": ["{ kOidAdslPrivate, kOidAdslPrivSNRmin }"]
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "No dedicated SDK function, implemented in basd by going over snr values"
+            }
+          }
+        },
+        "snrMax": {
+          "title": "Lowest SNR per bin",
+          "type": "object",
+          "required": ["range", "dataB64", "metadata"],
+          "join": true,
+          "properties": {
+            "range": {
+              "$ref": "#/definitions/range"
+            },
+            "metadata": {
+              "$ref": "#/definitions/vectorBinMetadata"
+            },
+            "dataB64": {
+              "type": "string",
+              "contentEncoding": "base64",
+              "maxLength": 21846
+            }
+          },
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "libxdslctl": ["{ kOidAdslPrivate, kOidAdslPrivSNRmax }"]
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "No dedicated SDK function, implemented in basd by going over snr values"
+            }
+          }
+        },
+        "snrm": {
+          "title": "SNR margin per bin",
+          "type": "object",
+          "required": ["range", "dataB64", "metadata"],
+          "join": true,
+          "properties": {
+            "range": {
+              "$ref": "#/definitions/range"
+            },
+            "metadata": {
+              "$ref": "#/definitions/vectorBinMetadata"
+            },
+            "dataB64": {
+              "type": "string",
+              "contentEncoding": "base64",
+              "maxLength": 21846
+            }
+          },
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": [
+                "xdsl info --SNRM (?)",
+                "{ kOidAdslPrivate, kOidAdslPrivShowtimeMargin }"
+              ]
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": [
+                "SDK-FUNCTION",
+                "bcmGetLineNoiseMargin",
+                "direction=[US/DS]"
+              ]
+            }
+          }
+        },
+        "snrmMin": {
+          "title": "Lowest SNR margin per bin",
+          "type": "object",
+          "required": ["range", "dataB64", "metadata"],
+          "join": true,
+          "properties": {
+            "range": {
+              "$ref": "#/definitions/range"
+            },
+            "metadata": {
+              "$ref": "#/definitions/vectorBinMetadata"
+            },
+            "dataB64": {
+              "type": "string",
+              "contentEncoding": "base64",
+              "maxLength": 21846
+            }
+          },
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "libxdslctl": [
+                "{ kOidAdslPrivate, kOidAdslPrivShowtimeMarginMin }"
+              ]
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "No dedicated SDK function, implemented in basd by going over snr margin values"
+            }
+          }
+        },
+        "snrmMax": {
+          "title": "Lowest SNR margin per bin",
+          "type": "object",
+          "required": ["range", "dataB64", "metadata"],
+          "join": true,
+          "properties": {
+            "range": {
+              "$ref": "#/definitions/range"
+            },
+            "metadata": {
+              "$ref": "#/definitions/vectorBinMetadata"
+            },
+            "dataB64": {
+              "type": "string",
+              "contentEncoding": "base64",
+              "maxLength": 21846
+            }
+          },
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "libxdslctl": [
+                "{ kOidAdslPrivate, kOidAdslPrivShowtimeMarginMax }"
+              ]
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": "No dedicated SDK function, implemented in basd by going over snr margin values"
+            }
+          }
+        },
+        "bi": {
+          "title": "bits per bin",
+          "type": "object",
+          "required": ["range", "dataB64", "metadata"],
+          "join": true,
+          "properties": {
+            "range": {
+              "$ref": "#/definitions/range"
+            },
+            "metadata": {
+              "$ref": "#/definitions/vectorBinMetadata"
+            },
+            "dataB64": {
+              "type": "string",
+              "contentEncoding": "base64",
+              "maxLength": 10923
+            }
+          },
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": [
+                "xdsl info --Bits",
+                "{ kOidAdslPrivate, kOidAdslPrivBitAlloc }"
+              ]
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": ["SDK-FUNCTION", "bcmGetLineBitAlloc", "direction=[US/DS]"]
+            }
+          }
+        },
+        "gi": {
+          "title": "gains per bin",
+          "type": "object",
+          "required": ["range", "dataB64", "metadata"],
+          "join": true,
+          "properties": {
+            "range": {
+              "$ref": "#/definitions/range"
+            },
+            "metadata": {
+              "$ref": "#/definitions/vectorBinMetadata"
+            },
+            "dataB64": {
+              "type": "string",
+              "contentEncoding": "base64",
+              "maxLength": 21846
+            }
+          },
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": [
+                "No xdslctl command for Gi",
+                "{ kOidAdslPrivate, kOidAdslPrivGain }"
+              ]
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": ["SDK-FUNCTION", "bcmGetLineGains", "direction=[US/DS]"]
+            }
+          }
+        },
+        "qln": {
+          "title": "QLN per bin",
+          "type": "object",
+          "required": ["range", "dataB64", "metadata"],
+          "join": true,
+          "properties": {
+            "range": {
+              "$ref": "#/definitions/range"
+            },
+            "metadata": {
+              "$ref": "#/definitions/vectorBinMetadata"
+            },
+            "dataB64": {
+              "type": "string",
+              "contentEncoding": "base64",
+              "maxLength": 21846
+            }
+          },
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": [
+                "xdsl info --QLN",
+                "{ kOidAdslPrivate, kOidAdslPrivQuietLineNoise }"
+              ]
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": ["SDK-FUNCTION", "bcmGetLineQln", "direction=[US/DS]"]
+            }
+          }
+        },
+        "aln": {
+          "title": "ALN per bin",
+          "type": "object",
+          "required": ["range", "dataB64", "metadata"],
+          "join": true,
+          "properties": {
+            "range": {
+              "$ref": "#/definitions/range"
+            },
+            "metadata": {
+              "$ref": "#/definitions/vectorBinMetadata"
+            },
+            "dataB64": {
+              "type": "string",
+              "contentEncoding": "base64",
+              "maxLength": 21846
+            }
+          },
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": [
+                "xdsl info --ALN",
+                "{ kOidAdslPrivate, kOidAdslPrivActiveLineNoise }"
+              ]
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": ["SDK-FUNCTION", "bcmGetLineAln", "direction=[US/DS]"]
+            }
+          }
+        },
+        "hlog": {
+          "title": "HLOG per bin",
+          "type": "object",
+          "required": ["range", "dataB64", "metadata"],
+          "join": true,
+          "properties": {
+            "range": {
+              "$ref": "#/definitions/range"
+            },
+            "metadata": {
+              "$ref": "#/definitions/vectorBinMetadata"
+            },
+            "dataB64": {
+              "type": "string",
+              "contentEncoding": "base64",
+              "maxLength": 21846
+            }
+          },
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": [
+                "xdsl info --Hlog",
+                "{ kOidAdslPrivate, kOidAdslPrivChanCharLog }"
+              ]
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": ["SDK-FUNCTION", "bcmGetLineHlog", "direction=[US+DS]"]
+            }
+          }
+        },
+        "qlnCm": {
+          "title": "common mode QLN per bin",
+          "type": "object",
+          "required": ["range", "dataB64", "metadata"],
+          "join": true,
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": [
+                "xdsl info --RNC_QLN",
+                "{ kOidAdslPrivate, kOidAdslPrivQuietLineNoiseRnc }"
+              ]
+            },
+            "BCM65xx": {
+              "implemented": "not implementable",
+              "comment": "no common mode circuitry on chip"
+            }
+          },
+          "properties": {
+            "range": {
+              "$ref": "#/definitions/range"
+            },
+            "metadata": {
+              "$ref": "#/definitions/vectorBinMetadata"
+            },
+            "dataB64": {
+              "type": "string",
+              "contentEncoding": "base64",
+              "maxLength": 21846
+            }
+          }
+        },
+        "hlin": {
+          "title": "HLIN complex per bin",
+          "type": "object",
+          "required": ["range", "dataB64", "metadata"],
+          "join": true,
+          "properties": {
+            "range": {
+              "$ref": "#/definitions/range"
+            },
+            "metadata": {
+              "$ref": "#/definitions/vectorBinMetadata"
+            },
+            "dataB64": {
+              "type": "string",
+              "contentEncoding": "base64",
+              "maxLength": 43692
+            }
+          },
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": [
+                "xdsl info --Hlin",
+                "{ kOidAdslPrivate, kOidAdslPrivChanCharLin }"
+              ]
+            },
+            "BCM65xx": {
+              "implemented": "not implemented"
+            }
+          }
+        },
+        "uer": {
+          "title": "Uncalibrated Echo Response complex per bin",
+          "type": "object",
+          "required": ["range", "dataB64", "metadata"],
+          "join": true,
+          "properties": {
+            "range": {
+              "$ref": "#/definitions/range"
+            },
+            "metadata": {
+              "$ref": "#/definitions/vectorBinMetadata"
+            },
+            "dataB64": {
+              "type": "string",
+              "contentEncoding": "base64",
+              "maxLength": 43692
+            }
+          },
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": [
+                "xdsl info --UER",
+                "{ kOidAdslPrivate, kOidAdslPrivUER }"
+              ]
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": ["SDK-FUNCTION", "bcmGetEcho", ""]
+            }
+          }
+        },
+        "uerCm": {
+          "title": "common mode echo response per bin",
+          "type": "object",
+          "required": ["range", "dataB64", "metadata"],
+          "join": true,
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": [
+                "xdsl info --RncCmALB",
+                "{ kOidAdslPrivate, kOidAdslPrivRncCmAlb }"
+              ]
+            },
+            "BCM65xx": {
+              "implemented": "not implementable",
+              "comment": "no common mode circuitry on chip"
+            }
+          },
+          "properties": {
+            "range": {
+              "$ref": "#/definitions/range"
+            },
+            "metadata": {
+              "$ref": "#/definitions/vectorBinMetadata"
+            },
+            "dataB64": {
+              "type": "string",
+              "contentEncoding": "base64",
+              "maxLength": 21846
+            }
+          }
+        },
+        "tclEstimate": {
+          "title": "tclEstimate",
+          "type": "object",
+          "required": ["avgTCLXmt1", "avgTCLXmt2"],
+          "properties": {
+            "avgTCLXmt1": {
+              "title": "Aerage TCL estimate1",
+              "type": "number",
+              "minimum": -255.0,
+              "maximum": 255.0,
+              "examples": [-5.4, 8.3],
+              "implementation": {
+                "BCM63xx": {
+                  "implemented": "fully implemented",
+                  "adslMib": "adslMib.tclResults.avgTCLXmt1"
+                },
+                "BCM65xx": {
+                  "implemented": "not implementable",
+                  "comment": "no common mode circuitry on chip"
+                }
+              }
+            },
+            "avgTCLXmt2": {
+              "title": "Average TCL estimate2",
+              "type": "number",
+              "minimum": -255.0,
+              "maximum": 255.0,
+              "examples": [-5.4, 8.3],
+              "implementation": {
+                "BCM63xx": {
+                  "implemented": "fully implemented",
+                  "adslMib": "adslMib.tclResults.avgTCLXmt2"
+                },
+                "BCM65xx": {
+                  "implemented": "not implementable",
+                  "comment": "no common mode circuitry on chip"
+                }
+              }
+            }
+          }
+        },
+        "lpSeltResults": {
+          "title": "lpSeltResults",
+          "type": "object",
+          "required": ["impairment", "openShort", "shuntFault", "distFt", "time"],
+          "properties": {
+            "impairment": {
+              "title": "Loop impairment",
+              "type": "boolean",
+              "default": false,
+              "implementation": {
+                "BCM63xx": {
+                  "implemented": "fully implemented",
+                  "adslMib": "{ kOidAdslPrivate, kOidAdslPrivLpSeltResults }.impairmentFlag"
+                },
+                "BCM65xx": {
+                  "implemented": "not implementable",
+                  "comment": "no LP-SELT support"
+                }
+              }
+            },
+            "openShort": {
+              "title": "Loop open",
+              "type": "boolean",
+              "default": false,
+              "implementation": {
+                "BCM63xx": {
+                  "implemented": "fully implemented",
+                  "adslMib": "{ kOidAdslPrivate, kOidAdslPrivLpSeltResults }.openShort"
+                },
+                "BCM65xx": {
+                  "implemented": "not implementable",
+                  "comment": "no LP-SELT support"
+                }
+              }
+            },
+            "shuntFault": {
+              "title": "Shunt fault",
+              "type": "boolean",
+              "default": false,
+              "implementation": {
+                "BCM63xx": {
+                  "implemented": "fully implemented",
+                  "adslMib": "{ kOidAdslPrivate, kOidAdslPrivLpSeltResults }.shuntFault"
+                },
+                "BCM65xx": {
+                  "implemented": "not implementable",
+                  "comment": "no LP-SELT support"
+                }
+              }
+            },
+            "distFt": {
+              "title": "Estimated distance in feet",
+              "type": "number",
+              "minimum": 0,
+              "maximum": 64535,
+              "implementation": {
+                "BCM63xx": {
+                  "implemented": "fully implemented",
+                  "adslMib": "{ kOidAdslPrivate, kOidAdslPrivLpSeltResults }.distanceFeet"
+                },
+                "BCM65xx": {
+                  "implemented": "not implementable",
+                  "comment": "no LP-SELT support"
+                }
+              }
+            },
+            "time": {
+              "title": "Timestamp when the measurement was taken",
+              "type": "number",
+              "implementation": {
+                "BCM63xx": {
+                  "implemented": "fully implemented"
+                },
+                "BCM65xx": {
+                  "implemented": "not implementable",
+                  "comment": "no LP-SELT support"
+                }
+              }
+            },
+            "tclDB": {
+              "title": "Measure TCL",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 254,
+              "implementation": {
+                "BCM63xx": {
+                  "implemented": "fully implemented",
+                  "adslMib": "{ kOidAdslPrivate, kOidAdslPrivLpSeltResults }.TCLdB"
+                },
+                "BCM65xx": {
+                  "implemented": "not implementable",
+                  "comment": "no LP-SELT support"
+                }
+              }
+            },
+            "echoIR": {
+              "title": "echo impulse response",
+              "type": "object",
+              "required": ["range", "dataB64", "metadata"],
+              "join": true,
+              "implementation": {
+                "BCM63xx": {
+                  "implemented": "fully implemented",
+                  "adslMib": "{ kOidAdslPrivate, kOidAdslPrivLpSeltEchoIR }"
+                },
+                "BCM65xx": {
+                  "implemented": "not implementable",
+                  "comment": "no LPSELT support"
+                }
+              },
+              "properties": {
+                "range": {
+                  "$ref": "#/definitions/range"
+                },
+                "metadata": {
+                  "$ref": "#/definitions/vectorBinMetadata"
+                },
+                "dataB64": {
+                  "type": "string",
+                  "contentEncoding": "base64",
+                  "maxLength": 256
+                }
+              }
+            },
+            "echoCmIR": {
+              "title": "Common mode echo impulse response",
+              "type": "object",
+              "required": ["range", "dataB64", "metadata"],
+              "join": true,
+              "implementation": {
+                "BCM63xx": {
+                  "implemented": "fully implemented",
+                  "adslMib": "{ kOidAdslPrivate, kOidAdslPrivLpSeltEchoCmIR }"
+                },
+                "BCM65xx": {
+                  "implemented": "not implementable",
+                  "comment": "no LPSELT support"
+                }
+              },
+              "properties": {
+                "range": {
+                  "$ref": "#/definitions/range"
+                },
+                "metadata": {
+                  "$ref": "#/definitions/vectorBinMetadata"
+                },
+                "dataB64": {
+                  "type": "string",
+                  "contentEncoding": "base64",
+                  "maxLength": 256
+                }
+              }
+            }
+          }
+        },
+        "inm": {
+          "title": "impulse noise monitoring results",
+          "$ref": "#/definitions/inmData",
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented"
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": []
+            }
+          }
+        },
+        "dta": {
+          "title": "DTA data and history",
+          "$ref": "#/definitions/dtaData",
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented"
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": []
+            }
+          }
+        }
+      }
+    },
+    "failureIndicator": {
+      "type": "object",
+      "required": ["los", "lof", "lom"],
+      "properties": {
+        "los": {
+          "title": "Loss-of-Signal",
+          "type": "boolean",
+          "default": false,
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.adslTxPerfTotal.adslLoss"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.adslPerfData.perfTotal.adslLoss"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "currentFailures[US] & LINE_STATUS_FAILURE_LOS"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "currentFailures[DS] & LINE_STATUS_FAILURE_LOS"
+                ]
+              }
+            }
+          }
+        },
+        "lof": {
+          "title": "Loss-of-Frame",
+          "type": "boolean",
+          "default": false,
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.adslTxPerfTotal.adslLofs"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.adslPerfData.perfTotal.adslLofs"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "currentFailures[US] & LINE_STATUS_FAILURE_LOF"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "currentFailures[DS] & LINE_STATUS_FAILURE_LOF"
+                ]
+              }
+            }
+          }
+        },
+        "lpr": {
+          "title": "Loss-of-Power",
+          "type": "boolean",
+          "default": false,
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.adslTxPerfTotal.adslLprs"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.adslPerfData.perfTotal.adslLprs"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "currentFailures[US] & LINE_STATUS_FAILURE_LPR"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "currentFailures[DS] & LINE_STATUS_FAILURE_LPR"
+                ]
+              }
+            }
+          }
+        },
+        "lom": {
+          "title": "Loss-of-Margin",
+          "type": "boolean",
+          "default": false,
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.adslTxPerfTotal.adslLoms"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.adslPerfData.perfTotal.adslLoms"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "currentFailures[US] & LINE_STATUS_FAILURE_LOM"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "currentFailures[DS] & LINE_STATUS_FAILURE_LOM"
+                ]
+              }
+            }
+          }
+        },
+        "lor": {
+          "title": "Loss-of-Rmc",
+          "type": "boolean",
+          "default": false,
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": {
+                "US": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.adslTxPerfTotal.adslLors"
+                ],
+                "DS": [
+                  "adslctl: InfoHandler",
+                  "MIB: adslMib.adslPerfData.perfTotal.adslLors"
+                ]
+              }
+            },
+            "BCM65xx": {
+              "implemented": "fully implemented",
+              "SDK": {
+                "US": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "currentFailures[US] & LINE_STATUS_FAILURE_LOR"
+                ],
+                "DS": [
+                  "SDK-FUNCTION",
+                  "bcmGetLineState",
+                  "currentFailures[DS] & LINE_STATUS_FAILURE_LOR"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "rfiBand": {
+      "title": "RFI band",
+      "description": "Diagnostics RFI band",
+      "type": "object",
+      "required": ["startTone","endTone"],
+      "properties": {
+        "endTone": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "default": 0
+        },
+        "startTone": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "default": 0
+        }
+      }
+    },
+    "rfiPeak": {
+      "title": "RFI peak",
+      "description": "Diagnostics RFI peak",
+      "type": "object",
+      "required": ["value","tone"],
+      "properties": {
+        "value": {
+          "type": "integer",
+          "minimum": -32768,
+          "maximum": 32767,
+          "default": 0
+        },
+        "tone": {
+          "type": "integer",
+          "minimum": -32768,
+          "maximum": 32767,
+          "default": 0
+        }
+      }
+    },
+    "rfiBands": {
+      "title": "RFI bands",
+      "description": "Diagnostics RFI bands",
+      "type": "object",
+      "required": ["numOfBands","numOfGaps","bands"],
+      "properties": {
+        "numOfBands": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16,
+          "default": 0
+        },
+        "numOfGaps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16,
+          "default": 0
+        },
+        "bands": {
+          "title": "Array of bands",
+          "type": "array",
+          "maxLength": 32,
+          "items": {
+            "$ref": "#/definitions/rfiBand"
+          }
+        }
+      },
+      "implementation": {
+        "BCM63xx": {
+          "implemented": "fully implemented",
+          "adslMib": [
+            "MIB:  { kOidAdslPrivLineMonRfiBands }"
+          ]
+        },
+        "BCM65xx": {
+          "implemented": "not implementable"
+        }
+      }
+    },
+    "rfiPeaks": {
+      "title": "RFI peaks",
+      "description": "Diagnostics RFI peaks",
+      "type": "object",
+      "required": ["qlnSource","peaks"],
+      "properties": {
+        "qlnSource": {
+          "title": "QLN Source",
+          "description": "QLN source: 0-ALN, 1-RNC_QLN, 2-SNR",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2,
+          "default": 0
+        },
+        "peaks": {
+          "title": "Array of peaks",
+          "type": "array",
+          "maxLength": 32,
+          "items": {
+            "$ref": "#/definitions/rfiPeak"
+          }
+        }
+      },
+      "implementation": {
+        "BCM63xx": {
+          "implemented": "fully implemented",
+          "adslMib": [
+            "MIB:  { kOidAdslPrivLineMonRfiPeaks }"
+          ]
+        },
+        "BCM65xx": {
+          "implemented": "not implementable"
+        }
+      }
+    },
+    "mrefPsdBreakpoint": {
+      "title": "MrefPsd Breakpoint",
+      "description": "MrefPsd Breakpoint",
+      "type": "object",
+      "required": ["tone","psd"],
+      "properties": {
+        "tone": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "default": 0
+        },
+        "psd": {
+          "type": "integer",
+          "minimum": -32768,
+          "maximum": 32767,
+          "default": 0
+        }
+      }
+    },
+    "mrefPsdDescriptor": {
+      "title": "MrefPsd Descriptor",
+      "description": "MrefPsd Descriptor",
+      "type": "object",
+      "required": ["count","bp"],
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255,
+          "default": 0
+        },
+        "bp": {
+          "type": "array",
+          "maxLength": 48,
+          "items": {
+            "$ref": "#/definitions/mrefPsdBreakpoint"
+          }
+        }
+      }
+    },
+    "mrefPsd": {
+      "title": "MrefPsd",
+      "description": "MrefPsd",
+      "type": "object",
+      "required": ["ds","us"],
+      "properties": {
+        "ds": {
+          "$ref": "#/definitions/mrefPsdDescriptor"
+        },
+        "us": {
+          "$ref": "#/definitions/mrefPsdDescriptor"
+        }
+      },
+      "implementation": {
+        "BCM63xx": {
+          "implemented": "fully implemented",
+          "adslMib": [
+            "MIB:  { kOidAdslPrivGetMrefPsdInfo }"
+          ]
+        },
+        "BCM65xx": {
+          "implemented": "not implementable"
+        }
+      }
+    },
+    "g994RcvCLMsg": {
+      "title": "g994RcvCLMsg",
+      "type": "object",
+      "required": ["range", "dataB64", "metadata"],
+      "join": true,
+      "properties": {
+        "range": {
+          "$ref": "#/definitions/range"
+        },
+        "metadata": {
+          "$ref": "#/definitions/vectorBinMetadata"
+        },
+        "dataB64": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "maxLength": 21846
+        }
+      },
+      "implementation": {
+        "BCM63xx": {
+          "implemented": "fully implemented",
+          "adslMib": [
+            "MIB:  { kOidAdslPrivGetG994RcvCLMsg }"
+          ]
+        },
+        "BCM65xx": {
+          "implemented": "not implementable"
+        }
+      }
+    },
+    "agc": {
+      "title": "agc",
+      "type": "object",
+      "required": ["range", "dataB64", "metadata"],
+      "join": true,
+      "properties": {
+        "range": {
+          "$ref": "#/definitions/range"
+        },
+        "metadata": {
+          "$ref": "#/definitions/vectorBinMetadata"
+        },
+        "dataB64": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "maxLength": 21846
+        }
+      },
+      "implementation": {
+        "BCM63xx": {
+          "implemented": "fully implemented",
+          "adslMib": [
+            "MIB:  { kOidAdslPrivGetTrainedAgc }"
+          ]
+        },
+        "BCM65xx": {
+          "implemented": "not implementable"
+        }
+      }
+    },
+    "msgRta": {
+      "title": "msgRta",
+      "type": "object",
+      "required": ["range", "dataB64", "metadata"],
+      "join": true,
+      "properties": {
+        "range": {
+          "$ref": "#/definitions/range"
+        },
+        "metadata": {
+          "$ref": "#/definitions/vectorBinMetadata"
+        },
+        "dataB64": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "maxLength": 21846
+        }
+      },
+      "implementation": {
+        "BCM63xx": {
+          "implemented": "fully implemented",
+          "adslMib": [
+            "MIB:  { kOidAdslPrivGetSocMsgRtaUpdate }"
+          ]
+        },
+        "BCM65xx": {
+          "implemented": "not implementable"
+        }
+      }
+    },
+    "diagnostics": {
+      "title": "Diagnostics values",
+      "description": "PLC, RFI, Link Health, etc",
+      "type": "object",
+      "properties": {
+        "plcDetected": {
+          "title": "PLC Detected",
+          "type": "boolean",
+          "default": false,
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": [
+                "MIB:  { kOidAdslPrivPLC }"
+              ]
+            },
+            "BCM65xx": {
+              "implemented": "not implementable"
+            }
+          }
+        },
+        "healthScore": {
+          "title": "Link Health Score",
+          "description": "Link health score: 0-no issue, 1-very minor, 2-minor, 3-medium, 4-major, 5-catastrophic",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5,
+          "default": 0,
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": [
+                "MIB:  { kOidAdslPrivLinkHealth }"
+              ]
+            },
+            "BCM65xx": {
+              "implemented": "not implementable"
+            }
+          }
+        },
+        "impairmentType": {
+          "title": "Impairment Type",
+          "description": "Impairment type: 0-none, 1-wb noise, 2-nb noise, 3-rein, 4-shine",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4,
+          "default": 0,
+          "implementation": {
+            "BCM63xx": {
+              "implemented": "fully implemented",
+              "adslMib": [
+                "MIB:  { kOidAdslPrivLinkHealth }"
+              ]
+            },
+            "BCM65xx": {
+              "implemented": "not implementable"
+            }
+          }
+        },
+        "rfiBands": {
+          "$ref": "#/definitions/rfiBands"
+        },
+        "rfiPeaks": {
+          "$ref": "#/definitions/rfiPeaks"
+        },
+        "mrefPsd": {
+          "$ref": "#/definitions/mrefPsd"
+        },
+        "chanDiscDsPsd": {
+          "$ref": "#/definitions/mrefPsdDescriptor"
+        },
+        "g994RcvCLMsg": {
+          "$ref": "#/definitions/g994RcvCLMsg"
+        },
+        "agc": {
+          "$ref": "#/definitions/agc"
+        },
+        "msgRta": {
+          "$ref": "#/definitions/msgRta"
+        }
+      }
+    }
+  },
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://example.com/object1626115760.json",
+  "title": "Root",
+  "decription": "This plugin provides information about the XDSL CO & CPE interface",
+  "type": "array",
+  "default": [],
+  "items": {
+    "$id": "#root/items",
+    "title": "Items",
+    "type": "object",
+    "required": ["version", "name", "timestampSec", "data"],
+    "properties": {
+      "version": {
+        "$id": "#root/items/version",
+        "title": "Version",
+        "type": "string",
+        "default": "",
+        "examples": ["1.1"],
+        "pattern": "[0-5]\\.[0-9]"
+      },
+      "name": {
+        "$id": "#root/items/name",
+        "title": "Name",
+        "type": "string",
+        "default": "xdsl",
+        "examples": ["xdsl"],
+        "pattern": "xdsl"
+      },
+      "timestampSec": {
+        "$id": "#root/items/timestampSec",
+        "title": "Timestampsec",
+        "type": "number",
+        "minimum": -2147483648,
+        "maximum": 2147483647,
+        "examples": [1625676558.278368],
+        "default": 0.0
+      },
+      "data": {
+        "$id": "#root/items/data",
+        "title": "Data",
+        "type": "array",
+        "default": [],
+        "items": {
+          "$id": "#root/items/data/items",
+          "title": "Items",
+          "type": "object",
+          "properties": {
+            "identification": {
+              "$id": "#root/items/data/items/identification",
+              "title": "Identification",
+              "description": "XDSL device identification",
+              "type": "object",
+              "required": [
+                "deviceType",
+                "fwVersion",
+                "chipset",
+                "serialNumber",
+                "numberOfLines",
+                "firstLine",
+                "numberOfBondingGroups"
+              ],
+              "properties": {
+                "deviceType": {
+                  "$id": "#root/items/data/items/identification/deviceType",
+                  "title": "Device Type",
+                  "type": "string",
+                  "default": "",
+                  "examples": ["CO", "CPE", "DPU"],
+                  "pattern": "(CO|CPE|DPU|DSLAM)",
+                  "implementation": {
+                    "BCM63xx": {
+                      "implemented": "fully implemented",
+                      "adslMib": ["hardcoded", "CPE", "TBD"],
+                      "comment": "Always CPE, 158CO uses HMI as BCM65xx"
+                    },
+                    "BCM65xx": {
+                      "implemented": "fully implemented",
+                      "SDK": ["hardcoded"],
+                      "comment": "hardcoded to CO"
+                    }
+                  }
+                },
+                "fwVersion": {
+                  "$id": "#root/items/data/items/identification/fwVersion",
+                  "title": "Firmware info",
+                  "type": "object",
+                  "required": ["phy"],
+                  "properties": {
+                    "phy": {
+                      "$id": "#root/items/data/items/identification/fwVersion/phy",
+                      "title": "PHY layer version",
+                      "type": "string",
+                      "default": "",
+                      "examples": ["A2pvfbK048a", "VE_13_2_1"],
+                      "pattern": "([AB]2pvfb[A-K]0[3-5][0-9][a-z])|(VE_[0-9]{1,2}_[0-9]{1,2}_[0-9]{1,2})",
+                      "implementation": {
+                        "BCM63xx": {
+                          "implemented": "fully implemented",
+                          "adslMib": [
+                            "adslctl: VersionHandler",
+                            "API: xdslCtl_GetVersion",
+                            ".phyVerStr"
+                          ]
+                        },
+                        "BCM65xx": {
+                          "implemented": "fully implemented",
+                          "SDK": ["SDK-FUNCTION", "getFwAfeInfo"]
+                        }
+                      }
+                    },
+                    "drv": {
+                      "$id": "#root/items/data/items/identification/fwVersion/drv",
+                      "title": "63xx CPE driver version",
+                      "type": "string",
+                      "default": "",
+                      "example": ["A2x027n"],
+                      "pattern": "A2x02[0-9][a-z]",
+                      "implementation": {
+                        "BCM63xx": {
+                          "implemented": "fully implemented",
+                          "adslMib": [
+                            "adslctl: VersionHandler",
+                            "API: xdslCtl_GetVersion",
+                            ".drvVerStr"
+                          ]
+                        },
+                        "BCM65xx": {
+                          "implemented": "not implementable",
+                          "comment": "sw arch does not use a driver"
+                        }
+                      }
+                    },
+                    "hmi": {
+                      "$id": "#root/items/data/items/identification/fwVersion/hmi",
+                      "title": "65xx Host Management Interface version",
+                      "type": "string",
+                      "default": "",
+                      "example": ["HMI_16_3"],
+                      "pattern": "HMI_1[0-9]_[0-9]",
+                      "implementation": {
+                        "BCM63xx": {
+                          "implemented": "not implementable",
+                          "comment": "N/A"
+                        },
+                        "BCM65xx": {
+                          "implemented": "fully implemented",
+                          "SDK": ["SDK-FUNCTION", "getFwAfeInfo"]
+                        }
+                      }
+                    },
+                    "api": {
+                      "$id": "#root/items/data/items/identification/fwVersion/api",
+                      "title": "65xx SDK API version",
+                      "type": "string",
+                      "default": "",
+                      "example": ["TBD"],
+                      "implementation": {
+                        "BCM63xx": {
+                          "implemented": "not implementable",
+                          "comment": "N/A"
+                        },
+                        "BCM65xx": {
+                          "implemented": "fully implemented",
+                          "SDK": ["SDK-FUNCTION", "getSdkVersion"]
+                        }
+                      }
+                    }
+                  }
+                },
+                "chipset": {
+                  "$id": "#root/items/data/items/identification/chipset",
+                  "title": "Chipset",
+                  "type": "string",
+                  "default": "",
+                  "examples": ["BCM63158"],
+                  "pattern": "BCM6[35]([0-9]{3})([ABC][0-9])?|unknown",
+                  "implementation": {
+                    "BCM63xx": {
+                      "implemented": "fully implemented",
+                      "comment": "Reading BoardId with BOARD_IOCTL_GET_CHIP_ID &  BOARD_IOCTL_GET_CHIP_REV ioctl call"
+                    },
+                    "BCM65xx": {
+                      "implemented": "fully implemented",
+                      "SDK": ["SDK-FUNCTION", "getFwAfeInfo", "fwInfo.hwChipId"]
+                    }
+                  }
+                },
+                "board": {
+                  "$id": "#root/items/data/items/identification/board",
+                  "title": "BoardId",
+                  "type": "string",
+                  "default": "",
+                  "examples": ["963158REF3D"],
+                  "implementation": {
+                    "BCM63xx": {
+                      "implemented": "fully implemented",
+                      "comment": "Reading BoardId with BOARD_IOCTL_GET_ID ioctl call"
+                    },
+                    "BCM65xx": {
+                      "implemented": "fully implemented",
+                      "SDK": ["SDK-FUNCTION", "getFwAfeInfo", "fwInfo.hwChipId"]
+                    }
+                  }
+                },
+                "serialNumber": {
+                  "$id": "#root/items/data/items/identification/serialNumber",
+                  "title": "serial number",
+                  "type": "string",
+                  "default": "",
+                  "implementation": {
+                    "BCM63xx": {
+                      "implemented": "fully implemented",
+                      "oemData": ["kDslOemEocSerNum"]
+                    },
+                    "BCM65xx": {
+                      "implemented": "fully implemented",
+                      "SDK": ["SDK-FUNCTION", "bcmGetOEMinventory", "serialNbr"]
+                    }
+                  }
+                },
+                "numberOfLines": {
+                  "$id": "#root/items/data/items/interface/numberOfLines",
+                  "title": "number of DSL lines in the device",
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1024,
+                  "examples": [2],
+                  "default": 2,
+                  "implementation": {
+                    "BCM63xx": {
+                      "implemented": "fully implemented",
+                      "comment": "Derived from SUPPORT_DSL_BONDING ? 2 : 1"
+                    },
+                    "BCM65xx": {
+                      "implemented": "fully implemented",
+                      "SDK": [
+                        "SDK-FUNCTION",
+                        "getLineRange",
+                        "last - first + 1"
+                      ]
+                    }
+                  }
+                },
+                "firstLine": {
+                  "$id": "#root/items/data/items/interface/firstLine",
+                  "title": "id of first DSL line",
+                  "type": "integer",
+                  "minimum": 0,
+                  "examples": [2],
+                  "default": 0,
+                  "implementation": {
+                    "BCM63xx": {
+                      "implemented": "fully implemented"
+                    },
+                    "BCM65xx": {
+                      "implemented": "fully implemented",
+                      "SDK": ["SDK-FUNCTION", "getLineRange", "first"]
+                    }
+                  }
+                },
+                "numberOfBondingGroups": {
+                  "$id": "#root/items/data/items/interface/numberOfBondingGroups",
+                  "title": "number of DSL bonding groups",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 512,
+                  "examples": [0],
+                  "default": 0,
+                  "implementation": {
+                    "BCM63xx": {
+                      "implemented": "fully implemented",
+                      "adslMib": [
+                        "adslctl: ",
+                        "MIB: adslMib->xdslStat[0].bondingStat.status"
+                      ]
+                    },
+                    "BCM65xx": {
+                      "implemented": "fully implemented",
+                      "SDK": "query all lines and count"
+                    }
+                  }
+                }
+              }
+            },
+            "lines": {
+              "$id": "#root/items/data/items/lines",
+              "title": "line information",
+              "description": "detailed line information",
+              "type": "array",
+              "required": [],
+              "items": {
+                "$id": "#root/items/data/items/lines/items",
+                "title": "line descriptor",
+                "type": "object",
+                "properties": {
+                  "number": {
+                    "$id": "#root/items/data/items/lines/items/number",
+                    "title": "line number",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1023,
+                    "default": "",
+                    "examples": [0],
+                    "implementation": {
+                      "BCM63xx": {
+                        "implemented": "fully implemented"
+                      },
+                      "BCM65xx": {
+                        "implemented": "fully implemented",
+                        "SDK": "iterator value"
+                      }
+                    }
+                  },
+                  "lineState": {
+                    "$id": "#root/items/data/items/lines/items/lineState",
+                    "$ref": "#/definitions/lineState"
+                  },
+                  "framing": {
+                    "$id": "#root/items/data/items/lines/items/framing",
+                    "title": "line framing parameters",
+                    "type": "object",
+                    "required": ["us", "ds"],
+                    "properties": {
+                      "us": {
+                        "$id": "#root/items/data/items/lines/items/framing/US",
+                        "$ref": "#/definitions/framingParameters"
+                      },
+                      "ds": {
+                        "$id": "#root/items/data/items/lines/items/framing/DS",
+                        "$ref": "#/definitions/framingParameters"
+                      }
+                    }
+                  },
+                  "inventory": {
+                    "$id": "#root/items/data/items/lines/items/inventory",
+                    "title": "inventory data",
+                    "type": "object",
+                    "required": ["nt", "lt"],
+                    "properties": {
+                      "lt": {
+                        "$id": "#root/items/data/items/lines/items/inventory/LT",
+                        "$ref": "#/definitions/xtuInventory"
+                      },
+                      "nt": {
+                        "$id": "#root/items/data/items/lines/items/inventory/NT",
+                        "$ref": "#/definitions/xtuInventory"
+                      }
+                    }
+                  },
+                  "lineCounters": {
+                    "$id": "#root/items/data/items/lines/items/lineCounters",
+                    "title": "line counters parameters",
+                    "type": "object",
+                    "required": ["us", "ds"],
+                    "properties": {
+                      "us": {
+                        "$id": "#root/items/data/items/lines/items/lineCounters/US",
+                        "title": "Item counter for US",
+                        "type": "object",
+                        "properties": {
+                          "frame": {
+                            "$id": "#root/items/data/items/lines/items/lineCounters/US/frameCounters",
+                            "$ref": "#/definitions/frameCounter"
+                          },
+                          "olr": {
+                            "$id": "#root/items/data/items/lines/items/lineCounters/US/olrCounters",
+                            "title": "olr counter for US",
+                            "$ref": "#/definitions/olrCounter"
+                          }
+                        }
+                      },
+                      "ds": {
+                        "$id": "#root/items/data/items/lines/items/lineCounters/DS",
+                        "title": "Item counter for DS",
+                        "type": "object",
+                        "properties": {
+                          "frame": {
+                            "$id": "#root/items/data/items/lines/items/lineCounters/DS/frameCounters",
+                            "$ref": "#/definitions/frameCounter"
+                          },
+                          "olr": {
+                            "$id": "#root/items/data/items/lines/items/lineCounters/DS/olrCounters",
+                            "$ref": "#/definitions/olrCounter"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "atmIndicators": {
+                    "$id": "#root/items/data/items/lines/items/atmIndicators",
+                    "title": "ATM info",
+                    "type": "object",
+                    "required": ["us", "ds"],
+                    "properties": {
+                      "us": {
+                        "$id": "#root/items/data/items/lines/items/lineCounters/items/atmIndicators/US",
+                        "$ref": "#/definitions/atmIndicator"
+                      },
+                      "ds": {
+                        "$id": "#root/items/data/items/lines/items/lineCounters/items/atmIndicators/DS",
+                        "$ref": "#/definitions/atmIndicator"
+                      }
+                    }
+                  },
+                  "atmCounters": {
+                    "$id": "#root/items/data/items/lines/items/atmCounters",
+                    "type": "object",
+                    "required": ["us", "ds"],
+                    "properties": {
+                      "us": {
+                        "$id": "#root/items/data/items/lines/items/lineCounters/items/atmCounters/US",
+                        "$ref": "#/definitions/atmCounter"
+                      },
+                      "ds": {
+                        "$id": "#root/items/data/items/lines/items/lineCounters/items/atmCounters/DS",
+                        "$ref": "#/definitions/atmCounter"
+                      }
+                    }
+                  },
+                  "failIndicators": {
+                    "$id": "#root/items/data/items/lines/items/failureIndicators",
+                    "title": "failure indicators",
+                    "type": "object",
+                    "required": ["us", "ds"],
+                    "properties": {
+                      "us": {
+                        "$id": "#root/items/data/items/lines/items/failIndicator/US",
+                        "$ref": "#/definitions/failureIndicator"
+                      },
+                      "ds": {
+                        "$id": "#root/items/data/items/lines/items/failIndicator/DS",
+                        "$ref": "#/definitions/failureIndicator"
+                      }
+                    }
+                  },
+                  "intervalCounters": {
+                    "$id": "#root/items/data/items/lines/items/intervalCounters",
+                    "title": "time counters",
+                    "type": "object",
+                    "required": [
+                      "total",
+                      "cur15min",
+                      "prev15min",
+                      "cur24h",
+                      "prev24h"
+                    ],
+                    "properties": {
+                      "total": {
+                        "$id": "#root/items/data/items/lines/items/intervalCounters/total",
+                        "$ref": "#/definitions/oamCounters"
+                      },
+                      "cur15min": {
+                        "$id": "#root/items/data/items/lines/items/intervalCounters/cur15min",
+                        "$ref": "#/definitions/oamCounters"
+                      },
+                      "prev15min": {
+                        "$id": "#root/items/data/items/lines/items/intervalCounters/prev15min",
+                        "$ref": "#/definitions/oamCounters"
+                      },
+                      "cur24h": {
+                        "$id": "#root/items/data/items/lines/items/intervalCounters/cur24h",
+                        "$ref": "#/definitions/oamCounters"
+                      },
+                      "prev24h": {
+                        "$id": "#root/items/data/items/lines/items/intervalCounters/prev24h",
+                        "$ref": "#/definitions/oamCounters"
+                      }
+                    }
+                  },
+                  "testParameters": {
+                    "$id": "#root/items/data/items/lines/items/testParameters",
+                    "type": "object",
+                    "required": ["band", "dir"],
+                    "properties": {
+                      "band": {
+                        "$id": "#root/items/data/items/lines/items/testParameters/band",
+                        "title": "Per band data",
+                        "type": "array",
+                        "maxLength": 16,
+                        "items": {
+                          "$id": "#root/items/data/items/lines/items/testParameters/band/",
+                          "title": "individual band data",
+                          "type": "object",
+                          "required": [
+                            "bandId",
+                            "range",
+                            "snrm",
+                            "loadedToneCount"
+                          ],
+                          "properties": {
+                            "bandId": {
+                              "$id": "#root/items/data/items/lines/items/testParameters/band/bandId",
+                              "title": "band nickname",
+                              "type": "string",
+                              "examples": ["Discovery_DS1", "Medley_US1"],
+                              "pattern": "(Discovery|Medley|Showtime)_[DU]S(_[0-4])?",
+                              "implementation": {
+                                "BCM63xx": {
+                                  "implemented": "fully implemented"
+                                },
+                                "BCM65xx": {
+                                  "implemented": "fully implemented",
+                                  "SDK": "hardcoded"
+                                }
+                              }
+                            },
+                            "range": {
+                              "$id": "#root/items/data/items/lines/items/testParameters/band/range",
+                              "$ref": "#/definitions/range",
+                              "implementation": {
+                                "BCM63xx": {
+                                  "implemented": "fully implemented",
+                                  "adslMib": [
+                                    "xdsl info --pbParams",
+                                    "adslMib.[us|ds]NegBandPlan[Discovery].toneGroups[id].startTone|endTone"
+                                  ]
+                                },
+                                "BCM65xx": {
+                                  "implemented": "not implemented",
+                                  "SDK": "hardcoded or derived from stp answer",
+                                  "comment": "pending extension of bcmGetBandplan to SDK"
+                                }
+                              }
+                            },
+                            "latn": {
+                              "$id": "#root/items/data/items/lines/items/testParameters/band/latn",
+                              "title": "LATN",
+                              "type": "number",
+                              "minimum": 0.0,
+                              "maximum": 255.0,
+                              "implementation": {
+                                "BCM63xx": {
+                                  "implemented": "fully implemented",
+                                  "adslMib": [
+                                    "xdsl info --pbParams",
+                                    "{kOidAdslPrivate,kOidAdslPrivLATNusperband}"
+                                  ]
+                                },
+                                "BCM65xx": {
+                                  "implemented": "fully implemented",
+                                  "SDK": [
+                                    "SDK-FUNCTION",
+                                    "bcmGetLineState",
+                                    "perBandStatus.LATN[bandId]"
+                                  ]
+                                }
+                              }
+                            },
+                            "satn": {
+                              "$id": "#root/items/data/items/lines/items/testParameters/band/satn",
+                              "title": "SATN",
+                              "type": "number",
+                              "minimum": -3276,
+                              "maximum": 3276,
+                              "implementation": {
+                                "BCM63xx": {
+                                  "implemented": "fully implemented",
+                                  "adslMib": [
+                                    "xdsl info --pbParams",
+                                    "{kOidAdslPrivate,kOidAdslPrivSATNusperband}"
+                                  ]
+                                },
+                                "BCM65xx": {
+                                  "implemented": "fully implemented",
+                                  "SDK": [
+                                    "SDK-FUNCTION",
+                                    "bcmGetLineState",
+                                    "perBandStatus.SATN[bandId]"
+                                  ]
+                                }
+                              }
+                            },
+                            "snrm": {
+                              "$id": "#root/items/data/items/lines/items/testParameters/band/snrm",
+                              "title": "SNRM",
+                              "type": "number",
+                              "minimum": -20.0,
+                              "maximum": 80.0,
+                              "implementation": {
+                                "BCM63xx": {
+                                  "implemented": "fully implemented",
+                                  "adslMib": [
+                                    "xdsl info --pbParams",
+                                    "{kOidAdslPrivate,kOidAdslPrivSNRMdsperband}"
+                                  ]
+                                },
+                                "BCM65xx": {
+                                  "implemented": "fully implemented",
+                                  "SDK": [
+                                    "SDK-FUNCTION",
+                                    "bcmGetLineState",
+                                    "perBandStatus.SNRM[bandId]"
+                                  ]
+                                }
+                              }
+                            },
+                            "kl0": {
+                              "$id": "#root/items/data/items/lines/items/testParameters/band/kl0",
+                              "title": "electrical length",
+                              "type": "number",
+                              "minimum": 0.0,
+                              "maximum": 255.0,
+                              "implementation": {
+                                "BCM63xx": {
+                                  "implemented": "fully implemented",
+                                  "adslMib": [
+                                    "xdsl info --pbParams",
+                                    "adslMib.xdsl[Atuc]Phys.kl0PerBand[n]"
+                                  ]
+                                },
+                                "BCM65xx": {
+                                  "implemented": "fully implemented",
+                                  "SDK": [
+                                    "SDK-FUNCTION",
+                                    "bcmGetLineState",
+                                    "perBandStatus.Kl0[bandId]"
+                                  ]
+                                }
+                              }
+                            },
+                            "loadedToneCount": {
+                              "$id": "#root/items/data/items/lines/items/testParameters/band/loadedToneCount",
+                              "title": "number of tones with a loading higher than zero",
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 8192,
+                              "implementation": {
+                                "BCM63xx": {
+                                  "implemented": "fully implemented",
+                                  "adslMib": [
+                                    "xdsl info --Bits",
+                                    "{ kOidAdslPrivate, kOidAdslPrivBitAlloc }"
+                                  ]
+                                },
+                                "BCM65xx": {
+                                  "implemented": "fully implemented",
+                                  "SDK": [
+                                    "SDK-FUNCTION",
+                                    "bcmGetLineBitAlloc",
+                                    "direction=[US/DS]"
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "dir": {
+                        "type": "object",
+                        "required": ["us", "ds"],
+                        "properties": {
+                          "us": {
+                            "$id": "#root/items/data/items/lines/items/testParameters/dir/us",
+                            "$ref": "#/definitions/testParam"
+                          },
+                          "ds": {
+                            "$id": "#root/items/data/items/lines/items/testParameters/dir/ds",
+                            "$ref": "#/definitions/testParam"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "afe": {
+                    "$id": "#root/items/data/items/lines/items/afe",
+                    "title": "AFE line information",
+                    "type": "object",
+                    "required": ["ld", "name"],
+                    "properties": {
+                      "afeId": {
+                        "$id": "#root/items/data/items/lines/items/afe/afeId",
+                        "type": "integer",
+                        "title": "afe ID binary description",
+                        "default": "",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "implementation": {
+                          "BCM63xx": {
+                            "implemented": "fully implemented",
+                            "adslMib": [
+                              "xdsl info --cfg; PrintAdslCfg()",
+                              "adslMib.afeId[line], adslMib.xdslSecondaryAfeId[line]"
+                            ]
+                          },
+                          "BCM65xx": {
+                            "implemented": "fully implemented",
+                            "SDK": "afeInfo->afeIdx"
+                          }
+                        }
+                      },
+                      "ld": {
+                        "$id": "#root/items/data/items/lines/items/afe/LD",
+                        "type": "string",
+                        "title": "Line driver description",
+                        "default": "",
+                        "implementation": {
+                          "BCM63xx": {
+                            "implemented": "fully implemented",
+                            "adslMib": [
+                              "xdsl info --cfg; PrintAdslCfg()",
+                              "adslMib.afeId[line], adslMib.xdslSecondaryAfeId[line]"
+                            ]
+                          },
+                          "BCM65xx": {
+                            "implemented": "fully implemented",
+                            "SDK": "_getLDname(afeInfo->afeIdx)"
+                          }
+                        }
+                      },
+                      "name": {
+                        "$id": "#root/items/data/items/lines/items/afe/name",
+                        "type": "string",
+                        "title": "AFE name",
+                        "default": "",
+                        "implementation": {
+                          "BCM63xx": {
+                            "implemented": "fully implemented",
+                            "adslMib": [
+                              "xdsl info --cfg; PrintAdslCfg()",
+                              "adslMib.afeId[line], adslMib.xdslSecondaryAfeId[line]"
+                            ]
+                          },
+                          "BCM65xx": {
+                            "implemented": "fully implemented",
+                            "SDK": "afeInfo->afeName"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "diagnostics": {
+                    "$id": "#root/items/data/items/lines/items/diagnostics",
+                    "$ref": "#/definitions/diagnostics"
+                  }
+                }
+              }
+            },
+            "bondingGroup": {
+              "$id": "#root/items/data/items/lines/items/bondingGroup",
+              "title": "bonding group descriptor",
+              "type": "array",
+              "items": {
+                "$id": "#root/items/data/items/lines/items/bondingGroup/items",
+                "type": "object",
+                "required": [
+                  "groupNumber",
+                  "linesInGroup",
+                  "lines",
+                  "aggrRateDs",
+                  "aggrRateUs"
+                ],
+                "properties": {
+                  "groupNumber": {
+                    "$id": "#root/items/data/items/lines/items/bondingGroup/groupNumber/items/groupNumber",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2048,
+                    "implementation": {
+                      "BCM63xx": {
+                        "implemented": "fully implemented",
+                        "comment": "Always 0"
+                      },
+                      "BCM65xx": {
+                        "implemented": "fully implemented",
+                        "SDK": "bcmBondingConfig.bondingGroupId"
+                      }
+                    }
+                  },
+                  "linesInGroup": {
+                    "$id": "#root/items/data/items/lines/items/bondingGroup/groupNumber/items/linesInGroup",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2048,
+                    "implementation": {
+                      "BCM63xx": {
+                        "implemented": "fully implemented",
+                        "comment": "Derived from SUPPORT_DSL_BONDING ? 2 : 1"
+                      },
+                      "BCM65xx": {
+                        "implemented": "fully implemented",
+                        "SDK": "bcmBondingConfig.nbLines"
+                      }
+                    }
+                  },
+                  "lines": {
+                    "$id": "#root/items/data/items/lines/items/bondingGroup/groupNumber/items/lines",
+                    "type": "array",
+                    "items": {
+                      "$id": "#root/items/data/items/lines/items/bondingGroup/groupNumber/items/lines/items",
+                      "title": "lines in this bonding group",
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 16383
+                    },
+                    "implementation": {
+                      "BCM63xx": {
+                        "implemented": "fully implemented",
+                        "comment": "zero-based indexing of lines"
+                      },
+                      "BCM65xx": {
+                        "implemented": "fully implemented",
+                        "SDK": "bcmBondingConfig.lineIds"
+                      }
+                    }
+                  },
+                  "aggrRateDs": {
+                    "$id": "#root/items/data/items/lines/items/bondingGroup/groupNumber/items/aggrRateDs",
+                    "title": "aggregate DS rate of bonding group",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 20000000,
+                    "implementation": {
+                      "BCM63xx": {
+                        "implemented": "fully implemented",
+                        "comment": "sum of per-line ndrs"
+                      },
+                      "BCM65xx": {
+                        "implemented": "fully implemented",
+                        "SDK": "bondingStatus.groupDsRate"
+                      }
+                    }
+                  },
+                  "aggrRateUs": {
+                    "$id": "#root/items/data/items/lines/items/bondingGroup/groupNumber/items/aggrRateUs",
+                    "title": "aggregate US rate of bonding group",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 20000000,
+                    "implementation": {
+                      "BCM63xx": {
+                        "implemented": "fully implemented",
+                        "comment": "sum of per-line ndrs"
+                      },
+                      "BCM65xx": {
+                        "implemented": "fully implemented",
+                        "SDK": "bondingStatus.groupUsRate"
+                      }
+                    }
+                  }
+                },
+                "implementation": {
+                  "BCM63xx": {
+                    "implemented": "fully implemented"
+                  },
+                  "BCM65xx": {
+                    "implemented": "fully implemented"
+                  }
+                }
+              }
+            },
+            "logs": {
+              "$id": "#root/items/data/items/logs",
+              "title": "diag log files",
+              "type": "array",
+              "maxLength": 16,
+              "items": {
+                "$id": "#root/items/data/items/logs/",
+                "title": "individual log file",
+                "type": "object",
+                "required": ["name", "time", "size"],
+                "properties": {
+                  "name": {
+                    "$id": "#root/items/data/items/logs/name",
+                    "title": "log file name",
+                    "type": "string",
+                    "examples": [
+                      "Line 0|1 training log <num>",
+                      "Line 0|1 line drop log <num>"
+                    ],
+                    "implementation": {
+                      "BCM63xx": {
+                        "implemented": "fully implemented",
+                        "comment": "certain file in /tmp/"
+                      },
+                      "BCM65xx": {
+                        "implemented": "not implementable",
+                        "comment": "diags logs is cpe only"
+                      }
+                    }
+                  },
+                  "time": {
+                    "$id": "#root/items/data/items/logs/time",
+                    "title": "log file time",
+                    "type": "number",
+                    "minimum": -2147483648,
+                    "maximum": 2147483647,
+                    "examples": [1625676558.278368],
+                    "implementation": {
+                      "BCM63xx": {
+                        "implemented": "fully implemented",
+                        "comment": "file time"
+                      },
+                      "BCM65xx": {
+                        "implemented": "not implementable",
+                        "comment": "diags logs is cpe only"
+                      }
+                    }
+                  },
+                  "size": {
+                    "$id": "#root/items/data/items/logs/size",
+                    "title": "log file size (before base64 conversion)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "examples": [150000],
+                    "implementation": {
+                      "BCM63xx": {
+                        "implemented": "fully implemented",
+                        "comment": "file size"
+                      },
+                      "BCM65xx": {
+                        "implemented": "not implementable",
+                        "comment": "diags logs is cpe only"
+                      }
+                    }
+                  },
+                  "dataB64": {
+                    "$id": "#root/items/data/items/logs/dataB64",
+                    "title": "log file content base64 encoded",
+                    "type": "string",
+                    "contentEncoding": "base64",
+                    "maxLength": 2147483647,
+                    "implementation": {
+                      "BCM63xx": {
+                        "implemented": "fully implemented",
+                        "comment": "file size"
+                      },
+                      "BCM65xx": {
+                        "implemented": "not implementable",
+                        "comment": "diags logs is cpe only"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "misc": {
+              "$id": "#root/items/data/items/misc",
+              "title": "miscelaneous uncategorized data and configurations",
+              "type": "object",
+              "properties": {
+                "urlMLService": {
+                  "$id": "#root/items/data/items/misc/urlMLService",
+                  "title": "url to ML service",
+                  "type": "string",
+                  "implementation": {
+                    "BCM63xx": {
+                      "implemented": "fully implemented",
+                      "comment": "This field is filled from BAS configuration pushed by BAS-P"
+                    },
+                    "BCM65xx": {
+                      "implemented": "not implementable",
+                      "comment": "cpe only"
+                    }
+                  }
+                },
+                "urlRestMLService": {
+                  "$id": "#root/items/data/items/misc/urlRestMLService",
+                  "title": "url (REST API) to ML service",
+                  "type": "string",
+                  "implementation": {
+                    "BCM63xx": {
+                      "implemented": "fully implemented",
+                      "comment": "This field is filled from BAS configuration pushed by BAS-P"
+                    },
+                    "BCM65xx": {
+                      "implemented": "not implementable",
+                      "comment": "cpe only"
+                    }
+                  }
+                },
+                "dbQueueSizeMLService": {
+                  "$id": "#root/items/data/items/misc/dbQueueSizeMLService",
+                  "title": "record size in ML service databse",
+                  "type": "integer",
+                  "minimum": -1,
+                  "maximum": 32767,
+                  "implementation": {
+                    "BCM63xx": {
+                      "implemented": "fully implemented",
+                      "comment": "This field is filled from BAS configuration pushed by BAS-P"
+                    },
+                    "BCM65xx": {
+                      "implemented": "not implementable",
+                      "comment": "cpe only"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,256 @@
+diff -urN paho.mqtt.c-1.3.16.orig/src/Log.c paho.mqtt.c-1.3.16-patched/src/Log.c
+--- paho.mqtt.c-1.3.16.orig/src/Log.c	2026-02-20 23:17:35.000000000 +0800
++++ paho.mqtt.c-1.3.16-patched/src/Log.c	2026-05-13 15:40:39.237393779 +0800
+@@ -130,6 +130,17 @@
+ static mutex_type log_mutex = &log_mutex_store;
+ #endif
+ 
++size_t Log_strlcpy(char *dest, const char *src, size_t size)
++{
++    size_t ret = strlen(src);
++
++    if (size) {
++        size_t len = (ret >= size) ? size - 1 : ret;
++        memcpy(dest, src, len);
++        dest[len] = '\0';
++    }
++    return ret;
++}
+ 
+ int Log_initialize(Log_nameValue* info)
+ {
+@@ -389,7 +400,7 @@
+ 
+ 	memcpy(&(cur_entry->ts), &now_ts, sizeof(now_ts));
+ 	cur_entry->has_rc = 2;
+-	strncpy(cur_entry->name, buf, sizeof(cur_entry->name));
++	Log_strlcpy(cur_entry->name, buf, sizeof(cur_entry->name));
+ 	cur_entry->name[MAX_FUNCTION_NAME_LENGTH] = '\0';
+ 
+ 	Log_posttrace(log_level, cur_entry);
+diff -urN paho.mqtt.c-1.3.16.orig/src/MQTTAsync.c paho.mqtt.c-1.3.16-patched/src/MQTTAsync.c
+--- paho.mqtt.c-1.3.16.orig/src/MQTTAsync.c	2026-02-20 23:17:35.000000000 +0800
++++ paho.mqtt.c-1.3.16-patched/src/MQTTAsync.c	2026-05-13 15:40:39.237393779 +0800
+@@ -64,6 +64,8 @@
+ #include "OsWrapper.h"
+ #include "WebSocket.h"
+ 
++#define UNUSED(x) (void)(x)
++
+ static void MQTTAsync_freeServerURIs(MQTTAsyncs* m);
+ 
+ #include "VersionInfo.h"
+@@ -1933,6 +1935,7 @@
+ {
+ 	void* val;
+ 	int rc = 0;
++    UNUSED(rc);
+ 
+ 	FUNC_ENTRY;
+ 	val = malloc(size);
+diff -urN paho.mqtt.c-1.3.16.orig/src/MQTTClient.c paho.mqtt.c-1.3.16-patched/src/MQTTClient.c
+--- paho.mqtt.c-1.3.16.orig/src/MQTTClient.c	2026-02-20 23:17:35.000000000 +0800
++++ paho.mqtt.c-1.3.16-patched/src/MQTTClient.c	2026-05-13 15:40:39.237393779 +0800
+@@ -1460,14 +1460,14 @@
+ 				if (m->c->outboundMsgs->count > 0)
+ 				{
+ 					ListElement* outcurrent = NULL;
+-					START_TIME_TYPE zero = START_TIME_ZERO;
++					//START_TIME_TYPE zero = START_TIME_ZERO;
+ 
+ 					while (ListNextElement(m->c->outboundMsgs, &outcurrent))
+ 					{
+ 						Messages* m2 = (Messages*)(outcurrent->content);
+ 						memset(&m2->lastTouch, '\0', sizeof(m2->lastTouch));
+ 					}
+-					MQTTProtocol_retry(zero, 1, 1);
++					//MQTTProtocol_retry(zero, 1, 1);
+ 					if (m->c->connected != 1)
+ 						rc = MQTTCLIENT_DISCONNECTED;
+ 				}
+@@ -2621,8 +2621,10 @@
+ 
+ 	FUNC_ENTRY;
+ #if defined(OPENSSL)
++	Paho_thread_lock_mutex(mqttclient_mutex);
+ 	if ((*sock = SSLSocket_getPendingRead()) == -1)
+ 	{
++		Paho_thread_unlock_mutex(mqttclient_mutex);
+ 		/* 0 from getReadySocket indicates no work to do, rc -1 == error */
+ #endif
+ 		start = MQTTTime_start_clock();
+@@ -2631,6 +2633,8 @@
+ 		if (*sock == 0 && timeout >= 100L && MQTTTime_elapsed(start) < (int64_t)10)
+ 			MQTTTime_sleep(100L);
+ #if defined(OPENSSL)
++	} else {
++		Paho_thread_unlock_mutex(mqttclient_mutex);
+ 	}
+ #endif
+ 	Paho_thread_lock_mutex(mqttclient_mutex);
+diff -urN paho.mqtt.c-1.3.16.orig/src/MQTTProtocolClient.c paho.mqtt.c-1.3.16-patched/src/MQTTProtocolClient.c
+--- paho.mqtt.c-1.3.16.orig/src/MQTTProtocolClient.c	2026-02-20 23:17:35.000000000 +0800
++++ paho.mqtt.c-1.3.16-patched/src/MQTTProtocolClient.c	2026-05-13 15:40:39.237393779 +0800
+@@ -108,7 +108,7 @@
+ 
+ static void MQTTProtocol_storeQoS0(Clients* pubclient, Publish* publish)
+ {
+-	int len;
++	int len = 0;
+ 	pending_write* pw = NULL;
+ 
+ 	FUNC_ENTRY;
+@@ -363,7 +363,7 @@
+ 	else if (publish->header.bits.qos == 2)
+ 	{
+ 		/* store publication in inbound list */
+-		int len;
++		int len = 0;
+ 		int already_received = 0;
+ 		ListElement* listElem = NULL;
+ 		Messages* m = malloc(sizeof(Messages));
+@@ -930,6 +930,12 @@
+ 		}
+ 		if (Socket_noPendingWrites(client->net.socket) == 0)
+ 			continue;
++
++        if(client->outboundMsgs->count >= client->maxInflightMessages)
++        {
++            Log(TRACE_MIN, -1, "outboundMsgs is %d, force regardless to true", client->outboundMsgs->count);
++            regardless = 1;
++        }
+ 		if (doRetry)
+ 			MQTTProtocol_retries(now, client, regardless);
+ 	}
+diff -urN paho.mqtt.c-1.3.16.orig/src/Socket.c paho.mqtt.c-1.3.16-patched/src/Socket.c
+--- paho.mqtt.c-1.3.16.orig/src/Socket.c	2026-02-20 23:17:35.000000000 +0800
++++ paho.mqtt.c-1.3.16-patched/src/Socket.c	2026-05-13 15:40:39.241394083 +0800
+@@ -1329,6 +1329,79 @@
+ }
+ #endif
+ 
++int getInterfaceNameStartPos(const char* inputStr)
++{
++    int inputStrLen = 0;
++    int idx = 0;
++    if (inputStr == NULL) {
++        return -1;
++    }
++
++    inputStrLen = strlen(inputStr);
++    for (idx = 0; idx < inputStrLen; idx++) {
++        if (inputStr[idx] == '%') {
++            idx++;
++            if (idx < inputStrLen) {
++                return idx;
++            } else {
++                return -1;
++            }
++        }
++    }
++    return -1;
++}
++
++int getInterfaceNameLen(const char* inputStr)
++{
++    int idx = 0;
++    int len = 0;
++    int startPosIdx = 0;
++    int inputStrLen = 0;
++
++    if (inputStr == NULL) {
++        return -1;
++    }
++
++    inputStrLen = strlen(inputStr);
++    startPosIdx = getInterfaceNameStartPos(inputStr);
++
++    for (idx = startPosIdx + 1; idx < inputStrLen; idx++) {
++        if (inputStr[idx] == ']') {
++            break;
++        }
++    }
++    len = idx - startPosIdx;
++    return len;
++}
++
++char* getInterfaceName(const char* inputStr)
++{
++    int interfaceNameLen = 0;
++    char* interfaceName;
++    int interfaceNameStartPos = 0;
++    int inputStrLen = 0;
++    int idx;
++
++    if (inputStr == NULL) {
++        return NULL;
++    }
++
++    interfaceNameStartPos = getInterfaceNameStartPos(inputStr);
++    if (interfaceNameStartPos < 0) {
++        return NULL;
++    }
++
++    inputStrLen = strlen(inputStr);
++    interfaceNameLen = getInterfaceNameLen(inputStr);
++    interfaceName = (char*)malloc(interfaceNameLen + 1);
++    interfaceName[interfaceNameLen] = '\0';
++
++    for (idx = 0; ((idx + interfaceNameStartPos) < inputStrLen) && (idx < interfaceNameLen); idx++) {
++       interfaceName[idx] = inputStr[idx + interfaceNameStartPos];
++    }
++
++    return interfaceName;
++}
+ 
+ /**
+  *  Create a new socket and TCP connect to an address/port
+@@ -1494,8 +1567,20 @@
+ 				if (family == AF_INET)
+ 					rc = connect(*sock, (struct sockaddr*)&address, sizeof(address));
+ 	#if defined(AF_INET6)
+-				else
+-					rc = connect(*sock, (struct sockaddr*)&address6, sizeof(address6));
++               else {
++                   char* interface;
++                   if (family == AF_INET6) {
++                       interface = getInterfaceName(addr);
++                       if (interface) {
++                           rc = setsockopt(*sock, SOL_SOCKET, SO_BINDTODEVICE, (void*)interface, strlen(interface) + 1);
++                           if (rc != 0) {
++                               Log(LOG_ERROR, -1, "failed to bind to interface %s", interface);
++                           }
++                           free(interface);
++                       }
++                   }
++                   rc = connect(*sock, (struct sockaddr*)&address6, sizeof(address6));
++                }
+	#endif
+				if (rc == SOCKET_ERROR)
+					rc = Socket_error("connect", *sock);
+diff -urN paho.mqtt.c-1.3.16.orig/src/SSLSocket.c paho.mqtt.c-1.3.16-patched/src/SSLSocket.c
+--- paho.mqtt.c-1.3.16.orig/src/SSLSocket.c	2026-02-20 23:17:35.000000000 +0800
++++ paho.mqtt.c-1.3.16-patched/src/SSLSocket.c	2026-06-02 09:00:00.000000000 +0800
+@@ -27,7 +27,6 @@
+  */
+ 
+ #if defined(OPENSSL)
+-#include "Heap.h"
+ 
+ #include "SocketBuffer.h"
+ #include "MQTTClient.h"
+@@ -37,13 +36,13 @@
+ #include "StackTrace.h"
+ #include "Socket.h"
+ 
+-#include "Heap.h"
+-
+ #include <string.h>
+ #include <openssl/ssl.h>
+ #include <openssl/err.h>
+ #include <openssl/crypto.h>
+ #include <openssl/x509v3.h>
++
++#include "Heap.h"
+ 
+ extern Sockets mod_s;

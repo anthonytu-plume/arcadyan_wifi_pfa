@@ -1,0 +1,141 @@
+<?xml version="1.0"?>
+<xmlMandatorySingleRootNode copyright="Broadcom Corporation, 2020" >
+
+
+
+
+<object name="InternetGatewayDevice." shortObjectName="FakeParentObject" specSource="Broadcom" profile="Unspecified" requirements="P" supportLevel="Present" />
+  <description source="BROADCOM">This is a fake object node for the DataModelDesigner to draw the object hierarchy properly.  It will not be inserted into the data model.   The Short Object Name must be FakeParentObject. </description>
+
+
+
+
+<object name="InternetGatewayDevice.X_BROADCOM_COM_BasdCfg." shortObjectName="BasdCfgObject" specSource="Broadcom" profile="X_BROADCOM_COM_BASD:1" supportLevel="Present" oid="3390" lockZone="7" />
+  <description source="BROADCOM">This objects contains configuration parameters for the BAS-D app.</description>
+
+  <parameter name="Enable" type="boolean" specSource="Broadcom" profile="Unspecified" supportLevel="ReadWrite" defaultValue="false" />
+    <description source="BROADCOM">When enable is true, bas-d will try to connect to the bas-p portal if the portal address is configured.</description>
+
+  <parameter name="Status" type="string" specSource="Broadcom" profile="Unspecified" supportLevel="ReadOnly" defaultValue="Idle" validValuesArray="AppStatusValues" />
+    <description source="BROADCOM">Indicates the status of this application.  Enumeration of:&#10;Idle (this instance is in an Idle state and not running)&#10;&#10;Active (this instance is currently running)&#10;Error_Misconfigured (this instance has a necessary configuration value that is undefined or invalid.)&#10;Error (this instance has a locally defined error condition.)&#10;</description>
+
+  <parameter name="LastChange" type="dateTime" specSource="TR181" profile="Unspecified" requirements="R" supportLevel="ReadOnly" hideParameterFromAcs="false" defaultValue="0001-01-01T00:00:00Z" uniqueKey="false" bbfProtocol="common" />
+    <description source="TRx">The time when status of this application changes. </description>
+
+  <parameter name="StatusChangeReason" type="string" specSource="Broadcom" profile="Unspecified" supportLevel="ReadOnly" maxLength="1024" />
+    <description source="BROADCOM">A string indicating the reason of the status change.</description>
+
+  <parameter name="Restarting" type="boolean" specSource="Broadcom" profile="Unspecified" supportLevel="ReadOnly" defaultValue="false" hideParameterFromAcs="true"/>
+    <description source="BROADCOM">When true, bas-d is in the restarting process.  This is used internally.  When restart is requested, this flag needs to be set.  Otherwise, it should be cleared.</description>
+    
+  <parameter name="URL" type="string" specSource="Broadcom" profile="Unspecified" supportLevel="ReadWrite" maxLength="1024" />
+    <description source="BROADCOM">The host name or IP address of the BAS Portal.  To disable SSL, as defined in RFC 3986 [15], the &lt;scheme-specific-partgt; composes of tcp://the IP address or hostname of the BAS-P followed by ':' and the port number of 1883.  Setting this parameter is required if Bas-d is Enabled.</description>
+
+  <parameter name="DeviceId" type="string" specSource="Broadcom" profile="Unspecified" supportLevel="ReadWrite" maxLength="64" />
+    <description source="BROADCOM">A unique ID identifying this device (e.g. its MAC address).</description>
+
+  <parameter name="RetryMinimumWaitInterval" type="unsignedInt" specSource="Broadcom" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="5" minValue="1" maxValue="65535" />
+    <description source="TRx">Configures the first session retry wait interval, in seconds. A value of 5 corresponds to the default behavior. Other values in the retry pattern MUST be calculated using this value as a starting point. </description>
+
+  <parameter name="RetryIntervalMultiplier" type="unsignedInt" specSource="Broadcom" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="2000" minValue="1000" maxValue="65535" />
+    <description source="TRx">Configures the retry interval multiplier. This value is expressed in units of 0.001. Hence the values of the multiplier range are between 1.000 and 65.535. A value of 2000 corresponds to the default behavior. Other values in the retry pattern MUST be calculated using this value as a  starting point. </description>
+
+  <parameter name="DebugLevel" type="unsignedInt" specSource="Broadcom" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="5" minValue="0" maxValue="6" hideParameterFromAcs="false"/>
+  <description source="BROADCOM">This paramter sets basd application's debug level.  Debug value 0 is print all debug messages, 1 debugTraceLevel2, 2 debugTraceLevel1, 3 debug, 4 warning, 5 error, 6 disable</description>
+
+  <parameter name="Username" type="string" specSource="Broadcom" profile="Unspecified" requirements="W" supportLevel="ReadWrite" maxLength="256" hideParameterFromAcs="false" />
+    <description source="BROADCOM">Username used to authenticate the MQTT BAS when making a connection to the MQTT broker. It is an optional parameter.</description>
+
+  <parameter name="Password" type="string" specSource="Broadcom" profile="Unspecified" requirements="W" supportLevel="ReadWrite" maxLength="256" isTr69Password="true" isConfigPassword="true" hideParameterFromAcs="false" />
+    <description source="BROADCOM">Password used to authenticate the MQTT BAS when making a connection to the MQTT broker. It is an optional parameter.</description>
+
+  <parameter name="KeepAliveInterval" type="unsignedInt" specSource="Broadcom" profile="Unspecified" requirements="W" supportLevel="ReadWrite" defaultValue="60" />
+      <description source="BROADCOM">The duration in seconds for KeepAliveInterval (MQTT) in bas daemon. </description>
+
+  <parameter name="AnomalyHistoryNumberOfEntries" type="unsignedInt" specSource="Broadcom" profile="Unspecified" requirements="R" supportLevel="ReadOnly" defaultValue="0" hideParameterFromAcs="false" alwaysWriteToConfigFile="true" uniqueKey="false" bbfProtocol="common" />
+    <description source="TRx"> The number of entries status entries in the anomaly history table. </description>
+
+  <parameter name="MaxAnomalyHistoryNumberOfEntries" type="unsignedInt" specSource="Broadcom" profile="Unspecified" requirements="R" supportLevel="ReadWrite" defaultValue="5" hideParameterFromAcs="false" alwaysWriteToConfigFile="true" uniqueKey="false" bbfProtocol="common" />
+    <description source="TRx"> The maximum number of entries status entries in the history table.  The entries will be purged (FIFO) to stay until the MaxHistoryNumberOfEntries. </description>
+    
+<object name="InternetGatewayDevice.X_BROADCOM_COM_BasdCfg.AnomalyHistory.{i}." shortObjectName="BasHistoryObject" specSource="Broadcom" profile="X_BROADCOM_COM_BASD:1" supportLevel="DynamicInstances" hideObjectFromAcs="false" lockZone="7" />
+  <description source="BROADCOM">BAS Anomaly History Table.  The history of when basd exits due to an anomaly and not an admisntrative restart or disable, for example.  The system utilizes a process' exit code to detect anomaly.   If a process catches the signal, handles it and exits gracefully, the management system will not be able to detect an anomaly. </description>
+
+  <parameter name="Status" type="string" specSource="Broadcom" profile="Unspecified" supportLevel="ReadOnly" defaultValue="Idle" validValuesArray="AppStatusValues" alwaysWriteToConfigFile="true"/>
+    <description source="BROADCOM">Indicates the status of this application.  Enumeration of:&#10;Idle (this instance is in an Idle state and not running)&#10;&#10;Active (this instance is currently running)&#10;Error_Misconfigured (this instance has a necessary configuration value that is undefined or invalid.)&#10;Error (this instance has a locally defined error condition.)&#10;</description>
+  
+  <parameter name="LastChange" type="dateTime" specSource="TR181" profile="Unspecified" requirements="R" supportLevel="ReadOnly" hideParameterFromAcs="false" defaultValue="0001-01-01T00:00:00Z" uniqueKey="false" bbfProtocol="common" alwaysWriteToConfigFile="true"/>
+    <description source="TRx">The time when status of this application changes. </description>
+
+  <parameter name="StatusChangeReason" type="string" specSource="Broadcom" profile="Unspecified" supportLevel="ReadOnly" maxLength="1024" alwaysWriteToConfigFile="true"/>
+    <description source="BROADCOM">A string indicating the reason of the status change.</description>
+    
+<object name="InternetGatewayDevice.X_BROADCOM_COM_BasClients.{i}." shortObjectName="BasClientObject" specSource="Broadcom" profile="X_BROADCOM_COM_BASD:1" supportLevel="DynamicInstances" hideObjectFromAcs="false" lockZone="7" />
+  <description source="BROADCOM">BAS Clients Table.</description>
+
+  <parameter name="Name" type="string" specSource="Broadcom" profile="Unspecified" supportLevel="ReadOnly" alwaysWriteToConfigFile="true" defaultValue="" />
+  <description source="BROADCOM">Name of this BAS client.</description>
+
+  <parameter name="Enable" type="boolean" specSource="Broadcom" profile="Unspecified" supportLevel="ReadWrite" defaultValue="false" />
+  <description source="BROADCOM">When set to true, clients to basd to subscribe services to it.</description>
+
+  <parameter name="Status" type="string" specSource="Broadcom" profile="Unspecified" supportLevel="ReadOnly" defaultValue="Idle" validValuesArray="AppStatusValues" />
+    <description source="BROADCOM">Indicates the status of this application.  Enumeration of:&#10;Idle (this instance is in an Idle state and not running)&#10;&#10;Active (this instance is currently running)&#10;Error_Misconfigured (this instance has a necessary configuration value that is undefined or invalid.)&#10;Error (this instance has a locally defined error condition.)&#10;</description>
+
+  <parameter name="LastChange" type="dateTime" specSource="TR181" profile="Unspecified" requirements="R" supportLevel="ReadOnly" hideParameterFromAcs="false" defaultValue="0001-01-01T00:00:00Z" uniqueKey="false" bbfProtocol="common" />
+    <description source="TRx">The time when status of this application changes. </description>
+
+  <parameter name="StatusChangeReason" type="string" specSource="Broadcom" profile="Unspecified" supportLevel="ReadOnly" maxLength="1024" />
+    <description source="BROADCOM">A string indicating the reason of the status change.</description>
+
+  <parameter name="Restarting" type="boolean" specSource="Broadcom" profile="Unspecified" supportLevel="ReadOnly" defaultValue="false" hideParameterFromAcs="true"/>
+    <description source="BROADCOM">When true, client is in the restarting process.  When a restart is desired, this flag is set to true.  Otherwise, it should be cleared.   This is used internally.</description>
+    
+  <parameter name="IsStatic" type="boolean" specSource="Broadcom" profile="Unspecified" supportLevel="ReadOnly" defaultValue="true" />
+  <description source="BROADCOM">When true, this client has been statically added to the table by the management system when the feature is enabled in the firmware.</description>
+
+  <parameter name="ExeName" type="string" specSource="Broadcom" profile="Unspecified" supportLevel="ReadOnly" alwaysWriteToConfigFile="true" defaultValue="" />
+  <description source="BROADCOM">For static client, this field can be empty.  This is the executable to start the client if it is a dynamic client.</description>
+
+  <parameter name="ExeArgs" type="string" specSource="Broadcom" profile="Unspecified" supportLevel="ReadWrite" defaultValue="" />
+  <description source="BROADCOM">This paramter can optionally be set to be used as argument to the client start executable.  For example, to include debug level for the client, this parameter can have value of -d 0.   Debug value 0 is print all debug messages, 1 debugTraceLevel2, 2 debugTraceLevel1, 3 debug, 4 warning, 5 error, 6 disable</description>
+
+  <parameter name="AnomalyHistoryNumberOfEntries" type="unsignedInt" specSource="Broadcom" profile="Unspecified" requirements="R" supportLevel="ReadOnly" defaultValue="0" hideParameterFromAcs="false" alwaysWriteToConfigFile="true" uniqueKey="false" bbfProtocol="common" />
+    <description source="TRx"> The number of entries status entries in the history table. </description>
+
+  <parameter name="MaxAnomalyHistoryNumberOfEntries" type="unsignedInt" specSource="Broadcom" profile="Unspecified" requirements="ReadWrite" supportLevel="ReadWrite" defaultValue="5" hideParameterFromAcs="false" alwaysWriteToConfigFile="true" uniqueKey="false" bbfProtocol="common" />
+    <description source="TRx"> The maximum number of entries status entries in the history table.  The entries will be purged (FIFO) to stay until the MaxHistoryNumberOfEntries. </description>
+
+<object name="InternetGatewayDevice.X_BROADCOM_COM_BasClients.{i}.AnomalyHistory.{i}." shortObjectName="BasClientHistoryObject" specSource="Broadcom" profile="X_BROADCOM_COM_BASD:1" supportLevel="DynamicInstances" hideObjectFromAcs="false" lockZone="7" />
+  <description source="BROADCOM">BAS Clients History Table. BAS Anomaly History Table.  The history of when the client exits due to an anomaly and not an admisntrative restart or disable, for example.  The system utilizes a process' exit code to detect anomaly.   If a process catches the signal, handles it and exits gracefully, the management system will not be able to detect an anomaly.</description>
+
+  <parameter name="Status" type="string" specSource="Broadcom" profile="Unspecified" supportLevel="ReadOnly" defaultValue="Idle" validValuesArray="AppStatusValues" alwaysWriteToConfigFile="true"/>
+    <description source="BROADCOM">Indicates the status of this application.  Enumeration of:&#10;Idle (this instance is in an Idle state and not running)&#10;&#10;Active (this instance is currently running)&#10;Error_Misconfigured (this instance has a necessary configuration value that is undefined or invalid.)&#10;Error (this instance has a locally defined error condition.)&#10;</description>
+  
+  <parameter name="LastChange" type="dateTime" specSource="TR181" profile="Unspecified" requirements="R" supportLevel="ReadOnly" hideParameterFromAcs="false" defaultValue="0001-01-01T00:00:00Z" uniqueKey="false" bbfProtocol="common" alwaysWriteToConfigFile="true"/>
+    <description source="TRx">The time when status of this application changes. </description>
+
+  <parameter name="StatusChangeReason" type="string" specSource="Broadcom" profile="Unspecified" supportLevel="ReadOnly" maxLength="1024" alwaysWriteToConfigFile="true"/>
+    <description source="BROADCOM">A string indicating the reason of the status change.</description>
+  
+<vsaInfo>
+<validstringarray name="minimumSingleVsaValues" />
+  <element>IgnoreThis</element>
+
+<validstringarray name="AppStatusValues" />
+  <element>Idle</element>
+  <element>Active</element>
+  <element>Error_Misconfigured</element>
+  <element>Error</element>
+</vsaInfo>
+
+
+<profileInfo>
+<profile name="X_BROADCOM_COM_BASD:1" /> 
+<profile name="Unspecified" /> 
+</profileInfo>
+
+
+
+
+</xmlMandatorySingleRootNode>

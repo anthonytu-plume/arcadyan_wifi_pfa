@@ -1,0 +1,51 @@
+abi <abi/4.0>,
+
+# This AppArmor profile ships in COMPLAIN mode: policy violations are logged as audit messages but are not blocked.
+# Before relying on it, run the application through all of its use cases and confirm that no AppArmor audit messages
+# are produced. Only once you are certain the log is clean should you switch the profile to enforce mode, by removing
+# the "complain" flag from the profile declaration.
+# WARNING: if you move to enforce mode without exercising every use case and confirming there are no audit messages, the
+# application may malfunction, because any access not covered by the profile will then be denied.
+
+profile bp3 /bin/bp3 flags=(attach_disconnected complain) {
+
+    # capabilities
+    capability sys_admin,
+    capability sys_time,
+
+    # shared libraries
+    /lib/*.so* mr,
+    /lib64/*.so* mr,
+
+    # device access
+    /dev/bp3 rw,
+    /dev/console r,
+    /dev/urandom r,
+
+    # TLS / OpenSSL
+    /etc/ssl/openssl.cnf r,
+    /etc/ssl/certs/cert.pem r,
+
+    # DNS config (used when resolving hostnames via HTTPS)
+    /var/fyi/sys/dns r,
+
+    # civetweb thread-pool startup reads CPU count
+    /sys/devices/system/cpu/online r,
+
+    # bp3 PAK and restore licenses directory
+    /data/licenses/ rw,
+    /data/licenses/** rw,
+
+    # scratch file for PAK license blob during provisioning
+    /var/tmp/*.bin rw,
+
+    # accept termination signals from init/killall on shutdown & reboot
+    signal (receive) set=(term, kill) peer=unconfined,
+
+    # networking
+    network inet stream,
+    network inet dgram,
+    network inet6 dgram,
+    network unix stream,
+}
+

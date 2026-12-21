@@ -1,0 +1,30 @@
+# tx_fir_manual_cfg
+##########################################################################
+# Input Arguments: 
+# __ARG0 to __ARG5 are 6 TX_FIR Taps from TX_FIR_C0 to TX_FIR_C5
+#
+#  TX-FIR Taps valid values   
+#        for TX @ PAM4 =[-170 , +170], Max absolute sum of all taps = 170
+#            Tx @ NRZ  =[-126 , +126], Max absolute sum of all taps = 126
+#
+##########################################################################
+
+MOV 0,@(0x8224030c{0x1}<<11)
+
+MOV __ARG0, @(0x8224030c{0x1ff})
+MOV __ARG1, @(0x82240310{0x1ff})
+MOV __ARG2, @(0x82240314{0x1ff})
+MOV __ARG3, @(0x82240318{0x1ff})
+MOV __ARG4, @(0x8224031c{0x1ff})
+MOV __ARG5, @(0x82240320{0x1ff})
+
+# Activate TX_FIR Taps c[0] to c[5]
+MOV 1,@(0x8224030c{0x7}<<12)
+
+# Manual load TX_FIR taps
+MOV 1,@(0x8224030c{0x1}<<11)
+
+
+##########################################################################
+HALT 0
+

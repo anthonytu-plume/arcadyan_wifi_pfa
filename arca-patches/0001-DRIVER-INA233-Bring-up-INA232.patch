@@ -1,0 +1,122 @@
+From d887ea4ede440c57faa7f57e203dabd0bf904c35 Mon Sep 17 00:00:00 2001
+From: john_chung <john_chung@arcadyan.com>
+Date: Thu, 23 Jul 2026 14:07:18 +0800
+Subject: [PATCH 1/5] [DRIVER][INA233] Bring up INA232
+
+Description:
+
+cd /sys/class/hwmon/hwmon0
+
+cat shunt_resistor
+10000
+
+cat in1_input
+12059
+
+cat in0_input
+5
+
+cat curr1_input
+494
+
+cat power1_input
+6736000
+---
+ kernel/linux-6.18/drivers/hwmon/ina2xx.c | 37 ++++++++++++++++++------
+ 1 file changed, 28 insertions(+), 9 deletions(-)
+
+diff --git a/kernel/linux-6.18/drivers/hwmon/ina2xx.c b/kernel/linux-6.18/drivers/hwmon/ina2xx.c
+index 3c0297f27..e5fa2231a 100644
+--- a/kernel/linux-6.18/drivers/hwmon/ina2xx.c
++++ b/kernel/linux-6.18/drivers/hwmon/ina2xx.c
+@@ -59,6 +59,7 @@
+ /* settings - depend on use case */
+ #define INA219_CONFIG_DEFAULT		0x399F	/* PGA=8 */
+ #define INA226_CONFIG_DEFAULT		0x4527	/* averages=16 */
++#define INA232_CONFIG_DEFAULT		0x4527	/* averages=16 john*/
+ #define INA260_CONFIG_DEFAULT		0x6527	/* averages=16 */
+ #define SY24655_CONFIG_DEFAULT		0x4527	/* averages=16 */
+ 
+@@ -136,9 +137,9 @@ static const struct regmap_config ina2xx_regmap_config = {
+ };
+ 
+ #ifdef CONFIG_BCM_KF_INA236
+-enum ina2xx_ids { ina219, ina226, ina236, ina260, sy24655 };
++enum ina2xx_ids { ina219, ina226, ina232, ina236, ina260, sy24655 }; //john
+ #else
+-enum ina2xx_ids { ina219, ina226, ina260, sy24655 };
++enum ina2xx_ids { ina219, ina226, ina232, ina260, sy24655 }; //john
+ #endif
+ 
+ struct ina2xx_config {
+@@ -188,6 +189,17 @@ static const struct ina2xx_config ina2xx_config[] = {
+ 		.has_ishunt = false,
+ 		.has_power_average = false,
+ 	},
++	[ina232] = {//john
++		.config_default = INA232_CONFIG_DEFAULT,
++		.calibration_value = 2048,
++		.shunt_div = 400,
++		.bus_voltage_shift = 0,
++		.bus_voltage_lsb = 1600,  //john, gemini
++		.power_lsb_factor = 32,   
++		.has_alerts = true,//john, gemini
++		.has_ishunt = false,
++		.has_power_average = false,
++	},
+ #ifdef CONFIG_BCM_KF_INA236
+ 	[ina236] = {
+ 		.config_default = INA226_CONFIG_DEFAULT,
+@@ -604,11 +616,13 @@ static int ina2xx_curr_read(struct device *dev, u32 attr, long *val)
+ 		 * the current directly from the shunt voltage without relying
+ 		 * on chip calibration.
+ 		 */
+-		ret = regmap_read(regmap, INA2XX_SHUNT_VOLTAGE, &regval);
+-		if (ret)
+-			return ret;
+-		*val = ina2xx_get_value(data, INA2XX_CURRENT, regval);
+-		return 0;
++		//john, gemini 
++		//ret = regmap_read(regmap, INA2XX_SHUNT_VOLTAGE, &regval);
++		//if (ret)
++		//	return ret;
++		//*val = ina2xx_get_value(data, INA2XX_CURRENT, regval);
++		//return 0;
++		return ina2xx_read_init(dev, INA2XX_CURRENT, val);
+ 	case hwmon_curr_lcrit:
+ 		return ina226_alert_limit_read(data, INA226_SHUNT_UNDER_VOLTAGE_MASK,
+ 					       INA2XX_CURRENT, val);
+@@ -793,9 +807,9 @@ static umode_t ina2xx_is_visible(const void *_data, enum hwmon_sensor_types type
+ 		switch (attr) {
+ 		case hwmon_chip_update_interval:
+ #ifdef CONFIG_BCM_KF_INA236
+-			if (chip == ina226 || chip == ina236 || chip == ina260)
++			if (chip == ina226 || chip == ina232 || chip == ina236 || chip == ina260) //john, gemini
+ #else
+-			if (chip == ina226 || chip == ina260)
++			if (chip == ina226 || chip == ina232 || chip == ina260) //john, gemini
+ #endif
+ 				return 0644;
+ 			break;
+@@ -1011,6 +1025,7 @@ static const struct i2c_device_id ina2xx_id[] = {
+ 	{ "ina226", ina226 },
+ 	{ "ina230", ina226 },
+ 	{ "ina231", ina226 },
++	{ "ina232", ina232 },
+ #ifdef CONFIG_BCM_KF_INA236
+ 	{ "ina236", ina236 },
+ #endif
+@@ -1045,6 +1060,10 @@ static const struct of_device_id __maybe_unused ina2xx_of_match[] = {
+ 		.compatible = "ti,ina231",
+ 		.data = (void *)ina226
+ 	},
++	{
++		.compatible = "ti,ina232",
++		.data = (void *)ina232
++	},
+ #ifdef CONFIG_BCM_KF_INA236
+ 	{
+ 		.compatible = "ti,ina236",
+-- 
+2.53.0
+

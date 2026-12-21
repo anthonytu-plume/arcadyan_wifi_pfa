@@ -1,0 +1,68 @@
+EXE    := eptcli
+
+all install: conditional_build
+
+
+CURR_DIR := $(shell pwd)
+BUILD_DIR:=$(subst /userspace, /userspace,$(CURR_DIR))
+BUILD_DIR:=$(subst $(eval) ,,$(wordlist 2,$(words $(BUILD_DIR)),x $(BUILD_DIR)))
+include $(BUILD_DIR)/make.common
+
+
+ARCH                  := $(PROFILE_ARCH)
+EXE_INSTALL_DIR       := $(BCM_FSBUILD_DIR)/private/bin
+ALLOWED_INCLUDE_PATHS := -I. \
+                         -I$(BCM_FSBUILD_DIR)/public/include \
+                         -I$(BCM_FSBUILD_DIR)/private/include \
+                         -I$(BUILD_DIR)/userspace/private/include
+
+ALLOWED_LIB_DIRS := /lib:/private/lib:/public/lib
+
+export ARCH CFLAGS BCM_LD_FLAGS BCM_RPATH_LINK_OPTION BCM_LIB_PATH
+export INSTALL_DIR EXE_INSTALL_DIR
+
+# Final location of EXE for system image.  Only the BRCM build system needs to
+# know about this.
+FINAL_EXE_INSTALL_DIR := $(BCM_FSINSTALL_DIR)/bin
+
+ifneq ($(strip $(BRCM_VOICE_EPTCLI)),)
+
+conditional_build:
+	mkdir -p objs
+	$(MAKE) -C objs -f ../Makefile install
+	mkdir -p $(FINAL_EXE_INSTALL_DIR)
+	cp -p $(EXE_INSTALL_DIR)/$(EXE) $(FINAL_EXE_INSTALL_DIR)
+	install -p -m 555 -t $(BCM_FSBUILD_DIR)/private/include $(CURR_DIR)/ept_ipc.h
+
+else
+
+conditional_build:
+	@echo "Skipping $(EXE) (not configured)"
+
+endif
+
+
+clean:
+	rm -f $(FINAL_EXE_INSTALL_DIR)/$(EXE)
+	-mkdir -p objs
+	-$(MAKE) -C objs -f ../Makefile clean
+	rm -rf objs
+
+
+CONSUMER_RELEASE_BINARYONLY_PREPARE: delete_source
+
+# apps do not need to support multi-arch
+save_binaries:
+ifneq ($(wildcard objs),)
+	-$(MAKE) -C objs -f ../Makefile save_binaries
+endif
+
+delete_source: save_binaries
+	-$(MAKE) -f Makefile delete_source
+	rm -rf objs
+
+
+shell:
+	@echo "Entering makefile debug shell (type exit to exit) >>>"
+	@bash -i
+	@echo "exiting debug shell."

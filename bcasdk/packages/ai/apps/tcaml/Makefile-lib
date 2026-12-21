@@ -1,0 +1,23 @@
+LIB := libtcaml.so
+
+SAVED := $(LIB)_$(PROFILE_ARCH_PREBUILT).shipped
+ifneq ($(strip $(BUILD_TCAMLD_USES_LITERT)),)
+SAVED := $(LIB)_$(PROFILE_ARCH_PREBUILT)_litert.shipped
+endif
+
+ifneq ($(wildcard $(mdir)/Makefile-lib.fullsrc),)
+
+include $(mdir)/Makefile-lib.fullsrc
+
+else
+
+$(LIB): ../../$(SAVED)
+	cat $< > $@
+
+all install: $(LIB)
+	install -p -m 755 -t $(LIB_INSTALL_DIR) $(LIB)
+
+clean:
+
+endif
+

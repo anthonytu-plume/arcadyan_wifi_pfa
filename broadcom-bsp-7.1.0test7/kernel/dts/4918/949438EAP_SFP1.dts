@@ -1,0 +1,46 @@
+#include "949438EAP.dts"
+
+/* R511 in B position to assign GPIO_69 to SFP1 */
+
+/ {
+
+	sfp1: sfp1 {
+		compatible = "brcm,sfp";
+		pinctrl-names = "idle", "active", "rx-sd";
+		pinctrl-0 = <&b_serdes1_sd_rx_los_pin_69>;
+		pinctrl-1 = <&b_serdes1_sd_rx_los_pin_69>;
+		pinctrl-2 = <&b_serdes1_sd_rx_los_pin_69>;
+		/* shared with and default connecting to USB1_PWRON pin. disable for sfp */
+
+		i2c-bus = <&i2c1>;
+		mod-def0-gpio = <&gpioc 14 GPIO_ACTIVE_LOW>;
+		interrupt-parent = <&gpioc>;
+		interrupts = <14 IRQ_TYPE_EDGE_BOTH>;
+	};
+};
+
+&mdio_bus {
+	/* Port PHY mapping:
+	 *  xport0.0    port_xphy0 <-----> phy_xphy0
+	 *  xport0.2    port_xphy1 <-----> phy_xphy1
+	 *  xport1.0    port_sgmii0 <----> phy_serdes0   - sfp0
+	 *  xport1.2    port_sgmii1 <----> phy_serdes1   - sfp1
+	 */
+
+	phy_serdes1:phy_serdes1 {
+		trx = <&sfp1>;
+		status = "okay";
+	};
+};
+
+&switch0 {
+	ports {
+		port_sgmii1 {
+			status = "okay";
+		};
+	};
+};
+
+&pmc {
+	vddm_tied_to_vddccpu;
+};

@@ -1,0 +1,255 @@
+<html>
+   <head>
+      <meta HTTP-EQUIV='Pragma' CONTENT='no-cache'>
+      <link rel="stylesheet" href='stylemain.css' type='text/css'>
+         <link rel="stylesheet" href='colors.css' type='text/css'>
+            <script language="javascript" src="util.js"></script>
+            <script language="javascript">
+<!-- hide
+
+function pptpClick(cb) {
+   if ( cb.checked == true )
+      hideNameInfo(0);
+   else
+      hideNameInfo(1);
+}
+   
+function hideNameInfo(hide) {
+   var status = 'visible';
+
+   if ( hide == 1 )
+      status = 'hidden';
+   if (document.getElementById)  // DOM3 = IE5, NS6
+      document.getElementById('hideinfo').style.visibility = status;
+   else {
+      if (document.layers == false) // IE4
+         document.all.hideinfo.style.visibility = status;
+   }
+}
+
+function showPptpPassword(cb) {
+   var pptpPass = document.getElementsByName('pptppassword')[0];
+   if ( cb.checked == true )
+      pptpPass.type = "text";
+   else
+      pptpPass.type = "password";
+}
+
+var connectingTimer = null;
+var connectingDots = 0;
+
+function startConnectingAnimation() {
+   connectingDots = 0;
+   updateConnectingText();
+   connectingTimer = setInterval(updateConnectingText, 2000);
+}
+
+function stopConnectingAnimation() {
+   if (connectingTimer) {
+      clearInterval(connectingTimer);
+      connectingTimer = null;
+   }
+}
+
+function updateConnectingText() {
+   var linkStatus = document.forms[0].linkStatus;
+   if (linkStatus) {
+      connectingDots = (connectingDots % 3) + 1;
+      var dots = '';
+      for (var i = 0; i < connectingDots; i++) {
+         dots += '.';
+      }
+      linkStatus.value = 'Connecting' + dots;
+   }
+}
+
+function btnApplySave() {
+   var loc = 'pptpacwan.cmd?';
+
+   with ( document.forms[0] ) {
+     if (chkpptp.checked == true)
+        loc += 'enblPptp=1';
+     else
+        loc += 'enblPptp=0';
+        
+     if (!isValidIpAddress(pptpIpAddress.value)) {
+        alert('PPTP Server Ip Adress "' + pptpIpAddress.value + '" is invalid.');
+        return;
+     }
+     else
+        loc += '&pptpIpAddress=' + pptpIpAddress.value;
+     
+     loc += '&pptpusertname=' + pptpusertname.value;
+
+     loc += '&pptppassword=' + pptppassword.value;
+     
+     if (pptpDstAddr.value != '') {
+        if (pptpDstAddr.value.indexOf('/') == -1) {
+           alert('Destination address "' + pptpDstAddr.value + '" shall have network prefix length.');
+           return;
+        }
+        if (isValidIpAddress(pptpDstAddr.value) == false && pptpDstAddr.value != "0.0.0.0/0") {
+           alert('Destination address "' + pptpDstAddr.value + '" is invalid.');
+           return;
+        }
+     }
+     loc += '&pptpDstAddr=' + pptpDstAddr.value;
+   }
+   loc += '&sessionKey=<%ejGetOther(sessionKey)%>';
+   
+   // Clear the reload flag before applying new settings
+   sessionStorage.removeItem('pptpHasReloaded');
+   
+   // Show "Apply Setting" immediately if PPTP is enabled
+   if (document.forms[0].chkpptp.checked == true) {
+      document.forms[0].linkStatus.value = 'Apply Setting';
+      document.forms[0].linkStatus.style.color = '';
+      document.forms[0].linkStatus.style.fontWeight = 'bold';
+   }
+   
+   var code = 'location="' + loc + '"';
+   eval(code);
+}
+
+
+function frmLoad() {
+   with ( document.forms[0] ) {
+      var pptpInfo = '';
+      pptpInfo = '<%ejGetOther(pptpAcWanInfo)%>';
+      var pptpAC = pptpInfo.split('|');
+
+      if (pptpAC[0] == 1)
+      {
+         chkpptp.checked = true;
+         hideNameInfo(0);
+      }
+      else 
+      {
+         chkpptp.checked = false;
+         hideNameInfo(1);
+      }
+      
+      pptpIpAddress.value = pptpAC[1];
+      pptpusertname.value = pptpAC[2];
+      pptppassword.value = pptpAC[3];
+      pptpDstAddr.value = (pptpAC[6] && pptpAC[6] !== '(null)') ? pptpAC[6] : '';
+      
+      // Auto-reload only once after Apply
+      if (pptpAC[0] == 1 && pptpAC[4] != 1) {
+         // Check if this is the first load (from Apply) or a reload
+         var hasReloaded = sessionStorage.getItem('pptpHasReloaded');
+         if (!hasReloaded) {
+            // First time - set flag and schedule reload
+            sessionStorage.setItem('pptpHasReloaded', '1');
+            setTimeout("window.location.reload()", 6000);
+         } else {
+            // Already reloaded once - clear flag and stop
+            sessionStorage.removeItem('pptpHasReloaded');
+         }
+      } else {
+         // Connected or disabled - clear flag
+         sessionStorage.removeItem('pptpHasReloaded');
+      }
+   }
+}
+
+// done hiding -->
+</script>
+   </head>
+   <body onLoad='frmLoad()'>
+      <blockquote>
+         <form>
+            <P>
+               <b>PPTP Client Configuration</b><br><br>
+                After setup pptp connection. The link status will reload automatically after a while. 
+               <br><br>
+            </P>
+
+            <tr>
+               <td colspan="2">
+                  <input type='checkbox' name='chkpptp' onClick='pptpClick(this)'></td>
+               <td>
+                    Enable PPTP Client</td>
+            </tr>
+            <br>
+            <br>
+            <div id='hideinfo'>
+               <table>
+              <tr>
+                <td>Link Status:</td>
+                <td><input type='text' name='linkStatus' readonly style='border:none; background-color:#f5f5f5; color:#333; width:185px; padding:4px;'></td>
+              </tr>
+              <script language="javascript">
+              <!-- hide 
+                {
+                  with ( document.forms[0] ) {
+                     var pptpInfo = '';
+                     pptpInfo = '<%ejGetOther(pptpAcWanInfo)%>';
+                     var pptpAC = pptpInfo.split('|');    
+                     
+                     // Check if this is the first load or a reload
+                     var hasReloaded = sessionStorage.getItem('pptpHasReloaded');
+                     
+                     // Stop any existing animation first
+                     stopConnectingAnimation();
+                     
+                     if (pptpAC[0] == 1 && pptpAC[4] == 1) {
+                       // Connected
+                       var ifName = pptpAC[5] || '';
+                       if (ifName) {
+                         linkStatus.value = ifName + ' : UP';
+                         linkStatus.style.color = '#28a745';
+                         linkStatus.style.fontWeight = 'bold';
+                       } else {
+                         linkStatus.value = 'DOWN';
+                         linkStatus.style.color = '#dc3545';
+                         linkStatus.style.fontWeight = 'bold';
+                       }
+                     }
+                    else if (pptpAC[0] == 1 && pptpAC[4] != 1 && !hasReloaded) {
+                      // PPTP enabled, not connected, first time (just applied)
+                      linkStatus.value = 'Connecting';
+                      linkStatus.style.color = '#d4a017';
+                      linkStatus.style.fontWeight = 'bold';
+                      // Start animation
+                      startConnectingAnimation();
+                    }
+                     else {
+                       // Down or disabled or failed after reload
+                       linkStatus.value = 'DOWN';
+                       linkStatus.style.color = '#dc3545';
+                       linkStatus.style.fontWeight = 'bold';
+                     }
+                  }
+                }
+              // done hiding -->
+              </script>
+               <tr>
+                  <td>PPTP Server Ip Address:</td>
+                  <td><input type='text' name='pptpIpAddress'></td>
+               </tr>
+               <tr>
+                  <td>PPTP Username:</td>
+                  <td><input type='text' name='pptpusertname'></td>
+               </tr>
+               <tr>
+                  <td>PPTP Password:</td>
+                  <td><input type='password' name='pptppassword'> <input type='checkbox' name='show_pw' onclick='showPptpPassword(this)'> Show Password</td>
+               </tr>
+               <tr>
+                  <td>Destination IP address/prefix route:</td>
+                  <td><input type='text' name='pptpDstAddr'></td>
+               </tr>               
+               </table>
+            </div>
+            <br>
+            <br>
+            <center>
+               <input type='button' onClick='btnApplySave()' value='Apply/Save'>
+            </center>
+         </form>
+      </blockquote>
+   </body>
+</html>
+
+

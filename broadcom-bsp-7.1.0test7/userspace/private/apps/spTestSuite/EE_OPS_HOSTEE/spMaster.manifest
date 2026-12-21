@@ -1,0 +1,98 @@
+{
+  "app-name": "spMaster",
+  "vendor": "Broadcom Ltd.",
+  "version": "2.2",
+  "description": "Master program",
+  "autoRelaunch":
+  {
+    "autoRelaunch": true,
+    "maxRestarts": 10,
+    "restartInterval": 2000,
+    "retryMaximumWaitInterval": 60000,
+    "retryIntervalMultiplier": 2000,
+    "successfulStartPeriod": 240000,
+  },
+  "bus":
+  { 
+    "wellknown-name": "com.broadcom.spMaster",
+    "object-path": ["/com/broadcom/spMaster"]
+  },
+  "process":
+  {
+    "args": [
+      "spMaster"
+    ]
+  },
+  "linux": 
+  {
+    "resources":
+    {
+      "cpu": {
+        "quota": 5,
+        "period": 100,
+      },
+      "memory": {
+        "limit": 8000000,
+      },
+      "flash-size": "256KB",
+      "devices": [
+        {
+          "allow": false,
+        },
+        {
+          "allow": true,
+          "major": 3033,
+          "type": "c",
+          "access": "rw"
+        },
+      ]
+    },
+    "devices": [
+      {
+        "path": "/dev/bcmadsl0",
+        "type": "c",
+        "major": 3033,
+        "minor": 0
+      },
+      {
+        "path": "/dev/bcmadsl1",
+        "type": "c",
+        "major": 3033,
+        "minor": 1
+      },
+    ]
+  },
+  "mounts": [
+    {
+       "destination": "/var/lib/dbus/machine-id",
+       "source": "/var/lib/dbus/machine-id",
+       "type": "none",
+       "options": ["rw", "bind", "create=file"]
+    },
+    {
+       "destination": "/var/run/dbus/system_bus_socket",
+       "source": "/var/run/dbus/system_bus_socket",
+       "type": "none",
+       "options": ["rw", "bind", "create=file"]
+    }
+  ],
+  "dependency":
+  {
+    "libraries": "crypt,expat,ffi,dbus-1,gio-2.0,glib-2.0,gmodule-2.0,gobject-2.0,gthread-2.0,z"
+  },
+  "privilege":
+  [
+    {"name": "com.broadcom.spRobot", "object": "/com/broadcom/spRobot", "interface": "com.broadcom.spRobot", "signal": "RobotComputationDone"},
+    {"name": "com.broadcom.spRobot", "object": "/com/broadcom/spRobot", "interface": "com.broadcom.spRobot", "signal": "RobotMemoryConsume"},
+    {"name": "com.broadcom.spRobot", "object": "/com/broadcom/spRobot", "interface": "com.broadcom.spRobot", "signal": "RobotFlashConsume"},
+    {"name": "com.broadcom.spSuperRobot", "object": "/com/broadcom/spSuperRobot", "interface": "com.broadcom.spSuperRobot", "signal": "RobotComputationDone"},
+    {"name": "com.broadcom.spSuperRobot", "object": "/com/broadcom/spSuperRobot", "interface": "com.broadcom.spSuperRobot", "signal": "RobotMemoryConsume"},
+    {"name": "com.broadcom.spSuperRobot", "object": "/com/broadcom/spSuperRobot", "interface": "com.broadcom.spSuperRobot", "signal": "RobotFlashConsume"},
+    {"name": "com.broadcom.spRobot", "object": "/com/broadcom/spRobot", "interface": "com.broadcom.spRobot", "method": "GetComputationCount"},
+    {"name": "com.broadcom.spSuperRobot", "object": "/com/broadcom/spSuperRobot", "interface": "com.broadcom.spSuperRobot", "method": "GetComputationCount"},
+    {"name": "com.broadcom.spRobot", "object": "/com/broadcom/spRobot", "interface": "com.broadcom.spRobot", "signal": "RobotCurlErrorLog"},
+    {"name": "com.broadcom.spSuperRobot", "object": "/com/broadcom/spSuperRobot", "interface": "com.broadcom.spSuperRobot", "signal": "RobotCurlErrorLog"},
+    {"name": "com.broadcom.spRobot", "object": "/com/broadcom/spRobot", "interface": "com.broadcom.spRobot", "signal": "RobotUname"},
+    {"name": "com.broadcom.spSuperRobot", "object": "/com/broadcom/spSuperRobot", "interface": "com.broadcom.spSuperRobot", "signal": "RobotUname"}
+  ]
+}

@@ -1,0 +1,28 @@
+menu "Library routines"
+
+config PRPL_MFG
+	bool "prpl mfg"
+	depends on PRPL_BOOT
+	help
+	  Provide support to parse MFG fields.
+
+config PRPL_MFG_GLOBAL_SIG_CHECK
+	bool "Check the authenticity of the entire MFG with a global signature"
+	depends on PRPL_MFG
+	select IMAGE_PRE_LOAD
+	select IMAGE_PRE_LOAD_SIG
+	select RSA
+	select RSA_VERIFY
+	select RSA_VERIFY_WITH_PKEY
+	default y
+	help
+	  Authenticate signed MFG DTB before parsing the MFG.
+
+config PRPL_MFG_PART_NAME
+	string "MFG RO partition or volume name"
+	depends on PRPL_MFG
+	default "mfgdata"
+	help
+	  Define the name of the partition or volume that contains MFG
+
+endmenu

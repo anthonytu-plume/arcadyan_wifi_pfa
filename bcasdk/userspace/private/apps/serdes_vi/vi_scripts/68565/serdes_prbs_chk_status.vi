@@ -1,0 +1,43 @@
+########################################
+# call_msg: ..\\..\\ONU\\Common\\M8__SerDes\\MSG\\General\serdes_prbs_chk_status
+########################################
+# load atm file: ..\\..\\ONU\\Common\\M8__SerDes\\ATM\m8_serdes_init.csv, val_select:general
+########################################
+# cfg_class: serdes_prbs_chk_status
+########################################
+# pre_order
+MOV @(0x801c4364{0x1}),prbs_chk_lock
+#MOV @(0x801c4368{0x1}<<15),prbs_chk_lock_lost
+#MOV @(0x801c4368{0x7fff}),prbs_chk_err_cnt_msb
+MOV @(0x801c4368{0xffff}),ERR_CNT_MSB_STATUS   # Must read the whole reg. Reading a field clears the internal error counters
+MOV @(0x801c436c{0xffff}),prbs_chk_err_cnt_lsb
+
+
+MOV ERR_CNT_MSB_STATUS,prbs_chk_err_cnt_msb
+MOV ERR_CNT_MSB_STATUS,prbs_chk_lock_lost
+
+
+AND 0x7FFF, prbs_chk_err_cnt_msb  # remove bit15 and set the results into 'err_cnt_msb'
+LSR 15, prbs_chk_lock_lost        # Lock_Lost indication in bit15, isolate the bit by right-shift
+
+# Combine PRBS Errors:   
+# prbs_chk_errors[30:00] = (prbs_chk_err_cnt_msb[14:00] <<16) | (prbs_chk_err_cnt_lsb[15:00])
+MOV prbs_chk_err_cnt_msb, prbs_chk_errors
+LSL 16,prbs_chk_errors
+OR  prbs_chk_err_cnt_lsb,prbs_chk_errors
+
+
+
+# List of Return values
+MOV 3,__RETC
+ 
+MOV prbs_chk_lock,__RV0
+MOV prbs_chk_lock_lost,__RV1
+MOV prbs_chk_errors,__RV2
+########################################
+# end of cfg_class: serdes_prbs_chk_status
+########################################
+HALT 0
+########################################
+# end of call_msg: serdes_prbs_chk_status
+########################################

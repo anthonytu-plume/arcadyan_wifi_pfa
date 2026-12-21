@@ -1,0 +1,21 @@
+##########################################################################
+#
+# Copyright 2020 Broadcom
+#
+##########################################################################
+
+[Unit]
+Description=Start Broadcom Watchdog Timer
+DefaultDependencies=no
+Conflicts=shutdown.target
+After=systemd-remount-fs.service
+
+[Service]
+EnvironmentFile=/etc/broadcom_service_env.conf
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/etc/wdtd.sh start
+ExecStop=/bin/wdtctl -d stop
+
+[Install]
+WantedBy=sysinit.target

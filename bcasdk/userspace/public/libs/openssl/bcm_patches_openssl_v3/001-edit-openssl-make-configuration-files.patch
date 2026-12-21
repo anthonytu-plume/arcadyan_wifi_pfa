@@ -1,0 +1,81 @@
+--- ori_openssl-3.5.8/build.info	2026-04-07 20:26:30.000000000 +0800
++++ openssl-3.5.8/build.info	2026-05-11 10:15:24.184862428 +0800
+@@ -1,7 +1,7 @@
+ # Note that some of these directories are filtered in Configure.  Look for
+ # %skipdir there for further explanations.
+ 
+-SUBDIRS=crypto ssl apps util tools fuzz providers doc
++SUBDIRS=crypto ssl apps tools providers
+ IF[{- !$disabled{tests} -}]
+   SUBDIRS=test
+ ENDIF
+--- ori_openssl-3.5.8/Configurations/10-main.conf	2026-04-07 20:26:30.000000000 +0800
++++ openssl-3.5.8/Configurations/10-main.conf	2026-05-11 10:15:24.185300342 +0800
+@@ -765,6 +765,18 @@
+         asm_arch         => 'armv4',
+         perlasm_scheme   => "linux32",
+     },
++    "linux-bcmmips" => {
++        inherit_from     => [ "linux-latomic" ],
++        asm_arch         => 'mips32',
++        cflags           => add("-D_REENTRANT -D_XOPEN_SOURCE=500 -D_BSD_SOURCE"),
++        perlasm_scheme   => "o32",
++    },
++    "linux-bcmarm" => {
++        inherit_from     => [ "linux-latomic" ],
++        asm_arch         => 'armv4',
++        cflags           => add("-D_REENTRANT"),
++        perlasm_scheme   => "linux32",
++    },     
+     "linux-aarch64" => {
+         inherit_from     => [ "linux-generic64" ],
+         asm_arch         => 'aarch64',
+--- ori_openssl-3.5.8/Configurations/unix-Makefile.tmpl	2026-04-07 20:26:30.000000000 +0800
++++ openssl-3.5.8/Configurations/unix-Makefile.tmpl	2026-05-11 10:15:24.185692878 +0800
+@@ -335,7 +335,7 @@
+ libdir={- file_name_is_absolute($libdir)
+           ? $libdir : '$(INSTALLTOP)/$(LIBDIR)' -}
+ ENGINESDIR=$(libdir)/engines-{- $sover_dirname -}
+-MODULESDIR=$(libdir)/ossl-modules
++MODULESDIR=/lib
+ 
+ # Convenience variable for those who want to set the rpath in shared
+ # libraries and applications
+@@ -376,7 +376,7 @@
+ 
+ CROSS_COMPILE={- $config{CROSS_COMPILE} -}
+ CC=$(CROSS_COMPILE){- $config{CC} -}
+-CXX={- $config{CXX} ? "\$(CROSS_COMPILE)$config{CXX}" : '' -}
++CXX={- $config{CXX} -}
+ CPPFLAGS={- our $cppflags1 = join(" ",
+                                   (map { "-D".$_} @{$config{CPPDEFINES}}),
+                                   (map { "-I".$_} @{$config{CPPINCLUDES}}),
+@@ -391,9 +391,9 @@
+ 
+ PERL={- $config{PERL} -}
+ 
+-AR=$(CROSS_COMPILE){- $config{AR} -}
++AR={- $config{AR} -}
+ ARFLAGS= {- join(' ', @{$config{ARFLAGS}}) -}
+-RANLIB={- $config{RANLIB} ? "\$(CROSS_COMPILE)$config{RANLIB}" : "true"; -}
++RANLIB={- $config{RANLIB} -}
+ RC= $(CROSS_COMPILE){- $config{RC} -}
+ RCFLAGS={- join(' ', @{$config{RCFLAGS}}) -} {- $target{shared_rcflag} -}
+ 
+--- ori_openssl-3.5.8/util/mkinstallvars.pl	2026-04-07 20:26:30.000000000 +0800
++++ openssl-3.5.8/util/mkinstallvars.pl	2026-05-11 10:15:24.186198033 +0800
+@@ -56,14 +56,6 @@
+ $values{LIBDIR}->[0] = $values{libdir}->[0] unless $values{LIBDIR}->[0];
+ print STDERR "LIBDIR = $values{LIBDIR}->[0]\n";
+ 
+-# warn if there are missing values, and also if there are unexpected values
+-foreach my $k (sort keys %all) {
+-    warn "No value given for $k\n" unless $keys{$k};
+-}
+-foreach my $k (sort keys %keys) {
+-    warn "Unknown variable $k\n" unless $all{$k};
+-}
+-
+ # This shouldn't be needed, but just in case we get relative paths that
+ # should be absolute, make sure they actually are.
+ foreach my $k (@absolutes) {

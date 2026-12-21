@@ -1,0 +1,30 @@
+commit dac4a6b69a0a90f8badffac9976c09de3ae4fea4
+Author: Ilya Lifshits <ilya.lifshits@broadcom.com>
+Date:   Tue Nov 12 13:16:51 2024 +0100
+
+    adapt statistics size to brcm modified kernel
+    
+    Change-Id: I51a2919109d207079aeff4925e31a7cff800dca1
+
+diff --git a/vendor/github.com/jsimonetti/rtnetlink/v2/link.go b/vendor/github.com/jsimonetti/rtnetlink/v2/link.go
+index 751c099..4cfb7fb 100644
+--- a/vendor/github.com/jsimonetti/rtnetlink/v2/link.go
++++ b/vendor/github.com/jsimonetti/rtnetlink/v2/link.go
+@@ -427,7 +427,7 @@ type LinkStats struct {
+ // unmarshalBinary unmarshals the contents of a byte slice into a LinkMessage.
+ func (a *LinkStats) unmarshalBinary(b []byte) error {
+ 	l := len(b)
+-	if l != 92 && l != 96 {
++	if l != 92 && l != 96 && l != 120 {
+ 		return fmt.Errorf("incorrect LinkMessage size, want: 92 or 96, got: %d", len(b))
+ 	}
+ 
+@@ -505,7 +505,7 @@ type LinkStats64 struct {
+ // unmarshalBinary unmarshals the contents of a byte slice into a LinkMessage.
+ func (a *LinkStats64) unmarshalBinary(b []byte) error {
+ 	l := len(b)
+-	if l != 184 && l != 192 && l != 200 {
++	if l != 184 && l != 192 && l != 200 && l != 248 {
+ 		return fmt.Errorf("incorrect size, want: 184 or 192 or 200 or 248")
+ 	}
+ 

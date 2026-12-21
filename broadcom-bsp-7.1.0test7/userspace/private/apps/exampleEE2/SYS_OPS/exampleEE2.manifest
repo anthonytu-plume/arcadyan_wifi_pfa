@@ -1,0 +1,119 @@
+{
+  "isPrivileged": 0,
+  "runLevel": -1,
+  "enableAfterInstall": false,
+  "accessHostFiles": true,
+  "bus":
+  { 
+    "type": "dbus",
+    "info":
+    {
+       "name": "com.broadcom.exampleEE2",
+       "object": "/com/broadcom/exampleEE2",
+       "interface": "com.broadcom.exampleEE2",
+    },
+  },
+  "process":
+  {
+    "args": [
+      "exampleEE2"
+    ]
+  },
+  "linux":
+  {
+    "resources":
+    {
+      "cpu": {
+          "quota": 10,
+          "period": 100,
+      },
+      "memory": {
+          "limit":20000000,
+      },
+      "flash-size": "22MB",
+      "network-setup": {"mode":"Primary"},
+      "blockIO": {
+          "blkioThrottleReadBpsDevice":
+          [
+            {
+              "major": 31,
+              "minor": 0,
+              "rate": 2097152
+            }
+          ],
+          "blkioThrottleWriteBpsDevice":
+          [
+            {
+              "major": 31,
+              "minor": 1,
+              "rate": 2097152
+            }
+          ],
+          "blkioThrottleReadIOPSDevice":
+          [
+            {
+              "major": 1,
+              "minor": 0,
+              "rate": 50
+            }
+          ],
+          "blkioThrottleWriteIOPSDevice":
+          [
+            {
+              "major": 7,
+              "minor": 0,
+              "rate": 5
+            }
+          ],
+      },
+      "devices": [
+        {
+          "allow": false
+        },
+        {
+          "allow": true,
+          "major": 5,
+          "minor": 0,
+          "type":"c",
+          "access":"mrw"
+        },
+        {
+          "allow": true,
+          "major": 5,
+          "minor": 1,
+          "type":"c",
+          "access":"mrw"
+        }
+      ],      
+    },
+    "devices": [
+      {
+        "path": "/dev/tty",
+        "type": "c",
+        "major": 5,
+        "minor": 0
+      },
+      {
+        "path": "/dev/console",
+        "type": "c",
+        "major": 5,
+        "minor": 1
+      }
+    ]
+  },
+  "mounts": [
+    {
+       "destination": "/var/lib/dbus/machine-id",
+       "source": "/var/lib/dbus/machine-id",
+       "type": "none",
+       "options": ["rw", "bind", "create=file"]
+    },
+    {
+       "destination": "/var/run/dbus/system_bus_socket",
+       "source": "/var/run/dbus/system_bus_socket",
+       "type": "none",
+       "options": ["rw", "bind", "create=file"]
+    }
+  ]
+}
+

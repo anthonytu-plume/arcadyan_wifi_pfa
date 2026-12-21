@@ -1,0 +1,42 @@
+--- a/src/wifi_hal_hostapd.c_orig	2026-07-30 18:15:16.365368167 -0700
++++ b/src/wifi_hal_hostapd.c	2026-08-11 17:24:35.601659316 -0700
+@@ -2962,6 +2962,7 @@
+ static int set_mld_shared_resources(struct hostapd_data *hapd)
+ {
+     int ret;
++    int overall_ret = RETURN_OK;
+ 
+     if (hapd->mld != NULL && hostapd_mld_is_first_bss(hapd)) {
+         struct hostapd_data *link;
+@@ -2972,12 +2973,12 @@
+             ret = hostapd_setup_bss_internal(link);
+             if (ret) {
+                 wifi_hal_error_print("%s:%d: set shared resources failed for link: %s\n",
+-                    __func__, __LINE__, hapd->conf->iface);
+-                return RETURN_ERR;
++                    __func__, __LINE__, link->conf->iface);
++		overall_ret = RETURN_ERR;
+             }
+         }
+     }
+-    return RETURN_OK;
++    return overall_ret;
+ }
+ 
+ static void clear_mld_shared_resources(struct hostapd_data *hapd)
+--- a/platform/broadcom/platform.c_orig	2026-07-30 18:15:17.260366457 -0700
++++ b/platform/broadcom/platform.c	2026-08-12 11:06:26.927433365 -0700
+@@ -1859,11 +1859,13 @@
+         return RETURN_ERR;
+     }
+ 
++#if 0	//Disabled. This causes STAs to connect as AX mode.
+     if (wl_iovar_set(interface_name, "usr_probresp", &enable, sizeof(enable)) < 0) {
+         wifi_hal_error_print("%s:%d failed to set usr_probresp %d for %s, err: %d (%s)\n", __func__,
+             __LINE__, enable, interface_name, errno, strerror(errno));
+         return RETURN_ERR;
+     }
++#endif
+ 
+     maclist->count = 0;
+     if (wl_ioctl(interface_name, WLC_SET_PROBE_FILTER, maclist, sizeof(maclist->count)) < 0) {

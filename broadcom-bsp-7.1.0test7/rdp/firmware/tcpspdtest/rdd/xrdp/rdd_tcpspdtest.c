@@ -1,0 +1,792 @@
+/*
+* <:copyright-BRCM:2014:proprietary:standard
+* 
+*    Copyright (c) 2014 Broadcom 
+*    All Rights Reserved
+* 
+*  This program is the proprietary software of Broadcom and/or its
+*  licensors, and may only be used, duplicated, modified or distributed pursuant
+*  to the terms and conditions of a separate, written license agreement executed
+*  between you and Broadcom (an "Authorized License").  Except as set forth in
+*  an Authorized License, Broadcom grants no license (express or implied), right
+*  to use, or waiver of any kind with respect to the Software, and Broadcom
+*  expressly reserves all rights in and to the Software and all intellectual
+*  property rights therein.  IF YOU HAVE NO AUTHORIZED LICENSE, THEN YOU HAVE
+*  NO RIGHT TO USE THIS SOFTWARE IN ANY WAY, AND SHOULD IMMEDIATELY NOTIFY
+*  BROADCOM AND DISCONTINUE ALL USE OF THE SOFTWARE.
+* 
+*  Except as expressly set forth in the Authorized License,
+* 
+*  1. This program, including its structure, sequence and organization,
+*     constitutes the valuable trade secrets of Broadcom, and you shall use
+*     all reasonable efforts to protect the confidentiality thereof, and to
+*     use this information only in connection with your use of Broadcom
+*     integrated circuit products.
+* 
+*  2. TO THE MAXIMUM EXTENT PERMITTED BY LAW, THE SOFTWARE IS PROVIDED "AS IS"
+*     AND WITH ALL FAULTS AND BROADCOM MAKES NO PROMISES, REPRESENTATIONS OR
+*     WARRANTIES, EITHER EXPRESS, IMPLIED, STATUTORY, OR OTHERWISE, WITH
+*     RESPECT TO THE SOFTWARE.  BROADCOM SPECIFICALLY DISCLAIMS ANY AND
+*     ALL IMPLIED WARRANTIES OF TITLE, MERCHANTABILITY, NONINFRINGEMENT,
+*     FITNESS FOR A PARTICULAR PURPOSE, LACK OF VIRUSES, ACCURACY OR
+*     COMPLETENESS, QUIET ENJOYMENT, QUIET POSSESSION OR CORRESPONDENCE
+*     TO DESCRIPTION. YOU ASSUME THE ENTIRE RISK ARISING OUT OF USE OR
+*     PERFORMANCE OF THE SOFTWARE.
+* 
+*  3. TO THE MAXIMUM EXTENT PERMITTED BY LAW, IN NO EVENT SHALL BROADCOM OR
+*     ITS LICENSORS BE LIABLE FOR (i) CONSEQUENTIAL, INCIDENTAL, SPECIAL,
+*     INDIRECT, OR EXEMPLARY DAMAGES WHATSOEVER ARISING OUT OF OR IN ANY
+*     WAY RELATING TO YOUR USE OF OR INABILITY TO USE THE SOFTWARE EVEN
+*     IF BROADCOM HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGES;
+*     OR (ii) ANY AMOUNT IN EXCESS OF THE AMOUNT ACTUALLY PAID FOR THE
+*     SOFTWARE ITSELF OR U.S. $1, WHICHEVER IS GREATER. THESE LIMITATIONS
+*     SHALL APPLY NOTWITHSTANDING ANY FAILURE OF ESSENTIAL PURPOSE OF ANY
+*     LIMITED REMEDY.
+* :>
+*/
+
+
+/*
+ * rdd_tcpspdtest.c
+ */
+
+#include "rdd_tcpspdtest.h"
+#include "rdp_drv_rnr.h"
+
+bdmf_error_t rdd_tcpspdtest_engine_global_info_set(TCPSPDTEST_ENGINE_GLOBAL_INFO_STRUCT *global_info)
+{
+    /* don't set .num_streams, .stream_vector global variables. it's managed by rdd and fw. */
+    /* RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_NUM_STREAMS_WRITE_G(global_info->num_streams, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0); */
+    /* RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_STREAM_VECTOR_WRITE_G(global_info->stream_vector, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0); */
+
+    RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_UP_BUCKET_TOKENS_WRITE_G(global_info->up_bucket_tokens, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0);
+    RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_UP_BUCKET_FULL_TOKENS_WRITE_G(global_info->up_bucket_full_tokens, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0);
+    RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_UP_BUCKET_TOKENS_FILL_RATE_WRITE_G(global_info->up_bucket_tokens_fill_rate, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0);
+    RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_UP_TX_STREAM_CNT_WRITE_G(global_info->up_tx_stream_cnt, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0);
+    RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_UP_NEXT_STREAM_ID_WRITE_G(global_info->up_next_stream_id, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0);
+
+    /* write by fw rd by rdd */
+    /* RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_UP_IS_TIMER_ACTIVE_WRITE_G(global_info->up_is_timer_active, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0); */
+
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_global_info_get(TCPSPDTEST_ENGINE_GLOBAL_INFO_STRUCT *global_info)
+{
+    uint32_t core_idx = get_runner_idx(tcpspdtest_engine_runner_image);
+
+    RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_NUM_STREAMS_READ_CORE(global_info->num_streams, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0, core_idx);
+    RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_STREAM_VECTOR_READ_CORE(global_info->stream_vector, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0, core_idx);
+    RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_UP_BUCKET_TOKENS_READ_CORE(global_info->up_bucket_tokens, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0, core_idx);
+    RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_UP_BUCKET_FULL_TOKENS_READ_CORE(global_info->up_bucket_full_tokens, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0, core_idx);
+    RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_UP_BUCKET_TOKENS_FILL_RATE_READ_CORE(global_info->up_bucket_tokens_fill_rate, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0, core_idx);
+    RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_UP_TX_STREAM_CNT_READ_CORE(global_info->up_tx_stream_cnt, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0, core_idx);
+    RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_UP_NEXT_STREAM_ID_READ_CORE(global_info->up_next_stream_id, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0, core_idx);
+    RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_UP_IS_TIMER_ACTIVE_READ_CORE(global_info->up_is_timer_active, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0, core_idx);
+
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_global_info_set_dn_pkt_drop_fw_wakeup_vector(uint8_t stream_idx)
+{
+    TCPSPDTEST_ENGINE_GLOBAL_INFO_STRUCT global_info;
+    uint32_t core_idx = get_runner_idx(tcpspdtest_engine_runner_image);
+
+    RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_DN_PKT_DROP_FW_WAKEUP_VECTOR_READ_CORE(global_info.dn_pkt_drop_fw_wakeup_vector, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0, core_idx);
+    global_info.dn_pkt_drop_fw_wakeup_vector |= (1 << stream_idx);
+    RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_DN_PKT_DROP_FW_WAKEUP_VECTOR_WRITE_G(global_info.dn_pkt_drop_fw_wakeup_vector, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0);
+
+#ifdef TCP_SPDTEST_C_CODE
+    /* Wakeup the tcpspdtest download task with tcpspdtest wakeup reason */
+        RDD_SPDSVC_TCPSPDTEST_COMMON_ENTRY_TCPSPDTEST_DOWNLOAD_IS_TCPSPDTEST_TIMEOUT_WAKEUP_WRITE_G(PROJ_DEFS_TCPSPDTEST_FW_DOWNLOAD_WAKEUP,
+            RDD_SPDSVC_TCPSPDTEST_COMMON_TABLE_ADDRESS_ARR, 0);
+#else
+    /* Wakeup the cpu_rx_copy task with tcpspdtest wakeup reason */
+    RDD_SPDSVC_TCPSPDTEST_COMMON_ENTRY_CPU_RX_COPY_IS_TCPSPDTEST_TIMEOUT_WAKEUP_WRITE_G(PROJ_DEFS_TCPSPDTEST_FW_DOWNLOAD_WAKEUP,
+        RDD_SPDSVC_TCPSPDTEST_COMMON_TABLE_ADDRESS_ARR, 0);
+#endif
+
+    /* Kick cpu_rx_copy task */
+    WMB();
+
+#if !defined(RDP_UFC) && !defined(GEN4_TCPSPDTEST_SEP_TASK)
+    ag_drv_rnr_regs_cfg_cpu_wakeup_set(get_runner_idx(cpu_rx_runner_image), PKTGEN_TX_THREAD_NUMBER);
+#else
+#ifdef TCP_SPDTEST_C_CODE
+    ag_drv_rnr_regs_cfg_cpu_wakeup_set(get_runner_idx(tcpspdtest_engine_runner_image), TCPSPDTEST_DOWNLOAD_THREAD_NUMBER);
+#else
+    ag_drv_rnr_regs_cfg_cpu_wakeup_set(get_runner_idx(tcpspdtest_engine_runner_image), TCPSPDTEST_THREAD_NUMBER);
+#endif
+#endif
+
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_conn_info_set(TCPSPDTEST_ENGINE_CONN_INFO_STRUCT *conn_info,
+    PKTGEN_TX_STREAM_ENTRY_STRUCT *pktgen_tx_stream, uint8_t stream_idx)
+{
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_CONN_INFO_CPU_RX_RDD_QUEUE_WRITE_G(conn_info->cpu_rx_rdd_queue, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_CONN_INFO_UP_TX_MSS_WRITE_G(conn_info->up_tx_mss, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_CONN_INFO_UP_TX_MAX_PD_LEN_WRITE_G(conn_info->up_tx_max_pd_len, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_CONN_INFO_UP_PEER_RX_SCALE_WRITE_G(conn_info->up_peer_rx_scale, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_CONN_INFO_SACK_PERMITTED_WRITE_G(conn_info->sack_permitted, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+
+    /* Update pktgen_tx stream info */
+    RDD_PKTGEN_TX_STREAM_ENTRY_ENTRY_PARMS_WAN_FLOW_WRITE_G(pktgen_tx_stream->entry_parms.wan_flow, RDD_PKTGEN_TX_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_PKTGEN_TX_STREAM_ENTRY_ENTRY_PARMS_L2_HDR_LEN_WRITE_G(pktgen_tx_stream->entry_parms.l2_hdr_len, RDD_PKTGEN_TX_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_PKTGEN_TX_STREAM_ENTRY_ENTRY_PARMS_L3_HDR_LEN_WRITE_G(pktgen_tx_stream->entry_parms.l3_hdr_len, RDD_PKTGEN_TX_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_PKTGEN_TX_STREAM_ENTRY_ENTRY_PARMS_L3_PROTOCOL_WRITE_G(pktgen_tx_stream->entry_parms.l3_protocol, RDD_PKTGEN_TX_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_PKTGEN_TX_STREAM_ENTRY_ENTRY_PARMS_TX_HDR_LEN_WRITE_G(pktgen_tx_stream->entry_parms.tx_hdr_len, RDD_PKTGEN_TX_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+
+    /* Set SPDTEST_TCP as owner for spdtest
+       TODO: Upload set it to SPDTEST_TCP on first opened stream and set it to SPDTEST_NONE on last closed stream.
+             Download should do the same but currently no need to recognize first opened stream and last closed stream for download.
+             Currently it is set for each opened stream despite that spdsvc type is global for all streams.
+             Currently no tx stop for download streams so spdsvc type will remain SPDTEST_TCP after download test ends - 
+             but this is not a problem since Download flow is removed and pkt type will not be CPU_RX_TYPE_SPEED_SERVICE.
+    */
+    RDD_SPDTEST_GEN_CFG_TEST_TYPE_WRITE_G(SPDTEST_TCP, RDD_SPDTEST_GEN_PARAM_ADDRESS_ARR, 0);
+
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_conn_info_get(TCPSPDTEST_ENGINE_CONN_INFO_STRUCT *conn_info,
+    PKTGEN_TX_STREAM_ENTRY_STRUCT *pktgen_tx_stream, uint8_t stream_idx)
+{
+    uint32_t core_idx = get_runner_idx(tcpspdtest_engine_runner_image);
+
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_CONN_INFO_CPU_RX_RDD_QUEUE_READ_CORE(conn_info->cpu_rx_rdd_queue, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_CONN_INFO_UP_TX_MSS_READ_CORE(conn_info->up_tx_mss, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_CONN_INFO_UP_TX_MAX_PD_LEN_READ_CORE(conn_info->up_tx_max_pd_len, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_CONN_INFO_UP_PEER_RX_SCALE_READ_CORE(conn_info->up_peer_rx_scale, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_CONN_INFO_SACK_PERMITTED_READ_CORE(conn_info->sack_permitted, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+
+    RDD_PKTGEN_TX_STREAM_ENTRY_ENTRY_PARMS_WAN_FLOW_READ_CORE(pktgen_tx_stream->entry_parms.wan_flow, RDD_PKTGEN_TX_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_PKTGEN_TX_STREAM_ENTRY_ENTRY_PARMS_L2_HDR_LEN_READ_CORE(pktgen_tx_stream->entry_parms.l2_hdr_len, RDD_PKTGEN_TX_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_PKTGEN_TX_STREAM_ENTRY_ENTRY_PARMS_L3_HDR_LEN_READ_CORE(pktgen_tx_stream->entry_parms.l3_hdr_len, RDD_PKTGEN_TX_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_PKTGEN_TX_STREAM_ENTRY_ENTRY_PARMS_L3_PROTOCOL_READ_CORE(pktgen_tx_stream->entry_parms.l3_protocol, RDD_PKTGEN_TX_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_PKTGEN_TX_STREAM_ENTRY_ENTRY_PARMS_TX_HDR_LEN_READ_CORE(pktgen_tx_stream->entry_parms.tx_hdr_len, RDD_PKTGEN_TX_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_tcb_set(TCPSPDTEST_ENGINE_TCB_STRUCT *tcb, uint8_t stream_idx)
+{
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_RX_PKTS_WRITE_G(tcb->rx_pkts, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_TXED_PKTS_WRITE_G(tcb->txed_pkts, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_FREED_PKTS_WRITE_G(tcb->freed_pkts, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_ACK_SEQ_WRITE_G(tcb->ack_seq, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_TX_SEQ_WRITE_G(tcb->tx_seq, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_BAD_PKTS_WRITE_G(tcb->bad_pkts, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_SRC_PORT_WRITE_G(tcb->src_port, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_NO_DISPATCHER_CREDITS_WRITE_G(tcb->no_dispatcher_credits, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_NO_PKTGEN_TX_CREDITS_WRITE_G(tcb->no_pktgen_tx_credits, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+
+    /* BUG_ARRAY_NOT_ALLOWED_IN_MIDDLE_OF_TABLE - use array when bug is fixed */
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_RX_BYTES_1_WRITE_G(tcb->rx_bytes_1, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_RX_BYTES_WRITE_G(tcb->rx_bytes, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_EXPECTED_BYTES_1_WRITE_G(tcb->expected_bytes_1, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_EXPECTED_BYTES_WRITE_G(tcb->expected_bytes, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_TO_SEND_BYTES_1_WRITE_G(tcb->up_to_send_bytes_1, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_TO_SEND_BYTES_WRITE_G(tcb->up_to_send_bytes, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_CWND_WRITE_G(tcb->up_cwnd, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_CWND_THR_WRITE_G(tcb->up_cwnd_thr, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_CWND_INITIAL_WRITE_G(tcb->up_cwnd_initial, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_CWND_MAX_WRITE_G(tcb->up_cwnd_max, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_CWND_BUDGET_WRITE_G(tcb->up_cwnd_budget, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_CWND_CONTROL_WRITE_G(tcb->up_cwnd_control, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_LAST_ACK_SEQ_WRITE_G(tcb->up_last_ack_seq, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_LAST_ACK_TIME_WRITE_G(tcb->up_last_ack_time, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_SACK_BYTES_WRITE_G(tcb->up_sack_bytes, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_SACK_BYTES_WRITE_G(0, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_DUP_ACK_CNT_WRITE_G(tcb->up_dup_ack_cnt, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_DUP_ACK_SEQ_DONE_WRITE_G(tcb->up_dup_ack_seq_done, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_DUP_ACK_TOTAL_PKTS_CNT_WRITE_G(tcb->up_dup_ack_total_pkts_cnt, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_FAST_RETRANS_CNT_WRITE_G(tcb->up_fast_retrans_cnt, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_ERR_DN_PKT_CNT_WRITE_G(tcb->up_err_dn_pkt_cnt, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_DN_ERR_UP_PKT_CNT_WRITE_G(tcb->dn_err_up_pkt_cnt, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_CWND_RTT_FACTOR_WRITE_G(tcb->up_cwnd_rtt_factor, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_ERR_DST_PORT_CNT_WRITE_G(tcb->err_dst_port_cnt, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_RTO_RETRANS_WR_CNTR_WRITE_G(tcb->up_rto_retrans_wr_cntr, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_RTO_RETRANS_RD_CNTR_WRITE_G(tcb->up_rto_retrans_rd_cntr, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_RWND_EST_WRITE_G(tcb->rwnd_est, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_DYNACK_THR_WRITE_G(tcb->dynack_thr, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_DYNACK_THR_CNT_WRITE_G(tcb->dynack_thr_cnt, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_DYNACK_THR_MAX_WRITE_G(tcb->dynack_thr_max, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_DYNACK_THR_UPD_RATE_CNT_WRITE_G(tcb->dynack_thr_upd_rate_cnt, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_FAST_RETRANS_TRIG_CNT_WRITE_G(tcb->up_fast_retrans_trig_cnt, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_DUP_ACK_STATE_WRITE_G(tcb->up_dup_ack_state, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_DN_IS_PKT_DROP_DRIVER_WAKEUP_WRITE_G(tcb->dn_is_pkt_drop_driver_wakeup, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_DN_IS_PKT_DROP_FORCE_ACK_WRITE_G(tcb->dn_is_pkt_drop_force_ack, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_IS_RX_WIN_STOP_WRITE_G(tcb->up_is_rx_win_stop, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_IS_TIMEOUT_WRITE_G(tcb->up_is_timeout, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_RTO_EVENT_WRITE_G(tcb->up_rto_event, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_IS_STREAM_ACTIVE_WRITE_G(tcb->is_stream_active, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_IS_UPLOAD_WRITE_G(tcb->is_upload, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_tcb_set_seqs(TCPSPDTEST_ENGINE_TCB_STRUCT *tcb, uint8_t stream_idx)
+{
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_ACK_SEQ_WRITE_G(tcb->ack_seq, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_TX_SEQ_WRITE_G(tcb->tx_seq, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_LAST_ACK_TIME_WRITE_G(0, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_tcb_set_expected_bytes(TCPSPDTEST_ENGINE_TCB_STRUCT *tcb, uint8_t stream_idx)
+{
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_EXPECTED_BYTES_1_WRITE_G(tcb->expected_bytes_1, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_EXPECTED_BYTES_WRITE_G(tcb->expected_bytes, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_tcb_set_sack_bytes(TCPSPDTEST_ENGINE_TCB_STRUCT *tcb, uint8_t stream_idx)
+{
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_SACK_BYTES_WRITE_G(tcb->up_sack_bytes, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_tcb_set_dn_is_pkt_drop_driver_wakeup(TCPSPDTEST_ENGINE_TCB_STRUCT *tcb, uint8_t stream_idx)
+{
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_DN_IS_PKT_DROP_DRIVER_WAKEUP_WRITE_G(tcb->dn_is_pkt_drop_driver_wakeup, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_tcb_set_rto_event(TCPSPDTEST_ENGINE_TCB_STRUCT *tcb, uint8_t stream_idx)
+{
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_RTO_EVENT_WRITE_G(tcb->up_rto_event, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_tcb_set_rto_retrans_wr_cntr(TCPSPDTEST_ENGINE_TCB_STRUCT *tcb, uint8_t stream_idx)
+{
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_RTO_RETRANS_WR_CNTR_WRITE_G(tcb->up_rto_retrans_wr_cntr, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_tcb_set_cwnd_max(TCPSPDTEST_ENGINE_TCB_STRUCT *tcb, uint8_t stream_idx)
+{
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_CWND_MAX_WRITE_G(tcb->up_cwnd_max, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_tcb_set_cwnd_rtt_factor(TCPSPDTEST_ENGINE_TCB_STRUCT *tcb, uint8_t stream_idx)
+{
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_CWND_RTT_FACTOR_WRITE_G(tcb->up_cwnd_rtt_factor, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_tcb_set_cwnd_control(TCPSPDTEST_ENGINE_TCB_STRUCT *tcb, uint8_t stream_idx)
+{
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_CWND_CONTROL_WRITE_G(tcb->up_cwnd_control, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_tcb_set_rwnd_est(TCPSPDTEST_ENGINE_TCB_STRUCT *tcb, uint8_t stream_idx)
+{
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_RWND_EST_WRITE_G(tcb->rwnd_est, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_tcb_set_bytes(TCPSPDTEST_ENGINE_TCB_STRUCT *tcb, uint8_t stream_idx)
+{
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_RX_BYTES_1_WRITE_G(tcb->rx_bytes_1, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_RX_BYTES_WRITE_G(tcb->rx_bytes, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_tcb_get(TCPSPDTEST_ENGINE_TCB_STRUCT *tcb, uint8_t stream_idx)
+{
+    uint32_t core_idx = get_runner_idx(tcpspdtest_engine_runner_image);
+
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_RX_PKTS_READ_CORE(tcb->rx_pkts, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_TXED_PKTS_READ_CORE(tcb->txed_pkts, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_FREED_PKTS_READ_CORE(tcb->freed_pkts, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_ACK_SEQ_READ_CORE(tcb->ack_seq, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_TX_SEQ_READ_CORE(tcb->tx_seq, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_BAD_PKTS_READ_CORE(tcb->bad_pkts, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_SRC_PORT_READ_CORE(tcb->src_port, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_NO_DISPATCHER_CREDITS_READ_CORE(tcb->no_dispatcher_credits, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_NO_PKTGEN_TX_CREDITS_READ_CORE(tcb->no_pktgen_tx_credits, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+
+    /* BUG_ARRAY_NOT_ALLOWED_IN_MIDDLE_OF_TABLE - use array when bug is fixed */
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_RX_BYTES_1_READ_CORE(tcb->rx_bytes_1, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_RX_BYTES_READ_CORE(tcb->rx_bytes, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_EXPECTED_BYTES_1_READ_CORE(tcb->expected_bytes_1, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_EXPECTED_BYTES_READ_CORE(tcb->expected_bytes, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_TO_SEND_BYTES_1_READ_CORE(tcb->up_to_send_bytes_1, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_TO_SEND_BYTES_READ_CORE(tcb->up_to_send_bytes, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_CWND_READ_CORE(tcb->up_cwnd, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_CWND_THR_READ_CORE(tcb->up_cwnd_thr, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_CWND_INITIAL_READ_CORE(tcb->up_cwnd_initial, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_CWND_MAX_READ_CORE(tcb->up_cwnd_max, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_CWND_BUDGET_READ_CORE(tcb->up_cwnd_budget, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_CWND_CONTROL_READ_CORE(tcb->up_cwnd_control, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_LAST_ACK_SEQ_READ_CORE(tcb->up_last_ack_seq, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_LAST_ACK_TIME_READ_CORE(tcb->up_last_ack_time, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_SACK_BYTES_READ_CORE(tcb->up_sack_bytes, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_DUP_ACK_CNT_READ_CORE(tcb->up_dup_ack_cnt, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_DUP_ACK_SEQ_DONE_READ_CORE(tcb->up_dup_ack_seq_done, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_DUP_ACK_TOTAL_PKTS_CNT_READ_CORE(tcb->up_dup_ack_total_pkts_cnt, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_FAST_RETRANS_CNT_READ_CORE(tcb->up_fast_retrans_cnt, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_ERR_DN_PKT_CNT_READ_CORE(tcb->up_err_dn_pkt_cnt, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_DN_ERR_UP_PKT_CNT_READ_CORE(tcb->dn_err_up_pkt_cnt, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_CWND_RTT_FACTOR_READ_CORE(tcb->up_cwnd_rtt_factor, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_ERR_DST_PORT_CNT_READ_CORE(tcb->err_dst_port_cnt, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_RTO_RETRANS_WR_CNTR_READ_CORE(tcb->up_rto_retrans_wr_cntr, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_RTO_RETRANS_RD_CNTR_READ_CORE(tcb->up_rto_retrans_rd_cntr, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_RWND_EST_READ_CORE(tcb->rwnd_est, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_DYNACK_THR_READ_CORE(tcb->dynack_thr, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_DYNACK_THR_CNT_READ_CORE(tcb->dynack_thr_cnt, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_DYNACK_THR_MAX_READ_CORE(tcb->dynack_thr_max, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_DYNACK_THR_UPD_RATE_CNT_READ_CORE(tcb->dynack_thr_upd_rate_cnt, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_FAST_RETRANS_TRIG_CNT_READ_CORE(tcb->up_fast_retrans_trig_cnt, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_DUP_ACK_STATE_READ_CORE(tcb->up_dup_ack_state, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_DN_IS_PKT_DROP_DRIVER_WAKEUP_READ_CORE(tcb->dn_is_pkt_drop_driver_wakeup, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx,
+        core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_DN_IS_PKT_DROP_FORCE_ACK_READ_CORE(tcb->dn_is_pkt_drop_force_ack, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_IS_RX_WIN_STOP_READ_CORE(tcb->up_is_rx_win_stop, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_IS_TIMEOUT_READ_CORE(tcb->up_is_timeout, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_RTO_EVENT_READ_CORE(tcb->up_rto_event, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_IS_STREAM_ACTIVE_READ_CORE(tcb->is_stream_active, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_IS_UPLOAD_READ_CORE(tcb->is_upload, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_tcb_get_stat(TCPSPDTEST_ENGINE_TCB_STRUCT *tcb, uint8_t stream_idx, uint8_t is_upload)
+{
+    uint32_t core_idx = get_runner_idx(tcpspdtest_engine_runner_image);
+
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_ACK_SEQ_READ_CORE(tcb->ack_seq, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_TX_SEQ_READ_CORE(tcb->tx_seq, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_LAST_ACK_TIME_READ_CORE(tcb->up_last_ack_time, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    /* #ib#todo#: read ack seq and ack time by one clock 64 read */
+
+    if (is_upload)
+    {
+        RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_LAST_ACK_SEQ_READ_CORE(tcb->up_last_ack_seq, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+        RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_DUP_ACK_TOTAL_PKTS_CNT_READ_CORE(tcb->up_dup_ack_total_pkts_cnt,
+                                                                                        RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    }
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_tcb_get_bytes(TCPSPDTEST_ENGINE_TCB_STRUCT *tcb, uint8_t stream_idx)
+{
+    uint32_t core_idx = get_runner_idx(tcpspdtest_engine_runner_image);
+
+    /* BUG_ARRAY_NOT_ALLOWED_IN_MIDDLE_OF_TABLE - use array when bug is fixed */
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_RX_BYTES_1_READ_CORE(tcb->rx_bytes_1, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_RX_BYTES_READ_CORE(tcb->rx_bytes, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_tcb_get_dn_is_pkt_drop_driver_wakeup(TCPSPDTEST_ENGINE_TCB_STRUCT *tcb, uint8_t stream_idx)
+{
+    uint32_t core_idx = get_runner_idx(tcpspdtest_engine_runner_image);
+
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_DN_IS_PKT_DROP_DRIVER_WAKEUP_READ_CORE(tcb->dn_is_pkt_drop_driver_wakeup, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR,
+        stream_idx, core_idx);
+
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_tcb_get_cwnd(TCPSPDTEST_ENGINE_TCB_STRUCT *tcb, uint8_t stream_idx)
+{
+    uint32_t core_idx = get_runner_idx(tcpspdtest_engine_runner_image);
+
+    /* BUG_ARRAY_NOT_ALLOWED_IN_MIDDLE_OF_TABLE - use array when bug is fixed */
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_UP_CWND_READ_CORE(tcb->up_cwnd, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_ref_pkt_hdr_set(uint16_t size, uint16_t offset, uint8_t *hdr, uint8_t stream_idx)
+{
+    uint32_t *entry;
+    uint32_t *addr_arr;
+    uint32_t addr;
+    int mem_id;
+
+    /* 
+     * Set ref pkt for 1. Download or 2. Upload maximum length tx pkt
+     */
+
+    RDD_PKTGEN_TX_STREAM_ENTRY_REF_PKT_HDR_SIZE_WRITE_G(size, RDD_PKTGEN_TX_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_PKTGEN_TX_STREAM_ENTRY_REF_PKT_HDR_OFFSET_WRITE_G(offset, RDD_PKTGEN_TX_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+
+    /* BUG_ARRAY_NOT_ALLOWED_IN_MIDDLE_OF_TABLE - use array when bug is fixed */
+    entry = NULL;
+    addr_arr = RDD_PKTGEN_TX_STREAM_TABLE_ADDRESS_ARR;
+    addr = stream_idx * sizeof(PKTGEN_TX_STREAM_ENTRY_STRUCT) + PKTGEN_TX_STREAM_ENTRY_REF_PKT_HDR_HDR_OFFSET + offset;
+
+    for (mem_id = 0; mem_id < NUM_OF_RUNNER_CORES; mem_id++)
+    {
+        if (addr_arr[mem_id] == INVALID_TABLE_ADDRESS)
+            continue;
+
+        entry = (uint32_t *)(DEVICE_ADDRESS((rdp_runner_core_addr[mem_id] + addr_arr[mem_id]) + addr));
+
+        MWRITE_BLK_8(entry, hdr, size);
+    }
+    if (!entry)
+        return BDMF_ERR_INTERNAL;
+
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_ref_pkt_hdr_get(uint16_t *size, uint16_t *offset, uint8_t *hdr, uint8_t stream_idx, uint16_t read_size)
+{
+    uint32_t *entry;
+    uint32_t *addr_arr;
+    uint32_t addr;
+    int mem_id;
+    uint32_t core_idx = get_runner_idx(tcpspdtest_engine_runner_image);
+
+    RDD_PKTGEN_TX_STREAM_ENTRY_REF_PKT_HDR_SIZE_READ_CORE(*size, RDD_PKTGEN_TX_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_PKTGEN_TX_STREAM_ENTRY_REF_PKT_HDR_OFFSET_READ_CORE(*offset, RDD_PKTGEN_TX_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+
+    /* BUG_ARRAY_NOT_ALLOWED_IN_MIDDLE_OF_TABLE - use array when bug is fixed */
+    entry = NULL;
+    addr_arr = RDD_PKTGEN_TX_STREAM_TABLE_ADDRESS_ARR;
+    addr = stream_idx * sizeof(PKTGEN_TX_STREAM_ENTRY_STRUCT) + PKTGEN_TX_STREAM_ENTRY_REF_PKT_HDR_HDR_OFFSET + *offset;
+
+    for (mem_id = 0; mem_id < NUM_OF_RUNNER_CORES; mem_id++)
+    {
+        if (addr_arr[mem_id] == INVALID_TABLE_ADDRESS)
+            continue;
+
+        entry = (uint32_t *)(DEVICE_ADDRESS((rdp_runner_core_addr[mem_id] + addr_arr[mem_id]) + addr));
+        
+        MREAD_BLK_8(hdr, entry, read_size);
+    }
+    if (!entry)
+        return BDMF_ERR_INTERNAL;
+
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_pkt_drop_set(TCPSPDTEST_ENGINE_PKT_DROP_STRUCT *pkt_drop, uint8_t stream_idx)
+{
+#ifdef OLD_PKT_DROP_LOGIC
+    int i;
+#endif
+    TCPSPDTEST_ENGINE_TCB_STRUCT rdd_tcb;
+    uint32_t core_idx = get_runner_idx(tcpspdtest_engine_runner_image);
+
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_PKT_DROP_DROP_STATE_WRITE_G(0, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_PKT_DROP_IS_WIN_FULL_WRITE_G(0, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_PKT_DROP_NUM_ERRS_WRITE_G(0, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_PKT_DROP_WR_OFS_WRITE_G(0, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_PKT_DROP_RD_OFS_WRITE_G(0, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_ACK_SEQ_READ_CORE(rdd_tcb.ack_seq, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_PKT_DROP_ACK_SEQ_ERR_START_WRITE_G(rdd_tcb.ack_seq, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+
+#ifdef OLD_PKT_DROP_LOGIC
+    for (i = 0; i < RDD_TCPSPDTEST_ENGINE_PKT_DROP_SEQ_NUMBER; i++)
+    {
+        RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_PKT_DROP_SEQ_WRITE_G(0, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, i);
+    }
+#endif
+
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_pkt_drop_state_set(TCPSPDTEST_ENGINE_PKT_DROP_STRUCT *pkt_drop, uint8_t stream_idx)
+{
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_PKT_DROP_DROP_STATE_WRITE_G(pkt_drop->drop_state, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_pkt_drop_get(TCPSPDTEST_ENGINE_PKT_DROP_STRUCT *pkt_drop, uint8_t stream_idx)
+{
+    uint32_t core_idx = get_runner_idx(tcpspdtest_engine_runner_image);
+
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_PKT_DROP_DROP_STATE_READ_CORE(pkt_drop->drop_state, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_PKT_DROP_IS_WIN_FULL_READ_CORE(pkt_drop->is_win_full, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_PKT_DROP_NUM_ERRS_READ_CORE(pkt_drop->num_errs, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_PKT_DROP_WR_OFS_READ_CORE(pkt_drop->wr_ofs, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_PKT_DROP_RD_OFS_READ_CORE(pkt_drop->rd_ofs, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_ring_set(TCPSPDTEST_ENGINE_RING_STRUCT *ring, uint8_t stream_idx)
+{
+    int i;
+
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_RTO_TX_SEQ_ADDR_LOW_WRITE_G(ring->rto_tx_seq_addr_low, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_RTO_TX_SEQ_ADDR_HIGH_WRITE_G(ring->rto_tx_seq_addr_high, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_RTO_TX_SEQ_SEND_CNT_WRITE_G(0, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_RTO_TX_SEQ_DROP_CNT_WRITE_G(0, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_RTO_TX_SEQ_COALESCING_TIMEOUT_CNT_WRITE_G(0, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_RTO_TX_SEQ_COALESCING_FILL_PKT_CNT_WRITE_G(0, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_RTO_TX_SEQ_COALESCING_LAST_TIME_WRITE_G(0, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+#ifdef TCP_SPDTEST_C_CODE
+    /* Force the firmware to (re-)read the rto_tx_seq ring rd/wr offsets from DDR on this stream's first packet */
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_RTO_TX_SEQ_SHADOW_INIT_WRITE_G(0, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+#endif
+
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_RTO_RETRANS_ADDR_LOW_WRITE_G(ring->rto_retrans_addr_low, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_RTO_RETRANS_ADDR_HIGH_WRITE_G(ring->rto_retrans_addr_high, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_RTO_RETRANS_RECEIVE_CNT_WRITE_G(0, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_RTO_TX_SEQ_SCRATCHPAD_METADATA_WR_OFS_WRITE_G(0, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_SACK_OPT_ADDR_LOW_WRITE_G(ring->sack_opt_addr_low, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_SACK_OPT_ADDR_HIGH_WRITE_G(ring->sack_opt_addr_high, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_SACK_OPT_SEND_CNT_WRITE_G(0, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_SACK_OPT_DROP_CNT_WRITE_G(0, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_SACK_OPT_TOTAL_PARSED_CNT_WRITE_G(0, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+
+    for (i = 0; i < RDD_TCPSPDTEST_ENGINE_RING_SCRATCHPAD_NUMBER; i++)
+    {
+        RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_SCRATCHPAD_WRITE_G(0, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, i);
+    }
+
+    for (i = 0; i < RDD_TCPSPDTEST_ENGINE_RING_RTO_TX_SEQ_SCRATCHPAD_METADATA_NUMBER; i++)
+    {
+        RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_RTO_TX_SEQ_SCRATCHPAD_METADATA_WRITE_G(0, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, i);
+    }
+
+    for (i = 0; i < RDD_TCPSPDTEST_ENGINE_RING_SACK_OPT_SCRATCHPAD_METADATA_NUMBER; i++)
+    {
+        RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_SACK_OPT_SCRATCHPAD_METADATA_WRITE_G(0, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, i);
+    }
+
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_ring_get(TCPSPDTEST_ENGINE_RING_STRUCT *ring, uint8_t stream_idx)
+{
+    uint32_t core_idx = get_runner_idx(tcpspdtest_engine_runner_image);
+
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_RTO_TX_SEQ_ADDR_LOW_READ_CORE(ring->rto_tx_seq_addr_low, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_RTO_TX_SEQ_ADDR_HIGH_READ_CORE(ring->rto_tx_seq_addr_high, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_RTO_TX_SEQ_SEND_CNT_READ_CORE(ring->rto_tx_seq_send_cnt, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_RTO_TX_SEQ_DROP_CNT_READ_CORE(ring->rto_tx_seq_drop_cnt, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_RTO_TX_SEQ_COALESCING_TIMEOUT_CNT_READ_CORE(ring->rto_tx_seq_coalescing_timeout_cnt, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR,
+        stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_RTO_TX_SEQ_COALESCING_FILL_PKT_CNT_READ_CORE(ring->rto_tx_seq_coalescing_fill_pkt_cnt, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR,
+        stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_RTO_TX_SEQ_COALESCING_LAST_TIME_READ_CORE(ring->rto_tx_seq_coalescing_last_time, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR,
+        stream_idx, core_idx);
+
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_RTO_RETRANS_ADDR_LOW_READ_CORE(ring->rto_retrans_addr_low, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_RTO_RETRANS_ADDR_HIGH_READ_CORE(ring->rto_retrans_addr_high, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_RTO_RETRANS_RECEIVE_CNT_READ_CORE(ring->rto_retrans_receive_cnt, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_RTO_TX_SEQ_SCRATCHPAD_METADATA_WR_OFS_READ_CORE(ring->rto_tx_seq_scratchpad_metadata_wr_ofs,
+        RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_SACK_OPT_ADDR_LOW_READ_CORE(ring->sack_opt_addr_low, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_SACK_OPT_ADDR_HIGH_READ_CORE(ring->sack_opt_addr_high, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_SACK_OPT_SEND_CNT_READ_CORE(ring->sack_opt_send_cnt, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_SACK_OPT_DROP_CNT_READ_CORE(ring->sack_opt_drop_cnt, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, core_idx);
+
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_ring_dn_set(TCPSPDTEST_ENGINE_RING_STRUCT *ring, uint8_t stream_idx)
+{
+    int i;
+
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_PKT_DROP_RX_SEQ_ADDR_LOW_WRITE_G(ring->pkt_drop_rx_seq_addr_low, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_PKT_DROP_RX_SEQ_ADDR_HIGH_WRITE_G(ring->pkt_drop_rx_seq_addr_high, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_PKT_DROP_RX_SEQ_SEND_CNT_WRITE_G(0, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_PKT_DROP_RX_SEQ_DROP_CNT_WRITE_G(0, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+
+    for (i = 0; i < RDD_TCPSPDTEST_ENGINE_RING_SCRATCHPAD_NUMBER; i++)
+    {
+        RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_SCRATCHPAD_WRITE_G(0, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx, i);
+    }
+
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_ring_dn_get(TCPSPDTEST_ENGINE_RING_STRUCT *ring, uint8_t stream_idx)
+{
+    uint32_t core_idx = get_runner_idx(tcpspdtest_engine_runner_image);
+
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_PKT_DROP_RX_SEQ_ADDR_LOW_READ_CORE(ring->pkt_drop_rx_seq_addr_low, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR,
+        stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_PKT_DROP_RX_SEQ_ADDR_HIGH_READ_CORE(ring->pkt_drop_rx_seq_addr_high, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR,
+        stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_PKT_DROP_RX_SEQ_SEND_CNT_READ_CORE(ring->pkt_drop_rx_seq_send_cnt, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR,
+        stream_idx, core_idx);
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_RING_PKT_DROP_RX_SEQ_DROP_CNT_READ_CORE(ring->pkt_drop_rx_seq_drop_cnt, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR,
+        stream_idx, core_idx);
+
+    return BDMF_ERR_OK;
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_start_stream(uint8_t stream_idx, uint8_t is_upload, uint8_t num_active_streams)
+{
+    TCPSPDTEST_ENGINE_GLOBAL_INFO_STRUCT global_info;
+    uint32_t core_idx = get_runner_idx(tcpspdtest_engine_runner_image);
+
+    RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_NUM_STREAMS_READ_CORE(global_info.num_streams, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0, core_idx);
+    RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_STREAM_VECTOR_READ_CORE(global_info.stream_vector, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0, core_idx);
+
+    BDMF_TRACE_DBG("[%hhu] rdd_start_stream, num_streams:%u, stream_vector:0x%08x\n", stream_idx, global_info.num_streams, global_info.stream_vector);
+
+    if (num_active_streams != global_info.num_streams || global_info.num_streams >= PROJ_DEFS_NUMBER_OF_SPDTEST_STREAMS)
+    {
+        BDMF_TRACE_ERR("[%hhu] rdd_start_stream, number of streams state error ! (%u - %u)\n", stream_idx, num_active_streams, global_info.num_streams);
+        global_info.num_streams = 0;
+        global_info.stream_vector = 0;
+        RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_NUM_STREAMS_WRITE_G(global_info.num_streams, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0);
+        RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_STREAM_VECTOR_WRITE_G(global_info.stream_vector, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0);
+        return BDMF_ERR_STATE;
+    }
+
+    /* At this point start_tx must succeed, update stream before firmware wakeup */
+    global_info.num_streams++;
+    global_info.stream_vector |= (1 << stream_idx);
+
+    RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_NUM_STREAMS_WRITE_G(global_info.num_streams, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0);
+    RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_STREAM_VECTOR_WRITE_G(global_info.stream_vector, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0);
+
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_IS_STREAM_ACTIVE_WRITE_G(1, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+
+
+    if (1 == global_info.num_streams)
+    {
+#ifdef TCP_SPDTEST_C_CODE
+        RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_IS_C_CODE_WRITE_G(1, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0);
+#else
+        RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_IS_C_CODE_WRITE_G(0, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0);
+#endif
+    }
+
+    if (!is_upload)
+        return BDMF_ERR_OK;
+
+    if (1 == global_info.num_streams)
+    {
+        /* Set spdsvc task with tcpspdtest as owner */
+        RDD_SPDTEST_GEN_CFG_TEST_TYPE_WRITE_G(SPDTEST_TCP, RDD_SPDTEST_GEN_PARAM_ADDRESS_ARR, 0);
+
+        /* Kick spdsvc/tcpspdtest task */
+        WMB();
+#if !defined(RDP_UFC)   
+        ag_drv_rnr_regs_cfg_cpu_wakeup_set(get_runner_idx(spdsvc_gen_runner_image), SPDSVC_GEN_THREAD_NUMBER);
+#else
+#ifdef TCP_SPDTEST_C_CODE
+        ag_drv_rnr_regs_cfg_cpu_wakeup_set(get_runner_idx(tcpspdtest_upload_engine_runner_image), TCPSPDTEST_UPLOAD_TIMER_THREAD_NUMBER);
+#else
+        ag_drv_rnr_regs_cfg_cpu_wakeup_set(get_runner_idx(tcpspdtest_engine_runner_image), TCPSPDTEST_GEN_THREAD_NUMBER);
+#endif        
+#endif        
+    }
+    else
+    {
+        /* Wakeup the cpu_rx_copy task with tcpspdtest wakeup reason */
+#ifdef TCP_SPDTEST_C_CODE
+        RDD_SPDSVC_TCPSPDTEST_COMMON_ENTRY_TCPSPDTEST_UPLOAD_IS_TCPSPDTEST_TIMEOUT_WAKEUP_WRITE_G(PROJ_DEFS_TCPSPDTEST_FW_UPLOAD_WAKEUP,
+            RDD_SPDSVC_TCPSPDTEST_COMMON_TABLE_ADDRESS_ARR, 0);
+#else
+        RDD_SPDSVC_TCPSPDTEST_COMMON_ENTRY_CPU_RX_COPY_IS_TCPSPDTEST_TIMEOUT_WAKEUP_WRITE_G(PROJ_DEFS_TCPSPDTEST_FW_UPLOAD_WAKEUP,
+            RDD_SPDSVC_TCPSPDTEST_COMMON_TABLE_ADDRESS_ARR, 0);
+#endif        
+
+        /* Kick cpu_rx_copy task */
+        WMB();
+#if !defined(RDP_UFC) && !defined(GEN4_TCPSPDTEST_SEP_TASK)
+    ag_drv_rnr_regs_cfg_cpu_wakeup_set(get_runner_idx(cpu_rx_runner_image), PKTGEN_TX_THREAD_NUMBER);
+#else
+#ifdef TCP_SPDTEST_C_CODE
+    ag_drv_rnr_regs_cfg_cpu_wakeup_set(get_runner_idx(tcpspdtest_engine_runner_image), TCPSPDTEST_DOWNLOAD_THREAD_NUMBER);
+#else
+    ag_drv_rnr_regs_cfg_cpu_wakeup_set(get_runner_idx(tcpspdtest_engine_runner_image), TCPSPDTEST_THREAD_NUMBER);
+#endif
+#endif
+    }
+
+    return BDMF_ERR_OK;   
+}
+
+bdmf_error_t rdd_tcpspdtest_engine_stop_stream(uint8_t stream_idx, uint8_t is_upload, uint8_t num_active_streams)
+{
+#if defined(CONFIG_BRCM_QEMU)
+#define MAX_TX_STOP_WAIT_CNT 2000
+#else
+#define MAX_TX_STOP_WAIT_CNT 500
+#endif
+    TCPSPDTEST_ENGINE_GLOBAL_INFO_STRUCT global_info;
+    uint32_t core_idx = get_runner_idx(tcpspdtest_engine_runner_image);
+    uint16_t tx_stop_wait_cnt = 0;
+    bdmf_error_t rc = BDMF_ERR_OK;
+
+    RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_NUM_STREAMS_READ_CORE(global_info.num_streams, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0, core_idx);
+    RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_STREAM_VECTOR_READ_CORE(global_info.stream_vector, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0, core_idx);
+
+    RDD_TCPSPDTEST_STREAM_TCPSPDTEST_ENGINE_TCB_IS_STREAM_ACTIVE_WRITE_G(0, RDD_TCPSPDTEST_STREAM_TABLE_ADDRESS_ARR, stream_idx);
+
+    BDMF_TRACE_DBG("[%hhu] rdd_stop_stream, num_streams:%u, stream_vector:0x%08x\n", stream_idx, global_info.num_streams, global_info.stream_vector);
+
+    if (num_active_streams != global_info.num_streams || global_info.num_streams == 0)
+    {
+        BDMF_TRACE_ERR("[%hhu] rdd_stop_stream, number of streams state error ! (%u != %u)\n", stream_idx, num_active_streams, global_info.num_streams);
+        rc = BDMF_ERR_STATE;
+        goto stop_tx_err;
+    }
+
+    if (BDMF_ERR_OK == rc)
+    {
+        global_info.num_streams--;
+        global_info.stream_vector &= ~((uint16_t)(1 << stream_idx));
+
+        if (0 == global_info.num_streams)
+        {
+            if (global_info.stream_vector)
+            {
+                BDMF_TRACE_ERR("[%hhu] rdd_stop_stream, stream vector:0x%08x state error !\n", stream_idx, global_info.stream_vector);
+                rc = BDMF_ERR_STATE;
+                goto stop_tx_err;
+            }
+        }
+    }
+
+    RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_NUM_STREAMS_WRITE_G(global_info.num_streams, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0);
+    RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_STREAM_VECTOR_WRITE_G(global_info.stream_vector, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0);
+
+    /* Wait until all BNs has returned to pktgen pool */
+    if (0 == global_info.num_streams)
+    {
+        if (is_upload)
+        {
+            RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_UP_IS_TIMER_ACTIVE_READ_CORE(global_info.up_is_timer_active, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0, core_idx);
+
+            while (global_info.up_is_timer_active && ++tx_stop_wait_cnt < MAX_TX_STOP_WAIT_CNT)
+            {
+                BDMF_TRACE_DBG("[%hhu] Waiting for upload runner timer to complete, %u\n", stream_idx, global_info.up_is_timer_active);
+                RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_UP_IS_TIMER_ACTIVE_READ_CORE(global_info.up_is_timer_active, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0, core_idx);
+            }
+            BDMF_TRACE_DBG("[%hhu] Up timer active:%u\n", stream_idx, global_info.up_is_timer_active);
+
+            if (tx_stop_wait_cnt == MAX_TX_STOP_WAIT_CNT)
+            {
+                BDMF_TRACE_ERR("Failed to stop stream_idx:%u runner tx !\n", stream_idx);
+                rc = BDMF_ERR_STATE;
+                goto stop_tx_err;
+            }
+        }
+        /* #ib#todo#: verify that the stream will not use :pktgen_tx for download. */
+
+        /* Set spdsvc task with none owner only after upload timer is inactive and all streams stopped */
+        RDD_SPDTEST_GEN_CFG_TEST_TYPE_WRITE_G(SPDTEST_NONE, RDD_SPDTEST_GEN_PARAM_ADDRESS_ARR, 0);
+    }
+
+    return 0;
+
+stop_tx_err:
+
+    global_info.num_streams = 0;
+    global_info.stream_vector = 0;
+    RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_NUM_STREAMS_WRITE_G(global_info.num_streams, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0);
+    RDD_TCPSPDTEST_ENGINE_GLOBAL_INFO_STREAM_VECTOR_WRITE_G(global_info.stream_vector, RDD_TCPSPDTEST_ENGINE_GLOBAL_TABLE_ADDRESS_ARR, 0);
+    RDD_SPDTEST_GEN_CFG_TEST_TYPE_WRITE_G(SPDTEST_NONE, RDD_SPDTEST_GEN_PARAM_ADDRESS_ARR, 0);
+
+    return rc;
+}

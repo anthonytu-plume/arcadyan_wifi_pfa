@@ -1,0 +1,44 @@
+diff --git a/platform/broadcom/platform.c b/platform/broadcom/platform.c
+index 6c1647d..679eec4 100644
+--- a/platform/broadcom/platform.c
++++ b/platform/broadcom/platform.c
+@@ -4960,6 +4960,39 @@ int update_hostap_mlo(wifi_interface_info_t *interface)
+ #if 0
+     nvram_update_wl_mlo_apply(conf->iface, 1, &nvram_changed);
+ #endif
++     /* ========== SYNC WITH NVRAM: Check if database has invalid MLO config ========== */
++     if (mld_conf->mld_link_id == 255 || mld_conf->mld_link_id == (unsigned char)-1) {
++         // Database has invalid value, try to read from NVRAM
++         unsigned char nvram_link_id = platform_get_link_id_for_radio_index(vap->radio_index, vap->vap_index);
++         if (nvram_link_id != NL80211_DRV_LINK_ID_NA && nvram_link_id < MAX_NUM_MLD_LINKS) {
++             // NVRAM has valid MLO configuration
++             wifi_hal_info_print("%s:%d Using NVRAM MLO config for radio=%d vap=%d: link_id=%d (database has invalid value %d)\n",
++                                __func__, __LINE__, vap->radio_index, vap->vap_index,
++                                nvram_link_id, mld_conf->mld_link_id);
++             // Update internal configuration to match NVRAM
++             mld_conf->mld_enable = 1;  // Enable MLO
++             mld_conf->mld_link_id = nvram_link_id;
++             // Determine MLD ID based on link_id
++             // Link ID 0 is typically the Main AP (MAP)
++             if (nvram_link_id == 0) {
++                 mld_conf->mld_id = 0;  // Main AP uses MLD unit 0
++             } else {
++                 // For other links, they should share the same MLD unit
++                 mld_conf->mld_id = 0;  // Assuming all links use MLD unit 0
++             }
++             mld_conf->mld_apply = 1;  // Set apply flag
++             wifi_hal_info_print("%s:%d Updated internal MLO config: enable=%d id=%d link_id=%d apply=%d\n",
++                                __func__, __LINE__, mld_conf->mld_enable, mld_conf->mld_id,
++                                mld_conf->mld_link_id, mld_conf->mld_apply);
++         } else {
++             wifi_hal_info_print("%s:%d No valid NVRAM MLO config found for radio=%d (nvram_link_id=%d), using database defaults (disabled)\n",
++                                __func__, __LINE__, vap->radio_index, nvram_link_id);
++         }
++     } else {
++         wifi_hal_dbg_print("%s:%d Database has valid MLO config for radio=%d: link_id=%d, using it\n",
++                           __func__, __LINE__, vap->radio_index, mld_conf->mld_link_id);
++     }
++     /* ========== END SYNC WITH NVRAM ========== */
+ 
+     nvram_update_wl_mlo_config(vap->radio_index,
+     	(!conf->disable_11be && mld_conf->mld_link_id < MAX_NUM_MLD_LINKS) ?

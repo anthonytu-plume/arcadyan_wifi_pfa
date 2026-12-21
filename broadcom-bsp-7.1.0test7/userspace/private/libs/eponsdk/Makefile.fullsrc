@@ -1,0 +1,143 @@
+
+ifneq ($(strip $(BUILD_BRCM_CMS)),)
+CFLAGS += -DBRCM_CMS_BUILD
+endif
+
+ifneq ($(strip $(BUILD_LIBCJSON)),)
+CFLAGS += -DCJSON_SUPPORT
+endif
+
+CTC_OBJS = CtcAuthentication.o CtcEncryption.o CtcEthControl.o CtcMcast.o CtcMLlid.o\
+		  CtcOamDiscovery.o CtcOptDiag.o CtcStats.o CtcAlarms.o CtcOamFileTransfer.o CtcOamGet.o CtcOamSet.o \
+		  CtcOnuOam.o CtcOnuUtils.o CtcReport.o OamCtcPowerSave.o \
+		  CtcClassification.o CtcOamIf.o
+ifneq ($(strip $(BUILD_VLANSUBIF_LINUX_STD)),)
+CTC_OBJS += CtcPortVlan.o CtcClassLinuxstd.o
+endif
+
+DPOE_OBJS = OamDpoeOnu.o OamDpoeGet.o OamDpoeSet.o DpoeOamIf.o OamDpoeMgmt.o OamDpoeOptProtect.o OamDpoeMgmtCommon.o OamDpoeBridge.o \
+			OamDpoeBridgeCommon.o OamDpoeStats.o OamDpoeStatsCommon.o OamDpoeFileCommon.o OamDpoeFile.o OamDpoeEventCommon.o OamDpoeEvent.o \
+			OamDpoeFrmProcCommon.o OamDpoeFrmProc.o DpoeOptDiag.o OamDpoeUni.o \
+			OamDpoeSlaCommon.o OamDpoeSla.o EapTls.o Sha1.o Rsa.o OamDpoeDemarc.o OamDpoeSecCommon.o OamDpoeSec.o OamDpoeMcast.o \
+			OamDpoeTekGet.o OamDpoeTekSet.o OamDpoeTeknovus.o OamDpoePowerSave.o  Mka.o AesDecrypt.o Hmac.o DataPathRules.o ExtClassification.o
+
+OBJS_LIB = TkOsAlSem.o TkOsAlThread.o TkOsAlMsg.o TkOsAlDataInOut.o TkOsAlCommon.o TkOamMem.o \
+          TkOamApiCommon.o TkMsgProcess.o TkSdkInitApi.o  TkSdkDebug.o TkOs.o \
+		  OnuOs.o OsAstEvt.o OsAstMsgQ.o OntConfigDb.o EponDevInfo.o Oui.o Pbi.o SysInfo.o Stream.o Holdover.o\
+		  Alarms.o PonManager.o PonMgrEncryptCommon.o PonMgrEncrypt.o UniConfigDb.o OamIeeeAutoNeg.o\
+          EthFrameUtil.o OamEpon.o OamPortUtil.o OamUtil.o OamGet.o OamSet.o OamIeeeCommon.o OamIeeeAutoNegCommon.o \
+          OamIeeeFecCommon.o OamIeeeMacCommon.o OamOnu.o MacLearning.o  \
+		  OamIeeeEvent.o OamIeeePhyCommon.o OamIeee.o OamIeeePhy.o OntmTimer.o OamProcessInit.o \
+		  Md5.o Stats.o OamCmdsPro.o Mcast.o Utils.o
+ifneq ($(findstring CLOCK_TRANSPORT, $(CMS_COMPILE_FLAGS)),)
+	OBJS_LIB += ClockTransport.o
+	DPOE_OBJS += OamDpoeClockTrans.o
+endif
+
+ifneq ($(strip $(BUILD_VLANSUBIF_LINUX_STD)),)
+	OBJS_LIB += VlanUtil_tc.o
+endif
+
+CTC_OBJS_DEP = CtcAuthentication.c CtcEncryption.c CtcEthControl.c CtcMcast.c CtcMLlid.c\
+		  CtcOamDiscovery.c CtcOptDiag.c CtcStats.c CtcAlarms.c CtcOamFileTransfer.c CtcOamGet.c CtcOamSet.c \
+		  CtcOnuOam.c CtcOnuUtils.c CtcReport.c CtcVlan.c OamCtcPowerSave.c \
+		  CtcClassification.c CtcOamIf.c
+ifneq ($(strip $(BUILD_VLANSUBIF_LINUX_STD)),)
+CTC_OBJS_DEP += CtcPortVlan.c CtcClassLinuxstd.c
+endif
+
+
+DPOE_OBJS_DEP = OamDpoeOnu.c OamDpoeGet.c OamDpoeSet.c DpoeOamIf.c OamDpoeMgmt.c OamDpoeOptProtect.c OamDpoeMgmtCommon.c OamDpoeBridge.c \
+			OamDpoeBridgeCommon.c OamDpoeStats.c OamDpoeStatsCommon.c OamDpoeFileCommon.c OamDpoeFile.c OamDpoeEventCommon.c OamDpoeEvent.c \
+			OamDpoeFrmProcCommon.c OamDpoeFrmProc.c DpoeOptDiag.c OamDpoeUni.c \
+			OamDpoeSlaCommon.c OamDpoeSla.c EapTls.c Sha1.c Rsa.c OamDpoeDemarc.c OamDpoeSecCommon.c OamDpoeSec.c OamDpoeMcast.c \
+			OamDpoeTekGet.c OamDpoeTekSet.c OamDpoeTeknovus.c OamDpoePowerSave.c  Mka.c AesDecrypt.c Hmac.c DataPathRules.c ExtClassification.c 
+
+OBJS_DEP = TkOsAlSem.c TkOsAlThread.c TkOsAlMsg.c TkOsAlDataInOut.c TkOsAlCommon.c TkOamMem.c \
+          TkOamApiCommon.c TkOamProcess.c TkSdkInitApi.c TkSdkDebug.c TkOs.c \
+          OnuOs.c OsAstEvt.c OsAstMsgQ.c OntConfigDb.c EponDevInfo.c Oui.c Pbi.c SysInfo.c Stream.c Holdover.c\
+		  Alarms.c PonManager.c PonMgrEncryptCommon.c PonMgrEncrypt.c UniConfigDb.c OamIeeeAutoNeg.c\
+          EthFrameUtil.c OamEpon.c OamPortUtil.c OamUtil.c OamGet.c OamSet.c OamIeeeCommon.c OamIeeeAutoNegCommon.c \
+          OamIeeeFecCommon.c OamIeeeMacCommon.c OamOnu.c MacLearning.c  \
+		  OamIeeeEvent.c OamIeeePhyCommon.c OamIeee.c OamIeeePhy.c OntmTimer.c OamProcessInit.c  \
+		  Md5.c Stats.c Mcast.c Utils.c
+ifneq ($(findstring CLOCK_TRANSPORT, $(CMS_COMPILE_FLAGS)),)
+	OBJS_DEP += ClockTransport.c
+	DPOE_OBJS_DEP += OamDpoeClockTrans.c
+endif
+
+ifneq ($(strip $(BUILD_VLANSUBIF_LINUX_STD)),)
+	OBJS_DEP += VlanUtil_tc.c
+endif
+
+ifneq ($(strip $(BUILD_BRCM_CMS))$(strip $(BUILD_BRCM_BDK)),)
+	OBJS_LIB += LocalObjectApi.o MsgWrapperCommon.o
+ifneq ($(strip $(BUILD_BRCM_CMS)),)
+	OBJS_LIB += RemoteObjectApi_cms.o MsgWrapperApi_cms.o
+else
+	OBJS_LIB += RemoteObjectApi_bdk.o MsgWrapperApi_bdk.o
+endif
+ifneq ($(findstring DPOE_OAM_BUILD, $(CMS_COMPILE_FLAGS)),)
+	DPOE_OBJS += DpoeDm.o RdkEponDm.o
+endif
+else
+	OBJS_LIB += CmsWrapperStub.o
+endif
+		  
+ifneq ($(findstring CTC_OAM_BUILD, $(CMS_COMPILE_FLAGS)),)
+	OBJS_LIB += $(CTC_OBJS)
+	OBJS_DEP += $(CTC_OBJS_DEP)
+endif
+
+
+ifneq ($(findstring DPOE_OAM_BUILD, $(CMS_COMPILE_FLAGS)),)
+	OBJS_LIB += $(DPOE_OBJS)
+	OBJS_DEP += $(DPOE_OBJS_DEP)
+endif
+
+SDK_LIB=$(LIB)
+
+
+CFLAGS +=-Wall -Wno-trigraphs -O2 -Wno-address-of-packed-member
+CFLAGS +=-fomit-frame-pointer -fno-strict-aliasing -fno-common
+CFLAGS +=-Wswitch -enum
+
+CFLAGS +=-Werror
+
+ifneq ($(strip $(BUILD_VLANSUBIF_LINUX_STD)),)
+CFLAGS +=-DEPON_ENABLE_LINUXTC
+endif
+
+# These are public API headers needed by other apps which want to call this lib.
+# Private/internal headers should not be listed here.
+HEADERS := msgprocess/h/OamCmdsPro.h \
+	api/h/TkSdkInitApi.h \
+	cmswrapper/EponSdkMsg.h \
+	config/EponSdkConfig.h
+all:$(LIB)
+	echo $(HEADER_INSTALL_DIR) $(mdir) $(HEADERS)
+	mkdir -p $(HEADER_INSTALL_DIR)
+	install -p -m 444 -t $(HEADER_INSTALL_DIR) $(addprefix $(mdir)/,$(HEADERS))
+
+$(LIB):$(OBJS_LIB)
+	$(CC) -shared $(BCM_LD_FLAGS) -Wl,--whole-archive,-soname,$(notdir $@) -o $@ $(OBJS_LIB) -Wl,--no-whole-archive
+
+clean:
+	rm -f *.o *.d $(LIB)
+	rm -f $(LIB_INSTALL_DIR)/$(LIB)
+	rm -f $(addprefix $(HEADER_INSTALL_DIR)/,$(HEADERS))
+
+# save binary from build subdir (supports multi-arch)
+save_binaries:
+	-cp $(LIB) $(mdir)/$(SAVED)
+	-$(MAKE) -f $(name) clean
+
+# delete source files from source dir (does not know about multi-arch or mdir)
+delete_source:
+	rm -f Makefile.fullsrc
+	find \( -name *.h -o -name *.c \) -exec rm -f {} \;
+
+# Generate and use dependencies.
+CFLAGS += -MD
+-include $(OBJS_LIB:%.o=%.d)
+

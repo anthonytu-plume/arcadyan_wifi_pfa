@@ -1,0 +1,96 @@
+{
+  "isPrivileged": 0,
+  "runLevel": -1,
+  "enableAfterInstall": false,
+  "bus":
+  { 
+    "type": "dbus",
+    "info":
+    {
+       "name": "com.broadcom.exampleEE",
+       "object": "/com/broadcom/exampleEE",
+       "interface": "com.broadcom.exampleEE",
+    },
+  },
+  "process":
+  {
+    "args": [
+      "exampleEE"
+    ]
+  },
+  "linux":
+  {
+    "resources":
+    {
+      "cpu": {
+          "quota": 10,
+          "period": 100,
+      },
+      "memory": {
+          "limit":20000000,
+      },
+      "blockIO": {
+          "blkioThrottleReadBpsDevice":
+          [
+            {
+              "major": 31,
+              "minor": 0,
+              "rate": 2097152
+            }
+          ],
+          "blkioThrottleWriteBpsDevice":
+          [
+            {
+              "major": 31,
+              "minor": 1,
+              "rate": 2097152
+            }
+          ],
+          "blkioThrottleReadIOPSDevice":
+          [
+            {
+              "major": 1,
+              "minor": 0,
+              "rate": 50
+            }
+          ],
+          "blkioThrottleWriteIOPSDevice":
+          [
+            {
+              "major": 7,
+              "minor": 0,
+              "rate": 5
+            }
+          ],
+      },
+      "flash-size": "24MB",
+      "devices": [
+        {
+          "allow": false
+        },
+        {
+          "allow": true,
+          "major": 5,
+          "minor": 0,
+          "type":"c",
+          "access":"mrw"
+        }
+      ]      ,      
+    },
+  },
+  "mounts": [
+    {
+       "destination": "/var/lib/dbus/machine-id",
+       "source": "/var/lib/dbus/machine-id",
+       "type": "none",
+       "options": ["rw", "bind", "create=file"]
+    },
+    {
+       "destination": "/var/run/dbus/system_bus_socket",
+       "source": "/var/run/dbus/system_bus_socket",
+       "type": "none",
+       "options": ["rw", "bind", "create=file"]
+    }
+  ]
+}
+

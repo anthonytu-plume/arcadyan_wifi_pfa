@@ -1,0 +1,43 @@
+#########################################################
+#
+# PINE: Enable clocks for Merlin0 or Merlin1
+#       manually added vi_script   
+#       Execute in the begining of PON-SERDES Initialization 
+#
+#
+# __ARG0 : Merlin_Sel : 0 =Merlin0  / 1=Merlin1
+#########################################################
+MOV __ARG0,Merlin_Sel
+
+#########################################################
+# Debug: Write these values to enable ref.clock for M8 serdes
+#########################################################
+#(1) manually activate Periph XTAL channels
+MOV 0x38FFFF,@(0x84210200)
+
+
+#(2) SYS_CLK_CNTL_CFG_UBUS4_MAPPED_SYS : UBUS4 Clock Control Configuration Registers
+MOV 0x7224,@(0x83000080)
+
+# Enable Clocks for M8 SerDes from ETH block
+#########################################################
+CMP Merlin_Sel, 0
+JNE En_Clk_Merlin1
+
+En_Clk_Merlin0: #Enable Clock for Merlin0   
+    MOV 0x1,@(0x837FF50C{0x1}<<28)
+    MOV 0x0,@(0x837FF50C{0x1}<<2)
+    MOV 0x0,@(0x837FF50C{0x1}<<1)
+    MOV 0x0,@(0x837FF50C{0x1})
+    JMP END    
+
+En_Clk_Merlin1: #Enable Clock for Merlin1
+    MOV 0x1,@(0x837FF60C{0x1}<<28)
+    MOV 0x0,@(0x837FF60C{0x1}<<2)
+    MOV 0x0,@(0x837FF60C{0x1}<<1)
+    MOV 0x0,@(0x837FF60C{0x1})
+#########################################################
+
+END: HALT 0
+
+

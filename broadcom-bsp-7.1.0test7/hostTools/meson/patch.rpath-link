@@ -1,0 +1,14 @@
+--- a/mesonbuild/linkers/linkers.py
++++ b/mesonbuild/linkers/linkers.py
+@@ -821,7 +821,10 @@
+         # ...instead of just one single looooong option, like this:
+         #
+         #   -Wl,-rpath-link,/path/to/folder1:/path/to/folder2:...
+-        if self.id in {'ld.bfd', 'ld.gold'} and mesonlib.version_compare(self.version, '<2.28'):
++        # Broadcom: Force -rpath-link unconditionally for cross-compilation environments where
++        # indirect dynamic library dependencies in staging dir are not resolved by $ORIGIN in -rpath.
++        # if self.id in {'ld.bfd', 'ld.gold'} and mesonlib.version_compare(self.version, '<2.28'):
++        if self.id in {'ld.bfd', 'ld.gold'}:
+             for p in rpath_paths:
+                 args.extend(self._apply_prefix(['-rpath-link', os.path.join(build_dir, p)]))
+ 

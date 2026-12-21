@@ -1,0 +1,661 @@
+diff --git a/include/openthread/error.h b/include/openthread/error.h
+index bef7360..03b3af0 100644
+--- a/include/openthread/error.h
++++ b/include/openthread/error.h
+@@ -1,3 +1,15 @@
++/*****************************************************************************
++* Copyright (c) 2025, Broadcom Inc. The term "Broadcom Inc." refers          *
++* solely to the Broadcom Inc. corporate affiliate that distributes the       *
++* Licensed Product.                                                          *
++*
++* All Rights Reserved.                                                       *
++*                                                                            *
++* This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.    *
++* the contents of this file may not be disclosed to third parties, copied    *
++* or duplicated in any form, in whole or in part, without the prior          *
++* written permission of Broadcom Inc.                                        *
++******************************************************************************/
+ /*
+  *  Copyright (c) 2016, The OpenThread Authors.
+  *  All rights reserved.
+@@ -256,6 +268,74 @@ typedef enum OT_MUST_USE_RESULT otError
+  */
+ const char *otThreadErrorToString(otError aError);
+ 
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++typedef enum
++{
++    M154_STATUS_SUCCESS                  = 0x00,
++    M154_STATUS_ACCESS_DENIED            = 0x02,
++    M154_STATUS_COUNTER_ERROR            = 0xdb,
++    M154_STATUS_IMPROPER_KEY_TYPE        = 0xdc,
++    M154_STATUS_IMPROPER_SECURITY_LEVEL  = 0xdd,
++    M154_STATUS_UNSUPPORTED_LEGACY       = 0xde,
++    M154_STATUS_UNSUPPORTED_SECURITY     = 0xdf,
++    M154_STATUS_CHANNEL_ACCESS_FAILURE   = 0xe1,
++    M154_STATUS_SECURITY_ERROR           = 0xe4,
++    M154_STATUS_FRAME_TOO_LONG           = 0xe5,
++    M154_STATUS_INVALID_HANDLE           = 0xe7,
++    M154_STATUS_INVALID_PARAMETER        = 0xe8,
++    M154_STATUS_NO_ACK                   = 0xe9,
++    M154_STATUS_NO_BEACON                = 0xea,
++    M154_STATUS_NO_DATA                  = 0xeb,
++    M154_STATUS_NO_SHORT_ADDRESS         = 0xec,
++    M154_STATUS_TRANSACTION_EXPIRED      = 0xf0,
++    M154_STATUS_TRANSACTION_OVERFLOW     = 0xf1,
++    M154_STATUS_UNAVAILABLE_KEY          = 0xf3,
++    M154_STATUS_UNSUPPORTED_ATTRIBUTE    = 0xf4,
++    M154_STATUS_INVALID_ADDRESS          = 0xf5,
++    M154_STATUS_LIMIT_REACHED            = 0xfa,
++    M154_STATUS_UNAVAILABLE_KEY1         = 0xc1,
++    M154_STATUS_UNAVAILABLE_KEY2         = 0xc2,
++    M154_STATUS_UNAVAILABLE_KEY3         = 0xc3,
++    M154_STATUS_UNAVAILABLE_KEY4         = 0xc4,
++    M154_STATUS_UNAVAILABLE_KEY5         = 0xc5,
++    M154_STATUS_UNAVAILABLE_KEY6         = 0xc6,
++    M154_STATUS_UNAVAILABLE_KEY7         = 0xc7,
++    M154_STATUS_INVALID_ACK              = 0xc8,
++
++    /* Vendor status code */
++    M154_STATUS_UNKNOWN_ERROR            = 0x41,
++    M154_STATUS_CRC_ERROR                = 0x42,
++    M154_STATUS_NULL_FRAME               = 0x43,
++    M154_STATUS_UNAVAILABLE_DEVICE       = 0x44,
++    M154_STATUS_AES_BUSY                 = 0x45, // aes hardware is busy doing other tasks.
++    M154_STATUS_PAN_ID_MISMATCH          = 0x46,
++    M154_STATUS_SHORT_ADDR_MISMATCH      = 0x47,
++    M154_STATUS_EXT_ADDR_MISMATCH        = 0x48,
++    M154_STATUS_UNKNOWN_TX_TIMEOUT       = 0x4a,
++    M154_STATUS_INVALID_ASSOC_STATE      = 0x4b,
++    M154_STATUS_SKIP_CSL_INSTANCE        = 0x4c,
++    M154_STATUS_SCAN_TIMEOUT             = 0x4d,
++    M154_STATUS_NO_MEMORY                = 0x4e,
++    M154_STATUS_TIMEOUT                  = 0x4f,
++    M154_STATUS_PREEMPTED                = 0x50,
++    M154_STATUS_SCHEDULER_DENIED         = 0x51,
++    M154_STATUS_ARBITER_DENIED           = 0x52,
++    M154_STATUS_TIMELIMIT_DENIED         = 0x53,
++    M154_STATUS_DEVICE_BUSY              = 0x54,
++
++} M154_STATUS_t;
++
++/**
++ * Converts a aStatus enum into a string.
++ *
++ * @param[in]  aStatus     A Status enum.
++ *
++ * @returns  A string representation of aStatus.
++ *
++ */
++const char *otThreadStatusToString(uint8_t aStatus);
++#endif // BRCM_OPENTHREAD_ENABLE
++
+ /**
+  * @}
+  */
+diff --git a/include/openthread/platform/radio.h b/include/openthread/platform/radio.h
+index 9ff2304..e434c95 100644
+--- a/include/openthread/platform/radio.h
++++ b/include/openthread/platform/radio.h
+@@ -1,5 +1,5 @@
+ /*****************************************************************************
+-* Copyright (c) 2023 - 2024, Broadcom Inc. The term "Broadcom Inc." refers   *
++* Copyright (c) 2023 - 2025, Broadcom Inc. The term "Broadcom Inc." refers   *
+ * solely to the Broadcom Inc. corporate affiliate that distributes the       *
+ * Licensed Product.                                                          *
+ *
+@@ -371,6 +371,12 @@ typedef struct otRadioFrame
+ #if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE) // Vendor TxDone fields
+             uint8_t mBrcmRetryCount;
+             int8_t  mBrcmTxPower;
++            uint8_t mAntenna;
++            uint32_t mIfs;
++            uint32_t mTxDuration;
++            uint8_t  mExtStatusCode;
++            uint8_t  mPcap;
++            uint32_t mTimelineSyncMs;      ///< timestamp from 32bit system clock to align the timing with the timeline.
+ #endif // BRCM_OPENTHREAD_ENABLE
+ 
+         } mTxInfo;
+diff --git a/src/cli/cli.cpp b/src/cli/cli.cpp
+index 2084132..66fb0ce 100644
+--- a/src/cli/cli.cpp
++++ b/src/cli/cli.cpp
+@@ -1,5 +1,5 @@
+ /*****************************************************************************
+- * Copyright (c) 2024, Broadcom Inc.                                         *
++ * Copyright (c) 2024 - 2025, Broadcom Inc.                                  *
+  *                                                                           *
+  * All Rights Reserved.                                                      *
+  *                                                                           *
+@@ -8678,9 +8678,12 @@ extern "C" otError ProcessBcsTimeline(void *aInstance, uint8_t aArgsLength, char
+     else
+     {
+         u8 = strtoul(aArgs[0], NULL, 0);
+-        if( u8 > 1)
++        if( u8 > 2)
+         {
+-            otCliOutputFormat("0 for disable, 1 for enable. input was %d \r\n", u8);
++            otCliOutputFormat("0 for disable\r\n");
++            otCliOutputFormat("1 for enable\r\n");
++            otCliOutputFormat("2 for enable with spinel logging\r\n");
++            otCliOutputFormat("input was %d \r\n", u8);
+             return OT_ERROR_INVALID_ARGS;
+         }
+         otPlatRadioBrcmSetBcsTimeline((otInstance *)aInstance, u8);
+diff --git a/src/core/api/error_api.cpp b/src/core/api/error_api.cpp
+index a884150..627898c 100644
+--- a/src/core/api/error_api.cpp
++++ b/src/core/api/error_api.cpp
+@@ -1,3 +1,15 @@
++/*****************************************************************************
++* Copyright (c) 2025, Broadcom Inc. The term "Broadcom Inc." refers          *
++* solely to the Broadcom Inc. corporate affiliate that distributes the       *
++* Licensed Product.                                                          *
++*
++* All Rights Reserved.                                                       *
++*                                                                            *
++* This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.    *
++* the contents of this file may not be disclosed to third parties, copied    *
++* or duplicated in any form, in whole or in part, without the prior          *
++* written permission of Broadcom Inc.                                        *
++******************************************************************************/
+ /*
+  *  Copyright (c) 2017-2021, The OpenThread Authors.
+  *  All rights reserved.
+@@ -38,3 +50,7 @@
+ using namespace ot;
+ 
+ const char *otThreadErrorToString(otError aError) { return ErrorToString(aError); }
++
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++const char *otThreadStatusToString(uint8_t aStatus) { return StatusToString(aStatus); }
++#endif // BRCM_OPENTHREAD_ENABLE
+diff --git a/src/core/api/instance_api.cpp b/src/core/api/instance_api.cpp
+index 281dbe1..da7e9b3 100644
+--- a/src/core/api/instance_api.cpp
++++ b/src/core/api/instance_api.cpp
+@@ -66,7 +66,7 @@
+ #endif // !defined(OPENTHREAD_BUILD_DATETIME)
+ 
+ #if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
+-#define BRCM_DAEMON_VERSION "v_0.11"
++#define BRCM_DAEMON_VERSION "v_0.12"
+ #endif
+ 
+ using namespace ot;
+diff --git a/src/core/common/error.cpp b/src/core/common/error.cpp
+index ec15c4a..21cb7dd 100644
+--- a/src/core/common/error.cpp
++++ b/src/core/common/error.cpp
+@@ -1,3 +1,15 @@
++/*****************************************************************************
++* Copyright (c) 2025,        Broadcom Inc. The term "Broadcom Inc." refers   *
++* solely to the Broadcom Inc. corporate affiliate that distributes the       *
++* Licensed Product.                                                          *
++*
++* All Rights Reserved.                                                       *
++*                                                                            *
++* This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.    *
++* the contents of this file may not be disclosed to third parties, copied    *
++* or duplicated in any form, in whole or in part, without the prior          *
++* written permission of Broadcom Inc.                                        *
++******************************************************************************/
+ /*
+  *  Copyright (c) 2016-2021, The OpenThread Authors.
+  *  All rights reserved.
+@@ -84,4 +96,113 @@ const char *ErrorToString(Error aError)
+     return aError < GetArrayLength(kErrorStrings) ? kErrorStrings[aError] : "UnknownErrorType";
+ }
+ 
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++const char *StatusToString(uint8_t aError)
++{
++    switch (aError)
++    {
++        case M154_STATUS_SUCCESS:
++            return "M154_STATUS_SUCCESS";
++        case M154_STATUS_ACCESS_DENIED:
++            return "M154_STATUS_ACCESS_DENIED";
++        case M154_STATUS_COUNTER_ERROR:
++            return "M154_STATUS_COUNTER_ERROR";
++        case M154_STATUS_IMPROPER_KEY_TYPE:
++            return "M154_STATUS_IMPROPER_KEY_TYPE";
++        case M154_STATUS_IMPROPER_SECURITY_LEVEL:
++            return "M154_STATUS_IMPROPER_SECURITY_LEVEL";
++        case M154_STATUS_UNSUPPORTED_LEGACY:
++            return "M154_STATUS_UNSUPPORTED_LEGACY";
++        case M154_STATUS_UNSUPPORTED_SECURITY:
++            return "M154_STATUS_UNSUPPORTED_SECURITY";
++        case M154_STATUS_CHANNEL_ACCESS_FAILURE:
++            return "M154_STATUS_CHANNEL_ACCESS_FAILURE";
++        case M154_STATUS_SECURITY_ERROR:
++            return "M154_STATUS_SECURITY_ERROR";
++        case M154_STATUS_FRAME_TOO_LONG:
++            return "M154_STATUS_FRAME_TOO_LONG";
++        case M154_STATUS_INVALID_HANDLE:
++            return "M154_STATUS_INVALID_HANDLE";
++        case M154_STATUS_INVALID_PARAMETER:
++            return "M154_STATUS_INVALID_PARAMETER";
++        case M154_STATUS_NO_ACK:
++            return "M154_STATUS_NO_ACK";
++        case M154_STATUS_NO_BEACON:
++            return "M154_STATUS_NO_BEACON";
++        case M154_STATUS_NO_DATA:
++            return "M154_STATUS_NO_DATA";
++        case M154_STATUS_NO_SHORT_ADDRESS:
++            return "M154_STATUS_NO_SHORT_ADDRESS";
++        case M154_STATUS_TRANSACTION_EXPIRED:
++            return "M154_STATUS_TRANSACTION_EXPIRED";
++        case M154_STATUS_TRANSACTION_OVERFLOW:
++            return "M154_STATUS_TRANSACTION_OVERFLOW";
++        case M154_STATUS_UNAVAILABLE_KEY:
++            return "M154_STATUS_UNAVAILABLE_KEY";
++        case M154_STATUS_UNSUPPORTED_ATTRIBUTE:
++            return "M154_STATUS_UNSUPPORTED_ATTRIBUTE";
++        case M154_STATUS_INVALID_ADDRESS:
++            return "M154_STATUS_INVALID_ADDRESS";
++        case M154_STATUS_LIMIT_REACHED:
++            return "M154_STATUS_LIMIT_REACHED";
++        case M154_STATUS_UNAVAILABLE_KEY1:
++            return "M154_STATUS_UNAVAILABLE_KEY1";
++        case M154_STATUS_UNAVAILABLE_KEY2:
++            return "M154_STATUS_UNAVAILABLE_KEY2";
++        case M154_STATUS_UNAVAILABLE_KEY3:
++            return "M154_STATUS_UNAVAILABLE_KEY3";
++        case M154_STATUS_UNAVAILABLE_KEY4:
++            return "M154_STATUS_UNAVAILABLE_KEY4";
++        case M154_STATUS_UNAVAILABLE_KEY5:
++            return "M154_STATUS_UNAVAILABLE_KEY5";
++        case M154_STATUS_UNAVAILABLE_KEY6:
++            return "M154_STATUS_UNAVAILABLE_KEY6";
++        case M154_STATUS_UNAVAILABLE_KEY7:
++            return "M154_STATUS_UNAVAILABLE_KEY7";
++
++        /* Vendor status code */
++        case M154_STATUS_UNKNOWN_ERROR:
++            return "M154_STATUS_UNKNOWN_ERROR";
++        case M154_STATUS_CRC_ERROR:
++            return "M154_STATUS_CRC_ERROR";
++        case M154_STATUS_NULL_FRAME:
++            return "M154_STATUS_NULL_FRAME";
++        case M154_STATUS_UNAVAILABLE_DEVICE:
++            return "M154_STATUS_UNAVAILABLE_DEVICE";
++        case M154_STATUS_AES_BUSY:
++            return "M154_STATUS_AES_BUSY";
++        case M154_STATUS_PAN_ID_MISMATCH:
++            return "M154_STATUS_PAN_ID_MISMATCH";
++        case M154_STATUS_SHORT_ADDR_MISMATCH:
++            return "M154_STATUS_SHORT_ADDR_MISMATCH";
++        case M154_STATUS_EXT_ADDR_MISMATCH:
++            return "M154_STATUS_EXT_ADDR_MISMATCH";
++        case M154_STATUS_UNKNOWN_TX_TIMEOUT:
++            return "M154_STATUS_UNKNOWN_TX_TIMEOUT";
++        case M154_STATUS_INVALID_ASSOC_STATE:
++            return "M154_STATUS_INVALID_ASSOC_STATE";
++        case M154_STATUS_SKIP_CSL_INSTANCE:
++            return "M154_STATUS_SKIP_CSL_INSTANCE";
++        case M154_STATUS_SCAN_TIMEOUT:
++            return "M154_STATUS_SCAN_TIMEOUT";
++        case M154_STATUS_NO_MEMORY:
++            return "M154_STATUS_NO_MEMORY";
++        case M154_STATUS_TIMEOUT:
++            return "M154_STATUS_TIMEOUT";
++        case M154_STATUS_PREEMPTED:
++            return "M154_STATUS_PREEMPTED";
++        case M154_STATUS_SCHEDULER_DENIED:
++            return "M154_STATUS_SCHEDULER_DENIED";
++        case M154_STATUS_ARBITER_DENIED:
++            return "M154_STATUS_ARBITER_DENIED";
++        case M154_STATUS_TIMELIMIT_DENIED:
++            return "M154_STATUS_TIMELIMIT_DENIED";
++        case M154_STATUS_DEVICE_BUSY:
++            return "M154_STATUS_DEVICE_BUSY";
++        default:
++            return "M154_STATUS_UNKNOWN";
++	}
++}
++#endif // BRCM_OPENTHREAD_ENABLE
++
+ } // namespace ot
+diff --git a/src/core/common/error.hpp b/src/core/common/error.hpp
+index 4ae8bfd..0ee629e 100644
+--- a/src/core/common/error.hpp
++++ b/src/core/common/error.hpp
+@@ -1,3 +1,15 @@
++/*****************************************************************************
++* Copyright (c) 2025, Broadcom Inc. The term "Broadcom Inc." refers          *
++* solely to the Broadcom Inc. corporate affiliate that distributes the       *
++* Licensed Product.                                                          *
++*
++* All Rights Reserved.                                                       *
++*                                                                            *
++* This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.    *
++* the contents of this file may not be disclosed to third parties, copied    *
++* or duplicated in any form, in whole or in part, without the prior          *
++* written permission of Broadcom Inc.                                        *
++******************************************************************************/
+ /*
+  *  Copyright (c) 2021, The OpenThread Authors.
+  *  All rights reserved.
+@@ -100,6 +112,18 @@ constexpr uint8_t kNumErrors = OT_NUM_ERRORS;
+  */
+ const char *ErrorToString(Error aError);
+ 
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++/**
++ * Converts an `Status` into a string.
++ *
++ * @param[in]  aStatus     A Status.
++ *
++ * @returns  A string representation of @p aStatus.
++ *
++ */
++const char *StatusToString(uint8_t aStatus);
++#endif // BRCM_OPENTHREAD_ENABLE
++
+ } // namespace ot
+ 
+ #endif // ERROR_HPP_
+diff --git a/src/core/diags/factory_diags.cpp b/src/core/diags/factory_diags.cpp
+index cd7f5dc..ee825dd 100644
+--- a/src/core/diags/factory_diags.cpp
++++ b/src/core/diags/factory_diags.cpp
+@@ -43,6 +43,10 @@
+ 
+ #include "factory_diags.hpp"
+ 
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++#define kLogModuleName "Diag"
++#endif
++
+ #if OPENTHREAD_CONFIG_DIAG_ENABLE
+ 
+ #include <stdio.h>
+@@ -619,6 +623,16 @@ void Diags::ReceiveDone(otRadioFrame *aFrame, Error aError)
+ {
+     if (aError == kErrorNone)
+     {
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++        {
++            char         buf[300];
++            StringWriter writer(buf, sizeof(buf));
++            uint8_t      len = aFrame->mLength;
++
++            writer.AppendHexBytes(aFrame->mPsdu, len);
++            LogDebg("DiagRxDone: %s\r\n", buf);
++        }
++#endif
+         // for sensitivity test, only record the rssi and lqi for the first and last packet
+         if (mStats.mReceivedPackets == 0)
+         {
+diff --git a/src/core/mac/mac.cpp b/src/core/mac/mac.cpp
+index cda57ed..648d5b8 100644
+--- a/src/core/mac/mac.cpp
++++ b/src/core/mac/mac.cpp
+@@ -1,5 +1,5 @@
+ /*****************************************************************************
+-* Copyright (c) 2023 - 2024, Broadcom Inc. The term "Broadcom Inc." refers   *
++* Copyright (c) 2023 - 2025, Broadcom Inc. The term "Broadcom Inc." refers   *
+ * solely to the Broadcom Inc. corporate affiliate that distributes the       *
+ * Licensed Product.                                                          *
+ *
+@@ -612,7 +612,7 @@ void Mac::StartOperation(Operation aOperation)
+     {
+         SetPending(aOperation);
+ #if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
+-        LogDebg("Request to start operation \"%s\", mPendingOperations:0x%x", OperationToString(aOperation), mPendingOperations);
++        LogDebg("Request to start m-Operation \"%s\", a-Operation \"%s\", mPendingOperations:0x%x", OperationToString(mOperation), OperationToString(aOperation), mPendingOperations);
+ #else
+         LogDebg("Request to start operation \"%s\"", OperationToString(aOperation));
+ #endif
+@@ -705,7 +705,7 @@ void Mac::PerformNextOperation(void)
+     {
+         ClearPending(mOperation);
+ #if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
+-        LogDebg("Starting operation \"%s\" mPendingOperations:0x%x in PerformNextOperation", OperationToString(mOperation), mPendingOperations);
++        LogDebg("PerformNextOperation: Starting operation \"%s\" mPendingOperations:0x%x ", OperationToString(mOperation), mPendingOperations);
+ #else
+         LogDebg("Starting operation \"%s\"", OperationToString(mOperation));
+ #endif
+@@ -1401,8 +1401,10 @@ void Mac::HandleTransmitDone(TxFrame &aFrame, RxFrame *aAckFrame, Error aError)
+ 
+ 
+ #if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE) // Vendor TxDone fields
+-     LogInfo("HandleTransmitDone: mOperation=%d aError=%d TX Retries=%d, TX Power=%d",
+-             mOperation, aError, aFrame.mInfo.mTxInfo.mBrcmRetryCount, aFrame.mInfo.mTxInfo.mBrcmTxPower);
++     LogInfo("HandleTransmitDone: mOperation=%d aError=%d TX Retries=%d, TX Power=%d, TX ANT=%d, IFS=%u, TX_Duration=%u, ExtStatus:%u(%s), pcap: %d, TimelineSync: %u",
++     mOperation, aError, aFrame.mInfo.mTxInfo.mBrcmRetryCount, aFrame.mInfo.mTxInfo.mBrcmTxPower, aFrame.mInfo.mTxInfo.mAntenna,
++     aFrame.mInfo.mTxInfo.mIfs, aFrame.mInfo.mTxInfo.mTxDuration, aFrame.mInfo.mTxInfo.mExtStatusCode, otThreadStatusToString(aFrame.mInfo.mTxInfo.mExtStatusCode),
++     aFrame.mInfo.mTxInfo.mPcap, aFrame.mInfo.mTxInfo.mTimelineSyncMs);
+ #endif // BRCM_OPENTHREAD_ENABLE
+ 
+     // Determine next action based on current operation.
+diff --git a/src/core/thread/csl_tx_scheduler.cpp b/src/core/thread/csl_tx_scheduler.cpp
+index 0fcea46..a692735 100644
+--- a/src/core/thread/csl_tx_scheduler.cpp
++++ b/src/core/thread/csl_tx_scheduler.cpp
+@@ -1,3 +1,15 @@
++/*****************************************************************************
++* Copyright (c) 2025, Broadcom Inc. The term "Broadcom Inc." refers          *
++* solely to the Broadcom Inc. corporate affiliate that distributes the       *
++* Licensed Product.                                                          *
++*
++* All Rights Reserved.                                                       *
++*                                                                            *
++* This file includes UNPUBLISHED PROPRIETARY SOURCE CODE of Broadcom Inc.    *
++* the contents of this file may not be disclosed to third parties, copied    *
++* or duplicated in any form, in whole or in part, without the prior          *
++* written permission of Broadcom Inc.                                        *
++******************************************************************************/
+ /*
+  *  Copyright (c) 2020, The OpenThread Authors.
+  *  All rights reserved.
+@@ -238,7 +250,12 @@ Mac::TxFrame *CslTxScheduler::HandleFrameRequest(Mac::TxFrames &aTxFrames)
+     // other operations and therefore late to start the CSL tx operation
+     // and by the time `HandleFrameRequest()` is invoked, we miss the
+     // current CSL window and move to the next window.
+-
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++    if (delay > mCslFrameRequestAheadUs + kFramePreparationGuardInterval)
++    {
++        LogWarn("We miss the current CSL window and move to the next window");
++    }
++#endif
+     VerifyOrExit(delay <= mCslFrameRequestAheadUs + kFramePreparationGuardInterval, frame = nullptr);
+ 
+     frame->SetTxDelay(txDelay);
+diff --git a/src/lib/spinel/logger.cpp b/src/lib/spinel/logger.cpp
+index 3187f7a..d0298ce 100644
+--- a/src/lib/spinel/logger.cpp
++++ b/src/lib/spinel/logger.cpp
+@@ -497,6 +497,13 @@ void Logger::LogSpinelFrame(const uint8_t *aFrame, uint16_t aLength, bool aTx)
+             LogDebg("%s", buf);
+ 
+             start = buf;
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++            RetrieveFrameHeaderInfo(start, static_cast<uint32_t>(end - start), &frame);
++                       OT_UNUSED_VARIABLE(start); // Avoid static analysis error
++                       LogDebg("%s", buf);
++
++            start = buf;
++#endif
+             start += Snprintf(start, static_cast<uint32_t>(end - start),
+                               "... noise:%d, flags:0x%04x, channel:%u, lqi:%u, timestamp:%lu, rxerr:%u", noiseFloor,
+                               flags, frame.mChannel, frame.mInfo.mRxInfo.mLqi,
+@@ -535,6 +542,14 @@ void Logger::LogSpinelFrame(const uint8_t *aFrame, uint16_t aLength, bool aTx)
+             start += Snprintf(start, static_cast<uint32_t>(end - start),
+                               ", len:%u, channel:%u, maxbackoffs:%u, maxretries:%u ...", frame.mLength, frame.mChannel,
+                               frame.mInfo.mTxInfo.mMaxCsmaBackoffs, frame.mInfo.mTxInfo.mMaxFrameRetries);
++#endif
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++
++            OT_UNUSED_VARIABLE(start); // Avoid static analysis error
++            LogDebg("%s", buf);
++
++            start = buf;
++            RetrieveFrameHeaderInfo(start, static_cast<uint32_t>(end - start), &frame);
+ #endif
+             OT_UNUSED_VARIABLE(start); // Avoid static analysis error
+             LogDebg("%s", buf);
+@@ -794,5 +809,29 @@ exit:
+     }
+ }
+ 
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++void Logger::RetrieveFrameHeaderInfo(char *aBuff, uint16_t aLength, void *aFrame)
++{
++    Mac::Frame *frame = (Mac::Frame *)aFrame;
++    ot::Mac::PanId dst_pan = 0, src_pan = 0;
++    ot::Mac::Address dst_addr, src_addr;
++    static_cast<Mac::Frame *>(frame)->GetDstPanId(dst_pan);
++    static_cast<Mac::Frame *>(frame)->GetSrcPanId(src_pan);
++    static_cast<Mac::Frame *>(frame)->GetDstAddr(dst_addr);
++    static_cast<Mac::Frame *>(frame)->GetSrcAddr(src_addr);
++
++    aBuff += Snprintf(aBuff, aLength,
++                  "... sec_enabled:%d, frame_pending:%d, ack_req:%d, ie_present:%d, dst_pan:0x%X, dst_addr:%s, src_pan:0x%X, src_addr:%s",
++                  static_cast<Mac::Frame *>(frame)->GetSecurityEnabled(),
++                  static_cast<Mac::Frame *>(frame)->GetFramePending(),
++                  static_cast<Mac::Frame *>(frame)->GetAckRequest(),
++                  static_cast<Mac::Frame *>(frame)->IsIePresent(),
++                  dst_pan,
++                  dst_addr.ToString().AsCString(),
++                  src_pan,
++                  src_addr.ToString().AsCString());
++}
++#endif
++
+ } // namespace Spinel
+ } // namespace ot
+diff --git a/src/lib/spinel/logger.hpp b/src/lib/spinel/logger.hpp
+index 86d31b9..fd01f0b 100644
+--- a/src/lib/spinel/logger.hpp
++++ b/src/lib/spinel/logger.hpp
+@@ -50,6 +50,9 @@ protected:
+ 
+     uint32_t Snprintf(char *aDest, uint32_t aSize, const char *aFormat, ...);
+     void     LogSpinelFrame(const uint8_t *aFrame, uint16_t aLength, bool aTx);
++#if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE)
++    void     RetrieveFrameHeaderInfo(char *aBuff, uint16_t aLength, void *aFrame);
++#endif
+ 
+     enum
+     {
+diff --git a/src/lib/spinel/radio_spinel.cpp b/src/lib/spinel/radio_spinel.cpp
+index 8ca41db..1adb87c 100644
+--- a/src/lib/spinel/radio_spinel.cpp
++++ b/src/lib/spinel/radio_spinel.cpp
+@@ -1,5 +1,5 @@
+ /*****************************************************************************
+-* Copyright (c) 2023 - 2024, Broadcom Inc. The term "Broadcom Inc." refers   *
++* Copyright (c) 2023 - 2025, Broadcom Inc. The term "Broadcom Inc." refers   *
+ * solely to the Broadcom Inc. corporate affiliate that distributes the       *
+ * Licensed Product.                                                          *
+ *
+@@ -1625,13 +1625,57 @@ void RadioSpinel::HandleTransmitDone(uint32_t          aCommand,
+         static_cast<Mac::TxFrame *>(mTransmitFrame)->SetFrameCounter(frameCounter);
+ #if (defined(BRCM_OPENTHREAD_ENABLE) && BRCM_OPENTHREAD_ENABLE) // Vendor TxDone fields
+         {
+-            uint8_t txRetryCount;
+-            int8_t  txPower;
+-            static_cast<Mac::TxFrame *>(mTransmitFrame)->mInfo.mTxInfo.mBrcmRetryCount = 0xFF;
+-            static_cast<Mac::TxFrame *>(mTransmitFrame)->mInfo.mTxInfo.mBrcmTxPower    = -127;
++            uint8_t  txRetryCount = 0xFF;
++            int8_t   txPower = -127;
++            uint8_t  antenna = 0;
++            uint32_t ifs = 0;
++            uint32_t txDuration = 0;
++            uint32_t timelineSyncMs;
++            uint8_t  extStatusCode = 0xFF;
++            uint8_t  pcap = 0;
++
++            static_cast<Mac::TxFrame *>(mTransmitFrame)->mInfo.mTxInfo.mBrcmRetryCount = txRetryCount;
++            static_cast<Mac::TxFrame *>(mTransmitFrame)->mInfo.mTxInfo.mBrcmTxPower    = txPower;
++            static_cast<Mac::TxFrame *>(mTransmitFrame)->mInfo.mTxInfo.mExtStatusCode    = extStatusCode;
++            static_cast<Mac::TxFrame *>(mTransmitFrame)->mInfo.mTxInfo.mTimelineSyncMs   = 0xFFFFFFFF;
++
++            VerifyOrExit(aLength > 0);
+             unpacked = spinel_datatype_unpack(aBuffer, aLength, SPINEL_DATATYPE_UINT8_S SPINEL_DATATYPE_INT8_S, &txRetryCount, &txPower);
+             static_cast<Mac::TxFrame *>(mTransmitFrame)->mInfo.mTxInfo.mBrcmRetryCount = txRetryCount;
+             static_cast<Mac::TxFrame *>(mTransmitFrame)->mInfo.mTxInfo.mBrcmTxPower    = txPower;
++            aBuffer += unpacked;
++            aLength -= static_cast<uint16_t>(unpacked);
++
++            VerifyOrExit(aLength > 0);
++            unpacked = spinel_datatype_unpack(aBuffer, aLength, SPINEL_DATATYPE_UINT8_S SPINEL_DATATYPE_UINT32_S, &antenna, &ifs);
++            static_cast<Mac::TxFrame *>(mTransmitFrame)->mInfo.mTxInfo.mAntenna        = antenna;
++            static_cast<Mac::TxFrame *>(mTransmitFrame)->mInfo.mTxInfo.mIfs            = ifs;
++            aBuffer += unpacked;
++            aLength -= static_cast<uint16_t>(unpacked);
++
++            VerifyOrExit(aLength > 0);
++            unpacked = spinel_datatype_unpack(aBuffer, aLength, SPINEL_DATATYPE_UINT32_S,  &txDuration);
++            static_cast<Mac::TxFrame *>(mTransmitFrame)->mInfo.mTxInfo.mTxDuration        = txDuration;
++            aBuffer += unpacked;
++            aLength -= static_cast<uint16_t>(unpacked);
++
++            VerifyOrExit(aLength > 0);
++            unpacked = spinel_datatype_unpack(aBuffer, aLength, SPINEL_DATATYPE_UINT8_S, &extStatusCode);
++            static_cast<Mac::TxFrame *>(mTransmitFrame)->mInfo.mTxInfo.mExtStatusCode = extStatusCode;
++            aBuffer += unpacked;
++            aLength -= static_cast<uint16_t>(unpacked);
++
++            VerifyOrExit(aLength > 0);
++            unpacked = spinel_datatype_unpack(aBuffer, aLength, SPINEL_DATATYPE_UINT8_S, &pcap);
++            static_cast<Mac::TxFrame *>(mTransmitFrame)->mInfo.mTxInfo.mPcap = pcap;
++            aBuffer += unpacked;
++            aLength -= static_cast<uint16_t>(unpacked);
++
++            VerifyOrExit(aLength > 0);
++            unpacked = spinel_datatype_unpack(aBuffer, aLength, SPINEL_DATATYPE_UINT32_S, &timelineSyncMs);
++            static_cast<Mac::TxFrame *>(mTransmitFrame)->mInfo.mTxInfo.mTimelineSyncMs = timelineSyncMs;
++            aBuffer += unpacked;
++            aLength -= static_cast<uint16_t>(unpacked);
+         }
+ #endif // BRCM_OPENTHREAD_ENABLE
+ 
+diff --git a/src/lib/spinel/radio_spinel.hpp b/src/lib/spinel/radio_spinel.hpp
+index be6b3d5..26afb4c 100644
+--- a/src/lib/spinel/radio_spinel.hpp
++++ b/src/lib/spinel/radio_spinel.hpp
+@@ -804,11 +804,11 @@ public:
+ 
+ #if OPENTHREAD_CONFIG_MAC_CSL_RECEIVER_ENABLE || OPENTHREAD_CONFIG_MAC_CSL_TRANSMITTER_ENABLE
+     /**
+-     * Get the current accuracy, in units of Â± ppm, of the clock used for scheduling CSL operations.
++     * Get the current accuracy, in units of ± ppm, of the clock used for scheduling CSL operations.
+      *
+      * @note Platforms may optimize this value based on operational conditions (i.e.: temperature).
+      *
+-     * @retval   The current CSL rx/tx scheduling drift, in units of Â± ppm.
++     * @retval   The current CSL rx/tx scheduling drift, in units of ± ppm.
+      */
+     uint8_t GetCslAccuracy(void);
+ #endif
+diff --git a/src/posix/platform/openthread-core-posix-config.h b/src/posix/platform/openthread-core-posix-config.h
+index 61a7dc1..06837c1 100644
+--- a/src/posix/platform/openthread-core-posix-config.h
++++ b/src/posix/platform/openthread-core-posix-config.h
+@@ -195,7 +195,7 @@
+  *
+  */
+ #ifndef OPENTHREAD_CONFIG_MAC_CSL_REQUEST_AHEAD_US
+-#define OPENTHREAD_CONFIG_MAC_CSL_REQUEST_AHEAD_US 12000
++#define OPENTHREAD_CONFIG_MAC_CSL_REQUEST_AHEAD_US 20000
+ #endif
+ 
+ /**
+diff --git a/src/posix/platform/system.cpp b/src/posix/platform/system.cpp
+index fa785f4..6ca44dc 100644
+--- a/src/posix/platform/system.cpp
++++ b/src/posix/platform/system.cpp
+@@ -304,7 +304,7 @@ void platformInitRcpMode(otPlatformConfig *aPlatformConfig)
+     otLogCritPlat("platformInit nodeName is:%s",nodeName);
+     otLogCritPlat("pNodeName_start: %s", pNodeName_start);
+ #ifdef BRCM_OPENTHREAD_REDIRECT_DBFW_LOG
+-    if(strlen(nodeName))
++    if(nodeName[0])
+     {
+         BrcmDbfwLogFileOpen(nodeName);
+     }

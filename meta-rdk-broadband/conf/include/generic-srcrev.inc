@@ -1,0 +1,121 @@
+# For custom build verification in sprint:
+#     Update SRCREV_pn of specific component in this .inc file
+#         Example: SRCREV_pn-ccsp-adv-security = "1234abcd"
+#     and mention 'nobranch=1' for the same component in generic-branch.inc
+# (or)
+#     Update feature branch for specific component in generic-branch.inc
+#         Example: BRANCH_ccsp_adv_security = "branch=feature/RDKB-12345"
+
+#######################################################################
+# Below mentioned SRCREV is not applicable for sprint builds
+#######################################################################
+SRCREV_ccsp_adv_security = "3224178baa2d1cf3260ca5685eaca17a45a27e93"
+SRCREV_ccsp_cm_agent = "7ff251b0d81ab9900f0ab1f810d6b6ec4e9992cb"
+SRCREV_ccsp_common_library = "bdc6426ff7b35ee56257a7d25b0a929d8a599906"
+SRCREV_ccsp_cr = "a273737cf6a78bcd5c3dd2b95ae4cd1390ff29ff"
+SRCREV_ccsp_dmcli = "dab6771a738edd302d1627a53562aae5187cc1b4"
+SRCREV_ccsp_eth_agent = "c7125fe499a7f124e8fea1955407f47510d296b7"
+SRCREV_ccsp_gwprovapp = "1da3ecfa12febf7b9867a2492992b9b000599fb3"
+SRCREV_ccsp_gwprovapp_ethwan = "5133ed4745360a13261225eb244f04e647ccc2f0"
+SRCREV_ccsp_home_security = "1685fabcb18a549514740facc22499cdca59d5bf"
+SRCREV_ccsp_hotspot = "02729f1a529c69753230da0ff27ec14c4b7fb729"
+SRCREV_ccsp_hotspot_kmod = "2bc70e75caa2c4adea65e8122ea41276d514a95f"
+SRCREV_ccsp_lm_lite = "29386d0636cc92c52d7a44080c34025fcebbadae"
+SRCREV_ccsp_misc = "e0b4fbd854b2aeef5c0e6a359de4c5217bcbc06a"
+SRCREV_ccsp_moca = "0ef57b7f2e4da9c974d6bf7057bbe9e6e8ff9b78"
+SRCREV_ccsp_mta_agent = "62310b51b22964a35f950125077e4ad9f1a9a068"
+SRCREV_ccsp_p_and_m = "1e6ba005f21bfbf7acca1760865cd88f25be0afb"
+SRCREV_ccsp_psm = "6bf467a3b112e46ed232fbaed146cfeb54b0fab1"
+SRCREV_ccsp_snmp_pa = "d2cdcdd277948f7d63777187c2c5e0f766e9bf0a"
+SRCREV_ccsp_tr069_pa = "abd750e9f983952dd24cd52a19f317362253ad33"
+SRCREV_ccsp_webui_bci_jst = "9b97da0cc56c70e806cbb7018ec6cb0b41a5cd3d"
+SRCREV_ccsp_webui_bci_php = "9b97da0cc56c70e806cbb7018ec6cb0b41a5cd3d"
+SRCREV_ccsp_webui_jst = "2392b99658c5b64bceea5989ac9b6544af3d60b3"
+SRCREV_ccsp_webui_php = "2392b99658c5b64bceea5989ac9b6544af3d60b3"
+SRCREV_ccsp_xconf = "8d430d76f9d656be864bb855a2f107ad698a6b23"
+SRCREV_ccsp_xdns = "61b219efbe41d8a1536bd205fff15f524ff2e410"
+SRCREV_core_net_lib = "0c59c33a24eb1d7a46c07fb65a3ab034670957bf"
+SRCREV_halinterface = "56bb2bde5e702d45dac2ddca7e1711d6bc2e834a"
+SRCREV_hardware_abstraction_layer = "543b1edb7bfadf331347329bd54a811c0a4ee09d"
+SRCREV_harvester = "479558606dd0063e06c1d0052a03f59f0bae6c1f"
+SRCREV_json_hal_lib = "f25aa7981cd33a1aa7773e4079bb6f071bfa9bce"
+SRCREV_jst = "e5867cffa728231c79ca3dce1f9d36740a735bf2"
+SRCREV_lanmanager = "aa42d810ce60c80071eefbc9347e528f5f4589af"
+SRCREV_notify_comp = "0285bfcb0879352f875f02ef9596417b859d5787"
+SRCREV_ovs_agent = "37478f5682ffa7dd49c2f94f6bfafa7bbb25c7db"
+SRCREV_powermgr = "6ae00b767f01e59e616459f3bf15c5a1c04855d9"
+SRCREV_rdk_fwupgrade_manager = "6f6f2770842651c0fa86108d160b4f11eafd5d42"
+SRCREV_rdk_cellularmanager = "b22775eb119e26f0997eda2ed4189f3a0f2ba814"
+SRCREV_start_parodus = "9581bdf7c291f51f993dbee46ba0bb266b493b0e"
+SRCREV_test_and_diagnostic = "23dbd4bcfcd5762ff449c6e0d9e68f425872ebd0"
+SRCREV_utopia = "c17c89e28c42050233b884ba268b772d52775031"
+SRCREV_sysint-broadband = "5522cda81f875ec5feca636a951d44ad08c646f2"
+SRCREV_ccsp-dhcp-mgr = "060d0b9f680b053b73d22ba4da4d192c49d871e9"
+
+def srcrev_for_branch(d, default_rev):
+    branch = d.getVar('PROJECT_BRANCH', True) or ''
+    distro_features = d.getVar('DISTRO_FEATURES', True) or ''
+
+    if 'custom_branch_verification' in distro_features:
+        return '${AUTOREV}'
+    if 'sprint' in branch:
+        return '${AUTOREV}'
+    return default_rev
+
+#######################################################################
+# Update SRCREV_pn here for custom build verification in sprint
+#######################################################################
+SRCREV_pn-ccsp-adv-security = "${@srcrev_for_branch(d, '${SRCREV_ccsp_adv_security}')}"
+SRCREV_pn-ccsp-cm-agent = "${@srcrev_for_branch(d, '${SRCREV_ccsp_cm_agent}')}"
+SRCREV_pn-ccsp-common-library = "${@srcrev_for_branch(d, '${SRCREV_ccsp_common_library}')}"
+SRCREV_pn-ccsp-common-library-native = "${SRCREV_pn-ccsp-common-library}"
+SRCREV_pn-ccsp-cr = "${@srcrev_for_branch(d, '${SRCREV_ccsp_cr}')}"
+SRCREV_pn-ccsp-dmcli = "${@srcrev_for_branch(d, '${SRCREV_ccsp_dmcli}')}"
+SRCREV_pn-ccsp-eth-agent = "${@srcrev_for_branch(d, '${SRCREV_ccsp_eth_agent}')}"
+SRCREV_pn-ccsp-gwprovapp = "${@srcrev_for_branch(d, '${SRCREV_ccsp_gwprovapp}')}"
+SRCREV_pn-ccsp-gwprovapp-ethwan = "${@srcrev_for_branch(d, '${SRCREV_ccsp_gwprovapp_ethwan}')}"
+SRCREV_pn-ccsp-home-security = "${@srcrev_for_branch(d, '${SRCREV_ccsp_home_security}')}"
+SRCREV_pn-ccsp-hotspot = "${@srcrev_for_branch(d, '${SRCREV_ccsp_hotspot}')}"
+SRCREV_pn-ccsp-hotspot-kmod = "${@srcrev_for_branch(d, '${SRCREV_ccsp_hotspot_kmod}')}"
+SRCREV_pn-ccsp-lm-lite = "${@srcrev_for_branch(d, '${SRCREV_ccsp_lm_lite}')}"
+SRCREV_pn-ccsp-misc = "${@srcrev_for_branch(d, '${SRCREV_ccsp_misc}')}"
+SRCREV_pn-ccsp-moca = "${@srcrev_for_branch(d, '${SRCREV_ccsp_moca}')}"
+SRCREV_pn-ccsp-mta-agent = "${@srcrev_for_branch(d, '${SRCREV_ccsp_mta_agent}')}"
+SRCREV_pn-ccsp-p-and-m = "${@srcrev_for_branch(d, '${SRCREV_ccsp_p_and_m}')}"
+SRCREV_CcspPsm_pn-ccsp-psm = "${@srcrev_for_branch(d, '${SRCREV_ccsp_psm}')}"
+SRCREV_pn-ccsp-snmp-pa = "${@srcrev_for_branch(d, '${SRCREV_ccsp_snmp_pa}')}"
+SRCREV_pn-ccsp-tr069-pa = "${@srcrev_for_branch(d, '${SRCREV_ccsp_tr069_pa}')}"
+SRCREV_pn-ccsp-webui-bci-jst = "${@srcrev_for_branch(d, '${SRCREV_ccsp_webui_bci_jst}')}"
+SRCREV_pn-ccsp-webui-bci-php = "${@srcrev_for_branch(d, '${SRCREV_ccsp_webui_bci_php}')}"
+SRCREV_pn-ccsp-webui-jst = "${@srcrev_for_branch(d, '${SRCREV_ccsp_webui_jst}')}"
+SRCREV_pn-ccsp-webui-php = "${@srcrev_for_branch(d, '${SRCREV_ccsp_webui_php}')}"
+SRCREV_pn-ccsp-xconf = "${@srcrev_for_branch(d, '${SRCREV_ccsp_xconf}')}"
+SRCREV_pn-ccsp-xdns = "${@srcrev_for_branch(d, '${SRCREV_ccsp_xdns}')}"
+SRCREV_pn-core-net-lib = "${@srcrev_for_branch(d, '${SRCREV_core_net_lib}')}"
+SRCREV_pn-halinterface = "${@srcrev_for_branch(d, '${SRCREV_halinterface}')}"
+SRCREV_bridgeutilhal_pn-hal-bridgeutil = "${@srcrev_for_branch(d, '${SRCREV_hardware_abstraction_layer}')}"
+SRCREV_cmhal_pn-hal-cm-generic = "${@srcrev_for_branch(d, '${SRCREV_hardware_abstraction_layer}')}"
+SRCREV_dhcpv4hal_pn-hal-dhcpv4c-generic = "${@srcrev_for_branch(d, '${SRCREV_hardware_abstraction_layer}')}"
+SRCREV_eponhal_pn-hal-epon-generic = "${@srcrev_for_branch(d, '${SRCREV_hardware_abstraction_layer}')}"
+SRCREV_ethswhal_pn-hal-ethsw-generic = "${@srcrev_for_branch(d, '${SRCREV_hardware_abstraction_layer}')}"
+SRCREV_firewallhal_pn-hal-firewall-generic = "${@srcrev_for_branch(d, '${SRCREV_hardware_abstraction_layer}')}"
+SRCREV_mocahal_pn-hal-moca-generic = "${@srcrev_for_branch(d, '${SRCREV_hardware_abstraction_layer}')}"
+SRCREV_msomgmthal_pn-hal-mso-mgmt-generic = "${@srcrev_for_branch(d, '${SRCREV_hardware_abstraction_layer}')}"
+SRCREV_mtahal_pn-hal-mta-generic = "${@srcrev_for_branch(d, '${SRCREV_hardware_abstraction_layer}')}"
+SRCREV_platformhal_pn-hal-platform-generic = "${@srcrev_for_branch(d, '${SRCREV_hardware_abstraction_layer}')}"
+SRCREV_vlanhal_pn-hal-vlan-generic = "${@srcrev_for_branch(d, '${SRCREV_hardware_abstraction_layer}')}"
+SRCREV_wifihal_pn-hal-wifi-generic = "${@srcrev_for_branch(d, '${SRCREV_hardware_abstraction_layer}')}"
+SRCREV_pn-harvester = "${@srcrev_for_branch(d, '${SRCREV_harvester}')}"
+SRCREV_pn-json-hal-lib = "${@srcrev_for_branch(d, '${SRCREV_json_hal_lib}')}"
+SRCREV_pn-jst = "${@srcrev_for_branch(d, '${SRCREV_jst}')}"
+SRCREV_pn-lanmanager = "${@srcrev_for_branch(d, '${SRCREV_lanmanager}')}"
+SRCREV_pn-notify-comp = "${@srcrev_for_branch(d, '${SRCREV_notify_comp}')}"
+SRCREV_pn-ovs-agent = "${@srcrev_for_branch(d, '${SRCREV_ovs_agent}')}"
+SRCREV_pn-powermgr = "${@srcrev_for_branch(d, '${SRCREV_powermgr}')}"
+SRCREV_pn-rdk-fwupgrade-manager = "${@srcrev_for_branch(d, '${SRCREV_rdk_fwupgrade_manager}')}"
+SRCREV_pn-rdk-cellularmanager = "${@srcrev_for_branch(d, '${SRCREV_rdk_cellularmanager}')}"
+SRCREV_pn-start-parodus = "${@srcrev_for_branch(d, '${SRCREV_start_parodus}')}"
+SRCREV_pn-test-and-diagnostic = "${@srcrev_for_branch(d, '${SRCREV_test_and_diagnostic}')}"
+SRCREV_pn-utopia = "${@srcrev_for_branch(d, '${SRCREV_utopia}')}"
+SRCREV_pn-ccsp-dhcp-mgr = "${@srcrev_for_branch(d, '${SRCREV_ccsp-dhcp-mgr}')}"
+SRCREV_sysintbroadband_pn-sysint-broadband = "${@srcrev_for_branch(d, '${SRCREV_sysint-broadband}')}"

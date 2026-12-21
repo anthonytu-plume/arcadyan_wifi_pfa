@@ -1,0 +1,193 @@
+#include "4918.dtsi"
+
+&memory_controller {
+	memcfg = <(BP1_DDR_MCBSEL_FORMAT_VER1 | \
+		BP1_DDR_TYPE_LPDDR4           | \
+		BP1_DDR_SPEED_2133_36_39_39   | \
+		BP1_DDR_TOTAL_SIZE_64Gb       | \
+		BP1_DDR_DUAL_RANK             | \
+		BP1_DDR_WIDTH_32BIT           | \
+		BP1_DDR_4918_DEFAULT          | \
+		BP1_DDR_CONFIG_DEBUG)>;
+};
+
+/ {
+	buttons {
+		compatible = "brcm,buttons";
+		reset_button {
+			ext_irq-gpio = <&gpioc 33 GPIO_ACTIVE_LOW>;
+			interrupt-parent = <&gpioc>;
+			interrupts = <33 IRQ_TYPE_EDGE_FALLING>;
+			press {
+				print = "Button Press -- Hold for 5s to do restore to default";
+			};
+			hold {
+				rst_to_dflt = <5>;
+			};
+			release {
+				reset = <0>;
+			};  
+		};
+		ses_button {
+			ext_irq-gpio = <&gpioc 32 GPIO_ACTIVE_LOW>;
+			interrupt-parent = <&gpioc>;
+			interrupts = <32 IRQ_TYPE_EDGE_FALLING>;
+			release {
+				ses_short_period = <0>;
+				ses_long_period = <3>;
+			};
+		};
+	};
+};
+
+/ {
+
+	sfp0: sfp0 {
+		compatible = "brcm,sfp";
+		pinctrl-names = "idle", "active", "rx-sd";
+		pinctrl-0 = <>;
+		pinctrl-1 = <&a_serdes0_sd_rx_los_pin_4>;
+		pinctrl-2 = <&a_serdes0_sd_rx_los_pin_4>;
+
+		i2c-bus = <&i2c0>;
+		mod-def0-gpio = <&gpioc 24 GPIO_ACTIVE_LOW>;
+		interrupt-parent = <&gpioc>;
+		interrupts = <24 IRQ_TYPE_EDGE_BOTH>;
+	};
+};
+
+&i2c0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&a_i2c_scl_pin_36 &a_i2c_sda_pin_37>;
+	status = "okay";
+};
+
+&i2c1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&a_i2c_1_scl_pin_8 &a_i2c_1_sda_pin_9>;
+	status = "okay";
+};
+
+&usb_ctrl {
+	pinctrl-names="default";
+	pinctrl-0 = <&usb0_pwr_pins>;
+	status = "okay";
+	xhci-enable;
+	port1-disabled;
+};
+
+&usb0_xhci {
+	status = "okay";
+};
+
+&mdio_bus {
+	/* Port PHY mapping:
+	 *  xport0.0    port_xphy0 <-----> phy_xphy0
+	 *  xport0.2    port_xphy1 <-----> phy_xphy1
+	 *  xport1.0    port_sgmii0 <----> phy_serdes0   - sfp0
+	 */
+
+	phy_xphy0:phy_xphy0 {
+		status = "okay";
+	};
+
+	phy_xphy1:phy_xphy1 {
+		status = "okay";
+	};
+
+	phy_serdes0:phy_serdes0 {
+		trx = <&sfp0>;
+		status = "okay";
+	};
+};
+
+&switch0 {
+	ports {
+		port_xphy0 {
+			status = "okay";
+		};
+
+		port_xphy1 {
+			status = "okay";
+		};
+
+		port_sgmii0 {
+			status = "okay";
+		};
+	};
+};
+
+#if defined(CONFIG_BCM_PCIE_HCD) || defined (CONFIG_BCM_PCIE_HCD_MODULE)
+/**********************************************************************/
+/* GPIO: Add one define per GPIO (individual) regulator     */
+/*       - Skip if no GPIO regulators in use                          */
+/**********************************************************************/
+#define PCIE0_REG_GPIO_EN0       34    /* DSPS_PCIE0_EN0 vreg_pcie0_en0 node */
+#define PCIE0_REG_POLARITY_EN0   GPIO_ACTIVE_HIGH
+#define PCIE0_REG_GPIO_EN1       26    /* DSPS_PCIE0_EN0 vreg_pcie0_en1 node */
+#define PCIE0_REG_POLARITY_EN1   GPIO_ACTIVE_HIGH
+
+#define PCIE1_REG_GPIO_EN0       38    /* DSPS_PCIE1_EN0 vreg_pcie1_en0 node */
+#define PCIE1_REG_POLARITY_EN0   GPIO_ACTIVE_HIGH
+#define PCIE1_REG_GPIO_EN1       39    /* DSPS_PCIE1_EN0 vreg_pcie1_en1 node */
+#define PCIE1_REG_POLARITY_EN1   GPIO_ACTIVE_HIGH
+
+#define PCIE2_REG_GPIO_EN0       20    /* DSPS_PCIE2_EN0 vreg_pcie2_en0 node */
+#define PCIE2_REG_POLARITY_EN0   GPIO_ACTIVE_HIGH
+#define PCIE2_REG_GPIO_EN1       28    /* DSPS_PCIE2_EN0 vreg_pcie2_en1 node */
+#define PCIE2_REG_POLARITY_EN1   GPIO_ACTIVE_HIGH
+
+#define PCIE3_REG_GPIO_EN0       62    /* DSPS_PCIE3_EN0 vreg_pcie3_en0 node */
+#define PCIE3_REG_POLARITY_EN0   GPIO_ACTIVE_HIGH
+
+#define PCIE3_REG_GPIO_EN1       79    /* DSPS_PCIE3_EN1 vreg_pcie3_en1 node */
+#define PCIE3_REG_POLARITY_EN1   GPIO_ACTIVE_HIGH
+
+
+#include "../bcm_pcie_regulator.dtsi"
+
+/**********************************************************************/
+/* PCIe: Add status = "okay" for each PCIe slots of this boiard       */
+/*       - Skip if this is a derivative board (already done in base)  */
+/**********************************************************************/
+&pcie {
+	/* !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! */
+	/* !!!!!!!!!! BROADCOM REFERENCE BOARDS ONLY !!!!!!!!!!!! */
+	/* !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! */
+	/* Auto reassign regulators on dual module XMC slot cores */
+	brcm,vreg-auto-reassign-xmcdm = <0x20>;
+};
+
+&pcie0 {
+	status = "okay";
+};
+
+&pcie1 {
+	status = "okay";
+};
+
+&pcie2 {
+	status = "okay";
+};
+
+&pcie3 {
+	status = "okay";
+};
+#endif
+
+&pmc {
+	vddm_tied_to_vddccpu;
+};
+
+/* For debug purposes */
+&hs_uart0 {
+	pinctrl-0 = <&a_uart1_sin_pin_32 &a_uart1_sout_pin_2>;
+	pinctrl-names = "default";
+	status = "disabled";
+};
+
+&hs_uart1 {
+	pinctrl-0 = <&a_uart2_cts_pin_14 &a_uart2_rts_pin_30 &a_uart2_sin_pin_11 &a_uart2_sout_pin_13>;
+	pinctrl-names = "default";
+	status = "okay";
+};

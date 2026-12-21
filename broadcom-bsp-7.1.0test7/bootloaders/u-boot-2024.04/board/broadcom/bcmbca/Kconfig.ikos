@@ -1,0 +1,49 @@
+config BCMBCA_IKOS
+	bool "IKOS"
+	help
+	  Enable IKOS build
+
+config BCMBCA_IKOS_SPL_JUMP_TO_UBOOT
+	bool "IKOS SPL to u-boot jump"
+	depends on BCMBCA_IKOS && SPL
+	default n
+	help
+	  Enable IKOS SPL early jump to u-boot entry directly
+
+config BCMBCA_IKOS_SKIP_PGTBL_CLEAN
+	bool "IKOS skip page table clean"
+	depends on BCMBCA_IKOS
+	default n
+	help
+	  Skip MMU page table clean to speed up IKOS boot up time
+
+config BCMBCA_QEMU
+	bool "QEMU"
+	depends on BCMBCA_IKOS
+	help
+	  Enable QEMU build for fast linux using warpcore qemu env
+	  This is a faster way to boot to linux without any
+	  overheads in running uboot
+
+config BCMBCA_QEMU_KERNEL_JUMP_ADDRESS
+	hex "Qemu Kernel jump address"
+	default 0x108000
+	default 0 if ARM64
+	help
+	  Address where bootloader will jump to start kernel
+
+config BCMBCA_QEMU_DTB_LOAD_ADDRESS
+	hex "Qemu dtb address to pass to kernel"
+	default 0x30000
+	help
+	  Address where device tree is loaded which kernel will use
+
+config BCMBCA_QEMU_NO_RELOCATE
+	bool "QEMU no code relocation"
+	depends on BCMBCA_IKOS
+	help
+	  bootloader does not relocate to the new build adderss
+	  this options assumes the srec is also backdoor loaded at the
+	  link address of the bootloader
+
+

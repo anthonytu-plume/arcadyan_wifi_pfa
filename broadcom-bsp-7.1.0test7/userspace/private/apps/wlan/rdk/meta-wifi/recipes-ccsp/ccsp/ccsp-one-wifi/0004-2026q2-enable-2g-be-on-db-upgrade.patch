@@ -1,0 +1,22 @@
+diff --git a/source/db/wifi_db_apis.c b/source/db/wifi_db_apis.c
+index cb8ea18..96b2961 100644
+--- a/source/db/wifi_db_apis.c
++++ b/source/db/wifi_db_apis.c
+@@ -5028,8 +5028,17 @@ static void wifidb_radio_config_upgrade(unsigned int index, wifi_radio_operation
+     if (g_wifidb->db_version < ONEWIFI_DB_VERSION_IEEE80211BE_FLAG) {
+         wifi_util_info_print(WIFI_DB, "%s:%d upgrade radio=%d config, old db version: %d total radios: %u\n",
+             __func__, __LINE__, index, g_wifidb->db_version, total_radios);
++#if defined(_PLATFORM_BANANAPI_R4_) || defined(_GREXT02ACTS_PRODUCT_REQ_) || \
++    defined(_PLATFORM_BROADCOM_)
++        /* These platforms run 802.11be on 2.4GHz as well, and wifidb_init_radio_config_default()
++         * sets WIFI_80211_VARIANT_BE for every band accordingly. Without the same treatment here
++         * an upgraded (non factory reset) unit keeps a 2.4GHz radio with no BE bit, which makes
++         * is_radio_mlo_capable() reject it and silently drops that radio from every MLO group. */
++        config->variant |= WIFI_80211_VARIANT_BE;
++#else
+         if (config->band != WIFI_FREQUENCY_2_4_BAND)
+             config->variant |= WIFI_80211_VARIANT_BE;
++#endif
+         if(wifidb_update_wifi_radio_config(index, config, rdk_config) != RETURN_OK) {
+             wifi_util_error_print(WIFI_DB,"%s:%d error in updating radio config\n", __func__,__LINE__);
+             return;

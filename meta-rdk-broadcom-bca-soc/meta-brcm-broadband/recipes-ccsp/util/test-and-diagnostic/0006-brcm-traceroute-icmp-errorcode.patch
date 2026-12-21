@@ -1,0 +1,23 @@
+--- a/source/dmltad/diag_traceroute.c
++++ b/source/dmltad/diag_traceroute.c
+@@ -389,6 +389,20 @@ static diag_err_t tracert_start(diag_obj
+             convert_rtts(hops[nhop].rtts, sizeof(hops[nhop].rtts));
+ #endif
+             hops[nhop].icmperr = 0; // TODO: we can use output: '!H, !S, ...'
++#if defined(_PLATFORM_BCM_BROADBAND_)
++            if (strstr(line, "!H") != NULL)
++                hops[nhop].icmperr = 1;
++            else if (strstr(line, "!P") != NULL)
++                hops[nhop].icmperr = 2;
++            else if (strstr(line, "!F") != NULL)
++                hops[nhop].icmperr = 3;
++            else if (strstr(line, "!S") != NULL)
++                hops[nhop].icmperr = 5;
++            else if (strstr(line, "!X") != NULL)
++                hops[nhop].icmperr = 13;
++            else if (strstr(line, "!") != NULL)
++                hops[nhop].icmperr = 100;
++#endif
+ #if !defined(_PLATFORM_RASPBERRYPI_)
+             len = strlen (line);
+             if (len >= sizeof(line_cpy))

@@ -1,0 +1,60 @@
+diff --git a/source/lm/lm_wrapper.c b/source/lm/lm_wrapper.c
+index 78e249d..c328e36 100644
+--- a/source/lm/lm_wrapper.c
++++ b/source/lm/lm_wrapper.c
+@@ -89,7 +89,6 @@ extern FILE* debugLogFile;
+ extern BOOL  lan_client_update;
+ 
+ int bWifiHost = FALSE;
+-static int fd;
+ static pthread_mutex_t GetARPEntryMutex;
+ 
+ #ifdef USE_NOTIFY_COMPONENT
+@@ -331,6 +330,7 @@ int lm_arping_v4_send(char netName[64], char strMac[17], unsigned char ip[]){
+     struct sockaddr_in *ip_sockaddr;
+     unsigned char phyAddr[6];
+     unsigned char t_ip[4];
++    int fd;
+ 
+     memset(&ifr, 0, sizeof(ifr));
+     memset(&arp_req, 0, sizeof(arp_req));
+@@ -340,14 +340,14 @@ int lm_arping_v4_send(char netName[64], char strMac[17], unsigned char ip[]){
+ 
+     reqsa.sll_ifindex = if_nametoindex(netName);
+     reqsa.sll_ifindex = if_nametoindex(netName);
+-    if(fd < 0){
++
+         fd = socket(PF_PACKET, SOCK_RAW, htons(ETH_P_ARP));
+         if (fd < 0)
+         {
+             printf("LM %s create socket error\n", __FUNCTION__);
+             return -1;
+         }
+-    }
++
+     /*CID: 135499 Buffer overflow and not null terminated*/
+     strncpy(ifr.ifr_name, netName, IFNAMSIZ-1);
+     ifr.ifr_name[IFNAMSIZ-1] = '\0';
+@@ -385,6 +385,7 @@ int lm_arping_v4_send(char netName[64], char strMac[17], unsigned char ip[]){
+         printf("LM %s send packet error, errno = %d\n", __FUNCTION__, errno);
+         return -1;
+     }
++    close(fd);
+ 
+     return 0;
+ }
+@@ -406,12 +407,13 @@ int lm_wrapper_init(){
+         return -1;
+     }
+ */
++/*
+     fd = socket(PF_PACKET, SOCK_RAW, htons(ETH_P_ARP));
+     if(fd < 0){
+         printf("LM %s create socket error\n", __FUNCTION__);
+         return -1;
+     }
+-
++*/
+     LanManager_DiscoverComponent();
+ #ifdef USE_NOTIFY_COMPONENT
+     pthread_mutex_init(&Wifi_Hosts_mutex,0);

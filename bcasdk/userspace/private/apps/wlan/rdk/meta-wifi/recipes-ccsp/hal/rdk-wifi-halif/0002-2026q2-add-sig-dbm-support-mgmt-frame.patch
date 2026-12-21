@@ -1,0 +1,17 @@
+diff --git a/include/wifi_hal_ap.h b/include/wifi_hal_ap.h
+index b111c7b..2cb4d9f 100644
+--- a/include/wifi_hal_ap.h
++++ b/include/wifi_hal_ap.h
+@@ -2276,7 +2276,11 @@ typedef INT (* wifi_receivedDataFrame_callback)(INT apIndex, mac_address_t sta_m
+  *
+  * @returns The status of the operation.
+  */
+-typedef INT (* wifi_receivedMgmtFrame_callback)(INT apIndex, UCHAR *sta_mac, UCHAR *frame, UINT len, wifi_mgmtFrameType_t type, wifi_direction_t dir, unsigned int recv_freq);
++#if defined(RDKB_ONE_WIFI) || defined(RDKB_ONE_WIFI_PROD)
++typedef INT (* wifi_receivedMgmtFrame_callback)(INT apIndex, UCHAR *sta_mac, UCHAR *frame, UINT len, wifi_mgmtFrameType_t type, wifi_direction_t dir, INT sig_dbm, INT phy_rate);
++#else
++typedef INT (* wifi_receivedMgmtFrame_callback)(INT apIndex, UCHAR *sta_mac, UCHAR *frame, UINT len, wifi_mgmtFrameType_t type, wifi_direction_t dir);
++#endif
+ 
+ 
+ /**

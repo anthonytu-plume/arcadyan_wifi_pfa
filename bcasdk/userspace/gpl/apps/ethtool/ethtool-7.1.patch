@@ -1,0 +1,116 @@
+diff -Nurp ethtool-7.1-orig/ethtool.c ethtool-7.1/ethtool.c
+--- ethtool-7.1-orig/ethtool.c	2026-07-07 03:44:29.000000000 +0800
++++ ethtool-7.1/ethtool.c	2026-07-14 10:43:20.202243821 +0800
+@@ -31,7 +31,6 @@
+ 
+ #include "internal.h"
+ #include <string.h>
+-#include <strings.h>
+ #include <stdlib.h>
+ #include <sys/stat.h>
+ #include <stdio.h>
+@@ -47,7 +46,6 @@
+ #include <netinet/in.h>
+ #include <arpa/inet.h>
+ 
+-#include <linux/ioctl.h>
+ #include <linux/sockios.h>
+ #include <linux/netlink.h>
+ 
+@@ -311,7 +309,7 @@ static void parse_generic_cmdline(struct
+ 				case CMDL_IP4: {
+ 					u32 *p = info[idx].wanted_val;
+ 					struct in_addr in;
+-					if (!inet_pton(AF_INET, argp[i], &in))
++					if (!inet_aton(argp[i], &in))
+ 						exit_bad_args();
+ 					*p = in.s_addr;
+ 					break;
+@@ -3299,6 +3297,9 @@ static int do_sset(struct cmd_context *c
+ 		else if (speed_wanted == SPEED_2500 &&
+ 			 duplex_wanted == DUPLEX_FULL)
+ 			adv_bit = ETHTOOL_LINK_MODE_2500baseX_Full_BIT;
++		else if (speed_wanted == SPEED_5000 &&
++			 duplex_wanted == DUPLEX_FULL)
++			adv_bit = ETHTOOL_LINK_MODE_5000baseT_Full_BIT;
+ 		else if (speed_wanted == SPEED_10000 &&
+ 			 duplex_wanted == DUPLEX_FULL)
+ 			adv_bit = ETHTOOL_LINK_MODE_10000baseT_Full_BIT;
+diff -Nurp ethtool-7.1-orig/internal.h ethtool-7.1/internal.h
+--- ethtool-7.1-orig/internal.h	2026-07-07 03:43:40.000000000 +0800
++++ ethtool-7.1/internal.h	2026-07-14 10:43:20.202243821 +0800
+@@ -25,7 +25,7 @@
+ #define __UAPI_DEF_IF_IFNAMSIZ	1
+ #define __UAPI_DEF_IF_IFMAP	1
+ #define __UAPI_DEF_IF_IFREQ	1
+-#include <linux/if.h>
++#include <net/if.h>
+ 
+ #include "json_writer.h"
+ #include "json_print.h"
+@@ -43,6 +43,12 @@ typedef uint16_t u16;
+ typedef uint8_t u8;
+ typedef int32_t s32;
+ 
++/* ethtool.h epxects __KERNEL_DIV_ROUND_UP to be defined by <linux/kernel.h> */
++#include <linux/kernel.h>
++#ifndef __KERNEL_DIV_ROUND_UP
++#define __KERNEL_DIV_ROUND_UP(n, d) (((n) + (d) - 1) / (d))
++#endif
++
+ #include <linux/ethtool.h>
+ #include <linux/net_tstamp.h>
+ 
+diff -Nurp ethtool-7.1-orig/Makefile.am ethtool-7.1/Makefile.am
+--- ethtool-7.1-orig/Makefile.am	2026-07-07 03:43:40.000000000 +0800
++++ ethtool-7.1/Makefile.am	2026-07-14 10:43:20.198243447 +0800
+@@ -1,4 +1,4 @@
+-AM_CFLAGS = -Wall -Wextra -D_POSIX_C_SOURCE=200809L
++AM_CFLAGS = -Wall -Wextra
+ AM_CPPFLAGS = -I$(top_srcdir)/uapi
+ LDADD = -lm
+ 
+diff -Nurp ethtool-7.1-orig/Makefile.in ethtool-7.1/Makefile.in
+--- ethtool-7.1-orig/Makefile.in	2026-07-07 05:39:20.000000000 +0800
++++ ethtool-7.1/Makefile.in	2026-07-14 10:43:20.198243447 +0800
+@@ -1116,7 +1116,7 @@ target_alias = @target_alias@
+ top_build_prefix = @top_build_prefix@
+ top_builddir = @top_builddir@
+ top_srcdir = @top_srcdir@
+-AM_CFLAGS = -Wall -Wextra -D_POSIX_C_SOURCE=200809L
++AM_CFLAGS = -Wall -Wextra
+ AM_CPPFLAGS = -I$(top_srcdir)/uapi $(am__append_3)
+ LDADD = -lm $(am__append_4)
+ man_MANS = ethtool.8
+diff -Nurp ethtool-7.1-orig/sfpdiag.c ethtool-7.1/sfpdiag.c
+--- ethtool-7.1-orig/sfpdiag.c	2026-07-07 03:43:40.000000000 +0800
++++ ethtool-7.1/sfpdiag.c	2026-07-14 10:43:20.202243821 +0800
+@@ -67,6 +67,7 @@
+ #define SFF_A2_RX_PWR_HWARN               36
+ #define SFF_A2_RX_PWR_LWARN               38
+ 
++#define SFF_A2_CON_DIAG                   110
+ #define SFF_A2_ALRM_FLG                   112
+ #define SFF_A2_WARN_FLG                   116
+ 
+@@ -250,6 +251,7 @@ void sff8472_show_all(const __u8 *id)
+ 	module_print_any_bool("Optical diagnostics support",
+ 			      "optical_diagnostics_support",
+ 			      sd.supports_dom, YESNO(sd.supports_dom));
++	printf("\t%-41s : 0x%02x\n", "Optional Status/Control Bits", id[SFF_A2_BASE + SFF_A2_CON_DIAG]);
+ 
+ 	if (!sd.supports_dom)
+ 		return;
+diff -Nurp ethtool-7.1-orig/sfpid.c ethtool-7.1/sfpid.c
+--- ethtool-7.1-orig/sfpid.c	2026-07-07 03:43:40.000000000 +0800
++++ ethtool-7.1/sfpid.c	2026-07-14 10:43:20.202243821 +0800
+@@ -478,6 +478,9 @@ static void sff8079_show_all_common(cons
+ 		module_print_any_uint("BR margin min", br_min, "%");
+ 		module_show_ascii(id, 68, 83, "Vendor SN");
+ 		module_show_ascii(id, 84, 91, "Date code");
++		printf("\t%-41s : 0x%02x\n", "Diagnostic Monitoring Type", id[92]);
++		printf("\t%-41s : 0x%02x\n", "Enhanced Options", id[93]);
++		printf("\t%-41s : 0x%02x\n", "SFF-8472 Compliance", id[94]);
+ 	}
+ }
+ 

@@ -1,0 +1,59 @@
+abi <abi/4.0>,
+
+# This AppArmor profile ships in COMPLAIN mode: policy violations are logged as audit messages but are not blocked.
+# Before relying on it, run the application through all of its use cases and confirm that no AppArmor audit messages
+# are produced. Only once you are certain the log is clean should you switch the profile to enforce mode, by removing
+# the "complain" flag from the profile declaration.
+# WARNING: if you move to enforce mode without exercising every use case and confirming there are no audit messages, the
+# application may malfunction, because any access not covered by the profile will then be denied.
+
+profile mcpd /bin/mcpd flags=(attach_disconnected complain) {
+    /lib/*.so* mr,
+    /lib64/*.so* mr,
+
+    # Capabilities
+    capability net_admin,
+    capability net_raw,
+    capability sys_module,
+
+    # Signals (init sends SIGTERM/SIGKILL on shutdown/upgrade reboot)
+    signal (receive) set=(term kill) peer=unconfined,
+
+    # Network (raw sockets for IGMP/MLD, netlink, IPC)
+    network inet raw,
+    network inet6 raw,
+    network netlink raw,
+    network inet dgram,
+    network inet6 dgram,
+    network unix stream,
+    network unix dgram,
+
+    # Execution (nft used for IGMP/MLD snooping config)
+    /bin/busybox mrix,
+    /bin/nft mrix,
+
+    # Devices
+    /dev/bcmnet rw,
+    /dev/null w,
+
+    # Files & Directories
+    / r,
+    /etc/protocols r,
+    /var/tmp/mcpd_mcpctl_addr w,
+    /var/tmp/mcpd_ep w,
+    /var/mcpd.conf rwk,
+
+    # Procfs & Sysfs
+    /proc/*/net/dev r,
+    /proc/*/net/if_inet6 r,
+    /proc/sys/net/ipv4/igmp_max_msf rw,
+    /proc/sys/net/ipv4/igmp_max_memberships rw,
+    /proc/sys/net/ipv6/mld_max_msf rw,
+    /proc/sys/net/ipv4/conf/all/force_igmp_version rw,
+    /proc/sys/net/ipv6/conf/all/force_mld_version rw,
+    /sys/class/net/ r,
+    /sys/devices/virtual/net/*/ r,
+    /sys/devices/virtual/net/*/brif/ r,
+    /sys/devices/virtual/net/*/ifindex r,
+    /sys/devices/platform/*/pci*/**/net/*/ifindex r,
+}

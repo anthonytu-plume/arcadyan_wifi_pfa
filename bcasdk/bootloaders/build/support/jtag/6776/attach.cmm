@@ -1,0 +1,41 @@
+;; BRCM PUBLISH
+
+//**************************************************************//
+// Attach script for BCM96776                                   //
+//**************************************************************//
+
+AREA
+AREA.CLEAR
+SYSTEM.RESET
+SYSTEM.JTAGCLOCK 20MHz
+
+; TDI -> SYSTEM_LOCK_TAP (2) -> UCB_TAP (4) -> CNP_TAP (4) -> A7CPU_TAP (4) -> MC2_TAP (4) -> WIFI1A7_TAP (4) -> WIFI1LV_TAP (32) -> WIFI0A7_TAP (4) -> WIFI0LV_TAP (32) -> DFT_TAP (16) ->  TDO
+
+
+print "Full scan chain"
+SYStem.CONFIG.DAPIRPOST  10.
+SYStem.CONFIG.DAPIRPRE   92.
+SYStem.CONFIG.DAPDRPOST  3.
+SYStem.CONFIG.DAPDRPRE   6.
+
+
+system.config.apbaccessport 0
+system.config.axiaccessport 1
+system.config.debugaccessport 0
+system.config.memoryaccessport 1
+
+SYSTEM.CPU CORTEXA7MPCORE
+SYSTEM.CONFIG.CORENUMBER 1
+SYSTEM.CONFIG.CORE 1
+;CTI and ETM is not available in our A7 core
+SYSTEM.CONFIG.COREBASE 0x81810000
+SYStem.CONFIG.BMC.Base 0x81811000
+
+CORE.ASSIGN 1
+SYStem.option TRST OFF 
+SYStem.option EnReset OFF
+
+SYSTEM.MODE ATTACH
+
+;do ~~/demo/windows_setup.cmm
+ENDDO

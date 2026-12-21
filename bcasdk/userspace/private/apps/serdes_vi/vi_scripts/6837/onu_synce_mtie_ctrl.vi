@@ -1,0 +1,457 @@
+########################################
+# call_msg: ..\..\ONU\Common\SyncE\MSG\onu_synce_mtie_ctrl
+########################################
+# Configure MTIE path                         
+# Input Arguments:                            
+###############################################
+# __ARG0 : pon mode
+#    0 = itu
+#    1 = ieee
+#
+# __ARG1 : pon data mode
+#    0 = xgs     |   epon 10/10
+#    1 = xgpon   |   epon 10/1
+#    2 = gpon    |   epon 2/1
+#    3 =         |   epon 1/1
+#    4 =         |   ae 10/10
+#    5 =         |   ae 5/5
+#    6 =         |   ae 2/2
+#    7 =         |   ae 1/1
+#    8 =         |   mpcs 10/10
+#    9 =         |   mpcs 5/5
+#   10 =         |   mpcs 2/2
+#   11 =         |   mpcs 1/1
+#
+# __ARG2 : Merlin mode
+#    0 = 10g
+#    1 =  5g
+#    2 =  2p5g
+#
+# __ARG3 : MTIE enable
+#     0  = disable
+#     1  = enable
+#
+# __ARG4 : force PID0 gain
+#     0  = dont force
+#     1  = force
+#
+# __ARG5 : PID0 gain signed 16 bits (apply if force is set)
+#
+# __ARG6 : force PID1 gain
+#     0  = dont force
+#     1  = force
+#
+# __ARG7 : PID1 gain signed 16 bits (apply if force is set)
+#
+# __ARG8 : PID1 gain shift (0..15) (apply if force is set)
+#
+###############################################
+ 
+MOV __ARG0,pon_mode
+MOV __ARG1,pon_data_mode
+MOV __ARG2,merlin_mode
+MOV __ARG3,mtie_en
+MOV __ARG4,force_pid0
+MOV __ARG5,pid0_gain
+MOV __ARG6,force_pid1
+MOV __ARG7,pid1_gain
+MOV __ARG8,pid1_shift
+MOV 0,enum_false
+MOV 1,enum_true
+MOV 0,enum_itu
+MOV 1,enum_ieee
+MOV 0,enum_itu_xgs
+MOV 1,enum_itu_xgpon
+MOV 2,enum_itu_gpon
+MOV 2,enum_itu_mode_max
+MOV 0,enum_ieee_epon_10_10
+MOV 1,enum_ieee_epon_10_1
+MOV 2,enum_ieee_epon_2_1
+MOV 3,enum_ieee_epon_1_1
+MOV 4,enum_ieee_ae_10_10
+MOV 5,enum_ieee_ae_5_5
+MOV 6,enum_ieee_ae_2_2
+MOV 7,enum_ieee_ae_1_1
+MOV 8,enum_ieee_mpcs_10_10
+MOV 9,enum_ieee_mpcs_5_5
+MOV 10,enum_ieee_mpcs_2_2
+MOV 11,enum_ieee_mpcs_1_1
+MOV 11,enum_ieee_mode_max
+MOV 0,enum_merlin_10g
+MOV 1,enum_merlin_5g
+MOV 2,enum_merlin_2p5g
+MOV 2,enum_merlin_max_mode
+MOV 0,enum_ieee_merlin
+MOV 1,enum_itu_10gmerlin
+MOV 2,enum_itu_5gmerlin
+MOV 3,enum_itu_2p5gmerlin
+CMP pon_mode,enum_itu
+JNE _L_ifelse_0_1_else
+    CMP pon_data_mode,enum_itu_mode_max
+    JMPEQ _L_ifelse_0_0_end
+    JLT _L_ifelse_0_0_end
+        HALT -2
+    _L_ifelse_0_0_end:
+    JMP _L_ifelse_0_end
+_L_ifelse_0_1_else:
+CMP pon_mode,enum_ieee
+JNE _L_ifelse_0_3_else
+    CMP pon_data_mode,enum_ieee_mode_max
+    JMPEQ _L_ifelse_0_2_end
+    JLT _L_ifelse_0_2_end
+        HALT -2
+    _L_ifelse_0_2_end:
+    JMP _L_ifelse_0_end
+_L_ifelse_0_3_else:
+    HALT -1
+_L_ifelse_0_end:
+CMP merlin_mode,enum_merlin_max_mode
+JMPEQ _L_ifelse_1_end
+JLT _L_ifelse_1_end
+    HALT -3
+_L_ifelse_1_end:
+MOV 1,pon_mode_vec
+LSL pon_data_mode,pon_mode_vec
+MOV 275,enum_ieee_10g_mask
+MOV 2188,enum_ieee_1g_mask
+MOV 544,enum_ieee_5g_mask
+# load atm file: ..\..\ONU\Common\SyncE\ATM\onu_synce_mtie_ctrl.csv, val_select:all
+########################################
+# cfg_class: mtie_all_pre_ctrl
+########################################
+# pre_order
+MOV 0x0,@(0x80110460{0x1})
+MOV 0x0,@(0x80110460{0x1}<<1)
+MOV 0x0,@(0x80110460{0xf}<<4)
+MOV 0x1,@(0x80110460{0x3}<<8)
+MOV 0x1,@(0x80110460{0x3}<<10)
+MOV 0x1,@(0x80110460{0x3}<<12)
+MOV 0x1,@(0x80110460{0x3}<<14)
+# unorder
+# post_order
+########################################
+# end of cfg_class: mtie_all_pre_ctrl
+########################################
+########################################
+# cfg_class: mtie_all_cfg
+########################################
+# pre_order
+# unorder
+MOV 0x0,@(0x801104a4{0x7})
+MOV 0x2,@(0x8011046c{0x7}<<1)
+MOV 0x2,@(0x8011046c{0x7}<<4)
+MOV 0x0,@(0x8011046c{0x1}<<7)
+MOV 0x0,@(0x80110480{0x3})
+MOV 0xf,@(0x80110480{0x1f}<<2)
+MOV 0x0,@(0x8011048c{0x1}<<17)
+MOV 0x6,@(0x80110484{0x7})
+MOV 0x831,@(0x8011048c{0xffff})
+MOV 0x0,@(0x8011048c{0x1}<<16)
+MOV 0xf800000,@(0x80110490{0xfffffff})
+MOV 0x7fffff,@(0x80110494{0xfffffff})
+MOV -0x80,@(0x80110488{0xff}<<16)
+MOV 0x7f,@(0x80110488{0xff})
+MOV 0x0,@(0x801104fc{0x1})
+MOV 0x0,@(0x801104b0)
+MOV 0x7,@(0x80110588{0xff}<<8)
+MOV 0x0,@(0x801104ac)
+MOV 0x1,@(0x80110588{0x1}<<4)
+MOV 0x1,@(0x801104a8{0x1}<<1)
+MOV 0x1,@(0x80110588{0x7})
+# post_order
+########################################
+# end of cfg_class: mtie_all_cfg
+########################################
+CMP pon_mode,enum_ieee
+JNE _L_ifelse_2_2_else
+    MOV pon_mode_vec,_ieee_10g
+    AND enum_ieee_10g_mask,_ieee_10g
+    MOV pon_mode_vec,_ieee_5g
+    AND enum_ieee_5g_mask,_ieee_5g
+    MOV pon_mode_vec,_ieee_1g
+    AND enum_ieee_1g_mask,_ieee_1g
+    CMP _ieee_10g,0
+    JMPEQ _L_ifelse_2_0_0_else
+        MOV 41250,pon_period
+        JMP _L_ifelse_2_0_end
+    _L_ifelse_2_0_0_else:
+    CMP _ieee_5g,0
+    JMPEQ _L_ifelse_2_0_1_else
+        MOV 20625,pon_period
+        JMP _L_ifelse_2_0_end
+    _L_ifelse_2_0_1_else:
+    CMP _ieee_1g,0
+    JMPEQ _L_ifelse_2_0_2_else
+        MOV 40000,pon_period
+        JMP _L_ifelse_2_0_end
+    _L_ifelse_2_0_2_else:
+    CMP pon_data_mode,enum_ieee_ae_2_2
+    JNE _L_ifelse_2_0_3_else
+        MOV 12500,pon_period
+        JMP _L_ifelse_2_0_end
+    _L_ifelse_2_0_3_else:
+        MOV 50000,pon_period
+    _L_ifelse_2_0_end:
+    CMP merlin_mode,enum_merlin_2p5g
+    JNE _L_ifelse_2_1_0_else
+        MOV 40000,eth_period
+        MOV 600000,frame_duration
+        JMP _L_ifelse_2_1_end
+    _L_ifelse_2_1_0_else:
+        MOV 33000,eth_period
+        MOV 495000,frame_duration
+    _L_ifelse_2_1_end:
+    JMP _L_ifelse_2_end
+_L_ifelse_2_2_else:
+    CMP merlin_mode,enum_merlin_2p5g
+    JNE _L_ifelse_2_3_0_else
+        MOV 62208,pon_period
+        MOV 62500,eth_period
+        MOV 625000,frame_duration
+        JMP _L_ifelse_2_end
+    _L_ifelse_2_3_0_else:
+        MOV 41472,pon_period
+        MOV 34375,eth_period
+        MOV 515625,frame_duration
+_L_ifelse_2_end:
+MOV pon_period,pon_period_m1
+SUB 1,pon_period_m1
+MOV pon_period,pon_period_1_2
+LSR 1,pon_period_1_2
+MOV pon_period,pon_period_1_4
+LSR 2,pon_period_1_4
+MOV pon_period_1_2,pon_period_3_4
+ADD pon_period_1_4,pon_period_3_4
+MOV eth_period,eth_period_m1
+SUB 1,eth_period_m1
+MOV eth_period,eth_period_1_2
+LSR 1,eth_period_1_2
+MOV eth_period_m1,@(0x80110470{0x1ffff})
+MOV eth_period_1_2,@(0x80110474{0x1ffff})
+MOV pon_period_m1,@(0x80110478{0x1ffff})
+MOV pon_period_1_2,@(0x8011047c{0x1ffff})
+MOV 0x1,@(0x80110464{0xffff})
+MOV pon_period_1_4,@(0x80110464{0xffff}<<16)
+MOV pon_period_1_2,@(0x80110468{0xffff})
+MOV pon_period_3_4,@(0x80110468{0xffff}<<16)
+MOV frame_duration,@(0x8011058c)
+CMP pon_mode,enum_ieee
+JNE _L_ifelse_3_0_else
+    # load atm file: ..\..\ONU\Common\SyncE\ATM\onu_synce_mtie_ctrl.csv, val_select:ieee_merlin
+    ########################################
+    # cfg_class: mtie_cic
+    ########################################
+    # pre_order
+    # unorder
+    MOV 0xe,@(0x801104a4{0xff}<<8)
+    MOV 0xe,@(0x801104a8{0x3f}<<4)
+    MOV 0x5e44,@(0x801104f0{0xffff})
+    MOV 0x1f,@(0x801104f0{0x1f}<<16)
+    # post_order
+    ########################################
+    # end of cfg_class: mtie_cic
+    ########################################
+    # load atm file: ..\..\ONU\Common\SyncE\ATM\onu_synce_mtie_ctrl.csv, val_select:lpf_1042Hz
+    ########################################
+    # cfg_class: mtie_lpf
+    ########################################
+    # pre_order
+    # unorder
+    MOV 0x7f74,@(0x801104c8{0xffff})
+    MOV -0x3faf,@(0x801104c8{0xffff}<<16)
+    MOV -0x79c0,@(0x801104c0{0xffff})
+    MOV 0x0,@(0x801104c4{0xffff})
+    MOV 0x441c,@(0x801104cc{0xffff})
+    MOV 0x5,@(0x801104c0{0x1f}<<23)
+    MOV 0x5,@(0x801104c0{0x1f}<<16)
+    MOV 0x5,@(0x801104c4{0x1f}<<16)
+    MOV 0x0,@(0x801104cc{0x1f}<<16)
+    MOV 0x7eb7,@(0x801104d8{0xffff})
+    MOV -0x3ede,@(0x801104d8{0xffff}<<16)
+    MOV -0x73b8,@(0x801104d0{0xffff})
+    MOV 0x0,@(0x801104d4{0xffff})
+    MOV -0x4bf8,@(0x801104dc{0xffff})
+    MOV 0x6,@(0x801104d0{0x1f}<<23)
+    MOV 0x6,@(0x801104d0{0x1f}<<16)
+    MOV 0x6,@(0x801104d4{0x1f}<<16)
+    MOV 0x0,@(0x801104dc{0x1f}<<16)
+    MOV 0x7de5,@(0x801104e8{0xffff})
+    MOV -0x3df0,@(0x801104e8{0xffff}<<16)
+    MOV -0x6c33,@(0x801104e0{0xffff})
+    MOV 0x0,@(0x801104e4{0xffff})
+    MOV 0x52e6,@(0x801104ec{0xffff})
+    MOV 0x5,@(0x801104e0{0x1f}<<23)
+    MOV 0x5,@(0x801104e0{0x1f}<<16)
+    MOV 0x5,@(0x801104e4{0x1f}<<16)
+    MOV 0x0,@(0x801104ec{0x1f}<<16)
+    MOV -0x135f,@(0x80110500{0xffff})
+    MOV 0x4f0b,@(0x80110504{0xffff})
+    MOV 0x130,@(0x80110508{0xffff})
+    MOV 0x6,@(0x80110504{0x1f}<<16)
+    MOV 0x0,@(0x80110504{0x1f}<<24)
+    MOV 0x0,@(0x8011050c{0x1f}<<16)
+    MOV 0x4dc3,@(0x80110524{0xffff})
+    MOV 0xda,@(0x80110528{0xffff})
+    MOV -0x106f,@(0x8011052c{0xffff})
+    MOV 0x8,@(0x80110520{0x1f})
+    MOV 0x8,@(0x80110528{0x1f}<<16)
+    MOV 0x0,@(0x80110528{0x1f}<<24)
+    MOV 0x44be,@(0x801104f4{0xffff})
+    MOV 0x3,@(0x801104f4{0x1f}<<16)
+    MOV 0xc,@(0x801104f8{0x1f})
+    # post_order
+    ########################################
+    # end of cfg_class: mtie_lpf
+    ########################################
+    JMP _L_ifelse_3_end
+_L_ifelse_3_0_else:
+    CMP merlin_mode,enum_merlin_10g
+    JNE _L_ifelse_3_1_0_else
+        # load atm file: ..\..\ONU\Common\SyncE\ATM\onu_synce_mtie_ctrl.csv, val_select:itu_merlin_10g
+        ########################################
+        # cfg_class: mtie_cic
+        ########################################
+        # pre_order
+        # unorder
+        MOV 0xe,@(0x801104a4{0xff}<<8)
+        MOV 0xe,@(0x801104a8{0x3f}<<4)
+        MOV 0x5e44,@(0x801104f0{0xffff})
+        MOV 0x1f,@(0x801104f0{0x1f}<<16)
+        # post_order
+        ########################################
+        # end of cfg_class: mtie_cic
+        ########################################
+        JMP _L_ifelse_3_1_end
+    _L_ifelse_3_1_0_else:
+    CMP merlin_mode,enum_merlin_5g
+    JNE _L_ifelse_3_1_1_else
+        # load atm file: ..\..\ONU\Common\SyncE\ATM\onu_synce_mtie_ctrl.csv, val_select:itu_merlin_5g
+        ########################################
+        # cfg_class: mtie_cic
+        ########################################
+        # pre_order
+        # unorder
+        MOV 0xe,@(0x801104a4{0xff}<<8)
+        MOV 0xe,@(0x801104a8{0x3f}<<4)
+        MOV 0x5e44,@(0x801104f0{0xffff})
+        MOV 0x1f,@(0x801104f0{0x1f}<<16)
+        # post_order
+        ########################################
+        # end of cfg_class: mtie_cic
+        ########################################
+        JMP _L_ifelse_3_1_end
+    _L_ifelse_3_1_1_else:
+        # load atm file: ..\..\ONU\Common\SyncE\ATM\onu_synce_mtie_ctrl.csv, val_select:itu_merlin_2p5g
+        ########################################
+        # cfg_class: mtie_cic
+        ########################################
+        # pre_order
+        # unorder
+        MOV 0x9,@(0x801104a4{0xff}<<8)
+        MOV 0x15,@(0x801104a8{0x3f}<<4)
+        MOV 0x474d,@(0x801104f0{0xffff})
+        MOV 0x1f,@(0x801104f0{0x1f}<<16)
+        # post_order
+        ########################################
+        # end of cfg_class: mtie_cic
+        ########################################
+    _L_ifelse_3_1_end:
+    # load atm file: ..\..\ONU\Common\SyncE\ATM\onu_synce_mtie_ctrl.csv, val_select:lpf_1000Hz
+    ########################################
+    # cfg_class: mtie_lpf
+    ########################################
+    # pre_order
+    # unorder
+    MOV 0x7f6c,@(0x801104c8{0xffff})
+    MOV -0x3fac,@(0x801104c8{0xffff}<<16)
+    MOV -0x797b,@(0x801104c0{0xffff})
+    MOV 0x0,@(0x801104c4{0xffff})
+    MOV 0x46f1,@(0x801104cc{0xffff})
+    MOV 0x5,@(0x801104c0{0x1f}<<23)
+    MOV 0x5,@(0x801104c0{0x1f}<<16)
+    MOV 0x5,@(0x801104c4{0x1f}<<16)
+    MOV 0x0,@(0x801104cc{0x1f}<<16)
+    MOV 0x7ea7,@(0x801104d8{0xffff})
+    MOV -0x3ed2,@(0x801104d8{0xffff}<<16)
+    MOV -0x7334,@(0x801104d0{0xffff})
+    MOV 0x0,@(0x801104d4{0xffff})
+    MOV -0x4f21,@(0x801104dc{0xffff})
+    MOV 0x6,@(0x801104d0{0x1f}<<23)
+    MOV 0x6,@(0x801104d0{0x1f}<<16)
+    MOV 0x6,@(0x801104d4{0x1f}<<16)
+    MOV 0x0,@(0x801104dc{0x1f}<<16)
+    MOV 0x7dcf,@(0x801104e8{0xffff})
+    MOV -0x3dda,@(0x801104e8{0xffff}<<16)
+    MOV -0x6b63,@(0x801104e0{0xffff})
+    MOV 0x0,@(0x801104e4{0xffff})
+    MOV 0x5658,@(0x801104ec{0xffff})
+    MOV 0x5,@(0x801104e0{0x1f}<<23)
+    MOV 0x5,@(0x801104e0{0x1f}<<16)
+    MOV 0x5,@(0x801104e4{0x1f}<<16)
+    MOV 0x0,@(0x801104ec{0x1f}<<16)
+    MOV -0x1189,@(0x80110500{0xffff})
+    MOV 0x521a,@(0x80110504{0xffff})
+    MOV 0xf0,@(0x80110508{0xffff})
+    MOV 0x6,@(0x80110504{0x1f}<<16)
+    MOV 0x0,@(0x80110504{0x1f}<<24)
+    MOV 0x0,@(0x8011050c{0x1f}<<16)
+    MOV 0x50c6,@(0x80110524{0xffff})
+    MOV 0xed,@(0x80110528{0xffff})
+    MOV -0xe64,@(0x8011052c{0xffff})
+    MOV 0x8,@(0x80110520{0x1f})
+    MOV 0x8,@(0x80110528{0x1f}<<16)
+    MOV 0x0,@(0x80110528{0x1f}<<24)
+    MOV 0x44f1,@(0x801104f4{0xffff})
+    MOV 0x3,@(0x801104f4{0x1f}<<16)
+    MOV 0xc,@(0x801104f8{0x1f})
+    # post_order
+    ########################################
+    # end of cfg_class: mtie_lpf
+    ########################################
+_L_ifelse_3_end:
+MOV -300,tx_cmd_sf0
+MOV -20480,tx_cmd_sf1
+MOV 0,tx_cmd_sf1_shift
+CMP pon_mode,enum_itu
+JNE _L_ifelse_4_end
+    CMP merlin_mode,enum_merlin_2p5g
+    JNE _L_ifelse_4_end
+        MOV -200,tx_cmd_sf0
+_L_ifelse_4_end:
+CMP force_pid0,enum_true
+JNE _L_ifelse_5_end
+    MOV pid0_gain,tx_cmd_sf0
+_L_ifelse_5_end:
+CMP force_pid1,enum_true
+JNE _L_ifelse_6_end
+    MOV pid1_gain,tx_cmd_sf1
+    MOV pid1_shift,tx_cmd_sf1_shift
+_L_ifelse_6_end:
+MOV tx_cmd_sf0,@(0x8011050c{0xffff})
+MOV tx_cmd_sf1,@(0x80110530{0xffff})
+MOV tx_cmd_sf1_shift,@(0x80110530{0x1f}<<16)
+# load atm file: ..\..\ONU\Common\SyncE\ATM\onu_synce_mtie_ctrl.csv, val_select:all
+########################################
+# cfg_class: mtie_all_post_ctrl
+########################################
+# pre_order
+# unorder
+# post_order
+MOV 0x1,@(0x801104b8{0x7ff800f})
+MOV 0x5,@(0x801104b8{0x7ff800f})
+MOV 0x1,@(0x801104b8{0x7ff800f})
+MOV 0x2,@(0x801104b8{0x7ff800f})
+MOV 0x0,@(0x801104b8{0x7ff800f})
+MOV 0x0,@(0x801104a8{0x1})
+MOV 0x1,@(0x801104a8{0x1}<<2)
+MOV 0x0,@(0x801104a8{0x1}<<2)
+MOV mtie_en,@(0x80110460{0x1})
+MOV mtie_en,@(0x80110460{0x1}<<1)
+MOV mtie_en,@(0x80110460{0xf}<<4)
+########################################
+# end of cfg_class: mtie_all_post_ctrl
+########################################
+HALT 0
+########################################
+# end of call_msg: onu_synce_mtie_ctrl
+########################################

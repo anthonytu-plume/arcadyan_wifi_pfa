@@ -1,0 +1,75 @@
+#
+# Many of the common make variables, defines, etc. are located in this file and
+# are used by the subdir makefiles.
+
+# Excluded directories from auto make include
+MK_EXCLUDES := endpt/ldx/ldx_apps \
+               endpt/ldx/ldx_hausware \
+               endpt/ldx/ldx_tools
+
+# exclude cms related components if cms/bdk not enabled
+ifeq ($(strip $(BUILD_BRCM_CMS))$(strip $(BUILD_BRCM_BDK)),)
+MK_EXCLUDES += util/net    \
+               util/cmslock
+endif
+
+# Debug info
+ifneq ($(strip $(V)),)
+Q:=
+endif
+OV_CFLAGS += -fdata-sections -ffunction-sections -Wno-narrowing -Werror
+ifneq ($(strip $(BRCM_VOICE_COMPILE_WITH_DEBUG)),)
+OV_CFLAGS += -g -O1 -fno-omit-frame-pointer -rdynamic
+else
+OV_CFLAGS += -s -Os -fomit-frame-pointer
+endif
+$(call add-def-cond, BRCM_VOICE_MEM_DEBUG, 1, $(BRCM_VOICE_MEM_DEBUG))
+$(call add-extra-cond, -include memdbg.h, $(BRCM_VOICE_MEM_DEBUG))
+
+
+# Configure lib linking
+ALLOWED_LIB_DIRS := /lib:/private/lib:/public/lib
+ifneq ($(strip $(BUILD_BRCM_CMS)),)
+$(call add-ldflags, $(CMS_CORE_LIBS) $(CMS_COMMON_LIBS) -lcms_dal -lcms_msg)
+endif
+ifneq ($(strip $(BUILD_BRCM_BDK)),)
+# The lib list is slightly different in BDK.  Same as voice_md
+MDM_CORE_LIBS := $(patsubst -lmdm_cbk_%,,$(CMS_CORE_LIBS))
+MDM_CORE_LIBS := $(patsubst -lbcm_%_hal,,$(MDM_CORE_LIBS))
+COMPONENT_LIBS := -lmdm_cbk_voice 
+$(call add-ldflags, $(MDM_CORE_LIBS) $(COMPONENT_LIBS) $(CMS_COMMON_LIBS) -lcms_dal -lcms_msg)
+endif
+
+$(call add-ldflags, -L$(OUTDIR) -L$(BCM_FSBUILD_DIR)/private/lib -L$(BCM_FSBUILD_DIR)/public/lib -L$(BCM_FSINSTALL_DIR)/lib)
+$(call add-ldflags, -lpthread -lrt -ldl -lresolv -lm -lxchg)
+$(call add-ldflags-cond, -lvoip, $(BRCM_VOICE_BUILD_SO))
+$(call add-ldflags-cond, -ldl -lcrypto, $(BRCM_SIP_TLS_SUPPORT))
+$(call add-ldflags-cond, $(SSP_MIN_COMPILER_OPTS) $(SSP_LIBS), $(BRCM_USER_SSP))
+$(call add-ldflags-cond, $(LIBS_CC_C++) -lexpat, $(BRCM_VOICE_APP_SIP))
+ifeq ($(strip $(BUILD_TC)),)
+$(call add-ldflags-cond, -liqctl, $(BUILD_IQCTL))
+endif
+
+# List of common includes - Should not include any paths from $(BUILD_DIR)
+$(call add-inc, inc)
+$(call add-inc, $(BCM_FSBUILD_DIR)/bcmdrivers/include)
+$(call add-inc, $(BCM_FSBUILD_DIR)/private/include)
+$(call add-inc, $(BCM_FSBUILD_DIR)/private/include/xchg)
+$(call add-inc, $(BCM_FSBUILD_DIR)/private/include/xchg/publicInc)
+$(call add-inc, $(BCM_FSBUILD_DIR)/public/include)
+$(call add-inc, $(BCM_FSBUILD_DIR)/public/include/expat)
+$(call add-inc, $(LDX_APP_DIR))
+
+
+# Defines
+# If the value of the def is empty, the define won't be added to CFLAGS.
+$(call add-def, ARCH_ENDIAN, $(ARCH_ENDIAN))
+ifeq ($(strip $(BUILD_TC)),)
+$(call add-def, BRCM_IQCTL, $(BUILD_IQCTL))
+endif
+$(call add-def, BRCM_TC, $(BUILD_TC))
+$(call add-def, EXTRA_VOICE_TAG, $(EXTRA_VOICE_TAG))
+
+$(call add-def-cond, BRCM_VOICE_EPTCLI, 1, $(BRCM_VOICE_EPTCLI))
+$(call add-ldflags-cond, -lbcmipc, $(BRCM_VOICE_EPTCLI))
+

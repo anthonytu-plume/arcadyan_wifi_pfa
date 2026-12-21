@@ -1,0 +1,94 @@
+/****************************************************************************
+**
+   <:copyright-BRCM:2026:DUAL/GPL:standard
+
+      Copyright (c) 2026 Broadcom
+      All Rights Reserved
+
+   Unless you and Broadcom execute a separate written software license
+   agreement governing use of this software, this software is licensed
+   to you under the terms of the GNU General Public License version 2
+   (the "GPL"), available at http://www.broadcom.com/licenses/GPLv2.php,
+   with the following added to such license:
+
+      As a special exception, the copyright holders of this software give
+      you permission to link this software with independent modules, and
+      to copy and distribute the resulting executable under terms of your
+      choice, provided that you also meet, for each linked independent
+      module, the terms and conditions of the license of that module.
+      An independent module is a module which is not derived from this
+      software.  The special exception does not apply to any modifications
+      of the software.
+
+   Not withstanding the above, under no circumstances may you combine
+   this software in any way with any other Broadcom software provided
+   under a license other than the GPL, without Broadcom's express prior
+   written consent.
+
+   :>
+**
+****************************************************************************/
+
+#!/usr/bin/amxrt
+
+
+%config {
+    name = "deviceinfo";
+
+    plugin_definition_file = "${name}_definition.odl";
+
+    defaults_dir = "${prefix}/${cfg-dir}/${name}/defaults.d";
+    defaults_file = "${defaults_dir}/${name}_defaults.odl";
+
+    rw_data_path = "${prefix}/data/config";
+    storage-path = "${rw_data_path}/${name}";
+    save_file = "${storage-path}/${name}.odl";
+
+    import-dirs = [
+        ".",
+        "${prefix}${plugin-dir}/${name}",
+        "${prefix}${plugin-dir}/modules",
+        "${prefix}/usr/lib/amx/${name}",
+        "${prefix}/usr/lib/amx/${name}/modules",
+        "${prefix}/lib/amx/modules",
+        "${prefix}/lib64/amx/modules",
+        "${prefix}/${cfg-dir}/modules",
+        "${prefix}/lib"
+    ];
+
+    //Remove it later. only in simulation
+    default_log_level = 200;
+
+    sahtrace = {
+        type = "stdout",
+        level = "${default_log_level}"
+    };
+
+    trace-zones = {
+        "deviceinfo"  = "${default_log_level}"
+    };
+
+    odl = {
+        dm-save = true,
+        dm-save-on-changed = true,
+        dm-save-delay = 1000,
+        load-dm-events = true,
+        /* Disable this when using manual loading */
+        dm-load = false
+    };
+}
+
+
+import "${name}.so" as "${name}";
+
+include "${plugin_definition_file}";
+
+
+/* Manual loading: tries to include save_file first; if it doesn't exist, falls back to defaults_file */
+?include "${save_file}":"${defaults_file}";
+
+requires "Device.InterfaceStack.";
+
+%define {
+    entry-point deviceinfo.device_info_main;
+}
