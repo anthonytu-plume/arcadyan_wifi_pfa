@@ -1,0 +1,16 @@
+[Unit]
+Description=Writable /etc (overlay, upper layer on /data)
+# /data is not a systemd mount unit on this system, so the script waits for it.
+# Only the LCM services depend on this unit (see the 20-etc-overlay.conf drop-ins),
+# so a late /data does not block the rest of the boot.
+After=local-fs.target
+DefaultDependencies=no
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=@LIBEXEC@/etc-overlay.sh @UPPER_BASE@
+TimeoutStartSec=150
+
+[Install]
+WantedBy=multi-user.target
