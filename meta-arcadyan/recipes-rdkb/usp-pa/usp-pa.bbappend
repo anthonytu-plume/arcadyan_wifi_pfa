@@ -1,4 +1,6 @@
 # Enable obuspa protocol trace (-p) without touching meta-rdk-broadband
+FILESEXTRAPATHS:prepend := "${THISDIR}:"
+
 SRC_URI += "file://conf/ca.pem"
 SRC_URI += "file://conf/client.pem"
 SRC_URI += "file://conf/client_dec.key"
