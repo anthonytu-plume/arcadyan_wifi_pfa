@@ -1,0 +1,288 @@
+From f0e6d771f5e30ed2e06a5a76644be5049c7ba066 Mon Sep 17 00:00:00 2001
+From: Amalesh Nandh KR <anandhkr@plume.com>
+Date: Thu, 24 Sep 2026 19:37:21 +0530
+Subject: [PATCH] CORE-2504: SetSSID Operate command- 2.4G passphrase not
+ updated on RDK-B device
+
+Reason for change: Setting specifc Band like 2.4 alone is causing DB corruption
+due to which passphrase is not updated
+
+Signed-off-by: Amalesh Nandh KR <anandhkr@plume.com>
+
+Rebased onto a3f96c2d: kept the upstream AKMsAllowed handling in cmd_setssid;
+MAX_PARAM_LEN is defined here because CORE-1083 is no longer in the series.
+---
+ inc/tr_181.h                   |   1 +
+ src/ctrl/dm_easy_mesh_ctrl.cpp | 101 +++++++++++++++++++++++------------------
+ 2 files changed, 57 insertions(+), 45 deletions(-)
+
+diff --git a/inc/tr_181.h b/inc/tr_181.h
+--- a/inc/tr_181.h
++++ b/inc/tr_181.h
+@@ -95,6 +95,7 @@ typedef enum {
+ // pre-defined lengths for TR-181 method parameters and properties.
+ #define TR181_SSID_MAX_LEN         32
+ #define TR181_PASSPHRASE_MAX_LEN   63
++#define MAX_PARAM_LEN              64
+ #define TR181_BAND_MAX_LEN         16
+ #define TR181_ADDREMOVE_MAX_LEN    16
+ #define TR181_HAULTYPE_MAX_LEN     32
+diff --git a/src/ctrl/dm_easy_mesh_ctrl.cpp b/src/ctrl/dm_easy_mesh_ctrl.cpp
+--- a/src/ctrl/dm_easy_mesh_ctrl.cpp
++++ b/src/ctrl/dm_easy_mesh_ctrl.cpp
+@@ -74,12 +74,11 @@ bus_error_t em_ctrl_t::cmd_setssid(const char *method_name, const bus_data_prop_
+ {
+     em_subdoc_info_t *subdoc = NULL;
+     unsigned char buff[sizeof(em_subdoc_info_t) + EM_IO_BUFF_SZ];
+-    cJSON *json = NULL, *root = NULL, *new_json = NULL, *ssid_list = NULL, *target = NULL, *item = NULL, *ssid_item = NULL, *child = NULL, *next = NULL, *band_arr = NULL;
++    cJSON *json = NULL, *root = NULL, *new_json = NULL, *ssid_list = NULL, *target = NULL, *item = NULL, *ssid_item = NULL, *child = NULL, *next = NULL;
+     char *updated_json = NULL;
+     const bus_data_prop_t *prop = NULL;
+     char ssid[TR181_SSID_MAX_LEN + 1] = {0};
+     char passphrase[TR181_PASSPHRASE_MAX_LEN + 1] = {0};
+-    char band[TR181_BAND_MAX_LEN + 1] = {0};
+     char addremove[TR181_ADDREMOVE_MAX_LEN + 1] = {0};
+     char HaulType[TR181_HAULTYPE_MAX_LEN + 1] = {0};
+     char AKMsAllowed[TR181_AKMS_MAX_LEN + 1] = {0};
+@@ -98,14 +97,35 @@ bus_error_t em_ctrl_t::cmd_setssid(const char *method_name, const bus_data_prop_
+     for (prop = input_params; prop; prop = prop->next_data) {
+         if (strcmp(prop->name, "SSID") == 0) {
+             tr_181_t::tr181_copy_prop_string(prop, ssid, sizeof(ssid));
++            if (strlen(ssid) > MAX_PARAM_LEN) {
++                em_printfout("%s:%d SSID must be a string with a max of 64 characters\n", __func__, __LINE__);
++                if (output_params) *output_params = tr_181_t::tr181_set_status_output_prop("Failure");
++                return bus_error_invalid_input;
++            }
+         } else if (strcmp(prop->name, "AddRemoveChange") == 0) {
+-            tr_181_t::tr181_copy_prop_string(prop, addremove, sizeof(addremove));
++           tr_181_t::tr181_copy_prop_string(prop, addremove, sizeof(addremove));
++            if (strcmp(addremove, "Add") && strcmp(addremove, "Remove") && strcmp(addremove, "Change")) {
++                em_printfout("%s:%d AddRemoveChange must be a string with one of these values: Add, Remove or Change\n", __func__, __LINE__);
++                if (output_params) *output_params = tr_181_t::tr181_set_status_output_prop("Failure");
++                return bus_error_invalid_input;
++            }
+         } else if (strcmp(prop->name, "PassPhrase") == 0) {
+-            tr_181_t::tr181_copy_prop_string(prop, passphrase, sizeof(passphrase));
++           tr_181_t::tr181_copy_prop_string(prop, passphrase, sizeof(passphrase));
++            if (strlen(passphrase) < 8 || strlen(passphrase) > MAX_PARAM_LEN) {
++                em_printfout("%s:%d PassPhrase must be a string b/w 8-63 characters\n", __func__, __LINE__);
++                if (output_params) *output_params = tr_181_t::tr181_set_status_output_prop("Failure");
++                return bus_error_invalid_input;
++            }
+         } else if (strcmp(prop->name, "Band") == 0) {
+-            tr_181_t::tr181_copy_prop_string(prop, band, sizeof(band));
++            em_printfout("%s:%d Skipping Band parameter\n", __func__, __LINE__);
+         } else if (strcmp(prop->name, "HaulType") == 0) {
+-            tr_181_t::tr181_copy_prop_string(prop, HaulType, sizeof(HaulType));
++           tr_181_t::tr181_copy_prop_string(prop, HaulType, sizeof(HaulType));
++            if (!strstr(HaulType, "Fronthaul") && !strstr(HaulType, "Backhaul") && !strstr(HaulType, "IoT") &&
++                !strstr(HaulType, "Configurator") && !strstr(HaulType, "Hotspot")) {
++                em_printfout("%s:%d HaulType must be string with one or many of these values: Fronthaul, Backhaul, IoT, Configurator, Hotspot\n", __func__, __LINE__);
++                if (output_params) *output_params = tr_181_t::tr181_set_status_output_prop("Failure");
++                return bus_error_invalid_input;
++            }
+         } else if (strcmp(prop->name, "AKMsAllowed") == 0) {
+             /* An empty string is Open, a failed copy is not: both leave the buffer empty. */
+             if (tr_181_t::tr181_copy_prop_string(prop, AKMsAllowed, sizeof(AKMsAllowed)) == false) {
+@@ -123,6 +143,7 @@ bus_error_t em_ctrl_t::cmd_setssid(const char *method_name, const bus_data_prop_
+ 
+     //Mandatory parameters: SSID and AddRemoveChange.
+     if (!ssid[0] || !addremove[0]) {
++        em_printfout("%s:%d missing mandatory SSID or AddRemoveChange\n", __func__, __LINE__);
+         if (output_params) *output_params = tr_181_t::tr181_set_status_output_prop("Failure");
+         return bus_error_invalid_input;
+     }
+@@ -135,12 +156,14 @@ bus_error_t em_ctrl_t::cmd_setssid(const char *method_name, const bus_data_prop_
+     // get current config for NetworkSSIDList and parse as JSON.
+     em_ctrl_t *em_ctrl = em_ctrl_t::get_em_ctrl_instance();
+     if (!em_ctrl) {
++        em_printfout("%s:%d controller instance not found\n", __func__, __LINE__);
+         if (output_params) *output_params = tr_181_t::tr181_set_status_output_prop("Failure");
+         return bus_error_invalid_input;
+     }
+     em_ctrl->get_dm_ctrl()->get_config(const_cast<char *>(GLOBAL_NET_ID), subdoc);
+     json = cJSON_Parse(subdoc->buff);
+     if (!json) {
++        em_printfout("%s:%d failed to parse NetworkSSIDList config\n", __func__, __LINE__);
+         if (output_params) *output_params = tr_181_t::tr181_set_status_output_prop("Failure");
+         return bus_error_invalid_input;
+     }
+@@ -149,6 +172,7 @@ bus_error_t em_ctrl_t::cmd_setssid(const char *method_name, const bus_data_prop_
+     root = cJSON_CreateObject();
+     new_json = cJSON_CreateObject();
+     if (!root || !new_json) {
++        em_printfout("%s:%d failed to allocate SetSSID JSON\n", __func__, __LINE__);
+         cJSON_Delete(root);
+         cJSON_Delete(new_json);
+         cJSON_Delete(json);
+@@ -156,6 +180,7 @@ bus_error_t em_ctrl_t::cmd_setssid(const char *method_name, const bus_data_prop_
+         return bus_error_out_of_resources;
+     }
+     if (!cJSON_AddStringToObject(new_json, "ID", GLOBAL_NET_ID)) {
++        em_printfout("%s:%d failed to add SetSSID ID\n", __func__, __LINE__);
+         cJSON_Delete(root);
+         cJSON_Delete(new_json);
+         cJSON_Delete(json);
+@@ -180,6 +205,7 @@ bus_error_t em_ctrl_t::cmd_setssid(const char *method_name, const bus_data_prop_
+ 
+     ssid_list = cJSON_GetObjectItem(json, "NetworkSSIDList");
+     if (!ssid_list || !cJSON_IsArray(ssid_list)) {
++        em_printfout("%s:%d NetworkSSIDList missing or not an array\n", __func__, __LINE__);
+         cJSON_Delete(root);
+         if (output_params) *output_params = tr_181_t::tr181_set_status_output_prop("Failure");
+         return bus_error_invalid_input;
+@@ -190,6 +216,7 @@ bus_error_t em_ctrl_t::cmd_setssid(const char *method_name, const bus_data_prop_
+     bool is_remove = (strcmp(addremove, "Remove") == 0);
+     bool is_change = (strcmp(addremove, "Change") == 0);
+     if (!is_add && !is_remove && !is_change) {
++        em_printfout("%s:%d invalid AddRemoveChange '%s'\n", __func__, __LINE__, addremove);
+         cJSON_Delete(root);
+         if (output_params) *output_params = tr_181_t::tr181_set_status_output_prop("Failure");
+         return bus_error_invalid_input;
+@@ -200,18 +227,28 @@ bus_error_t em_ctrl_t::cmd_setssid(const char *method_name, const bus_data_prop_
+     if ((is_add || is_change) && HaulType[0]) {
+     haul_arr = tr_181_t::create_haultype_array(HaulType);
+         if (!haul_arr) {
++            em_printfout("%s:%d failed to create HaulType array from '%s'\n", __func__, __LINE__, HaulType);
+             cJSON_Delete(root);
+             if (output_params) *output_params = tr_181_t::tr181_set_status_output_prop("Failure");
+             return bus_error_invalid_input;
+         }
+     }
+ 
+-    // Search for existing item to change/remove (match by HaulType if provided, otherwise by SSID).
++    // Search for existing item to change/remove (match by HaulType if provided, otherwise choose Fronthaul).
+     int target_index = -1, ssid_idx = 0;
+     bool match_by_haul = (is_change && HaulType[0]);
+     cJSON_ArrayForEach(item, ssid_list) {
++        bool haul_ok = false;
+         if (match_by_haul) {
+             if (tr_181_t::item_matches_haultype(item, HaulType)) {
++                haul_ok = true;
++                target = item;
++                target_index = ssid_idx;
++                break;
++            }
++        } else if (is_change) {
++            haul_ok = tr_181_t::item_matches_haultype(item, "Fronthaul");
++            if(haul_ok) {
+                 target = item;
+                 target_index = ssid_idx;
+                 break;
+@@ -236,6 +273,7 @@ bus_error_t em_ctrl_t::cmd_setssid(const char *method_name, const bus_data_prop_
+             if (ssid[0]) {
+                 cJSON *ssid_item_new = cJSON_CreateString(ssid);
+                 if (!ssid_item_new) {
++                    em_printfout("%s:%d failed to allocate SSID string\n", __func__, __LINE__);
+                     if (haul_arr) cJSON_Delete(haul_arr);
+                     cJSON_Delete(root);
+                     if (output_params) *output_params = tr_181_t::tr181_set_status_output_prop("Failure");
+@@ -246,6 +284,7 @@ bus_error_t em_ctrl_t::cmd_setssid(const char *method_name, const bus_data_prop_
+             if (passphrase[0]) {
+                 cJSON *passphrase_item = cJSON_CreateString(passphrase);
+                 if (!passphrase_item) {
++                    em_printfout("%s:%d failed to allocate PassPhrase string\n", __func__, __LINE__);
+                     if (haul_arr) cJSON_Delete(haul_arr);
+                     cJSON_Delete(root);
+                     if (output_params) *output_params = tr_181_t::tr181_set_status_output_prop("Failure");
+@@ -253,25 +292,8 @@ bus_error_t em_ctrl_t::cmd_setssid(const char *method_name, const bus_data_prop_
+                 }
+                 cJSON_ReplaceItemInObject(target, "PassPhrase", passphrase_item);
+             }
+-            if (band[0]) {
+-                band_arr = cJSON_CreateArray();
+-                if (!band_arr) {
+-                    if (haul_arr) cJSON_Delete(haul_arr);
+-                    cJSON_Delete(root);
+-                    if (output_params) *output_params = tr_181_t::tr181_set_status_output_prop("Failure");
+-                    return bus_error_out_of_resources;
+-                }
+-                cJSON *band_item = cJSON_CreateString(band);
+-                if (!band_item) {
+-                    cJSON_Delete(band_arr);
+-                    if (haul_arr) cJSON_Delete(haul_arr);
+-                    cJSON_Delete(root);
+-                    if (output_params) *output_params = tr_181_t::tr181_set_status_output_prop("Failure");
+-                    return bus_error_out_of_resources;
+-                }
+-                cJSON_AddItemToArray(band_arr, band_item);
+-                cJSON_ReplaceItemInObject(target, "Band", band_arr);
+-            }
++
++
+             if (haul_arr) {
+                 cJSON_ReplaceItemInObject(target, "HaulType", haul_arr);
+                 haul_arr = NULL;
+@@ -302,6 +324,7 @@ bus_error_t em_ctrl_t::cmd_setssid(const char *method_name, const bus_data_prop_
+     } else if (is_add) {
+         target = cJSON_CreateObject();
+         if (!target) {
++            em_printfout("%s:%d failed to allocate new NetworkSSID item\n", __func__, __LINE__);
+             if (haul_arr) cJSON_Delete(haul_arr);
+             cJSON_Delete(root);
+             if (output_params) *output_params = tr_181_t::tr181_set_status_output_prop("Failure");
+@@ -309,36 +332,20 @@ bus_error_t em_ctrl_t::cmd_setssid(const char *method_name, const bus_data_prop_
+         }
+         cJSON_AddItemToArray(ssid_list, target);
+         if (ssid[0] && !cJSON_AddStringToObject(target, "SSID", ssid)) {
++            em_printfout("%s:%d failed to add SSID to new item\n", __func__, __LINE__);
+             if (haul_arr) cJSON_Delete(haul_arr);
+             cJSON_Delete(root);
+             if (output_params) *output_params = tr_181_t::tr181_set_status_output_prop("Failure");
+             return bus_error_out_of_resources;
+         }
+         if (passphrase[0] && !cJSON_AddStringToObject(target, "PassPhrase", passphrase)) {
++            em_printfout("%s:%d failed to add PassPhrase to new item\n", __func__, __LINE__);
+             if (haul_arr) cJSON_Delete(haul_arr);
+             cJSON_Delete(root);
+             if (output_params) *output_params = tr_181_t::tr181_set_status_output_prop("Failure");
+             return bus_error_out_of_resources;
+         }
+-        if (band[0]) {
+-            band_arr = cJSON_CreateArray();
+-            if (!band_arr) {
+-                if (haul_arr) cJSON_Delete(haul_arr);
+-                cJSON_Delete(root);
+-                if (output_params) *output_params = tr_181_t::tr181_set_status_output_prop("Failure");
+-                return bus_error_out_of_resources;
+-            }
+-            cJSON *band_item = cJSON_CreateString(band);
+-            if (!band_item) {
+-                cJSON_Delete(band_arr);
+-                if (haul_arr) cJSON_Delete(haul_arr);
+-                cJSON_Delete(root);
+-                if (output_params) *output_params = tr_181_t::tr181_set_status_output_prop("Failure");
+-                return bus_error_out_of_resources;
+-            }
+-            cJSON_AddItemToArray(band_arr, band_item);
+-            cJSON_AddItemToObject(target, "Band", band_arr);
+-        }
++
+         if (haul_arr) {
+             cJSON_AddItemToObject(target, "HaulType", haul_arr);
+             haul_arr = NULL;
+@@ -362,6 +369,8 @@ bus_error_t em_ctrl_t::cmd_setssid(const char *method_name, const bus_data_prop_
+             cJSON_AddItemToObject(target, "AuthType", auth_item);
+         }
+     } else {
++        em_printfout("%s:%d no matching NetworkSSID item for %s (SSID='%s' HaulType='%s')\n",
++                __func__, __LINE__, addremove, ssid, HaulType[0] ? HaulType : "Fronthaul");
+         if (haul_arr) cJSON_Delete(haul_arr);
+         cJSON_Delete(root);
+         if (output_params) *output_params = tr_181_t::tr181_set_status_output_prop("Failure");
+@@ -371,6 +380,7 @@ bus_error_t em_ctrl_t::cmd_setssid(const char *method_name, const bus_data_prop_
+     // Convert updated JSON back to string and store in subdoc buffer.
+     updated_json = cJSON_PrintUnformatted(root);
+     if (!updated_json) {
++        em_printfout("%s:%d failed to print SetSSID JSON\n", __func__, __LINE__);
+         cJSON_Delete(root);
+         if (output_params) *output_params = tr_181_t::tr181_set_status_output_prop("Failure");
+         return bus_error_out_of_resources;
+@@ -379,6 +389,7 @@ bus_error_t em_ctrl_t::cmd_setssid(const char *method_name, const bus_data_prop_
+     // Ensure updated JSON fits in buffer.
+     json_len = strlen(updated_json);
+     if (json_len >= EM_IO_BUFF_SZ) {
++        em_printfout("%s:%d SetSSID JSON too large (%zu)\n", __func__, __LINE__, json_len);
+         free(updated_json);
+         cJSON_Delete(root);
+         if (output_params) *output_params = tr_181_t::tr181_set_status_output_prop("Failure");

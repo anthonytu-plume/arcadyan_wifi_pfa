@@ -1,0 +1,251 @@
+Source: Mitja Horvat <mitja@plume.com>
+Subject: CORE-2441 report actual CPU usage, not usage divided by core count
+
+Device.DeviceInfo.ProcessStatus.CPUUsage reported roughly a quarter of the
+real figure on the 4-core BPI-4: with one core pegged, top and mpstat showed
+~26% while USP returned 6; with three cores pegged, ~80% versus 21.
+
+COSADmlGetCpuUsage() reads the aggregate "cpu" line of /proc/stat, which sums
+the jiffies of every core. UsedTime / (UsedTime + IdleTime) is therefore
+already system-wide utilisation on a 0-100 scale, but the result was then
+divided by the number of CPUs a second time, under-reporting by exactly that
+factor. Drop the division.
+
+Three further defects in the same function are addressed:
+
+  - The percentage was computed with integer arithmetic and truncated before
+    being stored in a double. It is now computed in floating point and
+    rounded, and clamped to 100.
+
+  - An idle device could never report 0: a trailing "if (!CPUUsage) CPUUsage
+    = 1" forced a floor of one percent. Zero is a legitimate reading, so the
+    floor is removed.
+
+  - The function slept for a second on every call in order to sample
+    /proc/stat twice, so each read of the parameter blocked the caller for
+    that long. The previous snapshot is now cached, and usage is measured
+    over the interval since the preceding read; only the first call after
+    start-up samples a fresh window. Reads occurring within the same second
+    return the previous result instead of a value derived from a delta too
+    small to be meaningful. Elapsed time is measured with CLOCK_MONOTONIC:
+    wall clock has whole-second granularity, so two calls milliseconds
+    apart either side of a second boundary would appear a full second
+    apart, and it is subject to NTP steps, which on a device without an
+    RTC can jump backwards and leave the interval permanently negative.
+    The cache is mutex-protected, as the data model may be read from more
+    than one thread.
+
+The per-call CcspTraceWarning() traces of the core count and the raw jiffy
+counters are dropped with the rewrite; they logged at warning level on every
+read of the parameter.
+
+Signed-off-by: Mitja Horvat <mitja@plume.com>
+--- a/source-arm/TR-181/board_sbapi/cosa_deviceinfo_apis.c
++++ b/source-arm/TR-181/board_sbapi/cosa_deviceinfo_apis.c
+@@ -1817,72 +1817,155 @@
+ }
+ COSA_CPUTIME_INFO, *PCOSA_CPUTIME_INFO;
+ 
+-ULONG COSADmlGetCpuUsage()
++/*
++ * Snapshot of the aggregate "cpu" line in /proc/stat, plus the wall-clock time
++ * at which it was taken. Cached between calls so that CPU usage can be measured
++ * over the interval between two reads of the data model, instead of blocking
++ * the caller while a fresh window is sampled.
++ */
++static COSA_CPUTIME_INFO        g_CpuPrevSample;
++static struct timespec          g_CpuPrevSampleTime;
++static BOOL                     g_CpuPrevSampleValid = FALSE;
++static ULONG                    g_CpuLastUsage = 0;
++static pthread_mutex_t          g_CpuUsageLock = PTHREAD_MUTEX_INITIALIZER;
++
++/* Window used to seed the cache on the very first read. */
++#define COSA_CPU_SEED_WINDOW_SEC    1
++/* Below this, the jiffy delta is too small to be meaningful. */
++#define COSA_CPU_MIN_WINDOW_MS      1000
++
++/*
++ * Elapsed milliseconds between two CLOCK_MONOTONIC samples. A monotonic clock
++ * is used rather than time(NULL): wall clock has whole-second granularity, so
++ * two calls milliseconds apart either side of a second boundary would appear a
++ * full second apart, and it is subject to NTP steps, which on a device without
++ * an RTC can jump backwards and leave the interval permanently negative.
++ */
++static long COSADmlElapsedMs(const struct timespec *pFrom, const struct timespec *pTo)
+ {
+-    FILE                        *fp;
+-    int                         num;
+-    COSA_CPUTIME_INFO           time[2];
+-    ULONG                       UsedTime = 0;
+-    ULONG                       IdleTime = 0;
+-    double                      CPUUsage = 0;
+-    int                         CPUNum;
++    return (long)(pTo->tv_sec - pFrom->tv_sec) * 1000L
++         + (pTo->tv_nsec - pFrom->tv_nsec) / 1000000L;
++}
+ 
+-    AnscZeroMemory(time, sizeof(time));
++static int COSADmlReadCpuTimes(COSA_CPUTIME_INFO *pTime)
++{
++    FILE    *fp;
++    int     num;
+ 
+-    CPUNum = sysconf(_SC_NPROCESSORS_ONLN);
+-    CcspTraceWarning(("There are %d cpus!\n", CPUNum));
+-        
+     if ( !(fp = fopen("/proc/stat", "r")) )
+-    {   
++    {
+         CcspTraceWarning(("Failed to open /proc/stat!\n"));
+-        return 0;
+-    }
+-    num = fscanf(fp, "cpu %lu %lu %lu %lu %lu %lu %lu %lu\n", &time[0].UserTime, &time[0].NiceTime,
+-               &time[0].SystemTime, &time[0].IdleTime, &time[0].IowaitTime, &time[0].IrqTime,
+-               &time[0].SoftirqTime, &time[0].GuestTime);
+-                     
+-    if ( num != 8 )
+-    {   
+-        CcspTraceWarning(("Failed to parse current cpu time info!\n"));
+-        fclose(fp);
+-        return 0;
++        return -1;
+     }
+-    sleep(1);
+-    rewind(fp);
+-    fflush(fp);
+-    num = fscanf(fp, "cpu %lu %lu %lu %lu %lu %lu %lu %lu\n", &time[1].UserTime, &time[1].NiceTime,
+-               &time[1].SystemTime, &time[1].IdleTime, &time[1].IowaitTime, &time[1].IrqTime,
+-               &time[1].SoftirqTime, &time[1].GuestTime);
+-           
++
++    num = fscanf(fp, "cpu %lu %lu %lu %lu %lu %lu %lu %lu\n",
++                 &pTime->UserTime, &pTime->NiceTime, &pTime->SystemTime,
++                 &pTime->IdleTime, &pTime->IowaitTime, &pTime->IrqTime,
++                 &pTime->SoftirqTime, &pTime->GuestTime);
+     fclose(fp);
+-        
++
+     if ( num != 8 )
+-    {   
++    {
+         CcspTraceWarning(("Failed to parse cpu time info!\n"));
++        return -1;
++    }
++
++    return 0;
++}
++
++ULONG COSADmlGetCpuUsage()
++{
++    COSA_CPUTIME_INFO           curr;
++    ULONG                       UsedTime = 0;
++    ULONG                       IdleTime = 0;
++    ULONG                       TotalTime = 0;
++    ULONG                       CPUUsage = 0;
++    struct timespec             now;
++
++    AnscZeroMemory(&curr, sizeof(curr));
++
++    pthread_mutex_lock(&g_CpuUsageLock);
++
++    if ( COSADmlReadCpuTimes(&curr) != 0 )
++    {
++        pthread_mutex_unlock(&g_CpuUsageLock);
+         return 0;
+     }
+-    UsedTime = time[1].UserTime + time[1].NiceTime + time[1].SystemTime + time[1].IowaitTime
+-       + time[1].IrqTime + time[1].SoftirqTime + time[1].GuestTime - time[0].UserTime 
+-       - time[0].NiceTime - time[0].SystemTime - time[0].IowaitTime
+-       - time[0].IrqTime - time[0].SoftirqTime - time[0].GuestTime;
+-    IdleTime = time[1].IdleTime - time[0].IdleTime;
+-        
+-    CcspTraceWarning(("UsedTime = %lu\n", UsedTime));
+-    CcspTraceWarning(("IdleTime = %lu\n", IdleTime));
+-
+-    if (UsedTime + IdleTime == 0) {
+-         CcspTraceWarning(("To avoid division by zero error crash\n"));
+-    } 
+-    else {
+-         CPUUsage = (UsedTime *100 / (UsedTime + IdleTime)) / CPUNum ;
+-    }    
++    clock_gettime(CLOCK_MONOTONIC, &now);
+ 
+-    if( !CPUUsage )
++    if ( !g_CpuPrevSampleValid )
++    {
++        /*
++         * No baseline yet, so seed the cache and sample over a short window;
++         * only the first reader after start-up pays this cost. Every later
++         * call measures over the interval since the previous call and returns
++         * immediately.
++         */
++        g_CpuPrevSample      = curr;
++        g_CpuPrevSampleTime  = now;
++        g_CpuPrevSampleValid = TRUE;
++
++        sleep(COSA_CPU_SEED_WINDOW_SEC);
++
++        if ( COSADmlReadCpuTimes(&curr) != 0 )
++        {
++            pthread_mutex_unlock(&g_CpuUsageLock);
++            return 0;
++        }
++        clock_gettime(CLOCK_MONOTONIC, &now);
++    }
++    else if ( COSADmlElapsedMs(&g_CpuPrevSampleTime, &now) < COSA_CPU_MIN_WINDOW_MS )
+     {
+-        CcspTraceWarning(("CPU usage shouldn't be zero!!!\n"));
+-        CPUUsage = 1;
++        /*
++         * Polled again before a meaningful interval elapsed. The delta would
++         * be dominated by
++         * sampling noise, so report the previous result rather than a
++         * spurious one, and leave the baseline untouched.
++         */
++        CPUUsage = g_CpuLastUsage;
++        pthread_mutex_unlock(&g_CpuUsageLock);
++        return CPUUsage;
+     }
+ 
++    UsedTime = curr.UserTime + curr.NiceTime + curr.SystemTime + curr.IowaitTime
++             + curr.IrqTime + curr.SoftirqTime + curr.GuestTime
++             - g_CpuPrevSample.UserTime - g_CpuPrevSample.NiceTime
++             - g_CpuPrevSample.SystemTime - g_CpuPrevSample.IowaitTime
++             - g_CpuPrevSample.IrqTime - g_CpuPrevSample.SoftirqTime
++             - g_CpuPrevSample.GuestTime;
++    IdleTime = curr.IdleTime - g_CpuPrevSample.IdleTime;
++    TotalTime = UsedTime + IdleTime;
++
++    if ( TotalTime == 0 )
++    {
++        /* No time elapsed between samples; keep the previous figure. */
++        CPUUsage = g_CpuLastUsage;
++    }
++    else
++    {
++        /*
++         * The aggregate "cpu" line already sums every core, so
++         * UsedTime / (UsedTime + IdleTime) is system-wide utilisation on a
++         * 0-100 scale. It must not be divided by the core count again: doing
++         * so under-reported usage by exactly that factor (CORE-2441).
++         *
++         * Computed in floating point and rounded, rather than truncated by
++         * integer division.
++         */
++        CPUUsage = (ULONG)( ( (double)UsedTime * 100.0 / (double)TotalTime ) + 0.5 );
++
++        if ( CPUUsage > 100 )
++        {
++            CPUUsage = 100;
++        }
++    }
++
++    g_CpuPrevSample     = curr;
++    g_CpuPrevSampleTime = now;
++    g_CpuLastUsage      = CPUUsage;
++
++    pthread_mutex_unlock(&g_CpuUsageLock);
++
+     return  CPUUsage;
+ }
+ 

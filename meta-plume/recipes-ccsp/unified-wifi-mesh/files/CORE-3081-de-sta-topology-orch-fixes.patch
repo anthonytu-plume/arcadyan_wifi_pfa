@@ -1,0 +1,638 @@
+From 848a2dfb500d067fdd9a3cd3df721b9ca89780f6 Mon Sep 17 00:00:00 2001
+From: anandhkr <anandhkr@plume.com>
+Date: Mon, 2 Nov 2026 05:13:17 +0000
+Subject: CORE-3081: Fix DE STA state, AL-SAP framing, CSA channel report
+
+Fix STA association state in Data Elements:
+- em_capability_t::m_cap_query_tx_cnt was never initialised and never reset
+  after a successful Client Capability Report, so the sta_assoc command could
+  finish before any Client Capability Query was sent and the STA stayed
+  Associated=false (Device.1 BH BSS did not list the extender bSTA).
+- STAList.Associated is no longer restored from the persistent DB at
+  controller start (a client that left while the controller was down was shown
+  as connected on Device.2).
+- The agent re-announces its currently associated STAs with Topology
+  Notifications after answering the Topology Query, so clients that stayed
+  connected through a controller restart are re-learned.
+
+Fix AL-SAP stream-socket framing in the controller (upstream RDKBWIFI-554,
+rdkcentral/unified-wifi-mesh PR #770, commit 78591f2e):
+- AL-SAP uses SOCK_STREAM unix sockets, which do not preserve message
+  boundaries. serviceAccessPointDataIndication() assumed one recv() returns
+  exactly one packet, so two CMDUs arriving back-to-back were read as one SDU.
+  Seen on the GW: the extender's 2.4 GHz and 5 GHz WSC M1 were merged into a
+  single 1064-byte frame, the 5 GHz M1 was lost, that radio's em never left
+  topo_synchronized, the AP Capability Query was never sent, em_config timed
+  out and backhaul steering (bh_steer) was never dispatched.
+- Read the 4-byte length prefix first with recvExact() and then exactly that
+  many bytes, rejecting out-of-range sizes.
+
+Fix agent never finishing channel selection on the radio that carries the
+connected backhaul STA:
+- analyze_channel_sel_req() defers the channel change to CSA when a mesh_sta
+  on that radio is connected and pushes no Radio subdoc. Without the subdoc
+  there is no OneWifi radio callback, so analyze_onewifi_radio_cb() never
+  creates the em_cmd_type_op_channel_report command and no Operating Channel
+  Report is sent. The controller waits in channel_selected until em_config
+  times out, marks the radio misconfigured, and every command gated on
+  em_state_ctrl_configured for that radio (e.g. SteerWiFiBackhaul -> bh_steer)
+  is skipped until its TTL expires.
+- analyze_channel_sel_req() now returns EM_CHANNEL_SEL_DEFERRED_TO_CSA in that
+  case and em_agent_t::handle_channel_sel_req() submits an Operating Channel
+  Report command (new analyze_csa_op_channel_report()) carrying the radio's
+  current operating class/channel.
+- em_channel_t::handle_channel_sel_req() sets
+  em_state_agent_channel_select_configuration_pending before dispatching the
+  bus event, since build_candidates() for the report requires that state.
+
+Signed-off-by: Amalesh Nandh K R <anandhkr@plume.com>
+Co-authored-by: Cursor <cursoragent@cursor.com>
+
+diff --git a/inc/dm_easy_mesh_agent.h b/inc/dm_easy_mesh_agent.h
+index 5965eb60..c49c79c2 100644
+--- a/inc/dm_easy_mesh_agent.h
++++ b/inc/dm_easy_mesh_agent.h
+@@ -25,6 +25,11 @@
+ #include "webconfig_external_proto.h"
+ #include "bus.h"
+ 
++/* analyze_channel_sel_req() return value: the requested channel is left to CSA
++ * from the upstream AP (a mesh_sta on this radio is connected), no Radio subdoc
++ * was pushed to OneWifi and therefore no OneWifi radio callback will follow. */
++#define EM_CHANNEL_SEL_DEFERRED_TO_CSA 2
++
+ class dm_easy_mesh_agent_t : public dm_easy_mesh_t {
+ 
+ public:
+@@ -189,6 +194,22 @@ public:
+ 	 */
+ 	int analyze_channel_sel_req(em_bus_event_t *evt, wifi_bus_desc_t *desc,bus_handle_t *bus_hdl);
+ 
++	/**!
++	 * @brief Builds an Operating Channel Report command for a channel selection
++	 * request that analyze_channel_sel_req() deferred to CSA.
++	 *
++	 * Without a Radio subdoc there is no OneWifi radio callback, so the report that
++	 * normally comes out of analyze_onewifi_radio_cb() has to be produced here with
++	 * the radio's current operating class/channel; otherwise the controller waits in
++	 * channel_selected until em_config times out and marks the radio misconfigured.
++	 *
++	 * @param[in] evt Channel selection request event (op_class_channel_sel payload).
++	 * @param[out] pcmd Array receiving the created command(s).
++	 *
++	 * @returns Number of commands created, 0 if the radio is unknown.
++	 */
++	int analyze_csa_op_channel_report(em_bus_event_t *evt, em_cmd_t *pcmd[]);
++
+     /**!
+ 	 * @brief Analyzes the csa beacon frame received.
+ 	 *
+diff --git a/inc/dm_easy_mesh_ctrl.h b/inc/dm_easy_mesh_ctrl.h
+index 31c3d8c0..d28f0b3a 100644
+--- a/inc/dm_easy_mesh_ctrl.h
++++ b/inc/dm_easy_mesh_ctrl.h
+@@ -174,6 +174,7 @@ public:
+ 
+     dm_sta_t* get_dm_sta(dm_easy_mesh_t *dm, em_bss_info_t *bi, int instance);
+     dm_sta_t *get_dm_sta(dm_easy_mesh_t *dm, em_bss_info_t *bi, char *instance, bool is_num);
++    unsigned int count_dm_sta(dm_easy_mesh_t *dm, em_bss_info_t *bi);
+     void fill_haul_type(em_haul_type_t hauls[], size_t max, char *buf);
+     bus_error_t sta_get(char* event_name, raw_data_t* p_data);
+     bus_error_t sta_tget(char *event_name, raw_data_t *p_data);
+diff --git a/src/agent/dm_easy_mesh_agent.cpp b/src/agent/dm_easy_mesh_agent.cpp
+index a0924896..a4526ae5 100644
+--- a/src/agent/dm_easy_mesh_agent.cpp
++++ b/src/agent/dm_easy_mesh_agent.cpp
+@@ -722,7 +722,7 @@ int dm_easy_mesh_agent_t::analyze_channel_sel_req(em_bus_event_t *evt, wifi_bus_
+ 
+     if(radio_info->init_cfg_done && found_mesh_sta) {
+         printf("%s:%d channel change trigger is based on CSA since mesh sta present\n", __func__, __LINE__);
+-        return 1;
++        return EM_CHANNEL_SEL_DEFERRED_TO_CSA;
+     } else {
+         radio_info->init_cfg_done = true;
+         return refresh_onewifi_subdoc(desc, bus_hdl, "Radio", get_subdoc_radio_type_for_freq(channel_sel->freq_band));
+@@ -730,6 +730,42 @@ int dm_easy_mesh_agent_t::analyze_channel_sel_req(em_bus_event_t *evt, wifi_bus_
+ 
+ }
+ 
++int dm_easy_mesh_agent_t::analyze_csa_op_channel_report(em_bus_event_t *evt, em_cmd_t *pcmd[])
++{
++    op_class_channel_sel *channel_sel;
++    dm_easy_mesh_agent_t dm;
++    em_cmd_t *tmp;
++    mac_addr_str_t mac_str;
++    int num = 0;
++
++    channel_sel = reinterpret_cast<op_class_channel_sel*> (evt->u.raw_buff);
++
++    if (this->get_radio(channel_sel->tx_power.ruid) == NULL) {
++        dm_easy_mesh_t::macbytes_to_string(channel_sel->tx_power.ruid, mac_str);
++        em_printfout("CSA channel sel: radio %s not found, no Operating Channel Report", mac_str);
++        return 0;
++    }
++
++    dm.init();
++    dm = *this;
++    /* build_candidates() for em_cmd_type_op_channel_report matches the em against
++     * radio[0] of the command's data model (same convention as analyze_autoconfig_renew). */
++    memcpy(dm.get_radio(static_cast<unsigned int> (0))->get_radio_info()->intf.mac,
++        channel_sel->tx_power.ruid, sizeof(mac_address_t));
++    dm_easy_mesh_t::macbytes_to_string(channel_sel->tx_power.ruid, mac_str);
++    em_printfout("CSA channel sel: sending Operating Channel Report with current channel for radio %s", mac_str);
++
++    pcmd[num] = new em_cmd_op_channel_report_t(evt->params, dm);
++    tmp = pcmd[num];
++    num++;
++
++    while ((pcmd[num] = tmp->clone_for_next()) != NULL) {
++        tmp = pcmd[num];
++        num++;
++    }
++    return num;
++}
++
+ int dm_easy_mesh_agent_t::analyze_csa_beacon_frame(em_bus_event_t *evt, wifi_bus_desc_t *desc, bus_handle_t *bus_hdl)
+ {
+     dm_easy_mesh_agent_t dm;
+diff --git a/src/agent/em_agent.cpp b/src/agent/em_agent.cpp
+index bb32b4fb..158f1cf1 100644
+--- a/src/agent/em_agent.cpp
++++ b/src/agent/em_agent.cpp
+@@ -207,6 +207,8 @@ void em_agent_t::handle_channel_pref_query(em_bus_event_t *evt)
+ 
+ void em_agent_t::handle_channel_sel_req(em_bus_event_t *evt)
+ {
++    em_cmd_t *pcmd[EM_MAX_CMD] = {NULL};
++    int ret;
+     unsigned int num;
+     wifi_bus_desc_t *desc;
+ 
+@@ -216,8 +218,16 @@ void em_agent_t::handle_channel_sel_req(em_bus_event_t *evt)
+ 
+     if (m_orch->is_cmd_type_in_progress(evt) == true) {
+         m_agent_cmd->send_result(em_cmd_out_status_prev_cmd_in_progress);
+-    } else if ((num = static_cast<unsigned int>(m_data_model.analyze_channel_sel_req(evt, desc, &m_bus_hdl))) == 0) {
++    } else if ((ret = m_data_model.analyze_channel_sel_req(evt, desc, &m_bus_hdl)) == 0) {
+             printf("handle_channel_sel_req complete");
++    } else if (ret == EM_CHANNEL_SEL_DEFERRED_TO_CSA) {
++        /* No Radio subdoc was pushed, so no OneWifi radio callback will produce the
++         * Operating Channel Report; report the current channel ourselves. */
++        if ((num = static_cast<unsigned int>(m_data_model.analyze_csa_op_channel_report(evt, pcmd))) == 0) {
++            em_printfout("analyze_csa_op_channel_report created no command");
++        } else if (m_orch->submit_commands(pcmd, num) > 0) {
++            em_printfout("submitted Operating Channel Report for CSA channel selection");
++        }
+     }
+ }
+ 
+diff --git a/src/al-sap/al_service_access_point.cpp b/src/al-sap/al_service_access_point.cpp
+index 131e5c71..dde94937 100644
+--- a/src/al-sap/al_service_access_point.cpp
++++ b/src/al-sap/al_service_access_point.cpp
+@@ -1,6 +1,29 @@
+ #include "al_service_access_point.h"
+ #include "al_service_utils.h"
+ 
++namespace {
++// Reads exactly len bytes from fd into buffer starting at offset, retrying on partial reads and EINTR.
++void recvExact(int fd, unsigned char *buffer, size_t len) {
++    size_t totalRead = 0;
++    while (totalRead < len) {
++        ssize_t bytesRead = recv(fd, buffer + totalRead, len - totalRead, 0);
++        if (bytesRead == 0) {
++            throw AlServiceException("Socket closed or connection reset", PrimitiveError::SocketClosed);
++        }
++        if (bytesRead < 0) {
++            if (errno == EINTR) {
++                continue;
++            }
++            if (errno == EBADF || errno == ECONNRESET) {
++                throw AlServiceException("Socket closed or connection reset", PrimitiveError::SocketClosed);
++            }
++            throw AlServiceException("Failed to receive message through Unix socket", PrimitiveError::IndicationFailed);
++        }
++        totalRead += static_cast<size_t>(bytesRead);
++    }
++}
++}
++
+ // Constructor: Connects to the Unix domain socket using the provided path --> moved from hardcoded to check in the unit test for socket creation
+ AlServiceAccessPoint::AlServiceAccessPoint(const std::string &dataSocketPath, const std::string &controlSocketPath) : alDataSocketpath(dataSocketPath),
+                                                                                                                       alControlSocketpath(controlSocketPath)
+@@ -202,20 +225,19 @@ AlServiceDataUnit AlServiceAccessPoint::serviceAccessPointDataIndication() {
+     int fragmentId = 0;
+     bool receivingFragments = true;
+     AlServiceDataUnit message;
+-
++    constexpr size_t lengthPrefixSize = sizeof(uint32_t);
+     while (receivingFragments) {
+-        std::vector<unsigned char> buffer(SOCKET_MTU, 0x00);
++        std::vector<unsigned char> buffer(lengthPrefixSize, 0x00);
++        buffer.reserve(SOCKET_MTU);
+ 
+         // Receive data from the socket
+-        ssize_t bytesRead = recv(alDataSocketDescriptor, buffer.data(), buffer.size(), 0);
+-        if (bytesRead <= 0) {
+-            if (errno == EBADF || errno == ECONNRESET) {
+-                throw AlServiceException("Socket closed or connection reset", PrimitiveError::SocketClosed);
+-            }
+-            throw AlServiceException("Failed to receive message through Unix socket", PrimitiveError::IndicationFailed);
++        recvExact(alDataSocketDescriptor, buffer.data(), lengthPrefixSize);
++        uint32_t packet_size = convert_bytes_into_u32(buffer);
++        if (packet_size < (PACKET_HEADER_SIZE - lengthPrefixSize) || packet_size > (SOCKET_MTU - lengthPrefixSize)) {
++             throw AlServiceException("Invalid packet size", PrimitiveError::InvalidMessage);
+         }
+-        buffer.resize(bytesRead);
+-
++        buffer.resize(lengthPrefixSize + packet_size);
++        recvExact(alDataSocketDescriptor, buffer.data() + lengthPrefixSize, packet_size);
+         // Deserialize the received fragment
+         AlServiceDataUnit fragment;
+         try {
+@@ -225,7 +247,7 @@ AlServiceDataUnit AlServiceAccessPoint::serviceAccessPointDataIndication() {
+         }
+         #ifdef DEBUG_MODE
+         std::cout << "Received fragment " << static_cast<int>(fragment.getFragmentId())
+-                  << " - Size: " << bytesRead << " bytes, "
++                  << " - Size: " << buffer.size() << " bytes, "
+                   << "isFragment: " << static_cast<int>(fragment.getIsFragment()) << ", "
+                   << "FragmentId: " << static_cast<int>(fragment.getFragmentId()) << ", "
+                   << "isLastFragment: " << static_cast<int>(fragment.getIsLastFragment()) << std::endl;
+@@ -233,7 +255,7 @@ AlServiceDataUnit AlServiceAccessPoint::serviceAccessPointDataIndication() {
+         // Check if this is a single message (non-fragmented)
+         if (fragment.getIsFragment() == 0 && fragment.getIsLastFragment() == 1) {
+             #ifdef DEBUG_MODE
+-            std::cout << "Received a non-fragmented message of size: " << bytesRead << " bytes." << std::endl;
++            std::cout << "Received a non-fragmented message of size: " << buffer.size() << " bytes." << std::endl;
+             #endif
+             return fragment; // Return immediately, as no reassembly is needed
+         }
+diff --git a/src/al-sap/al_service_utils.cpp b/src/al-sap/al_service_utils.cpp
+index c35bdc6a..bd1ff4a8 100644
+--- a/src/al-sap/al_service_utils.cpp
++++ b/src/al-sap/al_service_utils.cpp
+@@ -77,7 +77,8 @@ uint32_t convert_bytes_into_u32(const std::vector<unsigned char>& bytes)
+ {
+     if (bytes.size() < 4)
+         return 0;
+-    return static_cast<uint32_t>((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | (bytes[3] << 0));
++    return (static_cast<uint32_t>(bytes[0]) << 24) | (static_cast<uint32_t>(bytes[1]) << 16) |
++           (static_cast<uint32_t>(bytes[2]) << 8)  | static_cast<uint32_t>(bytes[3]);
+ }
+ 
+ std::vector<unsigned char> remove_length_delimited_part(const std::vector<unsigned char>& buffer)
+diff --git a/src/ctrl/dm_easy_mesh_ctrl.cpp b/src/ctrl/dm_easy_mesh_ctrl.cpp
+index 63843c3e..409f19b7 100644
+--- a/src/ctrl/dm_easy_mesh_ctrl.cpp
++++ b/src/ctrl/dm_easy_mesh_ctrl.cpp
+@@ -6542,6 +6542,7 @@ int dm_easy_mesh_ctrl_t::update_tables(dm_easy_mesh_t *dm)
+     em_2xlong_string_t parent, key;
+     em_string_t haul_str;
+     bool at_least_one_failed = false;
++    bool sta_rows_dirty = false;
+ 	char *criteria;
+     mac_address_t zero_mac = {0};
+ 
+@@ -6732,6 +6733,7 @@ int dm_easy_mesh_ctrl_t::update_tables(dm_easy_mesh_t *dm)
+         }
+ 
+ 		dm->reset_db_cfg_type(db_cfg_type_sta_list_update);
++        sta_rows_dirty = true;
+     }
+ 
+     if (dm->db_cfg_type_is_set(db_cfg_type_sta_list_delete)) {
+@@ -6761,6 +6763,7 @@ int dm_easy_mesh_ctrl_t::update_tables(dm_easy_mesh_t *dm)
+             delete tmp;
+         }
+ 		dm->reset_db_cfg_type(db_cfg_type_sta_list_delete);
++        sta_rows_dirty = true;
+ 
+     }
+ 
+@@ -6776,6 +6779,10 @@ int dm_easy_mesh_ctrl_t::update_tables(dm_easy_mesh_t *dm)
+ 		dm->reset_db_cfg_type(db_cfg_type_sta_metrics_update);
+     }
+ 
++    if (sta_rows_dirty && (dm->is_controller() == false)) {
++        sync_table_rows(em_bus_table_type_sta, dm->get_agent_al_interface_mac());
++    }
++
+     if (dm->db_cfg_type_is_set(db_cfg_type_network_ssid_list_update)) {
+         for (i = 0; i < dm->get_num_network_ssid(); i++) {
+             net_ssid = dm->get_network_ssid_by_ref(i);
+@@ -9968,6 +9975,27 @@ dm_sta_t* dm_easy_mesh_ctrl_t::get_dm_sta(dm_easy_mesh_t *dm, em_bss_info_t *bi,
+     return NULL;
+ }
+ 
++unsigned int dm_easy_mesh_ctrl_t::count_dm_sta(dm_easy_mesh_t *dm, em_bss_info_t *bi)
++{
++    unsigned int scnt = 0;
++
++    if (dm == NULL || bi == NULL || dm->m_sta_map == NULL) {
++        return 0;
++    }
++
++    dm_sta_t *sta = static_cast<dm_sta_t *> (hash_map_get_first(dm->m_sta_map));
++    while (sta != NULL) {
++        em_sta_info_t *si = sta->get_sta_info();
++        if (si->associated != 0 &&
++            memcmp(bi->bssid.mac, si->bssid, sizeof(si->bssid)) == 0) {
++            ++scnt;
++        }
++        sta = static_cast<dm_sta_t *> (hash_map_get_next(dm->m_sta_map, sta));
++    }
++
++    return scnt;
++}
++
+ bus_error_t dm_easy_mesh_ctrl_t::bss_get_inner(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data)
+ {
+     (void) user_data;
+@@ -10097,7 +10125,7 @@ bus_error_t dm_easy_mesh_ctrl_t::bss_get_inner(char *event_name, raw_data_t *p_d
+     } else if (strcmp(param, "QMDescriptor") == 0) {
+         //rc = dm_ctrl->raw_data_set(p_data, bi->);
+     } else if (strcmp(param, "STANumberOfEntries") == 0) {
+-        rc = dm_ctrl->raw_data_set(p_data, bi->numberofsta);
++        rc = dm_ctrl->raw_data_set(p_data, dm_ctrl->count_dm_sta(dm, bi));
+     } else if (strcmp(param, "LinkRemovalImminent") == 0) {
+         //rc = dm_ctrl->raw_data_set(p_data, bi->);
+     } else if (strcmp(param, "FronthaulSuiteSelector") == 0) {
+@@ -12070,9 +12098,9 @@ void dm_easy_mesh_ctrl_t::remove_device_and_sync(dm_easy_mesh_t *dm)
+     dm->set_num_radios(0);
+     sync_table_rows(em_bus_table_type_op_class, al_mac);
+     sync_table_rows(em_bus_table_type_radio, al_mac);
++    sync_table_rows(em_bus_table_type_device, al_mac);
+ 
+     delete_data_model(dev_info->id.net_id, dev_info->id.dev_mac);
+-    sync_table_rows(em_bus_table_type_device, al_mac);
+ 
+     pthread_mutex_unlock(&m_dm_topo_mutex);
+ }
+diff --git a/src/ctrl/em_ctrl.cpp b/src/ctrl/em_ctrl.cpp
+index e768a65e..2edef56a 100644
+--- a/src/ctrl/em_ctrl.cpp
++++ b/src/ctrl/em_ctrl.cpp
+@@ -1260,7 +1260,6 @@ em_t *em_ctrl_t::find_em_for_msg_type(unsigned char *data, unsigned int len, em_
+ 
+         case em_msg_type_topo_notif:
+         case em_msg_type_client_cap_rprt:
+-        case em_msg_type_ap_metrics_rsp:
+         case em_msg_type_failed_conn:
+             if (em_msg_t(data + (sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t)),
+                     len - static_cast<unsigned int> (sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t))).get_bss_id(&bssid) == false) {
+@@ -1270,6 +1269,36 @@ em_t *em_ctrl_t::find_em_for_msg_type(unsigned char *data, unsigned int len, em_
+             em = al_em;
+             break;
+ 
++        case em_msg_type_ap_metrics_rsp:
++            if (em_msg_t(data + (sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t)),
++                    len - static_cast<unsigned int> (sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t))).get_bss_id(&bssid) == false) {
++                em_printfout("Could not find bss id in msg:0x%04x", htons(cmdu->type));
++                return NULL;
++            }
++            /* The AP Metrics TLVs carry BSSIDs owned by the agent that sent the
++             * response. handle_ap_metrics_response() looks them up in the data
++             * model of the em that processes the frame, so route the frame to a
++             * radio em of the sending agent (keyed by AL MAC in hdr->src), the
++             * same way topo_resp is routed. Using al_em would look the BSSIDs
++             * up in the controller's own data model, which never contains the
++             * BSSes of other agents and logs "BSS not found" on every report. */
++            em = NULL;
++            if ((dm = get_data_model(GLOBAL_NET_ID, const_cast<const unsigned char *>(hdr->src))) != NULL) {
++                for (i = 0; i < dm->get_num_radios(); i++) {
++                    dm_easy_mesh_t::macbytes_to_string(dm->get_radio_info(i)->id.ruid, mac_str1);
++                    em = static_cast<em_t *>(hash_map_get(m_em_map, mac_str1));
++                    if (em != NULL) {
++                        break;
++                    }
++                }
++            }
++            if (em == NULL) {
++                em_printfout("No radio EM found for agent AL MAC %s msg 0x%04x, using AL EM",
++                    util::mac_to_string(hdr->src).c_str(), htons(cmdu->type));
++                em = al_em;
++            }
++            break;
++
+         case em_msg_type_autoconf_resp:
+         case em_msg_type_topo_query:
+         case em_msg_type_autoconf_renew:
+diff --git a/src/ctrl/tr_181/wfa_data_model/tr_181.cpp b/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
+index cf47b5cc..322632f8 100644
+--- a/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
++++ b/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
+@@ -1481,7 +1481,6 @@ int tr_181_t::sync_table_rows(em_bus_table_type_t table_type, mac_address_t al_m
+         unsigned int dm_radios = dm->get_num_radios();
+         unsigned int radio_num, bss_inst, bss_inst_idx;
+         unsigned int dm_sta_count, bus_sta_count, rows_to_add;
+-        dm_bss_t *bss;
+         em_bss_info_t *bss_info;
+         em_radio_info_t *ri;
+         char row_path[256];
+@@ -1489,62 +1488,63 @@ int tr_181_t::sync_table_rows(em_bus_table_type_t table_type, mac_address_t al_m
+         bus_error_t rc;
+ 
+         for (radio_num = 0; radio_num < dm_radios; radio_num++) {
+-            bss = dm->get_bss(dm->get_radio_info(radio_num)->id.ruid, bssid);
+-            if (bss == NULL) {
++            ri = dm->get_radio_info(radio_num);
++            if (ri == NULL) {
+                 continue;
+             }
+-            bss_info = bss->get_bss_info();
+-            ri = dm->get_radio_info(radio_num);
+             bss_inst = 0;
+             for (unsigned int j = 0; j < dm->get_num_bss(); j++) {
+-                em_bss_info_t *bi = dm->get_bss_info(j);
+-                if (memcmp(ri->id.ruid, bi->ruid.mac, sizeof(mac_address_t)) != 0) {
++                bss_info = dm->get_bss_info(j);
++                if ((bss_info == NULL) || (memcmp(ri->id.ruid, bss_info->ruid.mac, sizeof(mac_address_t)) != 0)) {
+                     continue;
+                 }
+                 bss_inst++;
+-                if (memcmp(bi->bssid.mac, bss_info->bssid.mac, sizeof(mac_address_t)) == 0) {
++                if (bss_inst > EM_MAX_BSS_PER_RADIO) {
+                     break;
+                 }
+-            }
+-            if (bss_inst == 0) {
+-                em_printfout("%s:%d: TR-181 BSS instance not found for bssid", __func__, __LINE__);
+-                continue;
+-            }
+-            bss_inst_idx = bss_inst - 1;
+-            dm_sta_count = bss_info->numberofsta;
+-
+-            bus_sta_count = bus_row_counters.sta[dev_id - 1][radio_num][bss_inst_idx];
+-            snprintf(table_path, sizeof(table_path), DATAELEMS_NETWORK "Device.%d.Radio.%d.BSS.%d.STA.", dev_id, radio_num + 1, bss_inst);
+-
+-            if (dm_sta_count == bus_sta_count) {
+-                em_printfout("%s:%d: STA count matches (%u) for radio %u bss inst %u, no sync needed", __func__, __LINE__, dm_sta_count,
+-                    radio_num, bss_inst);
+-            } else if (dm_sta_count > bus_sta_count) {
+-                rows_to_add = dm_sta_count - bus_sta_count;
+-                for (unsigned int i = 0; i < rows_to_add; i++) {
+-                    inst_num = 0;
+-                    rc = desc->bus_add_table_row_fn(&m_bus_handle, table_path, NULL, &inst_num);
+-                    if (rc != bus_error_success) {
+-                        em_printfout("%s:%d: sta bus_add_table_row_fn failed for %s (rc=%d)", __func__, __LINE__, table_path, rc);
+-                        continue;
+-                    }
+-                    bus_sta_count++;
+-                    em_printfout("%s:%d: added sta row instNum:%u for %s", __func__, __LINE__, inst_num, table_path);
++                if ((bssid != NULL) && (memcmp(bss_info->bssid.mac, bssid, sizeof(mac_address_t)) != 0)) {
++                    continue;
+                 }
+-            } else {
+-                for (unsigned int inst = bus_sta_count; inst > dm_sta_count; inst--) {
+-                    snprintf(row_path, sizeof(row_path), DATAELEMS_NETWORK "Device.%d.Radio.%d.BSS.%d.STA.%d", dev_id, radio_num + 1, bss_inst, inst);
+-                    rc = desc->bus_remove_table_row_fn(&m_bus_handle, row_path);
+-                    if (rc != bus_error_success) {
+-                        em_printfout("%s:%d: sta bus_remove_table_row_fn failed for %s (rc=%d)", __func__, __LINE__, row_path, rc);
+-                        if (rc == bus_error_element_does_not_exist) {
+-                            bus_row_counters.sta[dev_id - 1][radio_num][bss_inst_idx] = dm_sta_count;
+-                            bus_sta_count = dm_sta_count;
++                bss_inst_idx = bss_inst - 1;
++                dm_sta_count = dm_ctrl->count_dm_sta(dm, bss_info);
++
++                bus_sta_count = bus_row_counters.sta[dev_id - 1][radio_num][bss_inst_idx];
++                snprintf(table_path, sizeof(table_path), DATAELEMS_NETWORK "Device.%d.Radio.%d.BSS.%d.STA.", dev_id, radio_num + 1, bss_inst);
++
++                if (dm_sta_count == bus_sta_count) {
++                    em_printfout("%s:%d: STA count matches (%u) for radio %u bss inst %u, no sync needed", __func__, __LINE__, dm_sta_count,
++                        radio_num, bss_inst);
++                } else if (dm_sta_count > bus_sta_count) {
++                    rows_to_add = dm_sta_count - bus_sta_count;
++                    for (unsigned int i = 0; i < rows_to_add; i++) {
++                        inst_num = 0;
++                        rc = desc->bus_add_table_row_fn(&m_bus_handle, table_path, NULL, &inst_num);
++                        if (rc != bus_error_success) {
++                            em_printfout("%s:%d: sta bus_add_table_row_fn failed for %s (rc=%d)", __func__, __LINE__, table_path, rc);
++                            continue;
+                         }
+-                        continue;
++                        bus_sta_count++;
++                        em_printfout("%s:%d: added sta row instNum:%u for %s", __func__, __LINE__, inst_num, table_path);
+                     }
+-                    bus_sta_count--;
+-                    em_printfout("%s:%d: removed sta row %s", __func__, __LINE__, row_path);
++                } else {
++                    for (unsigned int inst = bus_sta_count; inst > dm_sta_count; inst--) {
++                        snprintf(row_path, sizeof(row_path), DATAELEMS_NETWORK "Device.%d.Radio.%d.BSS.%d.STA.%d", dev_id, radio_num + 1, bss_inst, inst);
++                        rc = desc->bus_remove_table_row_fn(&m_bus_handle, row_path);
++                        if (rc != bus_error_success) {
++                            em_printfout("%s:%d: sta bus_remove_table_row_fn failed for %s (rc=%d)", __func__, __LINE__, row_path, rc);
++                            if (rc == bus_error_element_does_not_exist) {
++                                bus_row_counters.sta[dev_id - 1][radio_num][bss_inst_idx] = dm_sta_count;
++                                bus_sta_count = dm_sta_count;
++                            }
++                            continue;
++                        }
++                        bus_sta_count--;
++                        em_printfout("%s:%d: removed sta row %s", __func__, __LINE__, row_path);
++                    }
++                }
++
++                if (bssid != NULL) {
++                    break;
+                 }
+             }
+         }
+diff --git a/src/dm/dm_sta_list.cpp b/src/dm/dm_sta_list.cpp
+index b51823c8..cf2ae74c 100644
+--- a/src/dm/dm_sta_list.cpp
++++ b/src/dm/dm_sta_list.cpp
+@@ -380,7 +380,13 @@ int dm_sta_list_t::sync_db(db_client_t& db_client, void *ctx)
+         db_client.get_string(ctx, mac, 3);
+         dm_easy_mesh_t::string_to_macbytes(mac, info.radiomac);
+ 
+-        info.associated = db_client.get_number(ctx, 4);
++        /* Association is runtime state owned by the agent. The DB lives on
++         * /nvram and survives reboots, so a STA that left while the controller
++         * was down would otherwise be shown as connected until it re-associates
++         * and leaves again. Keep the capabilities but start as not associated;
++         * the agent re-announces its current STAs when the controller sends the
++         * Topology Query after (re)onboarding. */
++        info.associated = 0;
+         info.last_ul_rate = static_cast<unsigned int>(db_client.get_number(ctx, 5));
+         info.last_dl_rate = static_cast<unsigned int>(db_client.get_number(ctx, 6));
+         info.est_ul_rate = static_cast<unsigned int>(db_client.get_number(ctx, 7));
+diff --git a/src/em/capability/em_capability.cpp b/src/em/capability/em_capability.cpp
+index e4a43086..6867dea9 100644
+--- a/src/em/capability/em_capability.cpp
++++ b/src/em/capability/em_capability.cpp
+@@ -1811,7 +1811,10 @@ void em_capability_t::process_agent_state()
+ 
+ em_capability_t::em_capability_t()
+ {
+-
++    /* em_t is heap allocated; an uninitialised counter can already be at the
++     * EM_MAX_CAP_QUERY_TX_THRESH limit, in which case the orchestrator finishes
++     * the sta_assoc command before a single Client Capability Query is sent. */
++    m_cap_query_tx_cnt = 0;
+ }
+ 
+ em_capability_t::~em_capability_t()
+diff --git a/src/em/channel/em_channel.cpp b/src/em/channel/em_channel.cpp
+index a10d6225..9480c36c 100644
+--- a/src/em/channel/em_channel.cpp
++++ b/src/em/channel/em_channel.cpp
+@@ -1972,11 +1972,13 @@ int em_channel_t::handle_channel_sel_req(unsigned char *buff, unsigned int len)
+     }
+ 
+ 	op_class.freq_band = get_band();
+-   
++
++	/* Move to channel_select_configuration_pending before the event is handed to the
++	 * agent thread: build_candidates() for the Operating Channel Report requires it. */
++	set_state(em_state_agent_channel_select_configuration_pending);
+ 	get_mgr()->io_process(em_bus_event_type_channel_sel_req, reinterpret_cast<unsigned char *> (&op_class), sizeof(op_class_channel_sel));
+     
+ 	printf("%s:%d Received channel selection request \n",__func__, __LINE__);
+-	set_state(em_state_agent_channel_select_configuration_pending);
+     return 0;
+ }
+ 
+diff --git a/src/em/config/em_configuration.cpp b/src/em/config/em_configuration.cpp
+index 589f2fc1..3f90de2a 100644
+--- a/src/em/config/em_configuration.cpp
++++ b/src/em/config/em_configuration.cpp
+@@ -6428,6 +6428,23 @@ void em_configuration_t::process_msg(unsigned char *data, unsigned int len)
+                             em->set_state(em_state_agent_topo_synchronized);
+                     }
+                     em_printfout("Sent topology response message, set state to em_state_agent_topo_synchronized");
++
++                    /* The controller only learns associations from Topology
++                     * Notifications, and OneWifi only pushes the full client
++                     * list at its own start. A controller that (re)started
++                     * while clients stayed connected would never see them, so
++                     * re-announce the current clients after each topology sync. */
++                    dm_easy_mesh_t *dm = get_data_model();
++                    dm_sta_t *sta = static_cast<dm_sta_t *> (hash_map_get_first(dm->m_sta_map));
++                    while (sta != NULL) {
++                        if (sta->m_sta_info.associated == true) {
++                            em_printfout("topo sync: re-announcing associated sta %s on bssid %s",
++                                util::mac_to_string(sta->m_sta_info.id).c_str(),
++                                util::mac_to_string(sta->m_sta_info.bssid).c_str());
++                            send_topology_notification_by_client(sta->m_sta_info.id, sta->m_sta_info.bssid, true);
++                        }
++                        sta = static_cast<dm_sta_t *> (hash_map_get_next(dm->m_sta_map, sta));
++                    }
+                 }
+                 em_radios.clear();
+             }
+diff --git a/src/orch/em_orch_ctrl.cpp b/src/orch/em_orch_ctrl.cpp
+index 38b94085..a02122a8 100644
+--- a/src/orch/em_orch_ctrl.cpp
++++ b/src/orch/em_orch_ctrl.cpp
+@@ -233,6 +233,10 @@ bool em_orch_ctrl_t::is_em_ready_for_orch_fini(em_cmd_t *pcmd, em_t *em)
+                 em->set_state(em_state_ctrl_configured);
+                 return true;
+             } else if (em->get_state() == em_state_ctrl_sta_cap_confirmed) {
++                /* The retry counter is per command; without this reset it keeps the
++                 * count of previous STAs and the next sta_assoc on this radio hits the
++                 * threshold above before sending any Client Capability Query. */
++                em->set_cap_query_tx_count(0);
+                 em->set_state(em_state_ctrl_configured);
+                 return true;
+             } else if (em->get_state() == em_state_ctrl_topo_synchronized) {

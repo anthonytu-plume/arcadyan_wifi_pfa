@@ -1,0 +1,1150 @@
+From: Mitja Horvat <mitja@plume.com>
+Date: Tue, 12 May 2026 10:00:00 +0200
+Subject: [PATCH] CORE-1869: Fix firmware upgrade — single-slot WIC OTA and capabilities
+
+Fixes needed to make managed firmware upgrade work on BananaPi R4:
+
+1. mkfs.ext4 skipped when staging partition (p14) pre-exists — always
+   format before mounting regardless of partition existence.
+
+2. Single-slot SD-card layout: always updates p3/p4 in-place. A/B partition
+   switching (p7/p8) is not implemented — requires CONFIG_MEDIATEK_MULTI_BOOT
+   in U-Boot which the current prebuilt FIP does not support.
+
+3. Managed OTA image handling: accept WIC disk images, including bzip2-compressed
+   WIC detected by magic bytes. Read p3/p4 offsets from the WIC GPT with sgdisk
+   instead of hardcoding sector ranges.
+
+4. BLKPG_ADD_PARTITION ioctl fails silently; replaced with addpart(8).
+
+5. mount()/umount() require CAP_SYS_ADMIN; boot partition writes are done as raw
+   p3 WIC partition copies and rootfs writes are done directly to p4.
+
+6. DNS: gethostbyname() returns IPv6-only; skip for HTTP/HTTPS, use
+   curl -4. Return RETURN_ERR instead of spurious HTTP 400.
+
+7. CCSP's drop_root_caps() clears CapEff before calling reboot_now();
+   re-raise CapEff from CapPrm at entry via inline capget/capset.
+
+8. Journal corruption during rootfs write: disarm hardware watchdog
+   (magic-close /dev/watchdog), remount all fs ro (sysrq-u) to freeze
+   ext4 journal, write rootfs, sync(), sysrq-b.
+
+9. BL2/FIP swap unconditionally skipped: single-slot device has no A/B
+   bootloader partitions. p5/p6 do not exist on this SD card layout.
+
+10. umount staging partition before mkfs to prevent EBUSY on re-trigger.
+
+Signed-off-by: Mitja Horvat <mitja@plume.com>
+
+---
+
+--- a/fwupgrade_hal.c
++++ b/fwupgrade_hal.c
+@@ -33,6 +33,9 @@
+    limitations under the License.
+ **********************************************************************/
+ 
++#ifndef _GNU_SOURCE
++#define _GNU_SOURCE 1  /* must precede all system headers */
++#endif
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -48,9 +51,11 @@
+ #include "cJSON.h"
+ #include <unistd.h>
+ #include <fcntl.h>
++#include <sys/syscall.h>
++#include <linux/reboot.h>
++#include <linux/capability.h>
+ #include <sys/ioctl.h>
+ #include <sys/wait.h>
+-#include <linux/blkpg.h>
+ #include <linux/fs.h>
+ #define CMD_BUF 512
+ #define PATH_LEN 128
+@@ -162,26 +167,31 @@
+ }
+ 
+ /*
+- * Use the BLKPG ioctl to register a freshly-created GPT partition with
+- * the running kernel without re-reading the whole disk.
++ * Notify the running kernel of a newly-created GPT partition using
++ * addpart(8) (from util-linux).  addpart issues the same
++ * BLKPG_ADD_PARTITION ioctl internally.  The kernel still enforces
++ * privilege requirements on the ioctl (CAP_SYS_ADMIN).  In this
++ * deployment fwupgrademanager runs without CAP_SYS_ADMIN; the
++ * notify step is best-effort and failures are logged.  The upgrade
++ * proceeds even if addpart fails because udev/kernel may register
++ * the partition node via a subsequent re-read or udev event.
+  * blockdev --rereadpt and partprobe both fail with EBUSY when any
+  * partition of the disk is mounted (root always lives on mmcblk0p4).
+  *
+  * disk     - block device path, e.g. "/dev/mmcblk0"
+- * part_num - GPT partition number to add
++ * part_num - GPT partition number to add (1-based);
++ *            this function runs sgdisk --info=<part_num> internally
++ *            to get the sector offsets, then calls addpart.
+  *
+- * Returns 0 on success, -1 on any error.
++ * Best-effort: always returns without error code. Failures are logged.
++ * The caller should use wait_for_partition_node() as the authoritative check.
+  */
+-static int notify_kernel_of_partition(const char *disk, int part_num)
++static void notify_kernel_of_partition(const char *disk, int part_num)
+ {
+ 	FILE *info_fp;
+ 	char info_cmd[256];
+ 	char info_line[256];
+ 	long long first_sec = 0, last_sec = 0;
+-	struct blkpg_partition bpart;
+-	struct blkpg_ioctl_arg barg;
+-	int disk_fd;
+-	int sector_size;
+ 
+ 	snprintf(info_cmd, sizeof(info_cmd),
+ 		 "sgdisk --info=%d %s", part_num, disk);
+@@ -189,7 +199,7 @@
+ 	if (info_fp == NULL) {
+ 		fprintf(stderr, "popen(\"%s\") failed: %s\n",
+ 			info_cmd, strerror(errno));
+-		return -1;
++		return;
+ 	}
+ 	while (fgets(info_line, sizeof(info_line), info_fp)) {
+ 		if (sscanf(info_line, " First sector: %lld", &first_sec) == 1)
+@@ -209,57 +219,51 @@
+ 				fprintf(stderr,
+ 					"sgdisk --info=%d failed with wait status %d\n",
+ 					part_num, info_status);
+-			return -1;
++			return;
+ 		}
+ 	}
+ 	if (first_sec <= 0 || last_sec <= 0) {
+ 		fprintf(stderr, "Failed to parse partition %d sector offsets "
+ 			"from sgdisk --info output\n", part_num);
+-		return -1;
++		return;
+ 	}
+ 	if (last_sec < first_sec) {
+ 		fprintf(stderr, "Partition %d: last sector (%lld) < first sector (%lld)\n",
+ 			part_num, last_sec, first_sec);
+-		return -1;
++		return;
+ 	}
+ 
+-	disk_fd = open(disk, O_RDWR);
+-	if (disk_fd < 0) {
+-		fprintf(stderr, "Failed to open %s: %s\n", disk, strerror(errno));
+-		return -1;
+-	}
+-	sector_size = 0;
+-	if (ioctl(disk_fd, BLKSSZGET, &sector_size) < 0) {
+-		fprintf(stderr, "Failed to get sector size for %s: %s\n",
+-			disk, strerror(errno));
+-		close(disk_fd);
+-		return -1;
+-	}
+-	if (sector_size <= 0) {
+-		fprintf(stderr, "Invalid sector size %d for %s\n",
+-			sector_size, disk);
+-		close(disk_fd);
+-		return -1;
++	/* addpart(8) uses the same BLKPG_ADD_PARTITION ioctl internally but
++	 * handles the open/ioctl/close sequence and is confirmed to work on
++	 * this device even when other partitions of the same disk are mounted.
++	 * Using it here avoids replicating the ioctl plumbing in C and sidesteps
++	 * any capability/permission differences between the utility and our
++	 * in-process ioctl call. */
++	{
++		char addpart_cmd[256];
++		long long size_sectors = last_sec - first_sec + 1;
++		const char *addpart_bin =
++			(access("/sbin/addpart", X_OK) == 0)     ? "/sbin/addpart" :
++			(access("/usr/sbin/addpart", X_OK) == 0) ? "/usr/sbin/addpart" : NULL;
++		if (!addpart_bin) {
++			fprintf(stderr, "addpart(8) not found; kernel notify skipped (best-effort)\n");
++			return;
++		}
++		{
++			int n = snprintf(addpart_cmd, sizeof(addpart_cmd),
++				 "%s %s %d %lld %lld",
++				 addpart_bin, disk, part_num, first_sec, size_sectors);
++			if (n < 0 || (size_t)n >= sizeof(addpart_cmd)) {
++				fprintf(stderr, "addpart cmd truncated; notify skipped\n");
++				return;
++			}
++		}
++		if (run_command(addpart_cmd, NULL, 0) != 0)
++			fprintf(stderr, "addpart failed for partition %d on %s (best-effort)\n",
++			        part_num, disk);
++		/* fall through: wait_for_partition_node is the authoritative check */
+ 	}
+ 
+-	memset(&bpart, 0, sizeof(bpart));
+-	bpart.start  = first_sec * (long long)sector_size;
+-	bpart.length = (last_sec - first_sec + 1) * (long long)sector_size;
+-	bpart.pno    = part_num;
+-
+-	memset(&barg, 0, sizeof(barg));
+-	barg.op      = BLKPG_ADD_PARTITION;
+-	barg.datalen = (int)sizeof(bpart);
+-	barg.data    = &bpart;
+-
+-	if (ioctl(disk_fd, BLKPG, &barg) < 0) {
+-		fprintf(stderr, "BLKPG_ADD_PARTITION ioctl failed: %s\n",
+-			strerror(errno));
+-		close(disk_fd);
+-		return -1;
+-	}
+-	close(disk_fd);
+-	return 0;
+ }
+ 
+ /*
+@@ -325,19 +329,21 @@
+ 			return -1;
+ 		}
+ 
+-		ret = notify_kernel_of_partition("/dev/mmcblk0", 14);
+-		if (ret != 0)
+-			return -1;
++		notify_kernel_of_partition("/dev/mmcblk0", 14); /* best-effort */
+ 
+ 		ret = wait_for_partition_node(partition_path);
+ 		if (ret != 0)
+ 			return -1;
+-	snprintf(cmd, sizeof(cmd), "mkfs.ext4 -F -L staging %s", partition_path);
+-        ret = run_command(cmd, NULL, 0);
+-        if (ret != 0) {
+-                fprintf(stderr, "mkfs failed for %s\n", partition_path);
+-                return RETURN_ERR;
+ 	}
++	/* Unmount the staging partition if it was left mounted by a
++	 * previous run — cleanup_mount() removes files but does not umount,
++	 * and mkfs.ext4 fails immediately on a busy block device. */
++	run_command("umount " MOUNT_POINT_1 " 2>/dev/null", NULL, 0);
++	snprintf(cmd, sizeof(cmd), "mkfs.ext4 -F -L staging %s", partition_path);
++	ret = run_command(cmd, NULL, 0);
++	if (ret != 0) {
++		fprintf(stderr, "mkfs failed for %s\n", partition_path);
++		return RETURN_ERR;
+ 	}
+         // Step 6: Mount it to /mnt/bootpart
+ 	if (access(MOUNT_POINT_1, F_OK) != 0) {
+@@ -354,25 +360,83 @@
+         fprintf(stderr, "Mount failed: %s\n", output);
+         return -1;
+ 	}
++	/* Strip leading/trailing single quotes that CCSP adds to string parameters */
++	if (httpUrl[0] == '\'') {
++		memmove(httpUrl, httpUrl + 1, strlen(httpUrl));
++		size_t hlen = strlen(httpUrl);
++		if (hlen > 0 && httpUrl[hlen-1] == '\'')
++			httpUrl[hlen-1] = '\0';
++	}
++	/* Enforce strict allowlist for fileName (all protocols): only [A-Za-z0-9._-] permitted.
++	 * Blocks shell metacharacters (;|&`$<> etc.), path separators, quotes, and whitespace
++	 * for all downstream shell commands (curl/tftp/tar/bzip2/sgdisk). */
++	if (fileName[0] == '\0') {
++		fprintf(stderr, "Empty fileName rejected\n");
++		goto out_unmount;
++	}
++	{
++		const char *fp_iter = fileName;
++		while (*fp_iter && ((*fp_iter >= 'A' && *fp_iter <= 'Z') ||
++		               (*fp_iter >= 'a' && *fp_iter <= 'z') ||
++		               (*fp_iter >= '0' && *fp_iter <= '9') ||
++		               *fp_iter == '.' || *fp_iter == '_' || *fp_iter == '-'))
++			fp_iter++;
++		if (*fp_iter != '\0') {
++			fprintf(stderr, "Unsafe fileName rejected: %s\n", fileName);
++			goto out_unmount;
++		}
++	}
++	/* Explicitly reject "." and any name containing ".." (allowed by the
++	 * character allowlist but dangerous as path components). */
++	if (strcmp(fileName, ".") == 0 || strstr(fileName, "..")) {
++		fprintf(stderr, "Unsafe fileName (dot/dot-dot) rejected: %s\n", fileName);
++		goto out_unmount;
++	}
++	if (strlen(fileName) >= sizeof(g_downloaded_file_name)) {
++		fprintf(stderr, "fileName too long (%zu >= %zu): %s\n",
++		        strlen(fileName), sizeof(g_downloaded_file_name), fileName);
++		goto out_unmount;
++	}
+ 	strncpy(g_downloaded_file_name, fileName, sizeof(g_downloaded_file_name) - 1);
+-        g_downloaded_file_name[sizeof(g_downloaded_file_name) - 1] = '\0';
++	g_downloaded_file_name[sizeof(g_downloaded_file_name) - 1] = '\0';
+ 
+ 	if (g_protocol == PROTOCOL_HTTP || g_protocol == PROTOCOL_HTTPS) {
+-    		fprintf(stderr, "%s: Using CURL: curl -fgLo /mnt/bootpart/%s %s\n", __func__, fileName, httpUrl);
+-    		snprintf(cmd, sizeof(cmd),
+-                "rm -f dload_status && "
+-                "(curl -fgLo /mnt/bootpart/%s %s); "
+-                "echo $? > /mnt/bootpart/dload_status",
+-                fileName, httpUrl);
+-	}
+- 	else if (g_protocol == PROTOCOL_TFTP) {
+-    		fprintf(stderr, "%s: Using TFTP: tftp -g -r %s %s\n", __func__, fileName, g_server_ip);
+-    		snprintf(cmd, sizeof(cmd),
+-                "cd /mnt/bootpart && "
+-                "rm -f dload_status && "
+-                "(/usr/bin/tftp -g -r %s %s); "
+-                "echo $? > dload_status",
+-                fileName, g_server_ip);
++		/* httpUrl: reject single quotes and leading dash (HTTP/HTTPS only). */
++		if (strchr(httpUrl, '\'')) {
++			fprintf(stderr, "Unsafe httpUrl (single quote) rejected\n");
++			goto out_unmount;
++		}
++		if (httpUrl[0] == '-') {
++			fprintf(stderr, "Unsafe httpUrl (leading dash) rejected\n");
++			goto out_unmount;
++		}
++		{
++			int n = snprintf(cmd, sizeof(cmd),
++			                  "rm -f /mnt/bootpart/dload_status && "
++			                  "(curl -4 -fgLo '/mnt/bootpart/%s' -- '%s'); "
++			                  "echo $? > /mnt/bootpart/dload_status",
++			                  fileName, httpUrl);
++			if (n < 0 || (size_t)n >= sizeof(cmd)) {
++				fprintf(stderr, "curl cmd truncated for file: %s\n", fileName);
++				goto out_unmount;
++			}
++		}
++    		fprintf(stderr, "%s: curl download to /mnt/bootpart/%s (URL redacted)\n", __func__, fileName);
++	}
++	else if (g_protocol == PROTOCOL_TFTP) {
++		fprintf(stderr, "%s: Using TFTP: tftp -g -r %s %s\n", __func__, fileName, g_server_ip);
++		{
++			int n = snprintf(cmd, sizeof(cmd),
++			                  "cd /mnt/bootpart && "
++			                  "rm -f /mnt/bootpart/dload_status && "
++			                  "(/usr/bin/tftp -g -r %s %s); "
++			                  "echo $? > dload_status",
++			                  fileName, g_server_ip);
++			if (n < 0 || (size_t)n >= sizeof(cmd)) {
++				fprintf(stderr, "tftp cmd truncated for file: %s\n", fileName);
++				goto out_unmount;
++			}
++		}
+ 	}
+ 	else
+ 	{
+@@ -381,11 +445,8 @@
+ 	}
+         run_command(cmd, NULL, 0);
+ 
+-	fprintf(stderr," the value of flag in /tmp is ",g_xconf_flag);
+ 	g_xconf_flag = get_xconf_flag();
+ 	if (g_xconf_flag == 1) {
+-
+-	fprintf(stderr," the value of flag in /tmp is ",g_xconf_flag);
+         char md5_file[256] = "/tmp/local_md5.txt";
+         snprintf(cmd, sizeof(cmd),
+                 "cd /mnt/bootpart &&"
+@@ -422,6 +483,10 @@
+                 return RETURN_ERR;
+         }
+ 	return 0;
++
++out_unmount:
++	cleanup_mount(MOUNT_POINT_1);
++	return RETURN_ERR;
+ }
+ 
+ int get_xconf_flag() {
+@@ -602,6 +667,32 @@
+ 
+ 
+ /* fwupgrade_hal_download */
++/* Re-raise CapEff = CapPrm.
++ *
++ * CCSP's FwDl_ThreadFunc / drop_root_caps() leave the manager with
++ * CapEff = 0 for the lifetime of the process.  The kernel caps the
++ * effective set against the permitted set, so re-raising CapEff from
++ * CapPrm cannot grant more than the init system already declared at
++ * image build time; it only restores what CCSP cleared.
++ *
++ * Called from fwupgrade_hal_download() (staging mkdir/mount) and
++ * fwupgrade_hal_download_reboot_now() (boot/rootfs writes). */
++static void reraise_cap_effective(void)
++{
++	struct __user_cap_header_struct caph;
++	struct __user_cap_data_struct    capd[2];
++	caph.version = _LINUX_CAPABILITY_VERSION_3;
++	caph.pid     = 0;
++	if (syscall(SYS_capget, &caph, capd) != 0) {
++		fprintf(stderr, "capget failed: %s\n", strerror(errno));
++		return;
++	}
++	capd[0].effective = capd[0].permitted;
++	capd[1].effective = capd[1].permitted;
++	if (syscall(SYS_capset, &caph, capd) != 0)
++		fprintf(stderr, "capset failed: %s\n", strerror(errno));
++}
++
+ /**
+ Description: Start FW Download
+ Parameters: <None>
+@@ -631,7 +722,7 @@
+     if( strstr(dlHttpUrl, "http://") == NULL && strstr(dlHttpUrl, "https://") == NULL && strstr(dlHttpUrl, "www.") == NULL  && strstr(dlHttpUrl, "tftp://") == NULL)
+ 
+     {
+-        return 400;
++        return RETURN_ERR;
+     }
+ 
+     if((pstr = strstr(dlHttpUrl, "http://")))
+@@ -664,46 +755,20 @@
+         ++pstr;
+     }
+     hostname[i] = '\0';
+-    strcat(fullhostname, hostname);
+-
+-    if ((host = gethostbyname(dlHttpUrl)) == NULL)
+-    {
+-        if ((host = gethostbyname(fullhostname)) == NULL)
+-        {
+-            if ((host = gethostbyname(hostname)) == NULL)
+-            {
+-                fprintf(stderr,"Failed on gethostbyname() call. hostname: %s\n", hostname);
+-                return 400;
+-            }
+-        }
+-    }
+-
+-    fprintf(stderr,"host->h_addrtype = %d, %s\n", host->h_addrtype,
+-            host->h_addrtype == AF_INET ? "AF_INET" : host->h_addrtype == AF_INET6 ? "AF_INET6" : "Unknown");
+-    addr_list = (struct in_addr **) host->h_addr_list;
+-    for(i = 0; addr_list[i] != NULL; i++)
+-    {
+-        printf("addr_list[%d] = %s\n", i, inet_ntoa(*addr_list[i]));
+-    }
+-
+-    // Convert the dot-text format IP address to an array of numbers, a strange format used by the s/w download module
+-    memset(hostname, 0, sizeof(hostname));
+-    snprintf(hostname, sizeof(hostname), "%s", inet_ntoa(*(struct in_addr*)host->h_addr_list[0]));
+-    snprintf(g_server_ip, sizeof(g_server_ip), "%s", hostname);
+-    pstr = hostname;
+-    for(i=0; i<4; i++)
+-    {
+-        ipAddrInt[i] = *pstr - '0';
+-        ++pstr;
+-        while(*pstr != '.' && *pstr != '\0')
+-        {
+-            ipAddrInt[i] *= 10;
+-            ipAddrInt[i] += *pstr - '0';
+-            ++pstr;
++    /* For HTTP/HTTPS curl handles DNS resolution itself (-4 forces IPv4).
++     * gethostbyname() is AF_INET-only and fails when the DNS returns only
++     * IPv6, causing a spurious early failure.  Only resolve for TFTP. */
++    if (g_protocol == PROTOCOL_TFTP) {
++        struct hostent *tftp_host = gethostbyname(hostname);
++        if (tftp_host == NULL) {
++            fprintf(stderr, "Failed on gethostbyname() for TFTP host: %s\n",
++                    hostname);
++            return RETURN_ERR;
+         }
+-        ++pstr;
++        snprintf(g_server_ip, sizeof(g_server_ip), "%s",
++                 inet_ntoa(*(struct in_addr *)tftp_host->h_addr_list[0]));
++        fprintf(stderr, "TFTP server IP: %s\n", g_server_ip);
+     }
+-     fprintf(stderr,"Host IP address: %d.%d.%d.%d\n", ipAddrInt[0], ipAddrInt[1], ipAddrInt[2], ipAddrInt[3]);
+ 
+     // Download the image to tmp
+     if(RETURN_OK != download_image_from_server(dlHttpUrl, dlFilename))
+@@ -781,6 +846,62 @@
+     return RETURN_OK;
+ }
+ 
++/* Read First/Last sector of a GPT partition out of `sgdisk --info=N <img>`.
++ * Returns 0 on success, -1 on any failure (popen/parse/pclose).  Used by the
++ * WIC upgrade path to discover p3/p4 offsets without hardcoding sectors. */
++static int read_part_sectors(const char *img, int part,
++                             long long *first, long long *last)
++{
++	char cmd[512];
++	char line[256];
++	FILE *fp;
++	int st;
++
++	*first = 0; *last = 0;
++	if (snprintf(cmd, sizeof(cmd), "sgdisk --info=%d '%s'", part, img) >= (int)sizeof(cmd)) {
++		fprintf(stderr, "sgdisk --info=%d cmd truncated\n", part);
++		return -1;
++	}
++	fp = popen(cmd, "r");
++	if (!fp) {
++		fprintf(stderr, "popen sgdisk --info=%d failed: %s\n", part, strerror(errno));
++		return -1;
++	}
++	while (fgets(line, sizeof(line), fp)) {
++		sscanf(line, " First sector: %lld", first);
++		sscanf(line, " Last sector: %lld",  last);
++	}
++	st = pclose(fp);
++	if (st) {
++		if (WIFEXITED(st))
++			fprintf(stderr, "sgdisk --info=%d exit %d; aborting\n", part, WEXITSTATUS(st));
++		else if (WIFSIGNALED(st))
++			fprintf(stderr, "sgdisk --info=%d signal %d; aborting\n", part, WTERMSIG(st));
++		else
++			fprintf(stderr, "sgdisk --info=%d pclose=%d; aborting\n", part, st);
++		return -1;
++	}
++	return 0;
++}
++
++/* Wrap BLKGETSIZE64 with full open/ioctl/close + error reporting.
++ * Returns 0 on success, -1 on any failure. */
++static int get_blk_size64(const char *path, unsigned long long *out)
++{
++	int fd = open(path, O_RDONLY);
++	if (fd < 0) {
++		fprintf(stderr, "open %s failed: %s\n", path, strerror(errno));
++		return -1;
++	}
++	if (ioctl(fd, BLKGETSIZE64, out) != 0) {
++		fprintf(stderr, "BLKGETSIZE64 %s failed: %s\n", path, strerror(errno));
++		close(fd);
++		return -1;
++	}
++	close(fd);
++	return 0;
++}
++
+ /* fwupgrade_hal_reboot_now */
+ /*
+ Description:  Http Download Reboot Now
+@@ -793,170 +914,341 @@
+ {
+ 	fprintf(stderr,"Entering %s\n", __func__);
+ 
+-	char wic_path[256];
+-        char target_boot[PATH_LEN], target_root[PATH_LEN];
+-        int update_fstab = 0;
+-        int bs_512 = 512;
+-        char decompress_cmd[300];
+-        char cmd[256];
+-        char output[512];
+-        int attempt = 0;
+-        char fstab_path[512];
+-        int ret;
+-        const char *OLD_STR = "/dev/mmcblk0p3";
+-        FILE *fp_in, *fp_out;
+-        char line[MAX_LINE], *pos;
+-        snprintf(wic_path, sizeof(wic_path), "/mnt/bootpart/%s", g_downloaded_file_name);
+-        // Step 1: Check if file exists
+-        if (access(wic_path, F_OK) != 0) {
+-               fprintf(stderr,"File %s does not exist.\n", wic_path);
+-                return RETURN_ERR;
+-        }
++	reraise_cap_effective();
++
++	char wic_path[FILENAME_MAX_LENGTH + 32];
++	/* WIC path: decompressed file + p3/p4 sector ranges (set in WIC branch) */
++	char wic_decompressed[FILENAME_MAX_LENGTH + 32];
++	memset(wic_decompressed, 0, sizeof(wic_decompressed));
++	long long wic_p3_first = 0, wic_p3_last = 0;
++	long long wic_p4_first = 0, wic_p4_last = 0;
++	char target_boot[PATH_LEN], target_root[PATH_LEN];
++	int bs_512 = 512;
++	char decompress_cmd[1024];
++	char cmd[1024];
++	char output[512];
++	int ret;
++	{
++		int n = snprintf(wic_path, sizeof(wic_path),
++		                  "/mnt/bootpart/%s", g_downloaded_file_name);
++		if (n < 0 || (size_t)n >= sizeof(wic_path)) {
++			fprintf(stderr, "wic_path truncated for: %s\n", g_downloaded_file_name);
++			cleanup_mount(MOUNT_POINT_1);
++			return RETURN_ERR;
++		}
++	}
++	/* Check the WIC file exists before doing anything else. */
++	if (access(wic_path, F_OK) != 0) {
++		fprintf(stderr, "File %s does not exist.\n", wic_path);
++		return RETURN_ERR;
++	}
+         fprintf(stderr,"File %s exists.\n", wic_path);
+ 
+-        // Step 2: Decompress
+-        snprintf(decompress_cmd, sizeof(decompress_cmd), "bzip2 -d %s", wic_path);
+-        ret = run_command(decompress_cmd, output, sizeof(output));
+-        if (ret != 0) {
+-                fprintf(stderr,"Decompression failed for: %s\n", wic_path);
++	if (detect_root_partition() != RETURN_OK) {
++		fprintf(stderr, "Could not detect root partition!\n");
+ 		cleanup_mount(MOUNT_POINT_1);
+-                return RETURN_ERR;
+-        }
+-	// Step 3: Get decompressed path
+-        char decompressed_path[256];
+-        strncpy(decompressed_path, wic_path, sizeof(decompressed_path));
+-        decompressed_path[strlen(decompressed_path) - 4] = '\0';  // Strip ".bz2"
++		return RETURN_ERR;
++	}
+ 
+-        // Proceed with flashing decompressed_path
+-        fprintf(stderr,"Decompressed image at: %s\n", decompressed_path);
+-	if (detect_root_partition() != RETURN_OK) {
+-        fprintf(stderr, "Could not detect root partition!\n");
+-	cleanup_mount(MOUNT_POINT_1);
+-        return RETURN_ERR;
+-        }
++	/* Determine target partitions.
++	 * A/B slot switching requires CONFIG_MEDIATEK_MULTI_BOOT in U-Boot
++	 * (the current prebuilt FIP does not have it).  Until that is built,
++	 * always update p3/p4 in-place regardless of whether B-side partitions
++	 * exist.  Re-enable A/B detection once MULTI_BOOT U-Boot is deployed. */
++	if (strcmp(g_root_partition, "/dev/mmcblk0p4") == 0 ||
++	    strcmp(g_root_partition, "/dev/mmcblk0p8") == 0) {
++		fprintf(stderr, "Single-slot in-place: updating p3/p4\n");
++		snprintf(target_boot, sizeof(target_boot), "/dev/mmcblk0p3");
++		snprintf(target_root, sizeof(target_root), "/dev/mmcblk0p4");
++	} else {
++		fprintf(stderr, "Unsupported root partition: %s\n", g_root_partition);
++		cleanup_mount(MOUNT_POINT_1);
++		return RETURN_ERR;
++	}
+ 
++	/* Managed OTA expects a WIC disk image (plain or bzip2-compressed).
++	 * Sysupgrade tarballs are intentionally handled only by /sbin/sysupgrade
++	 * and platform.sh, not by fwupgrademanager. */
++	{
++		FILE *mf = fopen(wic_path, "rb");
++		if (!mf) {
++			fprintf(stderr, "Cannot open WIC %s: %s\n",
++			        wic_path, strerror(errno));
++			cleanup_mount(MOUNT_POINT_1);
++			return RETURN_ERR;
++		}
++		unsigned char magic[3] = {0};
++		int is_bz2 = 0;
++		size_t nr = fread(magic, 1, 3, mf);
++		int mf_err = ferror(mf);
++		int mf_errno = errno; /* capture before fclose() may overwrite it */
++		fclose(mf);
++		if (mf_err) {
++			fprintf(stderr, "Read error probing WIC magic bytes: %s\n",
++			        strerror(mf_errno));
++			cleanup_mount(MOUNT_POINT_1);
++			return RETURN_ERR;
++		}
++		if (nr < 3) {
++			fprintf(stderr, "WIC file too small to probe magic bytes\n");
++			cleanup_mount(MOUNT_POINT_1);
++			return RETURN_ERR;
++		}
++		is_bz2 = (magic[0] == 0x42 &&
++			   magic[1] == 0x5a &&
++			   magic[2] == 0x68);
++		if (is_bz2) {
++			fprintf(stderr, "Image format: WIC disk image (bzip2)\n");
++			/* Decompress to a fixed known path to avoid relying on suffix-stripping
++			 * heuristics that break when the filename has no recognisable bzip2 suffix. */
++			strncpy(wic_decompressed, "/mnt/bootpart/wic_decompressed.wic",
++			        sizeof(wic_decompressed) - 1);
++			wic_decompressed[sizeof(wic_decompressed) - 1] = '\0';
++			{
++				int n = snprintf(decompress_cmd, sizeof(decompress_cmd),
++					 "bzip2 -dc '%s' > '%s'", wic_path, wic_decompressed);
++				if (n < 0 || (size_t)n >= sizeof(decompress_cmd)) {
++					fprintf(stderr, "decompress cmd truncated\n");
++					cleanup_mount(MOUNT_POINT_1); return RETURN_ERR;
++				}
++			}
++			ret = run_command(decompress_cmd, output, sizeof(output));
++			if (ret != 0) {
++				fprintf(stderr, "Decompression failed: %s\n", output);
++				cleanup_mount(MOUNT_POINT_1);
++				return RETURN_ERR;
++			}
++			/* Remove original compressed file to free staging partition space */
++			if (unlink(wic_path) != 0)
++				fprintf(stderr, "unlink %s failed: %s\n", wic_path, strerror(errno));
++		} else {
++			fprintf(stderr, "Image format: WIC disk image (plain)\n");
++			strncpy(wic_decompressed, wic_path, sizeof(wic_decompressed) - 1);
++			wic_decompressed[sizeof(wic_decompressed) - 1] = '\0';
++		}
++	}
++	fprintf(stderr, "WIC image at: %s\n", wic_decompressed);
+ 
+-        // Step 3: Determine target partitions
++	/* Read p3 (boot) and p4 (rootfs) sector ranges from the
++	 * WIC's own GPT so the offsets are always correct. */
++	if (read_part_sectors(wic_decompressed, 3, &wic_p3_first, &wic_p3_last) != 0 ||
++	    read_part_sectors(wic_decompressed, 4, &wic_p4_first, &wic_p4_last) != 0) {
++		cleanup_mount(MOUNT_POINT_1);
++		return RETURN_ERR;
++	}
++	if (wic_p3_first <= 0 || wic_p3_last <= wic_p3_first ||
++	    wic_p4_first <= 0 || wic_p4_last <= wic_p4_first) {
++		fprintf(stderr,
++			"Failed to read partition layout from WIC\n");
++		cleanup_mount(MOUNT_POINT_1);
++		return RETURN_ERR;
++	}
++	fprintf(stderr,
++		"WIC p3 (boot):   sectors %lld-%lld\n",
++		wic_p3_first, wic_p3_last);
++	fprintf(stderr,
++		"WIC p4 (rootfs): sectors %lld-%lld\n",
++		wic_p4_first, wic_p4_last);
+ 
+-	if (strcmp(g_root_partition, "/dev/mmcblk0p4") == 0) {
+-		fprintf(stderr, "Currently booted from ROOT-A, switching to ROOT-B\n");
+-                strcpy(target_boot, "/dev/mmcblk0p7");
+-                strcpy(target_root, "/dev/mmcblk0p8");
+-                update_fstab = 1;
+-        } else if (strcmp(g_root_partition, "/dev/mmcblk0p8") == 0) {
+-                fprintf(stderr, "Currently booted from ROOT-B, switching to ROOT-A\n");
+-                strcpy(target_boot, "/dev/mmcblk0p3");
+-                strcpy(target_root, "/dev/mmcblk0p4");
++	/* Validate WIC partition payload sizes against target block devices before
++	 * touching p3.  A wrong-board or malformed WIC must fail before any raw
++	 * write can leave p3/p4 partially updated. */
++	{
++		unsigned long long boot_target_size = 0, root_target_size = 0;
++		unsigned long long wic_boot_bytes =
++			(unsigned long long)(wic_p3_last - wic_p3_first + 1) * (unsigned long long)bs_512;
++		unsigned long long wic_root_bytes =
++			(unsigned long long)(wic_p4_last - wic_p4_first + 1) * (unsigned long long)bs_512;
++		if (get_blk_size64(target_boot, &boot_target_size) != 0 ||
++		    get_blk_size64(target_root, &root_target_size) != 0) {
++			cleanup_mount(MOUNT_POINT_1);
++			return RETURN_ERR;
++		}
++		if (wic_boot_bytes > boot_target_size || wic_root_bytes > root_target_size) {
++			fprintf(stderr,
++				"WIC partition too large for target (boot %llu/%llu, root %llu/%llu); aborting\n",
++				wic_boot_bytes, boot_target_size, wic_root_bytes, root_target_size);
++			cleanup_mount(MOUNT_POINT_1);
++			return RETURN_ERR;
++		}
++	}
+ 
+-        } else {
+-                fprintf(stderr, "Unsupported root partition_1: %s\n", g_root_partition);
+-                return RETURN_ERR;
+-                cleanup_mount(MOUNT_POINT_1);
+-        }
++	/* Best-effort unmount/remount-ro of /boot before raw write.
++	 * umount and mount both require CAP_SYS_ADMIN; fwupgrademanager
++	 * runs without it in this deployment so these may fail with EPERM.
++	 * copy_blocks() writes directly to the raw block device so the
++	 * write itself is safe regardless; sysrq-u below freezes ext4. */
++	if (run_command("umount /boot 2>&1", NULL, 0) != 0) {
++		fprintf(stderr, "umount /boot failed (best-effort); continuing\n");
++		run_command("mount -o remount,ro /boot 2>&1", NULL, 0);
++	}
++	/* Warn if /boot is still mounted read-write (VFS could corrupt write) */
++	{
++		FILE *mf = fopen("/proc/mounts", "r");
++		if (mf) {
++			char ml[256];
++			int rw = 0;
++			while (fgets(ml, sizeof(ml), mf)) {
++				if (strstr(ml, " /boot ") && strstr(ml, " rw,")) {
++					rw = 1; break;
++				}
++			}
++			fclose(mf);
++			if (rw) {
++				fprintf(stderr, "/boot is still mounted rw; "
++				        "aborting WIC boot write to prevent corruption\n");
++				cleanup_mount(MOUNT_POINT_1);
++				return RETURN_ERR;
++			}
++		}
++	}
++	if (copy_blocks(wic_decompressed, target_boot,
++		    wic_p3_first,
++		    wic_p3_last - wic_p3_first + 1, bs_512) != 0) {
++		fprintf(stderr, "copy_blocks boot failed; aborting upgrade\n");
++		cleanup_mount(MOUNT_POINT_1);
++		return RETURN_ERR;
++	}
++	/* p4 (ext4 rootfs) is written AFTER sysrq-u below so the
++	 * running journal cannot race with the raw block writes. */
+ 
+-	copy_blocks(decompressed_path, target_boot, 17408, 32768, bs_512);
+-	copy_blocks(decompressed_path, target_root, 50176, 2097152, bs_512);
+-	//copy_blocks(decompressed_path, target_root, 50176, 786432, bs_512);
++	/* Flush all pending filesystem writes before freezing.
++	 * This commits the ext4 journal on p4 so that sysrq-u + sysrq-b
++	 * does not leave a dirty journal that causes a panic on the next boot. */
+ 	sync();
+-	fprintf(stderr, "boot and root are ready\n");
+-        if (update_fstab) {
+-		if (access(MOUNT_POINT, F_OK) != 0) {
+-    			if (mkdir(MOUNT_POINT, 0755) != 0) {
+-        			perror("mkdir failed");
+-				cleanup_mount(MOUNT_POINT_1);
+-        			return EXIT_FAILURE;
+-    			}
++
++	/* BL2/FIP swap unconditionally skipped: this is a single-slot device.
++	 * BananaPi R4 BL2/FIP are on SPI NAND (not SD card p1/p2).
++	 * There are no A/B bootloader partitions (p5/p6 do not exist on this layout).
++	 * A/B bootloader switching requires CONFIG_MEDIATEK_MULTI_BOOT in U-Boot
++	 * which the current prebuilt FIP does not support. */
++	fprintf(stderr, "Skipping bl2/fip swap (single-slot, SPI NAND boot device)\n");
++	/* ── Freeze journal, write rootfs, hard-reboot ─────────────────────────────
++	 *
++	 * 1. Disarm the hardware watchdog (magic-close /dev/watchdog).
++	 *    The WDT keepalive daemon will lose access to the overlay after
++	 *    sysrq-u, so we must stop the hardware timer first.
++	 * 2. Enable sysrq.
++	 * 3. sysrq-u (best-effort): attempt to remount all filesystems
++	 *    read-only to freeze the ext4 journal.  fwupgrademanager lacks
++	 *    CAP_SYS_ADMIN so this may fail; if the later rootfs write fails,
++	 *    copy_blocks() returns an error and the force_reboot path prevents
++	 *    the system from continuing in a partially-upgraded state.
++	 * 4. Write the new rootfs.
++	 * 5. sync() to flush our writes to disk (safe: no journal races).
++	 * 6. sysrq-b: immediate hard reboot.
++	 */
++	{
++		/* Step 1 — disarm WDT */
++		int wfd = open("/dev/watchdog", O_WRONLY);
++		if (wfd >= 0) {
++			if (write(wfd, "V", 1) != 1)
++				fprintf(stderr, "WDT magic-close write failed: %s\n", strerror(errno));
++			close(wfd);
++			fprintf(stderr, "Watchdog disarmed\n");
++		} else {
++			fprintf(stderr, "No /dev/watchdog (errno=%d)\n", errno);
+ 		}
+ 
+-		snprintf(fstab_path, sizeof(fstab_path), "%s/etc/fstab", MOUNT_POINT);
++		/* Step 2 — enable sysrq */
++		int sysctl_fd = open("/proc/sys/kernel/sysrq", O_WRONLY);
++		if (sysctl_fd >= 0) {
++			if (write(sysctl_fd, "1", 1) != 1)
++				fprintf(stderr, "sysrq enable write failed: %s\n", strerror(errno));
++			close(sysctl_fd);
++		} else {
++			fprintf(stderr, "sysrq enable failed: %s\n", strerror(errno));
++		}
+ 
+-        	while (attempt < MAX_RETRIES) {
+-                	snprintf(cmd, sizeof(cmd),
+-                        	"mount -t ext4 -o relatime,sync %s %s 2>&1",
+-                        	target_root, MOUNT_POINT);
+-			memset(output, 0, sizeof(output));
+-                	ret = run_command(cmd, output, sizeof(output));
+-
+-                	if (ret == 0) {
+-                        	if (access(fstab_path, F_OK) == 0) {
+-                                	fprintf(stderr,
+-                                        	"Mount successful and fstab found at %s\n",
+-                                        	fstab_path);
+-                                	break;
+-				} else {
+-					fprintf(stderr,"target fstab not found. Retrying...\n");
+-				}
+-                        } else {
+-				fprintf(stderr, "Mount failed with exit code %d (attempt %d/%d)\n",
+-                        	ret, attempt + 1, MAX_RETRIES);
++		/* Step 3 — freeze journal with sysrq-u */
++		fprintf(stderr, "Remounting filesystems ro (sysrq-u)...\n");
++		{
++			int trig = open("/proc/sysrq-trigger", O_WRONLY);
++			if (trig >= 0) {
++				if (write(trig, "u", 1) != 1)
++					fprintf(stderr, "sysrq-u write failed: %s\n", strerror(errno));
++				close(trig);
++			} else {
++				fprintf(stderr, "sysrq-trigger open failed: %s\n", strerror(errno));
+ 			}
+-
+-                	attempt++;
+-                	sleep(RETRY_DELAY);
+-        	}
+-		if (attempt == MAX_RETRIES) {
+-			fprintf(stderr, "Mount failed after %d attempts\n", MAX_RETRIES);
+-			cleanup_mount(MOUNT_POINT_1);
+-			return RETURN_ERR;
+ 		}
++		sleep(1); /* let the kernel finish the remount */
++	}
+ 
+-        	fp_in = fopen(fstab_path, "r");
+-        	if (!fp_in) {
+-                	perror("Failed to open fstab for reading");
+-                	return -1;
+-        	}
+-
+-        	fp_out = fopen("/opt/root_new/etc/fstab.tmp", "w");
+-        	if (!fp_out) {
+-                	perror("Failed to open temp file for writing");
+-                	fclose(fp_in);
+-                	return -1;
+-        	}
+-
+-        	while (fgets(line, sizeof(line), fp_in)) {
+-                	if ((pos = strstr(line, OLD_STR))) {
+-                        	*(pos + 13) = '7';
+-                	}
+-                	fputs(line, fp_out);
+-        	}
+-
+-        	fclose(fp_in);
+-        	fclose(fp_out);
+-
+-        	if (rename("/opt/root_new/etc/fstab.tmp", fstab_path) != 0) {
+-                	perror("Failed to overwrite fstab");
+-                	return -1;
+-        	}
+-
+-        	fprintf(stderr,"fstab updated successfully.\n");
+-                umount("/opt/root_new");
+-                rmdir("/opt/root_new");
+-        	} else {
+-                	fprintf(stderr, "No fstab update required for mmcblk0p4 boot.\n");
+-        	}
+-
+-        copy_blocks("/dev/mmcblk0p1", "/mnt/bootpart/bl2.img", 0, 8158, bs_512);
+-        copy_blocks("/dev/mmcblk0p5", "/mnt/bootpart/bl2_b.img", 0, 8158, bs_512);
+-        copy_blocks("/dev/mmcblk0p2", "/mnt/bootpart/fip.img", 0, 4096, bs_512);
+-        copy_blocks("/dev/mmcblk0p6", "/mnt/bootpart/fip_b.img", 0, 4096, bs_512);
+-	sync();
+-        fprintf(stderr, "bl2 and fip 2 are ready\n");
+-        fprintf(stderr, "target boot and root are written\n");
+ 
+-        write_image_to_device("/mnt/bootpart/bl2_b.img", "/dev/mmcblk0p1", bs_512);
+-        write_image_to_device("/mnt/bootpart/bl2.img", "/dev/mmcblk0p5", bs_512);
+-        write_image_to_device("/mnt/bootpart/fip_b.img", "/dev/mmcblk0p2", bs_512);
+-        write_image_to_device("/mnt/bootpart/fip.img", "/dev/mmcblk0p6", bs_512);
+-	sync();
++	/* Write new rootfs to raw partition.
++	 * copy_blocks() uses stdio and does not reopen/retry on EROFS.
++	 * sysrq-u above is the primary journal-quiesce mechanism.  If the
++	 * best-effort freeze did not work and copy_blocks() fails, the code
++	 * jumps to force_reboot instead of returning to normal operation after
++	 * a partial raw write.
++	 *
++	 * wic_decompressed is always set by the WIC detection block above
++	 * (bz2 path -> '/mnt/bootpart/wic_decompressed.wic', plain path ->
++	 * wic_path); there is no non-WIC code path that reaches here. */
++	fprintf(stderr, "WIC: writing rootfs to %s...\n", target_root);
++	if (copy_blocks(wic_decompressed, target_root,
++		    wic_p4_first,
++		    wic_p4_last - wic_p4_first + 1, bs_512) != 0) {
++		fprintf(stderr, "copy_blocks rootfs failed; forcing reboot\n");
++		/* Skip cleanup_mount: sysrq-u may have remounted fs read-only. */
++		goto force_reboot;
++	}
++
++
++	fprintf(stderr, "boot and root are ready\n");
++	/* No intermediate sync() here: the unconditional sync() right
++	 * before sysrq-b below is the only one that matters; this used
++	 * to flush before an fstab-update mount that is no longer done. */
++	/* Fstab update skipped: mounting the new rootfs after sysrq-u
++	 * fails because BLKFLSBUF cannot flush the page cache in the
++	 * frozen VFS state.  The kernel boots via root=PARTUUID= in
++	 * the cmdline regardless of fstab content. */
++	fprintf(stderr, "Skipping fstab update (sysrq-u active)\n");
++
++
++
++force_reboot:
++	/* Ensure WDT is disarmed regardless of which path jumped here;
++	 * the normal disarm in Step 1 may have been skipped. */
++	{
++		int wfd = open("/dev/watchdog", O_WRONLY);
++		if (wfd >= 0) {
++			write(wfd, "V", 1); /* magic close — ignore error, best-effort */
++			close(wfd);
++		}
++	}
+ 	fprintf(stderr,"value of the xconf flag is %d\n", g_xconf_flag);
+-	cleanup_mount(MOUNT_POINT_1);
+-	umount(MOUNT_POINT_1);
++	/* Hard-reboot via sysrq-b.  sync() was called above to flush
++	 * rootfs writes to disk; sysrq-b bypasses the normal VFS shutdown
++	 * so no stale journal data can overwrite the new rootfs. */
++	/* Step 5 — flush rootfs writes to disk */
+ 	sync();
+-	sleep(3);
+-	fprintf(stderr,"All done. Rebooting...\n");
+-        run_command("/sbin/reboot", NULL, 0);
+-
+-    	return RETURN_OK;
++	/* Step 6 — immediate reboot */
++	fprintf(stderr, "All done. Hard-rebooting (sysrq-b)...\n");
++	{
++		int sysrq_fd = open("/proc/sysrq-trigger", O_WRONLY);
++		int rebooted = 0;
++		if (sysrq_fd >= 0) {
++			if (write(sysrq_fd, "b", 1) == 1)
++				rebooted = 1;
++			else
++				fprintf(stderr, "sysrq-trigger write failed: %s\n", strerror(errno));
++			close(sysrq_fd);
++		}
++		if (!rebooted) {
++			/* sysrq-b is the only viable reboot path here:
++			 *  - reboot(2) needs CAP_SYS_BOOT, which init does not
++			 *    grant to this daemon;
++			 *  - /sbin/reboot needs a working init, but sysrq-u above
++			 *    remounted everything read-only.
++			 * Log and let the hardware watchdog (if any survived our
++			 * disarm) bring the box back up. */
++			fprintf(stderr, "sysrq-b unavailable; no usable reboot fallback\n");
++		}
++	}
++	sleep(5);
++	return RETURN_ERR;
+ }
+ 
+ INT fwupgrade_hal_get_data_from_Xconf() {
+@@ -1346,36 +1638,118 @@
+ }
+ 
+ 
+-void copy_blocks(const char *src, const char *dst, long skip_blocks, long count_blocks, int block_size) {
+-    FILE *fin = fopen(src, "rb");
+-    FILE *fout = fopen(dst, "wb");
++int copy_blocks(const char *src, const char *dst, long long skip_blocks, long long count_blocks, int block_size) {
++    FILE *fin, *fout;
+     char buffer[MAX_BLOCK_SIZE];
+-    if (!fin || !fout) {
+-        perror("File open failed");
+-        exit(EXIT_FAILURE);
++    if (block_size <= 0 || block_size > MAX_BLOCK_SIZE) {
++        fprintf(stderr, "copy_blocks: block_size %d out of range (1..%d)\n",
++                block_size, MAX_BLOCK_SIZE);
++        return -1;
++    }
++    fin = fopen(src, "rb");
++    if (!fin) {
++        perror("Source open failed");
++        return -1;
+     }
+ 
+-    if (fseek(fin, skip_blocks * block_size, SEEK_SET) != 0) {
+-        perror("fseek failed");
++    /* Validate the full source range before opening/truncating the target.
++     * A truncated or wrong image must not partially overwrite p3/p4 before
++     * copy_blocks() discovers EOF during the write loop. */
++    if (skip_blocks < 0 || count_blocks < 0) {
++        fprintf(stderr, "copy_blocks: negative range skip=%lld count=%lld\n",
++                skip_blocks, count_blocks);
+         fclose(fin);
+-        fclose(fout);
+-        exit(EXIT_FAILURE);
++        return -1;
++    }
++    {
++        off_t start_offset = (off_t)skip_blocks * block_size;
++        off_t copy_bytes = (off_t)count_blocks * block_size;
++        off_t src_size;
++        if ((long long)(start_offset / block_size) != skip_blocks ||
++            (long long)(copy_bytes / block_size) != count_blocks) {
++            fprintf(stderr, "copy_blocks: source range overflows off_t\n");
++            fclose(fin);
++            return -1;
++        }
++        if (fseeko(fin, 0, SEEK_END) != 0) {
++            perror("fseeko end failed");
++            fclose(fin);
++            return -1;
++        }
++        src_size = ftello(fin);
++        if (src_size < 0) {
++            perror("ftello failed");
++            fclose(fin);
++            return -1;
++        }
++        if (start_offset > src_size || copy_bytes > src_size - start_offset) {
++            fprintf(stderr,
++                    "copy_blocks: source range exceeds file size (offset=%lld bytes=%lld size=%lld)\n",
++                    (long long)start_offset, (long long)copy_bytes,
++                    (long long)src_size);
++            fclose(fin);
++            return -1;
++        }
++
++        if (fseeko(fin, start_offset, SEEK_SET) != 0) {
++            perror("fseeko failed");
++            fclose(fin);
++            return -1;
++        }
+     }
+ 
+-    for (long i = 0; i < count_blocks; ++i) {
+-        size_t read_bytes = fread(buffer, 1, block_size, fin);
+-        if (read_bytes != block_size && !feof(fin)) {
+-            perror("fread failed");
+-            break;
++    fout = fopen(dst, "wb");
++    if (!fout) {
++        perror("Destination open failed");
++        fclose(fin);
++        return -1;
++    }
++
++    /* Read/write in MAX_BLOCK_SIZE chunks for performance.
++     * block_size is the unit from the GPT table; we batch multiple
++     * units per I/O to avoid millions of tiny stdio calls. */
++    {
++        int cb_ok = 1;
++        long long remaining = count_blocks;
++        while (remaining > 0 && cb_ok) {
++            long long batch = remaining;
++            if (batch * block_size > MAX_BLOCK_SIZE)
++                batch = MAX_BLOCK_SIZE / block_size;
++            if (batch == 0) batch = 1;
++            size_t to_read = (size_t)(batch * block_size);
++            size_t read_bytes = fread(buffer, 1, to_read, fin);
++            if (read_bytes == 0) {
++                if (!feof(fin)) { perror("fread failed"); cb_ok = 0; }
++                break; /* EOF or error — stop */
++            }
++            if (read_bytes < to_read && !feof(fin)) {
++                /* Short read without EOF: I/O error */
++                perror("short fread"); cb_ok = 0; break;
++            }
++            if ((long long)(read_bytes % (size_t)block_size) != 0) {
++                /* Partial block at EOF — treat as error to avoid partial write */
++                fprintf(stderr, "copy_blocks: partial block (%zu bytes, block=%d)\n",
++                        read_bytes, block_size);
++                cb_ok = 0; break;
++            }
++            if (fwrite(buffer, 1, read_bytes, fout) != read_bytes) {
++                perror("fwrite failed"); cb_ok = 0; break;
++            }
++            remaining -= (long long)(read_bytes / block_size);
+         }
+-        if (fwrite(buffer, 1, read_bytes, fout) != read_bytes) {
+-            perror("fwrite failed");
+-            break;
++        if (cb_ok && remaining != 0) {
++            fprintf(stderr, "copy_blocks: short copy, %lld blocks remaining\n",
++                    remaining);
++            cb_ok = 0;
++        }
++        if (cb_ok) {
++            if (fflush(fout) != 0) { perror("fflush"); cb_ok = 0; }
++            else if (fsync(fileno(fout)) != 0) { perror("fsync"); cb_ok = 0; }
+         }
++        fclose(fin);
++        fclose(fout);
++        return cb_ok ? 0 : -1;
+     }
+-
+-    fclose(fin);
+-    fclose(fout);
+ }
+ 
+ void write_image_to_device(const char *src_img, const char *dst_dev, int block_size) {

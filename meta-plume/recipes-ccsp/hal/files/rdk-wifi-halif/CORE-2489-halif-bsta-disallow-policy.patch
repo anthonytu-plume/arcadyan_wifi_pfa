@@ -1,0 +1,105 @@
+From: Bulusu Somanath <bsomanath@plume.com>
+Date: Mon, 17 Aug 2026 00:00:00 +0000
+Subject: [PATCH] CORE-2489: HALIF Multi-AP bSTA disallow API (setMultiApClientDisallow, NR candidates, assoc-reject fields)
+
+Signed-off-by: Bulusu Somanath <bsomanath@plume.com>
+---
+--- a/include/wifi_hal_ap.h
++++ b/include/wifi_hal_ap.h
+@@ -3293,6 +3293,8 @@
+   char interop_info[64];
+   CHAR multi_ap_backhaul_ssid[WIFI_AP_MAX_SSID_LEN]; /**< Multi-AP backhaul SSID. Populated with the mesh backhaul SSID when WPS onboarding is configured. */
+   UCHAR multi_ap_backhaul_network_key[256]; /**< Multi-AP backhaul network key, populated with the mesh backhaul key when WPS onboarding is configured. */
++  BOOL r1_bsta_disallowed; /**< Disallow Multi-AP Profile-1 backhaul STA association on this BSS. */
++  BOOL r2_bsta_disallowed; /**< Disallow Multi-AP Profile-2+ backhaul STA association on this BSS. */
+ } __attribute__((packed)) wifi_front_haul_bss_t;
+ 
+ /**
+@@ -3584,6 +3586,65 @@
+  */
+ INT wifi_wpsEvent_callback_register(wifi_wpsEvent_callback callback);
+ 
++/**
++ * @brief Set Multi-AP Profile-1/2 bSTA association disallow flags for a BH BSS.
++ *
++ * @param[in] apIndex Access Point / VAP index.
++ * @param[in] disallow_flags Bitmask: bit0 = Profile-1 disallow, bit1 = Profile-2 disallow
++ *                           (matches hostapd PROFILE*_CLIENT_ASSOC_DISALLOW).
++ *
++ * @returns The status of the operation.
++ */
++INT wifi_hal_setMultiApClientDisallow(UINT apIndex, UINT disallow_flags);
++
++/**
++ * @brief Maximum number of alternate BH Neighbor Report candidates.
++ */
++#ifndef WIFI_HAL_BH_DISALLOW_NR_MAX
++#define WIFI_HAL_BH_DISALLOW_NR_MAX 8
++#endif
++
++/**
++ * @brief Minimum Neighbor Report element body length (BSSID + info +
++ * op_class + channel + phytype).
++ */
++#ifndef WIFI_HAL_BH_DISALLOW_NR_BODY_LEN
++#define WIFI_HAL_BH_DISALLOW_NR_BODY_LEN 13
++#endif
++
++/**
++ * @brief Alternate BH BSS Neighbor Report candidate for bSTA disallow
++ * (status 82) Assoc Resp.
++ */
++typedef struct {
++    bssid_t bssid; /**< Candidate BH BSS BSSID. */
++    UINT bssid_info; /**< BSSID Information field (little-endian host value). */
++    UCHAR op_class; /**< Operating class. */
++    UCHAR channel; /**< Channel number. */
++    UCHAR phy_type; /**< PHY type. */
++} wifi_hal_bh_disallow_neighbor_t;
++
++/**
++ * @brief Enumerate alternate BH BSSes that accept the given STA Multi-AP profile.
++ *
++ * Walks all HAL radios/interfaces looking for backhaul AP BSSes whose
++ * multi_ap_client_disallow does not reject @p sta_profile. Excludes
++ * @p self_bssid. Results are ordered preferring 6G, then 5G, then 2.4G.
++ *
++ * @param[in]  self_bssid  BSSID of the rejecting BSS (may be NULL to skip exclude).
++ * @param[in]  sta_profile Multi-AP profile of the associating bSTA (1 or >=2).
++ * @param[out] out         Output candidate array.
++ * @param[in]  max_out     Capacity of @p out (typically WIFI_HAL_BH_DISALLOW_NR_MAX).
++ * @param[out] out_count   Number of candidates written.
++ *
++ * @returns The status of the operation.
++ */
++INT wifi_hal_get_bh_disallow_neighbors(const UCHAR *self_bssid,
++                                       UINT sta_profile,
++                                       wifi_hal_bh_disallow_neighbor_t *out,
++                                       UINT max_out,
++                                       UINT *out_count);
++
+ /** @} */  //END OF GROUP WIFI_HAL_APIS
+ 
+ #ifdef __cplusplus
+--- a/include/wifi_hal_sta.h
++++ b/include/wifi_hal_sta.h
+@@ -45,6 +45,19 @@
+     UINT channel; /**< Channel. */
+     UINT channelWidth; /**< Channel width. */
+     UINT op_class; /**< Operating class. */
++    /**
++     * @brief IEEE Assoc/Reassoc status code from the last failed attempt.
++     * 0 when N/A; 82 = REJECTED_WITH_SUGGESTED_BSS_TRANSITION.
++     */
++    UINT assoc_status_code;
++    /**
++     * @brief Non-zero when suggested_* fields carry the first Neighbor Report
++     * candidate from an Assoc Resp (typically with status 82).
++     */
++    UCHAR has_suggested_bss;
++    bssid_t suggested_bssid; /**< First NR BSSID. */
++    UCHAR suggested_op_class; /**< First NR operating class. */
++    UCHAR suggested_channel; /**< First NR channel. */
+ } wifi_station_stats_t;
+ 
+ /**

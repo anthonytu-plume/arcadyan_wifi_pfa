@@ -1,0 +1,4 @@
+#define CONFIG_VENDOR_NAME "Broadcom"
+#define CONFIG_VENDOR_ID "001018"
+#define CONFIG_TI_GW_DESCRIPTION "Broadcom 968XXX"
+

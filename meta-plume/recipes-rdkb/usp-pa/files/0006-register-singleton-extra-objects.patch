@@ -1,0 +1,27 @@
+From: Bulusu Somanath <bsomanath@plume.com>
+Subject: [PATCH] Skip singleton extra objects in RegisterRdkObjects
+
+USP_REGISTER_GroupedObject requires a path ending in {i}. Extra-conf
+lines for Device:2.20 singletons such as Device.DNS.Relay aborted
+usp-pa. Skip those lines; child tables and parameters still create
+the singleton parent as a single-instance node.
+
+Signed-off-by: Bulusu Somanath <bsomanath@plume.com>
+
+--- a/src/vendor/vendor.c
++++ b/src/vendor/vendor.c
+@@ -784,6 +784,14 @@
+             goto exit;
+         }
+ 
++        /* GroupedObject is multi-instance only. A singleton such as
++         * Device.DNS.Relay is created automatically when a child table
++         * or parameter is registered. */
++        if (strstr(path, "{i}") == NULL)
++        {
++            goto next_line;
++        }
++
+         // Exit if object registration failed
+         err = USP_REGISTER_GroupedObject(GROUP_Id, path, is_writable);
+         if (err != USP_ERR_OK)

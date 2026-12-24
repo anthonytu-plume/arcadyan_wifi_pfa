@@ -1,0 +1,421 @@
+From 7b32b0a681f92b864cc79557d9296bdf9a8ae0dc Mon Sep 17 00:00:00 2001
+From: Iztok Blazinsek <iztok@plume.com>
+Date: Mon, 5 Oct 2026 12:10:00 +0200
+Subject: CORE-2886: linux-mediatek: report switch MIB counters via mt7530 get_stats64
+
+Device.Ethernet.Interface.{i}.Stats for the lan1-3 switch ports stay at
+zero because traffic switched in hardware (and, with software flow
+offload, forwarded past the bridge) never increments the DSA ports'
+software netdev counters. The MT7530/MT7531/MT7988 built-in switch does
+keep full per-port MIB counters in hardware; they are only exposed
+through ethtool -S, which neither ifconfig nor the CCSP Ethernet agent
+reads.
+
+Implement the dsa_switch_ops .get_stats64 callback so the standard
+kernel interface statistics (ifconfig, ip -s link, /proc/net/dev,
+rtnetlink) are backed by the switch MIB counters, following the pattern
+used by the realtek rtl8365mb driver:
+
+- Each user port runs a delayed work that accumulates the hardware MIB
+  counters into 64-bit software counters and folds them into a cached
+  struct rtnl_link_stats64. All counters except the byte counters are
+  32 bits wide, so delta accumulation handles wraparounds between
+  polls.
+- .get_stats64 may be called in atomic context, where the register
+  reads cannot always be done (MDIO-attached switches take a sleeping
+  bus lock), so it only copies the cached statistics under a spinlock.
+  Since .get_stats64 is reachable from softirq context, stats_lock is
+  taken with spin_lock_bh() on both the worker and the callback side,
+  so that a softirq cannot spin on a lock held by the worker on the
+  same CPU.
+  To keep the counters fresh for interactive reads, it also kicks the
+  worker for an immediate refresh via mod_delayed_work(), which is safe
+  in atomic context. The kick is rate-limited to one poll per second;
+  the background poll then only needs to catch 32-bit wraparounds
+  (worst case ~48 minutes at line rate), so its interval is 30 seconds.
+- Polling starts when a user port is enabled and stops when it is
+  disabled or the driver is removed.
+
+The MIB description table is converted to use designated initializers
+indexed by a new enum mt7530_mib_id so that the stats mapping can
+reference counters by name instead of magic array offsets; the enum also
+provides the descriptor table's array bound. The existing "TxExcessiveCollistion"
+string (a hardware datasheet typo) is kept as-is to avoid changing the
+ethtool -S ABI, but the enum uses the correct spelling.
+
+The counter mapping follows the usual conventions: unicast + multicast
++ broadcast for the packet counts, undersize/fragment/oversize/jabber
+summed into rx_length_errors, and the various drop counters summed into
+rx_dropped/tx_dropped.
+
+Signed-off-by: Iztok Blazinsek <iztok@plume.com>
+---
+diff --git a/drivers/net/dsa/mt7530.c b/drivers/net/dsa/mt7530.c
+--- a/drivers/net/dsa/mt7530.c
++++ b/drivers/net/dsa/mt7530.c
+@@ -30,48 +30,48 @@
+ }
+ 
+ /* String, offset, and register size in bytes if different from 4 bytes */
+-static const struct mt7530_mib_desc mt7530_mib[] = {
+-	MIB_DESC(1, 0x00, "TxDrop"),
+-	MIB_DESC(1, 0x04, "TxCrcErr"),
+-	MIB_DESC(1, 0x08, "TxUnicast"),
+-	MIB_DESC(1, 0x0c, "TxMulticast"),
+-	MIB_DESC(1, 0x10, "TxBroadcast"),
+-	MIB_DESC(1, 0x14, "TxCollision"),
+-	MIB_DESC(1, 0x18, "TxSingleCollision"),
+-	MIB_DESC(1, 0x1c, "TxMultipleCollision"),
+-	MIB_DESC(1, 0x20, "TxDeferred"),
+-	MIB_DESC(1, 0x24, "TxLateCollision"),
+-	MIB_DESC(1, 0x28, "TxExcessiveCollistion"),
+-	MIB_DESC(1, 0x2c, "TxPause"),
+-	MIB_DESC(1, 0x30, "TxPktSz64"),
+-	MIB_DESC(1, 0x34, "TxPktSz65To127"),
+-	MIB_DESC(1, 0x38, "TxPktSz128To255"),
+-	MIB_DESC(1, 0x3c, "TxPktSz256To511"),
+-	MIB_DESC(1, 0x40, "TxPktSz512To1023"),
+-	MIB_DESC(1, 0x44, "Tx1024ToMax"),
+-	MIB_DESC(2, 0x48, "TxBytes"),
+-	MIB_DESC(1, 0x60, "RxDrop"),
+-	MIB_DESC(1, 0x64, "RxFiltering"),
+-	MIB_DESC(1, 0x68, "RxUnicast"),
+-	MIB_DESC(1, 0x6c, "RxMulticast"),
+-	MIB_DESC(1, 0x70, "RxBroadcast"),
+-	MIB_DESC(1, 0x74, "RxAlignErr"),
+-	MIB_DESC(1, 0x78, "RxCrcErr"),
+-	MIB_DESC(1, 0x7c, "RxUnderSizeErr"),
+-	MIB_DESC(1, 0x80, "RxFragErr"),
+-	MIB_DESC(1, 0x84, "RxOverSzErr"),
+-	MIB_DESC(1, 0x88, "RxJabberErr"),
+-	MIB_DESC(1, 0x8c, "RxPause"),
+-	MIB_DESC(1, 0x90, "RxPktSz64"),
+-	MIB_DESC(1, 0x94, "RxPktSz65To127"),
+-	MIB_DESC(1, 0x98, "RxPktSz128To255"),
+-	MIB_DESC(1, 0x9c, "RxPktSz256To511"),
+-	MIB_DESC(1, 0xa0, "RxPktSz512To1023"),
+-	MIB_DESC(1, 0xa4, "RxPktSz1024ToMax"),
+-	MIB_DESC(2, 0xa8, "RxBytes"),
+-	MIB_DESC(1, 0xb0, "RxCtrlDrop"),
+-	MIB_DESC(1, 0xb4, "RxIngressDrop"),
+-	MIB_DESC(1, 0xb8, "RxArlDrop"),
++static const struct mt7530_mib_desc mt7530_mib[MT7530_NUM_MIB_DESCS] = {
++	[MT7530_MIB_TX_DROP]			= MIB_DESC(1, 0x00, "TxDrop"),
++	[MT7530_MIB_TX_CRC_ERR]			= MIB_DESC(1, 0x04, "TxCrcErr"),
++	[MT7530_MIB_TX_UNICAST]			= MIB_DESC(1, 0x08, "TxUnicast"),
++	[MT7530_MIB_TX_MULTICAST]		= MIB_DESC(1, 0x0c, "TxMulticast"),
++	[MT7530_MIB_TX_BROADCAST]		= MIB_DESC(1, 0x10, "TxBroadcast"),
++	[MT7530_MIB_TX_COLLISION]		= MIB_DESC(1, 0x14, "TxCollision"),
++	[MT7530_MIB_TX_SINGLE_COLLISION]	= MIB_DESC(1, 0x18, "TxSingleCollision"),
++	[MT7530_MIB_TX_MULTIPLE_COLLISION]	= MIB_DESC(1, 0x1c, "TxMultipleCollision"),
++	[MT7530_MIB_TX_DEFERRED]		= MIB_DESC(1, 0x20, "TxDeferred"),
++	[MT7530_MIB_TX_LATE_COLLISION]		= MIB_DESC(1, 0x24, "TxLateCollision"),
++	[MT7530_MIB_TX_EXCESSIVE_COLLISION]	= MIB_DESC(1, 0x28, "TxExcessiveCollistion"),
++	[MT7530_MIB_TX_PAUSE]			= MIB_DESC(1, 0x2c, "TxPause"),
++	[MT7530_MIB_TX_PKT_SZ_64]		= MIB_DESC(1, 0x30, "TxPktSz64"),
++	[MT7530_MIB_TX_PKT_SZ_65_TO_127]	= MIB_DESC(1, 0x34, "TxPktSz65To127"),
++	[MT7530_MIB_TX_PKT_SZ_128_TO_255]	= MIB_DESC(1, 0x38, "TxPktSz128To255"),
++	[MT7530_MIB_TX_PKT_SZ_256_TO_511]	= MIB_DESC(1, 0x3c, "TxPktSz256To511"),
++	[MT7530_MIB_TX_PKT_SZ_512_TO_1023]	= MIB_DESC(1, 0x40, "TxPktSz512To1023"),
++	[MT7530_MIB_TX_PKT_SZ_1024_TO_MAX]	= MIB_DESC(1, 0x44, "Tx1024ToMax"),
++	[MT7530_MIB_TX_BYTES]			= MIB_DESC(2, 0x48, "TxBytes"),
++	[MT7530_MIB_RX_DROP]			= MIB_DESC(1, 0x60, "RxDrop"),
++	[MT7530_MIB_RX_FILTERING]		= MIB_DESC(1, 0x64, "RxFiltering"),
++	[MT7530_MIB_RX_UNICAST]			= MIB_DESC(1, 0x68, "RxUnicast"),
++	[MT7530_MIB_RX_MULTICAST]		= MIB_DESC(1, 0x6c, "RxMulticast"),
++	[MT7530_MIB_RX_BROADCAST]		= MIB_DESC(1, 0x70, "RxBroadcast"),
++	[MT7530_MIB_RX_ALIGN_ERR]		= MIB_DESC(1, 0x74, "RxAlignErr"),
++	[MT7530_MIB_RX_CRC_ERR]			= MIB_DESC(1, 0x78, "RxCrcErr"),
++	[MT7530_MIB_RX_UNDER_SIZE_ERR]		= MIB_DESC(1, 0x7c, "RxUnderSizeErr"),
++	[MT7530_MIB_RX_FRAG_ERR]		= MIB_DESC(1, 0x80, "RxFragErr"),
++	[MT7530_MIB_RX_OVER_SZ_ERR]		= MIB_DESC(1, 0x84, "RxOverSzErr"),
++	[MT7530_MIB_RX_JABBER_ERR]		= MIB_DESC(1, 0x88, "RxJabberErr"),
++	[MT7530_MIB_RX_PAUSE]			= MIB_DESC(1, 0x8c, "RxPause"),
++	[MT7530_MIB_RX_PKT_SZ_64]		= MIB_DESC(1, 0x90, "RxPktSz64"),
++	[MT7530_MIB_RX_PKT_SZ_65_TO_127]	= MIB_DESC(1, 0x94, "RxPktSz65To127"),
++	[MT7530_MIB_RX_PKT_SZ_128_TO_255]	= MIB_DESC(1, 0x98, "RxPktSz128To255"),
++	[MT7530_MIB_RX_PKT_SZ_256_TO_511]	= MIB_DESC(1, 0x9c, "RxPktSz256To511"),
++	[MT7530_MIB_RX_PKT_SZ_512_TO_1023]	= MIB_DESC(1, 0xa0, "RxPktSz512To1023"),
++	[MT7530_MIB_RX_PKT_SZ_1024_TO_MAX]	= MIB_DESC(1, 0xa4, "RxPktSz1024ToMax"),
++	[MT7530_MIB_RX_BYTES]			= MIB_DESC(2, 0xa8, "RxBytes"),
++	[MT7530_MIB_RX_CTRL_DROP]		= MIB_DESC(1, 0xb0, "RxCtrlDrop"),
++	[MT7530_MIB_RX_INGRESS_DROP]		= MIB_DESC(1, 0xb4, "RxIngressDrop"),
++	[MT7530_MIB_RX_ARL_DROP]		= MIB_DESC(1, 0xb8, "RxArlDrop"),
+ };
+ 
+ static void
+@@ -812,6 +812,119 @@
+ 	return ARRAY_SIZE(mt7530_mib);
+ }
+ 
++/* Background poll interval for the MIB counters. Only needs to be short
++ * enough to catch 32-bit counter wraparounds (worst case ~48 minutes at
++ * line rate); reads through .get_stats64 trigger an immediate refresh.
++ */
++#define MT7530_STATS_INTERVAL_JIFFIES	(30 * HZ)
++/* Rate limit for the on-read refresh: at most one poll per second */
++#define MT7530_STATS_MIN_AGE_JIFFIES	(1 * HZ)
++
++static void
++mt7530_stats_update(struct mt7530_port *p)
++{
++	struct mt7530_priv *priv = p->priv;
++	struct rtnl_link_stats64 *s = &p->stats;
++	u64 *cnt = p->mib_count;
++	u64 hi, val, delta;
++	u32 reg;
++	int i;
++
++	for (i = 0; i < MT7530_NUM_MIB_DESCS; i++) {
++		const struct mt7530_mib_desc *mib = &mt7530_mib[i];
++
++		reg = MT7530_PORT_MIB_COUNTER(p->index) + mib->offset;
++
++		val = mt7530_read(priv, reg);
++		if (mib->size == 2) {
++			hi = mt7530_read(priv, reg + 4);
++			val |= hi << 32;
++		}
++
++		/* All MIB counters except the byte counters are 32 bits
++		 * wide, so wraparounds between two polls must be accounted
++		 * for.
++		 */
++		delta = val - p->mib_last[i];
++		if (mib->size == 1)
++			delta = (u32)delta;
++
++		p->mib_last[i] = val;
++		cnt[i] += delta;
++	}
++
++	p->last_poll = jiffies;
++
++	spin_lock_bh(&p->stats_lock);
++
++	s->rx_packets = cnt[MT7530_MIB_RX_UNICAST] +
++			cnt[MT7530_MIB_RX_MULTICAST] +
++			cnt[MT7530_MIB_RX_BROADCAST];
++	s->tx_packets = cnt[MT7530_MIB_TX_UNICAST] +
++			cnt[MT7530_MIB_TX_MULTICAST] +
++			cnt[MT7530_MIB_TX_BROADCAST];
++	s->rx_bytes = cnt[MT7530_MIB_RX_BYTES];
++	s->tx_bytes = cnt[MT7530_MIB_TX_BYTES];
++	s->multicast = cnt[MT7530_MIB_RX_MULTICAST];
++	s->collisions = cnt[MT7530_MIB_TX_COLLISION];
++
++	s->rx_crc_errors = cnt[MT7530_MIB_RX_CRC_ERR];
++	s->rx_frame_errors = cnt[MT7530_MIB_RX_ALIGN_ERR];
++	s->rx_length_errors = cnt[MT7530_MIB_RX_UNDER_SIZE_ERR] +
++			      cnt[MT7530_MIB_RX_FRAG_ERR] +
++			      cnt[MT7530_MIB_RX_OVER_SZ_ERR] +
++			      cnt[MT7530_MIB_RX_JABBER_ERR];
++	s->rx_errors = s->rx_crc_errors + s->rx_frame_errors +
++		       s->rx_length_errors;
++	s->rx_dropped = cnt[MT7530_MIB_RX_DROP] +
++			cnt[MT7530_MIB_RX_FILTERING] +
++			cnt[MT7530_MIB_RX_CTRL_DROP] +
++			cnt[MT7530_MIB_RX_INGRESS_DROP] +
++			cnt[MT7530_MIB_RX_ARL_DROP];
++
++	s->tx_aborted_errors = cnt[MT7530_MIB_TX_EXCESSIVE_COLLISION];
++	s->tx_window_errors = cnt[MT7530_MIB_TX_LATE_COLLISION];
++	s->tx_errors = cnt[MT7530_MIB_TX_CRC_ERR] + s->tx_aborted_errors +
++		       s->tx_window_errors;
++	s->tx_dropped = cnt[MT7530_MIB_TX_DROP];
++
++	spin_unlock_bh(&p->stats_lock);
++}
++
++static void
++mt7530_stats_poll(struct work_struct *work)
++{
++	struct mt7530_port *p = container_of(to_delayed_work(work),
++					     struct mt7530_port, mib_work);
++
++	mt7530_stats_update(p);
++
++	if (p->enable)
++		schedule_delayed_work(&p->mib_work,
++				      MT7530_STATS_INTERVAL_JIFFIES);
++}
++
++static void
++mt7530_get_stats64(struct dsa_switch *ds, int port,
++		   struct rtnl_link_stats64 *s)
++{
++	struct mt7530_priv *priv = ds->priv;
++	struct mt7530_port *p = &priv->ports[port];
++
++	spin_lock_bh(&p->stats_lock);
++	memcpy(s, &p->stats, sizeof(*s));
++	spin_unlock_bh(&p->stats_lock);
++
++	/* This may be called in atomic context, so the register reads are
++	 * left to the worker: the caller gets the cached counters, and a
++	 * refresh is kicked off for the next read, rate-limited to one
++	 * poll per second.
++	 */
++	if (p->enable &&
++	    time_after(jiffies, p->last_poll + MT7530_STATS_MIN_AGE_JIFFIES))
++		mod_delayed_work(system_wq, &p->mib_work, 0);
++}
++
+ static int
+ mt7530_set_ageing_time(struct dsa_switch *ds, unsigned int msecs)
+ {
+@@ -1163,6 +1275,9 @@
+ 
+ 	mutex_unlock(&priv->reg_mutex);
+ 
++	if (dsa_port_is_user(dp))
++		schedule_delayed_work(&priv->ports[port].mib_work, 0);
++
+ 	if (priv->id != ID_MT7530 && priv->id != ID_MT7621)
+ 		return 0;
+ 
+@@ -1190,6 +1305,8 @@
+ 
+ 	mutex_unlock(&priv->reg_mutex);
+ 
++	cancel_delayed_work_sync(&priv->ports[port].mib_work);
++
+ 	if (priv->id != ID_MT7530 && priv->id != ID_MT7621)
+ 		return;
+ 
+@@ -2993,9 +3110,21 @@
+ mt753x_setup(struct dsa_switch *ds)
+ {
+ 	struct mt7530_priv *priv = ds->priv;
+-	int ret = priv->info->sw_setup(ds);
+-	int i;
++	int ret, i;
++
++	/* Initialise the MIB-backed port stats before sw_setup, which may
++	 * already call mt7530_port_disable().
++	 */
++	for (i = 0; i < priv->ds->num_ports; i++) {
++		struct mt7530_port *p = &priv->ports[i];
+ 
++		p->priv = priv;
++		p->index = i;
++		spin_lock_init(&p->stats_lock);
++		INIT_DELAYED_WORK(&p->mib_work, mt7530_stats_poll);
++	}
++
++	ret = priv->info->sw_setup(ds);
+ 	if (ret)
+ 		return ret;
+ 
+@@ -3111,6 +3240,7 @@
+ 	.get_strings		= mt7530_get_strings,
+ 	.get_ethtool_stats	= mt7530_get_ethtool_stats,
+ 	.get_sset_count		= mt7530_get_sset_count,
++	.get_stats64		= mt7530_get_stats64,
+ 	.set_ageing_time	= mt7530_set_ageing_time,
+ 	.port_enable		= mt7530_port_enable,
+ 	.port_disable		= mt7530_port_disable,
+@@ -3226,11 +3356,16 @@
+ void
+ mt7530_remove_common(struct mt7530_priv *priv)
+ {
++	int i;
++
+ 	if (priv->irq)
+ 		mt7530_free_irq(priv);
+ 
+ 	dsa_unregister_switch(priv->ds);
+ 
++	for (i = 0; i < priv->ds->num_ports; i++)
++		cancel_delayed_work_sync(&priv->ports[i].mib_work);
++
+ 	mutex_destroy(&priv->reg_mutex);
+ }
+ EXPORT_SYMBOL_GPL(mt7530_remove_common);
+diff --git a/drivers/net/dsa/mt7530.h b/drivers/net/dsa/mt7530.h
+--- a/drivers/net/dsa/mt7530.h
++++ b/drivers/net/dsa/mt7530.h
+@@ -711,6 +711,52 @@
+ 	bool noarp;
+ };
+ 
++/* Index into mt7530_mib[] */
++enum mt7530_mib_id {
++	MT7530_MIB_TX_DROP,
++	MT7530_MIB_TX_CRC_ERR,
++	MT7530_MIB_TX_UNICAST,
++	MT7530_MIB_TX_MULTICAST,
++	MT7530_MIB_TX_BROADCAST,
++	MT7530_MIB_TX_COLLISION,
++	MT7530_MIB_TX_SINGLE_COLLISION,
++	MT7530_MIB_TX_MULTIPLE_COLLISION,
++	MT7530_MIB_TX_DEFERRED,
++	MT7530_MIB_TX_LATE_COLLISION,
++	MT7530_MIB_TX_EXCESSIVE_COLLISION,
++	MT7530_MIB_TX_PAUSE,
++	MT7530_MIB_TX_PKT_SZ_64,
++	MT7530_MIB_TX_PKT_SZ_65_TO_127,
++	MT7530_MIB_TX_PKT_SZ_128_TO_255,
++	MT7530_MIB_TX_PKT_SZ_256_TO_511,
++	MT7530_MIB_TX_PKT_SZ_512_TO_1023,
++	MT7530_MIB_TX_PKT_SZ_1024_TO_MAX,
++	MT7530_MIB_TX_BYTES,
++	MT7530_MIB_RX_DROP,
++	MT7530_MIB_RX_FILTERING,
++	MT7530_MIB_RX_UNICAST,
++	MT7530_MIB_RX_MULTICAST,
++	MT7530_MIB_RX_BROADCAST,
++	MT7530_MIB_RX_ALIGN_ERR,
++	MT7530_MIB_RX_CRC_ERR,
++	MT7530_MIB_RX_UNDER_SIZE_ERR,
++	MT7530_MIB_RX_FRAG_ERR,
++	MT7530_MIB_RX_OVER_SZ_ERR,
++	MT7530_MIB_RX_JABBER_ERR,
++	MT7530_MIB_RX_PAUSE,
++	MT7530_MIB_RX_PKT_SZ_64,
++	MT7530_MIB_RX_PKT_SZ_65_TO_127,
++	MT7530_MIB_RX_PKT_SZ_128_TO_255,
++	MT7530_MIB_RX_PKT_SZ_256_TO_511,
++	MT7530_MIB_RX_PKT_SZ_512_TO_1023,
++	MT7530_MIB_RX_PKT_SZ_1024_TO_MAX,
++	MT7530_MIB_RX_BYTES,
++	MT7530_MIB_RX_CTRL_DROP,
++	MT7530_MIB_RX_INGRESS_DROP,
++	MT7530_MIB_RX_ARL_DROP,
++	MT7530_NUM_MIB_DESCS,
++};
++
+ /* struct mt7530_port -	This is the main data structure for holding the state
+  *			of the port.
+  * @enable:	The status used for show port is enabled or not.
+@@ -718,6 +764,15 @@
+  * @pvid:	The VLAN specified is to be considered a PVID at ingress.  Any
+  *		untagged frames will be assigned to the related VLAN.
+  * @sgmii_pcs:	Pointer to PCS instance for SerDes ports
++ * @priv:	Back pointer to the driver private data
++ * @index:	The index of the port
++ * @mib_count:	Accumulated MIB counters, indexed by enum mt7530_mib_id
++ * @mib_last:	Last raw MIB counter readings, used to detect wraparounds
++ * @stats:	Link statistics populated by mt7530_stats_poll, ready for
++ *		atomic access via .get_stats64
++ * @stats_lock:	Protect the stats structure during read/update
++ * @last_poll:	Time (jiffies) of the last MIB counter poll
++ * @mib_work:	Delayed work for polling the MIB counters
+  */
+ struct mt7530_port {
+ 	bool enable;
+@@ -725,6 +780,14 @@
+ 	u32 pm;
+ 	u16 pvid;
+ 	struct phylink_pcs *sgmii_pcs;
++	struct mt7530_priv *priv;
++	u8 index;
++	u64 mib_count[MT7530_NUM_MIB_DESCS];
++	u64 mib_last[MT7530_NUM_MIB_DESCS];
++	struct rtnl_link_stats64 stats;
++	spinlock_t stats_lock;
++	unsigned long last_poll;
++	struct delayed_work mib_work;
+ };
+ 
+ /* Port 5 mode definitions of the MT7530 switch */

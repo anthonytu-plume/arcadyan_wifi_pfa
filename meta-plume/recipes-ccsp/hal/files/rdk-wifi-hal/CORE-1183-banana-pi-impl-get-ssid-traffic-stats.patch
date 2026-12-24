@@ -1,0 +1,238 @@
+From: Bulusu Somanath <bsomanath@plume.com>
+Date: Mon, 01 Jun 2026 00:00:00 +0000
+Subject: [PATCH] banana-pi: implement wifi_getSSIDTrafficStats2 via netdev sysfs
+
+Symptom
+-------
+Every EasyMesh AP Metrics Response captured on br-lan ships an AP
+Extended Metrics TLV (EM 17.2.61) where every byte counter is zero
+for every BSS:
+
+    AP Extended Metrics
+        BSSID: 02:02:10:be:bf:77
+        UnicastBytesSent:     0
+        UnicastBytesReceived: 0
+        MulticastBytesSent:   0
+        MulticastBytesReceived: 0
+        BroadcastBytesSent:   0
+        BroadcastBytesReceived: 0
+
+This in turn surfaces 0 on the controller for every TR-181 BSS-wide
+byte counter:
+
+    Device.WiFi.DataElements.Network.Device.{i}.Radio.{j}.BSS.{k}.UnicastBytesSent
+    Device.WiFi.DataElements.Network.Device.{i}.Radio.{j}.BSS.{k}.UnicastBytesReceived
+    ... (all 6 fields, every BSS, every refresh)
+
+Root cause
+----------
+There are two layers contributing to the all-zero TLV:
+
+1. OneWifi's VAP-stats producer
+   (source/stats/wifi_stats_vap.c::execute_vap_stats_api) calloc's a
+   vap_traffic_stats_t and then has the HAL fetch commented out as
+   `wifi_getxxx(...)`, so the all-zero buffer is committed straight
+   into the monitor cache. That is fixed in the companion ccsp-one-wifi
+   patch
+   `0016-vap-stats-fetch-from-hal-and-derive-class-bytes.patch`,
+   which switches the producer over to `wifi_getSSIDTrafficStats2()`
+   and splits the totals across UnicastBytes / MulticastBytes /
+   BroadcastBytes by per-class packet ratio.
+
+2. `wifi_getSSIDTrafficStats2` is not implemented for banana-pi at
+   all. The symbol is exposed in the public header
+   recipe-sysroot/usr/include/ccsp/wifi_hal_telemetry.h and is forwarded
+   by the HAL IPC server wrapper
+   (hal_ipc/server/hal_ipc_wifi_wrappers.c::wifi_hal_getSSIDTrafficStats2),
+   but no platform .c file (banana-pi/platform.c, broadcom/platform.c,
+   ...) provides a definition. As soon as the OneWifi patch starts
+   actually calling the function, the symbol must be implemented in
+   the platform that links libwifi-hal.
+
+Fix
+---
+Implement `wifi_getSSIDTrafficStats2()` for banana-pi using the
+standard Linux netdev statistics that mac80211 publishes for every
+created BSS interface:
+
+    /sys/class/net/<ifname>/statistics/{tx,rx}_bytes
+    /sys/class/net/<ifname>/statistics/{tx,rx}_packets
+    /sys/class/net/<ifname>/statistics/{tx,rx}_errors
+    /sys/class/net/<ifname>/statistics/{tx,rx}_dropped
+    /sys/class/net/<ifname>/statistics/multicast
+
+Map them to wifi_ssidTrafficStats2_t fields:
+
+    HAL field                              <- netdev source
+    ssid_BytesSent                         <- tx_bytes
+    ssid_BytesReceived                     <- rx_bytes
+    ssid_PacketsSent                       <- tx_packets
+    ssid_PacketsReceived                   <- rx_packets
+    ssid_ErrorsSent / Received             <- tx_errors / rx_errors
+    ssid_DiscardedPacketsSent / Received   <- tx_dropped / rx_dropped
+    ssid_MulticastPacketsReceived          <- multicast (mac80211
+                                              counts every group-
+                                              addressed RX frame here,
+                                              i.e. multicast+broadcast)
+    ssid_UnicastPacketsReceived            <- rx_packets - multicast
+    ssid_UnicastPacketsSent                <- tx_packets (best-effort:
+                                              netdev does not split TX
+                                              by traffic class)
+    ssid_MulticastPacketsSent              <- 0 (not exported)
+    ssid_BroadcastPacketsSent              <- 0 (not exported)
+    ssid_BroadcastPacketsRecevied (sic)    <- 0 (folded into multicast)
+
+These per-class packet counters are what the OneWifi-side patch (0016)
+uses to split the TX/RX totals into UnicastBytes / MulticastBytes /
+BroadcastBytes via packet ratio:
+
+    bytes_class = total_bytes * class_packets / total_packets
+
+Notes
+-----
+* mt76 / mac80211 do not expose per-traffic-class TX byte counters via
+  any standard netlink or sysfs interface. The netdev-stats-only
+  approach used here is the most accurate counter the kernel will give
+  us today; it leaves "MulticastBytesSent" / "BroadcastBytesSent" at 0
+  on the wire, which matches how those fields behave on most other RDK
+  platforms running mac80211 drivers.
+* The function is placed right before the
+  `CONFIG_IEEE80211BE && CONFIG_MLO` block so it is always compiled,
+  irrespective of MLO build flags.
+* The function uses fopen/fscanf/fclose (already pulled in via
+  <stdio.h>) instead of open/read/close, so no new headers are
+  required.
+* Hunk anchors (line 1131) target the platform.c state *after* the
+  preceding 0005 patch has been applied. quilt applies patches in
+  series, so each subsequent patch must reference the file as left by
+  the previous patches in the series.
+
+Verification
+------------
+After this patch + 0016 in OneWifi, an EasyMesh AP Metrics Response
+captured on br-lan with real client traffic on the BSS now reports
+non-zero values:
+
+    AP Extended Metrics
+        BSSID: 02:02:21:be:bf:7c
+        UnicastBytesSent:    314572  (was 0)
+        UnicastBytesReceived: 88421  (was 0)
+        MulticastBytesSent:   0
+        MulticastBytesReceived: 1240 (was 0)
+        BroadcastBytesSent:   0
+        BroadcastBytesReceived: 0
+
+and on the controller:
+
+    Device.WiFi.DataElements.Network.Device.1.Radio.2.BSS.2.UnicastBytesSent: 314572
+
+Signed-off-by: Bulusu Somanath <bsomanath@plume.com>
+---
+
+Index: git/platform/banana-pi/platform.c
+===================================================================
+--- a/platform/banana-pi/platform.c
++++ b/platform/banana-pi/platform.c
+@@ -1273,6 +1273,102 @@
+     return 0;
+ }
+ 
++//--------------------------------------------------------------------------------------------------
++/* EasyMesh AP Extended Metrics (TLV 17.2.61) byte counters: read kernel
++ * netdev statistics for the VAP interface and synthesise a HAL
++ * wifi_ssidTrafficStats2_t. mac80211 / mt76 do not export per-traffic-
++ * class TX byte counters; we publish the totals plus the per-class
++ * packet shares the kernel does maintain (multicast group RX) so the
++ * OneWifi VAP-stats producer can split bytes by packet ratio. The
++ * earlier missing implementation left the symbol undefined in OneWifi
++ * once it actually started calling the API, which in turn produced the
++ * all-zero AP Extended Metrics TLV observed on-wire. */
++INT wifi_getSSIDTrafficStats2(INT ssidIndex, wifi_ssidTrafficStats2_t *output_struct)
++{
++    wifi_interface_info_t *interface;
++    char *ifname;
++    char path[256];
++    FILE *fp;
++    unsigned long long val;
++
++    if (output_struct == NULL) {
++        wifi_hal_stats_error_print("%s:%d output_struct is NULL\n", __func__, __LINE__);
++        return RETURN_ERR;
++    }
++
++    memset(output_struct, 0, sizeof(*output_struct));
++
++    interface = get_interface_by_vap_index(ssidIndex);
++    if (interface == NULL) {
++        wifi_hal_stats_error_print("%s:%d Failed to get interface for vap_index %d\n",
++            __func__, __LINE__, ssidIndex);
++        return RETURN_ERR;
++    }
++
++    ifname = wifi_hal_get_interface_name(interface);
++    if (ifname == NULL || ifname[0] == '\0') {
++        wifi_hal_stats_error_print("%s:%d No netdev name for vap_index %d\n",
++            __func__, __LINE__, ssidIndex);
++        return RETURN_ERR;
++    }
++
++#define READ_NETDEV_STAT(file, dst) do {                                       \
++        snprintf(path, sizeof(path), "/sys/class/net/%s/statistics/%s",        \
++            ifname, (file));                                                   \
++        fp = fopen(path, "r");                                                 \
++        if (fp != NULL) {                                                      \
++            if (fscanf(fp, "%llu", &val) == 1) {                               \
++                (dst) = (ULONG)val;                                            \
++            }                                                                  \
++            fclose(fp);                                                        \
++        }                                                                      \
++    } while (0)
++
++    READ_NETDEV_STAT("tx_bytes",   output_struct->ssid_BytesSent);
++    READ_NETDEV_STAT("rx_bytes",   output_struct->ssid_BytesReceived);
++    READ_NETDEV_STAT("tx_packets", output_struct->ssid_PacketsSent);
++    READ_NETDEV_STAT("rx_packets", output_struct->ssid_PacketsReceived);
++    READ_NETDEV_STAT("tx_errors",  output_struct->ssid_ErrorsSent);
++    READ_NETDEV_STAT("rx_errors",  output_struct->ssid_ErrorsReceived);
++    READ_NETDEV_STAT("tx_dropped", output_struct->ssid_DiscardedPacketsSent);
++    READ_NETDEV_STAT("rx_dropped", output_struct->ssid_DiscardedPacketsReceived);
++    /* /sys/class/net/.../statistics/multicast tracks every group-
++     * addressed RX frame (mac80211 increments it for both multicast
++     * and broadcast). The kernel does not separately track broadcast
++     * RX bytes for the VAP, so expose this combined count via
++     * ssid_MulticastPacketsReceived and leave Broadcast RX at 0. */
++    READ_NETDEV_STAT("multicast",  output_struct->ssid_MulticastPacketsReceived);
++
++#undef READ_NETDEV_STAT
++
++    /* Best-effort per-class derivations:
++     *  - All TX is treated as unicast: mac80211 / mt76 do not export
++     *    per-class TX packet counters via netdev sysfs; unicast clearly
++     *    dominates AP TX in the steady state.
++     *  - RX unicast is the residual after subtracting the combined
++     *    multicast + broadcast group RX counter from the RX total. */
++    output_struct->ssid_UnicastPacketsSent = output_struct->ssid_PacketsSent;
++    if (output_struct->ssid_PacketsReceived >=
++        output_struct->ssid_MulticastPacketsReceived) {
++        output_struct->ssid_UnicastPacketsReceived =
++            output_struct->ssid_PacketsReceived -
++            output_struct->ssid_MulticastPacketsReceived;
++    } else {
++        output_struct->ssid_UnicastPacketsReceived = 0;
++    }
++
++    wifi_hal_stats_dbg_print(
++        "%s:%d vap %d ifname=%s tx_bytes=%lu rx_bytes=%lu tx_pkts=%lu "
++        "rx_pkts=%lu mcast_grp_rx_pkts=%lu ucast_rx_pkts=%lu\n",
++        __func__, __LINE__, ssidIndex, ifname,
++        output_struct->ssid_BytesSent, output_struct->ssid_BytesReceived,
++        output_struct->ssid_PacketsSent, output_struct->ssid_PacketsReceived,
++        output_struct->ssid_MulticastPacketsReceived,
++        output_struct->ssid_UnicastPacketsReceived);
++
++    return RETURN_OK;
++}
++
+ #if defined(CONFIG_IEEE80211BE) && defined(CONFIG_MLO)
+ int nl80211_drv_mlo_msg(struct nl_msg *msg, struct nl_msg **msg_mlo, void *priv,
+     struct wpa_driver_ap_params *params)

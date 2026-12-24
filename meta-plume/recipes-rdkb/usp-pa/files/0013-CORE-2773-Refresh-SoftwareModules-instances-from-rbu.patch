@@ -1,0 +1,173 @@
+From 8833ae642e3e9da3214297d4f481731d7ee64906 Mon Sep 17 00:00:00 2001
+From: kbandagar <kbandagar@plume.com>
+Date: Tue, 1 Dec 2026 06:54:16 +0000
+Subject: [PATCH] CORE-2773: Refresh SoftwareModules instances from rbus before
+ each USP get
+
+The USP agent updated DeploymentUnit only at startup and from rbus
+create/delete events. After a container was uninstalled and reinstalled,
+a missed delete left the old instance in the USP table, so usp get still
+read that row and failed while ba-cli showed the new one. Refresh
+DeploymentUnit, ExecutionUnit, and ExecEnv from the current rbus rows on
+each get, and drop any cached instance that is no longer present.
+
+Signed-off-by: kbandagar <kbandagar@plume.com>
+---
+ src/vendor/lcm_rbus_datamodel.c | 120 ++++++++++++++++++++++++++++++++
+ 1 file changed, 120 insertions(+)
+
+diff --git a/src/vendor/lcm_rbus_datamodel.c b/src/vendor/lcm_rbus_datamodel.c
+index 8ccefba..5a1a02c 100644
+--- a/src/vendor/lcm_rbus_datamodel.c
++++ b/src/vendor/lcm_rbus_datamodel.c
+@@ -1839,6 +1839,123 @@ static int LCM_ExecEnv_Reset(dm_req_t *req, char *command_key, kv_vector_t *inpu
+    return LCM_Generic_Method (NULL,NULL, 0,req, command_key, input_args, output_args);
+ }
+ 
++//Read the instance numbers currently published under an rbus table.
++//name is a partial path ending in '.' (for example Device.SoftwareModules.DeploymentUnit.).
++//On success *indexes is a malloc'd list of *count instance numbers; the caller frees it.
++//An empty table yields count 0 and a NULL list. A failed query is reported as an error so the
++//caller can keep the previous USP instance cache.
++//
++//Do not use rbus_getExt() here. A path ending in '.' is a wildcard query and always calls
++//rbus_discoverWildcardDestinations(), which corrupts the heap on the rbus version used by
++//this platform. LCM_setupRbusTable() already avoids that call for the same reason.
++//rbusTable_getRowNames() lists rows through getParameterNames and does not take that path.
++static int LCM_GetRbusInstanceIndexes(const char *name, int **indexes, int *count)
++{
++    rbusRowName_t *rows = NULL;
++    rbusRowName_t *row;
++    rbusError_t error_code;
++    int row_count = 0;
++    int found_count = 0;
++    int *found = NULL;
++
++    *indexes = NULL;
++    *count = 0;
++
++    if (rbus_handle == NULL || name == NULL)
++    {
++        return USP_ERR_INTERNAL_ERROR;
++    }
++
++    error_code = rbusTable_getRowNames(rbus_handle, name, &rows);
++    if (error_code != RBUS_ERROR_SUCCESS)
++    {
++        fprintf(stderr, "could not get rows \"%s\"\nreturned error %s\n", name, rbusError_ToString(error_code));
++        rbusTable_freeRowNames(rbus_handle, rows);
++        return USP_ERR_INTERNAL_ERROR;
++    }
++
++    for (row = rows; row != NULL; row = row->next)
++    {
++        row_count++;
++    }
++    if (row_count == 0)
++    {
++        rbusTable_freeRowNames(rbus_handle, rows);
++        return USP_ERR_OK;
++    }
++
++    found = calloc((size_t)row_count, sizeof(int));
++    if (found == NULL)
++    {
++        rbusTable_freeRowNames(rbus_handle, rows);
++        return USP_ERR_INTERNAL_ERROR;
++    }
++
++    for (row = rows; row != NULL; row = row->next)
++    {
++        if (row->instNum == 0 || row->instNum > 2147483647u)
++        {
++            continue;
++        }
++        found[found_count] = (int)row->instNum;
++        found_count++;
++    }
++
++    rbusTable_freeRowNames(rbus_handle, rows);
++    if (found_count == 0)
++    {
++        free(found);
++        return USP_ERR_OK;
++    }
++
++    *indexes = found;
++    *count = found_count;
++    return USP_ERR_OK;
++}
++
++//Reconcile a SoftwareModules table with the rows rbus currently has.
++//Called by obuspa before a USP request reads the table. Instances passed to
++//USP_DM_RefreshInstance are kept; any other instance obuspa had cached (for example
++//a DeploymentUnit removed by uninstall) is deleted from the USP object table.
++//The same callback serves DeploymentUnit, ExecutionUnit and ExecEnv: container
++//lifecycle creates and removes those rows without a reliable rbus object event.
++static int LCM_RefreshInstances(int group_id, char *path, int *expiry_period)
++{
++    int *indexes = NULL;
++    int count = 0;
++    int err;
++
++    (void)group_id;
++
++    //Do not cache. A container uninstall/reinstall changes the instance number,
++    //and the next USP get must not keep targeting the removed row.
++    *expiry_period = 0;
++
++    err = LCM_GetRbusInstanceIndexes(path, &indexes, &count);
++    if (err != USP_ERR_OK)
++    {
++        //Leave the previous instance cache in place when rbus cannot be queried.
++        return err;
++    }
++
++    for (int i = 0; i < count; i++)
++    {
++        char instance_path[512];
++        int written = snprintf(instance_path, sizeof(instance_path), "%s%d.", path, indexes[i]);
++        if (written < 0 || written >= (int)sizeof(instance_path))
++        {
++            continue;
++        }
++        if (USP_DM_IsRegistered(instance_path))
++        {
++            USP_DM_RefreshInstance(instance_path);
++        }
++    }
++
++    free(indexes);
++    return USP_ERR_OK;
++}
++
+ static void LCM_RegisterDataModel(void)
+ {
+     //TR-181 datamodel Registration for RBUS
+@@ -1860,6 +1977,7 @@ static void LCM_RegisterDataModel(void)
+     USP_REGISTER_Object(DEV_SM_ROOT "ExecutionUnit.{i}", 
+     ValidateAdd_RbusTable, Add_RbusTableRow, NotifyAdd_RbusTable,
+     ValidateDelete_RbusTable, Delete_RbusTableRow, NotifyDelete_RbusTable);
++    USP_REGISTER_Object_RefreshInstances(DEV_SM_ROOT "ExecutionUnit.{i}", LCM_RefreshInstances);
+ 
+     USP_REGISTER_Param_NumEntries( 
+     DEV_SM_ROOT "ExecutionUnitNumberOfEntries",
+@@ -1878,6 +1996,7 @@ static void LCM_RegisterDataModel(void)
+     USP_REGISTER_Object(DEV_SM_ROOT "DeploymentUnit.{i}", 
+     ValidateAdd_RbusTable, Add_RbusTableRow, NotifyAdd_RbusTable,
+     ValidateDelete_RbusTable, Delete_RbusTableRow, NotifyDelete_RbusTable);
++    USP_REGISTER_Object_RefreshInstances(DEV_SM_ROOT "DeploymentUnit.{i}", LCM_RefreshInstances);
+ 
+     USP_REGISTER_Param_NumEntries(
+     DEV_SM_ROOT "DeploymentUnitNumberOfEntries",
+@@ -1901,6 +2020,7 @@ static void LCM_RegisterDataModel(void)
+         USP_REGISTER_Object(DEV_SM_ROOT "ExecEnv.{i}", 
+     ValidateAdd_RbusTable, Add_RbusTableRow, NotifyAdd_RbusTable,
+     ValidateDelete_RbusTable, Delete_RbusTableRow, NotifyDelete_RbusTable);
++    USP_REGISTER_Object_RefreshInstances(DEV_SM_ROOT "ExecEnv.{i}", LCM_RefreshInstances);
+ 
+     USP_REGISTER_Param_NumEntries(
+     DEV_SM_ROOT "ExecEnvNumberOfEntries",
+-- 
+2.43.0
+

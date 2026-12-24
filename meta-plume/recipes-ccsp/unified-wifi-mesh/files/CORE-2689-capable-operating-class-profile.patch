@@ -1,0 +1,156 @@
+From 582d4b09c583f0088d35d4341cfc2ca1fc5814d5 Mon Sep 17 00:00:00 2001
+From: Somanath Bulusu <bsomanath@plume.com>
+Date: Thu, 24 Sep 2026 08:30:00 +0000
+Subject: [PATCH] CORE-2689: expose capable operating class profiles
+
+Register the CapableOperatingClassProfile TR-181 table and expose each
+radio's capability operating classes, maximum transmit power, and
+non-operable channel list. Derive NumberOfEntries from the matching
+radio capability records instead of reporting zero.
+
+Adapt upstream unified-wifi-mesh commit
+582d4b09c583f0088d35d4341cfc2ca1fc5814d5 to the Plume patch stack.
+Keep the existing CurrentOperatingClassProfile row-count implementation.
+
+Signed-off-by: Somanath Bulusu <bsomanath@plume.com>
+---
+ inc/tr_181.h                              |  3 ++
+ src/ctrl/tr_181/wfa_data_model/tr_181.cpp | 85 ++++++++++++++++++++++++++++++-
+ 2 files changed, 87 insertions(+), 1 deletion(-)
+
+diff --git a/inc/tr_181.h b/inc/tr_181.h
+--- a/inc/tr_181.h
++++ b/inc/tr_181.h
+@@ -563,6 +563,7 @@ private:
+     static inline unsigned int num_of_vaps = 0;
+     static inline unsigned int num_of_devices = 0;
+     static inline em_bus_row_counters_t bus_row_counters = {};
++    static inline unsigned int cap_op_rows[EM_MAX_DEVICES][EM_MAX_RADIO_PER_AGENT] = {};
+ 
+ public:
+ 
+@@ -1045,6 +1046,8 @@ public:
+     static bus_error_t curops_tget(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data);
+     static bus_error_t capops_get(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data);
+     static bus_error_t capops_tget(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data);
++    static bus_error_t capops_table_add_row_handler(const char *table_name, const char *alias_name, uint32_t *instance_number);
++    static bus_error_t capops_table_remove_row_handler(char const *row_name);
+     static bus_error_t curops_table_add_row_handler(const char *table_name, const char *alias_name, uint32_t *instance_number);
+     static bus_error_t curops_table_remove_row_handler(char const *rowName);
+ 
+diff --git a/src/ctrl/tr_181/wfa_data_model/tr_181.cpp b/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
+--- a/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
++++ b/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
+@@ -147,7 +147,7 @@ int tr_181_t::wfa_set_bus_callbackfunc_pointers(const char *full_namespace, bus_
+         ELEMENT(DE_RCAPS_HTCAPS,           CALLBACK_GETTER(rcaps_get)),
+         ELEMENT(DE_RCAPS_VHTCAPS,          CALLBACK_GETTER(rcaps_get)),
+         ELEMENT(DE_RCAPS_CAPOPNOE,         CALLBACK_GETTER(rcaps_get)),
+-        ELEMENT(DE_CAPOP_TABLE,            CALLBACK_GETTER(capops_tget)),
++        ELEMENT(DE_CAPOP_TABLE,            CALLBACK_TABLE_GETTER(capops_table_add_row_handler, capops_table_remove_row_handler)),
+         ELEMENT(DE_CAPOP_CLASS,            CALLBACK_GETTER(capops_get)),
+         ELEMENT(DE_CAPOP_MAXTXPOWER,       CALLBACK_GETTER(capops_get)),
+         ELEMENT(DE_CAPOP_NONOPERABLE,      CALLBACK_GETTER(capops_get)),
+@@ -754,6 +754,7 @@ bus_error_t tr_181_t::radio_table_remove_row_handler(char const *rowName)
+ 
+     if (radio_id >= 1 && radio_id <= EM_MAX_RADIO_PER_AGENT) {
+         bus_row_counters.curr_op[dev_id - 1][radio_id - 1] = 0;
++        cap_op_rows[dev_id - 1][radio_id - 1] = 0;
+     }
+ 
+     if (bus_row_counters.radio[dev_id - 1] > 0) {
+@@ -808,6 +809,45 @@ bus_error_t tr_181_t::curops_table_add_row_handler(char const *tableName, char c
+     return bus_error_success;
+ }
+ 
++bus_error_t tr_181_t::capops_table_add_row_handler(char const *tableName, char const *aliasName, uint32_t *instNum)
++{
++    (void)aliasName;
++    if (tableName == NULL || instNum == NULL) {
++        return bus_error_invalid_input;
++    }
++
++    int dev_id = 0, radio_id = 0;
++    bus_error_t rc = parse_dev_radio_from_path(tableName, true, &dev_id, &radio_id);
++    if (rc != bus_error_success) {
++        em_printfout("%s:%d: could not resolve device/radio from %s (rc=%d)\n",
++            __FUNCTION__, __LINE__, tableName, rc);
++        return rc;
++    }
++
++    *instNum = ++cap_op_rows[dev_id - 1][radio_id - 1];
++    return bus_error_success;
++}
++
++bus_error_t tr_181_t::capops_table_remove_row_handler(char const *rowName)
++{
++    if (rowName == NULL) {
++        return bus_error_invalid_input;
++    }
++
++    int dev_id = 0, radio_id = 0;
++    bus_error_t rc = parse_dev_radio_from_path(rowName, true, &dev_id, &radio_id);
++    if (rc != bus_error_success) {
++        em_printfout("%s:%d: could not resolve device/radio from %s (rc=%d)\n",
++            __FUNCTION__, __LINE__, rowName, rc);
++        return rc;
++    }
++
++    if (cap_op_rows[dev_id - 1][radio_id - 1] > 0) {
++        cap_op_rows[dev_id - 1][radio_id - 1]--;
++    }
++    return bus_error_success;
++}
++
+ bus_error_t tr_181_t::curops_table_remove_row_handler(char const *rowName)
+ {
+     if (rowName == NULL) {
+@@ -1067,6 +1107,49 @@ int tr_181_t::sync_table_rows(em_bus_table_type_t table_type, mac_address_t al_m
+                     em_printfout("%s:%d: removed curop row %s", __func__, __LINE__, row_path);
+                 }
+             }
++
++            unsigned int desired_capop = 0;
++            if (radio_num <= dm_radios) {
++                em_radio_info_t *ri = dm->get_radio_info(radio_num - 1);
++                for (unsigned int i = 0; i < dm->get_num_op_class(); i++) {
++                    dm_op_class_t *op_class = dm->get_op_class(i);
++                    if (op_class == NULL) {
++                        continue;
++                    }
++                    em_op_class_info_t *oci = op_class->get_op_class_info();
++                    if ((oci->id.type == em_op_class_type_capability) &&
++                        (memcmp(ri->id.ruid, oci->id.ruid, sizeof(oci->id.ruid)) == 0)) {
++                        desired_capop++;
++                    }
++                }
++            }
++
++            unsigned int bus_capop_count = cap_op_rows[dev_id - 1][radio_num - 1];
++            snprintf(table_path, sizeof(table_path),
++                DATAELEMS_NETWORK "Device.%d.Radio.%d.Capabilities.CapableOperatingClassProfile.",
++                dev_id, radio_num);
++            if (bus_capop_count < desired_capop) {
++                for (unsigned int row = bus_capop_count; row < desired_capop; row++) {
++                    inst_num = 0;
++                    rc = desc->bus_add_table_row_fn(&m_bus_handle, table_path, NULL, &inst_num);
++                    if (rc != bus_error_success) {
++                        em_printfout("%s:%d: capop bus_add_table_row_fn failed for %s (rc=%d)",
++                            __func__, __LINE__, table_path, rc);
++                        break;
++                    }
++                }
++            } else if (bus_capop_count > desired_capop) {
++                for (unsigned int inst = bus_capop_count; inst > desired_capop; inst--) {
++                    snprintf(row_path, sizeof(row_path),
++                        DATAELEMS_NETWORK "Device.%d.Radio.%d.Capabilities.CapableOperatingClassProfile.%u",
++                        dev_id, radio_num, inst);
++                    rc = desc->bus_remove_table_row_fn(&m_bus_handle, row_path);
++                    if (rc != bus_error_success) {
++                        em_printfout("%s:%d: capop bus_remove_table_row_fn failed for %s (rc=%d)",
++                            __func__, __LINE__, row_path, rc);
++                    }
++                }
++            }
+         }
+     } else if (table_type == em_bus_table_type_sta) {
+         unsigned int dm_radios = dm->get_num_radios();

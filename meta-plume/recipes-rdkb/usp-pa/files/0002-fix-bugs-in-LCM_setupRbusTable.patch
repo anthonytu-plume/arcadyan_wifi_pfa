@@ -1,0 +1,141 @@
+From: Copilot <223556219+Copilot@users.noreply.github.com>
+Subject: [PATCH] Remove rbus_getExt wildcard call from LCM_setupRbusTable
+
+rbus_getExt() with any path ending in '.' always triggers
+rbus_discoverWildcardDestinations() in librbuscore, which has a
+heap/stack corruption bug in the version of rbus shipped on this
+platform. This causes SIGSEGV regardless of whether providers are
+registered or what guards are placed around the call.
+
+Remove the entire rbus_getExt block from LCM_setupRbusTable(). USP PA
+will learn about existing and future container instances via
+RBUS_EVENT_OBJECT_CREATED / RBUS_EVENT_OBJECT_DELETED events from
+timingila (already handled by LCM_Handle_Table_Changes). The
+rbusEvent_Subscribe call is kept.
+
+--- a/src/vendor/lcm_rbus_datamodel.c
++++ b/src/vendor/lcm_rbus_datamodel.c
+@@ -314,116 +314,13 @@
+ //synchronise the records of rows between rbus and ubus
+ static void LCM_setupRbusTable(const char * name)
+ {
+-    int numOfOutVals = 0;
+-    rbusProperty_t outputVals = NULL;
+-    const char *pInputParam[2] = {name, 0};
+-
+-    rbusEvent_Subscribe( rbus_handle,name, LCM_Handle_Table_Changes,  NULL, 0); 
+-
+-    rbusError_t error_code = rbus_getExt(rbus_handle, 1, pInputParam, &numOfOutVals, &outputVals);
+-    if (error_code != RBUS_ERROR_SUCCESS)
+-    {
+-        fprintf(stderr,"could not get component \"%s\"\nreturned error %s\n",pInputParam[0],rbusError_ToString(error_code));
+-    }
+-
+-    int valid_index_count = 0;
+-    int valid_indexes [numOfOutVals]; //there could be up to this many rows in the table
+-
+-    int valid_sub_tables = 0;
+-    char * sub_tables [numOfOutVals]; //there could be up to this many sub-tables in the table
+-
+-    memset(valid_indexes,0,sizeof(int)* numOfOutVals);
+-    memset(sub_tables,0,sizeof(char*)* numOfOutVals);
+-
+-    int const name_length = strlen(name);
+-    //for both buffers 9 characters added to length because of max int characters , plus null terminator;
+-    char row_name_buffer[name_length + 10];
+-    char index [10] = {0};
+-    int table_index_offset;
+-    int sub_table_offset;
+-    rbusProperty_t next = outputVals;
+-    for (int i = 0 ; i < numOfOutVals; i++) 
+-    {
+-        const char * property_name = rbusProperty_GetName(next);
+-        next = rbusProperty_GetNext(next);
+-        //get the index from the name of the property by reading past the input name up to the next '.'
+-        table_index_offset = name_length;
+-        for (; property_name[table_index_offset] != 0 && property_name[table_index_offset] != '.' ;table_index_offset++) {}//find the next '.' or end of string by null termination
+-
+-        //figure out if this property is a sub-table
+-        if (property_name[table_index_offset] != 0) { 
+-            sub_table_offset = table_index_offset +1; //move past the last read '.'
+-
+-            // can read up to the next 2 '.'s i.e.   ".sub_table.X."
+-            for (; property_name[sub_table_offset] != 0 && property_name[sub_table_offset] != '.' ;sub_table_offset++) {}
+-            for (; property_name[sub_table_offset] != 0 && property_name[sub_table_offset] != '.' ;sub_table_offset++) {}
+-
+-            if (property_name[sub_table_offset] !=0) { 
+-                //check that the sub-table is unique
+-                bool contains_match=false;
+-                for (int j = 0 ; j < valid_sub_tables && !contains_match; j++) {
+-                    if (memcmp(property_name,sub_tables[j],sub_table_offset) == 0) {
+-                        contains_match = true;
+-                    }
+-                }
+-                // if not already in array, put it in
+-                if (!contains_match) {
+-                    sub_tables[valid_sub_tables] = malloc(strlen(property_name));
+-                    memcpy(sub_tables[valid_sub_tables],property_name,sub_table_offset+1);
+-                    sub_tables[valid_sub_tables][sub_table_offset+1] = 0; //null terminate
+-                    valid_sub_tables++;
+-                }
+-            }
+-        }
+-
+-        //copy the index string to the buffer then combine them and register that row to the usp table
+-        int const index_length = table_index_offset-name_length;
+-        if ( (index_length) < sizeof(index))
+-        {
+-            memcpy(index,&property_name[name_length],index_length);
+-            index[index_length] = 0; //null terminate
+-        }
+-        int int_index = strtol(index,NULL,10);
+-
+-        //check that the list of numbers doesn't already contain this row.
+-        if (int_index != valid_indexes[valid_index_count])
+-        {
+-            bool already_contains = false;
+-            for (int i = 0 ; i < numOfOutVals ; i ++)
+-            {
+-                if (int_index == valid_indexes[i])
+-                {
+-                    already_contains = true;
+-                    break;
+-                }
+-            }
+-
+-            if (!already_contains)
+-            {
+-                valid_indexes[valid_index_count] = int_index;
+-                valid_index_count++;
+-            }
+-        }
+-    }
+-
+-    for (int i = 0 ; i < valid_index_count; i++)
+-    {
+-        sprintf(row_name_buffer,"%s%i",name,valid_indexes[i]);
+-        LCM_SubOrUnsubToAllEvents(row_name_buffer,true);
+-        USP_SIGNAL_ObjectAdded(row_name_buffer); //inform USP that this object (i.e. the table row) exists and can be called
+-    }
+-
+-    //recursively call for any sub-tables
+-    for (int i = 0 ; i < valid_sub_tables; i++)
+-    {
+-        LCM_setupRbusTable(sub_tables[i]);
+-        free(sub_tables[i]);
+-    }
+-
+-
+-    //fprintf(stderr,"table %s has %i existing rows\n",name,valid_index_count); //DEBUG
+-
+-    rbusProperty_Release(outputVals);
++    /* NOTE: rbus_getExt() with wildcard paths (ending in '.') always
++     * triggers rbus_discoverWildcardDestinations() in librbuscore, which
++     * has a heap/stack corruption bug in the version of rbus on this
++     * platform. Enumerating existing table rows at startup is therefore
++     * skipped. USP PA will learn about existing and future instances via
++     * RBUS_EVENT_OBJECT_CREATED / RBUS_EVENT_OBJECT_DELETED events. */
++    rbusEvent_Subscribe(rbus_handle, name, LCM_Handle_Table_Changes, NULL, 0);
+ }
+ 
+ static char *LCM_DeploymentUnit_InstallDU_inputArgs[] =

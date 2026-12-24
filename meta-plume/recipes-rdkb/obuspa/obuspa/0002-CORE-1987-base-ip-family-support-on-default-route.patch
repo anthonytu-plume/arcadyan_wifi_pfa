@@ -1,0 +1,259 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mitja Horvat <mitja@plume.com>
+Date: Wed, 15 Jul 2026 00:00:00 +0200
+Subject: [PATCH] CORE-1987: base IP family support on default route, not
+ interface address
+
+nu_ipaddr_get_ip_supported_families() decided that IPv4 was usable whenever
+any AF_INET address existed on any interface. A device always has non-routable
+IPv4 addresses (loopback 127.0.0.1 and LAN bridges such as 192.168.x.x), so on
+an IPv6-only uplink IPv4 was still reported as supported. As a result
+tw_ulib_diags_lookup_host() preferred the broker's IPv4 address and the MQTT
+connection failed with ENETUNREACH ("Network unreachable").
+
+Determine family support from the kernel routing table instead:
+
+  - IPv4 is supported if an up (RTF_UP) default route (Destination 0.0.0.0,
+    Mask 0.0.0.0) exists in /proc/net/route. A default route alone is
+    sufficient because behind NAT/CGNAT the WAN address may legitimately be
+    private.
+  - IPv6 is supported only if an up default route (::/0) exists in
+    /proc/net/ipv6_route AND a global-scope (non-link-local) IPv6 address is
+    present. A default route may be installed from a Router Advertisement (via
+    a link-local next-hop) before/without a global address being assigned, in
+    which case global IPv6 destinations would still be unreachable.
+
+This reflects which families can actually reach a remote host on IPv6-only,
+dual-stack and NAT/CGNAT uplinks alike.
+
+Signed-off-by: Mitja Horvat <mitja@plume.com>
+---
+diff --git a/src/core/nu_ipaddr.c b/src/core/nu_ipaddr.c
+index b39aa10..0cac5da 100644
+--- a/src/core/nu_ipaddr.c
++++ b/src/core/nu_ipaddr.c
+@@ -952,68 +952,182 @@ exit:
+ 
+ /*********************************************************************//**
+ **
+-**  nu_ipaddr_get_ip_supported_families
++**  nu_ipaddr_has_default_route
+ **
+-**  Determines whether the device has any IPv4 address and any globally routable IPv6 address (on any of its interfaces)
++**  Determines whether the device has a default route for the given address
++**  family, by parsing the kernel routing table exposed in /proc.
+ **
+-** \param   ipv4_supported - pointer to variable in which to store whether IPv4 is supported
+-** \param   ipv6_supported - pointer to variable in which to store whether IPv6 is supported
++**  This is used in preference to checking merely for the presence of an
++**  address of a given family on some interface, because a device typically
++**  always has non-routable IPv4 addresses (loopback 127.0.0.1 and LAN bridge
++**  addresses such as 192.168.x.x) even when it has no IPv4 connectivity to the
++**  outside world (e.g. on an IPv6-only uplink). Only the presence of a default
++**  route reliably indicates that the family can be used to reach a remote host.
+ **
+-** \return  USP_ERR_OK if successful
++** \param   family - address family to check (AF_INET or AF_INET6)
++**
++** \return  true if a default route exists for the family, false otherwise
+ **
+ **************************************************************************/
+-int nu_ipaddr_get_ip_supported_families(bool *ipv4_supported, bool *ipv6_supported)
++// RTF_UP marks a route as usable/up in the kernel routing table. Define it
++// locally to avoid depending on <net/route.h> availability.
++#ifndef RTF_UP
++#define RTF_UP 0x0001
++#endif
++
++static bool nu_ipaddr_has_default_route(int family)
++{
++    FILE *fp;
++    char line[256];
++    bool found = false;
++
++    if (family == AF_INET)
++    {
++        // /proc/net/route contains IPv4 routes in hex.
++        // Columns: Iface Destination Gateway Flags RefCnt Use Metric Mask ...
++        fp = fopen("/proc/net/route", "r");
++        if (fp == NULL)
++        {
++            return false;
++        }
++
++        // Skip the header line
++        if (fgets(line, sizeof(line), fp) != NULL)
++        {
++            while (fgets(line, sizeof(line), fp) != NULL)
++            {
++                char iface[64];
++                unsigned long dest;
++                unsigned long mask;
++                unsigned int flags;
++
++                // A usable default route has Destination 0.0.0.0, Mask 0.0.0.0
++                // and the RTF_UP flag set (an entry may exist while being down,
++                // and a non-default route such as 0.0.0.0/8 also has dest 0).
++                if (sscanf(line, "%63s %lx %*x %x %*d %*d %*d %lx",
++                           iface, &dest, &flags, &mask) == 4 &&
++                    dest == 0 && mask == 0 && (flags & RTF_UP))
++                {
++                    found = true;
++                    break;
++                }
++            }
++        }
++
++        fclose(fp);
++    }
++    else if (family == AF_INET6)
++    {
++        // /proc/net/ipv6_route columns:
++        //   dest destplen src srcplen nexthop metric refcnt use flags iface
++        // A usable default route is ::/0 (all-zero destination, zero prefix
++        // length) with the RTF_UP flag set.
++        fp = fopen("/proc/net/ipv6_route", "r");
++        if (fp == NULL)
++        {
++            return false;
++        }
++
++        while (fgets(line, sizeof(line), fp) != NULL)
++        {
++            char dest[33];
++            unsigned int prefix_len;
++            unsigned int flags;
++
++            if (sscanf(line, "%32s %x %*32s %*x %*32s %*x %*x %*x %x",
++                       dest, &prefix_len, &flags) == 3 &&
++                prefix_len == 0 && (flags & RTF_UP) &&
++                strcmp(dest, "00000000000000000000000000000000") == 0)
++            {
++                found = true;
++                break;
++            }
++        }
++
++        fclose(fp);
++    }
++
++    return found;
++}
++
++/*********************************************************************//**
++**
++**  nu_ipaddr_has_global_ipv6_address
++**
++**  Determines whether the device has at least one global-scope IPv6 unicast
++**  address configured on any interface, i.e. a unicast address that is not
++**  unspecified, loopback, multicast, link-local or site-local. Note that
++**  Unique Local Addresses (fc00::/7) are treated as acceptable.
++**
++** \return  true if such an address exists, false otherwise
++**
++**************************************************************************/
++static bool nu_ipaddr_has_global_ipv6_address(void)
+ {
+     struct ifaddrs *ifaddr_list;
+     struct ifaddrs *iterator;
+-    int err;
+-    int family;
+-    void *in_addr;
+-
+-    // Assume that the device does not have any IP address
+-    *ipv4_supported = false;
+-    *ipv6_supported = false;
++    bool found = false;
+ 
+-    // Exit if unable to get a linked list containing the IP Addresses of all network interfaces on the current system
+-    err = getifaddrs(&ifaddr_list);
+-    if (err != 0)
++    if (getifaddrs(&ifaddr_list) != 0)
+     {
+         USP_ERR_ERRNO("getifaddrs", errno);
+-        return USP_ERR_INTERNAL_ERROR;
++        return false;
+     }
+ 
+-    // Iterate over all results in the linked list
+-    for (iterator=ifaddr_list;   iterator!=NULL;   iterator=iterator->ifa_next)
++    for (iterator = ifaddr_list; iterator != NULL && !found; iterator = iterator->ifa_next)
+     {
+-        if (iterator->ifa_addr != NULL) {        // ifa_addr may equal NULL for tunnels
+-            family = iterator->ifa_addr->sa_family;
+-            switch(family)
+-            {
+-                case AF_INET:
+-                    *ipv4_supported = true;
+-                    break;
++        struct in6_addr *addr;
+ 
+-                case AF_INET6:
+-                    // We are only interested in globally routable IPv6 addresses
+-                    #define NOT_GLOBAL_UNICAST(addr) \
+-                                ( (IN6_IS_ADDR_UNSPECIFIED(addr)) || (IN6_IS_ADDR_LOOPBACK(addr))  ||   \
+-                                  (IN6_IS_ADDR_MULTICAST(addr))   || (IN6_IS_ADDR_LINKLOCAL(addr)) ||   \
+-                                  (IN6_IS_ADDR_SITELOCAL(addr)) )
+-                    #define GLOBAL_UNICAST(addr) ( !(NOT_GLOBAL_UNICAST(addr)))
+-                    in_addr = &((struct sockaddr_in6 *)iterator->ifa_addr)->sin6_addr;
+-                    if (GLOBAL_UNICAST( (struct in6_addr *)in_addr )) {
+-                        *ipv6_supported = true;
+-                    }
+-                    break;
++        if (iterator->ifa_addr == NULL || iterator->ifa_addr->sa_family != AF_INET6)
++        {
++            continue;
++        }
+ 
+-                default:
+-                    // Skip all other protocols
+-                    break;
+-            }
++        addr = &((struct sockaddr_in6 *)iterator->ifa_addr)->sin6_addr;
++        if (!IN6_IS_ADDR_UNSPECIFIED(addr) && !IN6_IS_ADDR_LOOPBACK(addr) &&
++            !IN6_IS_ADDR_MULTICAST(addr) && !IN6_IS_ADDR_LINKLOCAL(addr) &&
++            !IN6_IS_ADDR_SITELOCAL(addr))
++        {
++            found = true;
+         }
+     }
+ 
+     freeifaddrs(ifaddr_list);
++    return found;
++}
++
++/*********************************************************************//**
++**
++**  nu_ipaddr_get_ip_supported_families
++**
++**  Determines whether the device has usable IPv4 and/or IPv6 connectivity, by
++**  checking for the presence of a default route of each address family.
++**
++**  NOTE: This deliberately uses default-route presence rather than merely the
++**  presence of an address of a given family on an interface. A device almost
++**  always has non-routable IPv4 addresses (loopback and LAN bridges) even on
++**  an IPv6-only uplink; relying on those would cause the agent to prefer an
++**  unreachable IPv4 address and fail to connect (ENETUNREACH).
++**
++** \param   ipv4_supported - pointer to variable in which to store whether IPv4 is supported
++** \param   ipv6_supported - pointer to variable in which to store whether IPv6 is supported
++**
++** \return  USP_ERR_OK if successful
++**
++**************************************************************************/
++int nu_ipaddr_get_ip_supported_families(bool *ipv4_supported, bool *ipv6_supported)
++{
++    // IPv4: a default route is sufficient. Behind NAT/CGNAT the WAN address may
++    // be private, so we deliberately do not require a globally-routable address.
++    *ipv4_supported = nu_ipaddr_has_default_route(AF_INET);
++
++    // IPv6: require both a default route AND a global-scope (non-link-local)
++    // source address. A default route can be installed from a Router
++    // Advertisement (via a link-local next-hop) before/without a global
++    // address being configured, in which case connections to global IPv6
++    // destinations would still fail.
++    *ipv6_supported = nu_ipaddr_has_default_route(AF_INET6) &&
++                      nu_ipaddr_has_global_ipv6_address();
+ 
+     return USP_ERR_OK;
+ }

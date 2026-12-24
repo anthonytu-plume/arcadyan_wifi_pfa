@@ -1,0 +1,121 @@
+From: Amalesh Nandh KR <anandhkr@plume.com>
+Date: Mon, 25 May 2026 12:53:15 +0530
+Subject: CORE-1648 Controller initiated Steering using Rbus Method
+
+Implemented code changes needed for controller initiated steering. Includes Steering Mandate and Steering Opportunity for both 11v and non 11v Clients.
+
+Test Procedure: Trigger Client Steering using Rbus Method, and check Client is steered across Band/Device
+rbuscli method_values Device.WiFi.DataElements.Network.Device.{i}.Radio.{i}.BSS.{i}.STA.{i}.ClientSteer
+
+Signed-off-by: Amalesh Nandh K R <anandhkr@plume.com>
+
+--- a/include/wifi_base.h
++++ b/include/wifi_base.h
+@@ -1421,6 +1421,16 @@
+     mac_addr_t disallowed_sta[EM_MAX_DIS_STA];
+ } steering_disallowed_policy_t;
+ 
++/* Disassociation parameters sent from em_agent to OneWifi via bus.
++ * Must match packed em_disassoc_params_t in em_base.h */
++typedef struct {
++    mac_address_t   sta_mac;
++    bssid_t         bssid;
++    unsigned int    disassoc_time;
++    unsigned int    reason;
++    bool            silent;
++} __attribute__((__packed__)) disassoc_params_t;
++
+ #define EM_MAX_BACKHAUL_BSS_POLICY 16
+ typedef struct {
+     bssid_t bssid;
+--- a/source/apps/em/wifi_em.c
++++ b/source/apps/em/wifi_em.c
+@@ -3878,6 +3878,67 @@
+     return ret;
+ }
+ 
++
++static bus_error_t easymesh_disassoc_client_handler(char *event_name, raw_data_t *p_data, bus_user_data_t *userData)
++{
++    (void)userData;
++    disassoc_params_t *disassoc_param;
++    int vap_index;
++    mac_addr_str_t sta_mac_str;
++    mac_addr_str_t bssid_str;
++
++    wifi_util_info_print(WIFI_EM, "%s:%d Received DisassocClient event from Agent\n",
++        __func__, __LINE__);
++
++    if (event_name == NULL || strcmp(event_name, WIFI_EM_DISASSOC_CLIENT) != 0) {
++        wifi_util_error_print(WIFI_EM, "%s:%d Unexpected event: %s\n",
++            __func__, __LINE__, event_name ? event_name : "(null)");
++        return bus_error_invalid_namespace;
++    }
++
++    if (p_data == NULL || p_data->data_type != bus_data_type_bytes ||
++        p_data->raw_data.bytes == NULL ||
++        p_data->raw_data_len < sizeof(disassoc_params_t)) {
++        wifi_util_error_print(WIFI_EM, "%s:%d Invalid data: type=%d len=%u\n",
++            __func__, __LINE__,
++            p_data ? p_data->data_type : -1,
++            p_data ? p_data->raw_data_len : 0);
++        return bus_error_invalid_input;
++    }
++
++    disassoc_param = (disassoc_params_t *)p_data->raw_data.bytes;
++
++    to_mac_str(disassoc_param->sta_mac, sta_mac_str);
++    to_mac_str(disassoc_param->bssid, bssid_str);
++
++    wifi_util_info_print(WIFI_EM,
++        "%s:%d DisassocClient STA=%s BSSID=%s reason=%u silent=%d\n",
++        __func__, __LINE__, sta_mac_str, bssid_str, disassoc_param->reason, disassoc_param->silent);
++
++    if (disassoc_param->silent) {
++        wifi_util_info_print(WIFI_EM,
++            "%s:%d Silent disassoc requested for STA=%s, skipping HAL call\n",
++            __func__, __LINE__, sta_mac_str);
++        return bus_error_success;
++    }
++
++    vap_index = em_get_vap_index_from_bssid(disassoc_param->bssid);
++    if (vap_index < 0) {
++        wifi_util_error_print(WIFI_EM,
++            "%s:%d Could not resolve vap_index for BSSID=%s\n",
++            __func__, __LINE__, bssid_str);
++        return bus_error_invalid_input;
++    }
++
++    wifi_hal_disassoc(vap_index, (int)disassoc_param->reason, disassoc_param->sta_mac);
++
++    wifi_util_info_print(WIFI_EM,
++        "%s:%d Successfully disassociated STA=%s from BSSID=%s (vap=%d)\n",
++        __func__, __LINE__, sta_mac_str, bssid_str, vap_index);
++
++    return bus_error_success;
++}
++
+ bus_error_t set_disconn_steady_state(char *name, raw_data_t *p_data, bus_user_data_t *user_data)
+ {
+     (void)p_data;
+@@ -4174,6 +4235,9 @@
+         { WIFI_EM_CLIENT_ASSOC_CTRL_REQ, bus_element_type_method,
+             { NULL, cacr_set_client_acl_rules, NULL, NULL, NULL, NULL }, slow_speed, ZERO_TABLE,
+             { bus_data_type_string, true, 0, 0, 0, NULL } },
++        { WIFI_EM_DISASSOC_CLIENT, bus_element_type_method,
++            { NULL, easymesh_disassoc_client_handler, NULL, NULL, NULL, NULL }, slow_speed, ZERO_TABLE,
++            { bus_data_type_bytes, false, 0, 0, 0, NULL } },
+         { WIFI_EM_FAILED_CONNECTION, bus_element_type_event,
+             { NULL, NULL, NULL, NULL, NULL, NULL }, slow_speed, ZERO_TABLE,
+             { bus_data_type_string, false, 0, 0, 0, NULL } }
+--- a/source/apps/em/wifi_em.h
++++ b/source/apps/em/wifi_em.h
+@@ -39,6 +39,7 @@
+ #define WIFI_SET_DISCONN_STEADY_STATE         "Device.WiFi.EM.SetDisconnSteadyState"
+ #define WIFI_SET_DISCONN_SCAN_NONE_STATE      "Device.WiFi.EM.SetDisconnScanNoneState"
+ #define WIFI_EM_CLIENT_ASSOC_CTRL_REQ         "Device.WiFi.EM.ClientAssocCtrlRequest"
++#define WIFI_EM_DISASSOC_CLIENT               "Device.WiFi.EM.DisassocClient"
+ #define WIFI_EM_FAILED_CONNECTION             "Device.WiFi.EM.FailedConnection"
+ 
+ #define WNM_CATEGORY               10
+

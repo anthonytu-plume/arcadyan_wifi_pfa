@@ -1,0 +1,567 @@
+From ea787cfba5822eaf807f14ee22483540269b9277 Mon Sep 17 00:00:00 2001
+From: Bulusu Somanath <bsomanath@plume.com>
+Date: Thu, 7 May 2026 09:33:10 +0530
+Subject: CORE-1194: Adding EasyMesh onboarding using WPS PBC method
+
+Signed-off-by: Bulusu Somanath <bsomanath@plume.com>
+
+diff -ruN a/source/core/services/vap_svc.h b/source/core/services/vap_svc.h
+--- a/source/core/services/vap_svc.h
++++ b/source/core/services/vap_svc.h
+@@ -92,6 +92,11 @@
+     connection_state_connected_wait_for_csa,
+     connection_state_connected_scan_list,
+     connection_state_disconnection_in_progress,
++#ifdef UWM_EXT_WPS_SUPPORT
++    connection_state_set_wps_sta_mode_started,
++    connection_state_set_wps_sta_mode,
++    connection_state_set_wps_sta_mode_completed,
++#endif
+ } connection_state_t;
+ 
+ typedef struct scan_result {
+@@ -190,6 +195,9 @@
+     wifi_vap_info_map_t *map, rdk_wifi_vap_info_t *rdk_vap_info);
+ extern int vap_svc_mesh_ext_event(vap_svc_t *svc, wifi_event_type_t type, wifi_event_subtype_t sub_type, vap_svc_event_t event, void *arg);
+ extern bool vap_svc_is_mesh_ext(unsigned int vap_index);
++#ifdef UWM_EXT_WPS_SUPPORT
++extern int vap_svc_mesh_ext_wps_credentials_received(vap_svc_t *svc, unsigned int vap_index);
++#endif
+ 
+ vap_svc_t *get_svc_by_type(wifi_ctrl_t *ctrl, vap_svc_type_t type);
+ vap_svc_t *get_svc_by_vap_index(wifi_ctrl_t *ctrl, unsigned int vap_index);
+diff -ruN a/source/core/services/vap_svc_mesh_ext.c b/source/core/services/vap_svc_mesh_ext.c
+--- a/source/core/services/vap_svc_mesh_ext.c
++++ b/source/core/services/vap_svc_mesh_ext.c
+@@ -433,6 +433,14 @@
+         return "connected_scan_list";
+     case connection_state_disconnection_in_progress:
+         return "disconnection_in_progress";
++#ifdef UWM_EXT_WPS_SUPPORT
++    case connection_state_set_wps_sta_mode_started:
++        return "set_wps_sta_mode_started";
++    case connection_state_set_wps_sta_mode:
++        return "set_wps_sta_mode";
++    case connection_state_set_wps_sta_mode_completed:
++        return "set_wps_sta_mode_completed";
++#endif
+     default:
+         break;
+     }
+@@ -1316,6 +1324,62 @@
+         case connection_state_disconnection_in_progress:
+             ext_try_disconnecting(svc);
+             break;
++
++#ifdef UWM_EXT_WPS_SUPPORT
++        case connection_state_set_wps_sta_mode_started:
++            // Transition to set_wps_sta_mode state (do nothing, wait for state change)
++            ext_set_conn_state(ext, connection_state_set_wps_sta_mode, __func__, __LINE__);
++            break;
++
++        case connection_state_set_wps_sta_mode:
++            // Do nothing, wait for state change to set_wps_sta_mode_completed
++            wifi_util_dbg_print(WIFI_CTRL, "%s:%d: Waiting for WPS credentials in set_wps_sta_mode state\n", __func__, __LINE__);
++            break;
++
++        case connection_state_set_wps_sta_mode_completed:
++            // Deinit and reinit wpa_supplicant, then set state to disconnected_scan_list_none
++            {
++                unsigned int vap_index = 0;
++                unsigned char num_of_radios = getNumberRadios();
++                unsigned char radio_index = 0;
++                wifi_vap_info_map_t *vap_map = NULL;
++
++                // Find the STA VAP index
++                for (radio_index = 0; radio_index < num_of_radios; radio_index++) {
++                    vap_map = (wifi_vap_info_map_t *)get_wifidb_vap_map(radio_index);
++                    if (vap_map == NULL) {
++                        continue;
++                    }
++                    unsigned int j;
++                    for (j = 0; j < vap_map->num_vaps; j++) {
++                        if (vap_svc_is_mesh_ext(vap_map->vap_array[j].vap_index) == true &&
++                            vap_map->vap_array[j].vap_mode == wifi_vap_mode_sta) {
++                            vap_index = vap_map->vap_array[j].vap_index;
++                            break;
++                        }
++                    }
++                    if (vap_index != 0) {
++                        break;
++                    }
++                }
++
++                if (vap_index != 0) {
++                    wifi_util_info_print(WIFI_CTRL, "%s:%d: Deinitializing and reinitializing wpa_supplicant for vap_index %d\n",
++                        __func__, __LINE__, vap_index);
++                    if (wifi_hal_sm_reinit(vap_index) == RETURN_OK) {
++                        wifi_util_info_print(WIFI_CTRL, "%s:%d: Successfully reinitialized wpa_supplicant\n", __func__, __LINE__);
++                    } else {
++                        wifi_util_error_print(WIFI_CTRL, "%s:%d: Failed to reinitialize wpa_supplicant\n", __func__, __LINE__);
++                    }
++                } else {
++                    wifi_util_error_print(WIFI_CTRL, "%s:%d: Could not find STA VAP index\n", __func__, __LINE__);
++                }
++
++                ext_set_conn_state(ext, connection_state_disconnected_scan_list_none, __func__, __LINE__);
++                schedule_connect_sm(svc);
++            }
++            break;
++#endif
+     }
+ 
+     return 0;
+@@ -1369,6 +1433,13 @@
+     vap_svc_ext_t *ext = &svc->u.ext;
+     unsigned int i, num_of_radios;
+ 
++#ifdef UWM_EXT_WPS_SUPPORT
++    unsigned int wps_onboard_status = 0;
++    unsigned int j, vap_index = 0;
++    wifi_vap_info_map_t *vap_map = NULL;
++    wifi_radio_operationParam_t *radio_params = NULL;
++#endif
++
+     wifi_util_info_print(WIFI_CTRL, "%s:%d mesh service start\n", __func__, __LINE__);
+ 
+     if ((radio_index != WIFI_ALL_RADIO_INDICES) && (radio_index >= MAX_NUM_RADIOS)) {
+@@ -1395,6 +1466,31 @@
+         memset(ext, 0, sizeof(vap_svc_ext_t));
+     }
+ 
++#ifdef UWM_EXT_WPS_SUPPORT
++    /* Prefer WPS onboarding on 5G mesh STA when backhaul credentials are absent. */
++    if (radio_index != WIFI_ALL_RADIO_INDICES) {
++        radio_params = get_wifidb_radio_map(radio_index);
++        if (radio_params != NULL && is_radio_band_5G(radio_params->band)) {
++            vap_map = (wifi_vap_info_map_t *)get_wifidb_vap_map(radio_index);
++            if (vap_map != NULL) {
++                for (j = 0; j < vap_map->num_vaps; j++) {
++                    wifi_util_info_print(WIFI_CTRL, "%s:%d Vap_name: %s Mesh status: %d vap_mode: %d valid_bh: %d\n", __FUNCTION__, __LINE__,
++                        vap_map->vap_array[j].vap_name, vap_svc_is_mesh_ext(vap_map->vap_array[j].vap_index), vap_map->vap_array[j].vap_mode,
++                            vap_map->vap_array[j].u.sta_info.valid_bh_credentials);
++                    if (vap_svc_is_mesh_ext(vap_map->vap_array[j].vap_index) == true &&
++                        vap_map->vap_array[j].vap_mode == wifi_vap_mode_sta &&
++                        vap_map->vap_array[j].u.sta_info.valid_bh_credentials == FALSE) {
++                        wps_onboard_status = 1;
++                        vap_index = vap_map->vap_array[j].vap_index;
++                        wifi_util_info_print(WIFI_CTRL, "%s:%d WPS Onboarding required for vap_index: %d\n", __FUNCTION__, __LINE__, vap_index);
++                        break;
++                    }
++                }
++            }
++        }
++    }
++#endif
++
+     /* create STA vap's and install acl filters */
+     for (i = 0; i < num_of_radios; i++) {
+         if ((radio_index != WIFI_ALL_RADIO_INDICES) && (i != radio_index)) {
+@@ -1413,6 +1509,18 @@
+     } else {
+         wifi_util_info_print(WIFI_CTRL, "%s:%d mesh service already started\n", __func__, __LINE__);
+     }
++
++#ifdef UWM_EXT_WPS_SUPPORT
++    /* The service is started once per radio (2.4G first), so is_started is already set
++     * when the 5G radio detects missing backhaul credentials. Enter WPS mode here,
++     * after the is_started block, so the state is not skipped or overwritten. */
++    if (wps_onboard_status) {
++        ext_set_conn_state(ext, connection_state_set_wps_sta_mode_started, __func__, __LINE__);
++        wifi_util_info_print(WIFI_CTRL, "%s:%d: WPS onboarding required - valid_bh_credentials not set for STA vap_index %d\n",
++                __FUNCTION__, __LINE__, vap_index);
++        schedule_connect_sm(svc);
++    }
++#endif
+     return 0;
+ }
+ 
+@@ -2470,7 +2578,11 @@
+                 __LINE__, ext_conn_state_to_str(ext->conn_state));
+             schedule_connect_sm(svc);
+         }
+-    } else if((found_candidate == false) && (ext->conn_state != connection_state_connected)) {
++    } else if((found_candidate == false) && (ext->conn_state != connection_state_connected)
++#ifdef UWM_EXT_WPS_SUPPORT
++              && (ext->conn_state != connection_state_set_wps_sta_mode_completed)
++#endif
++	      ) {
+         wifi_util_info_print(WIFI_CTRL, "%s:%d candidate null connection state: %s\r\n",
+             __func__, __LINE__, ext_conn_state_to_str(ext->conn_state));
+         if (ext->conn_state != connection_state_disconnected_scan_list_none) {
+@@ -2516,6 +2628,43 @@
+     return 0;
+ }
+ 
++#ifdef UWM_EXT_WPS_SUPPORT
++/**
++ * @brief Handle WPS credentials received event for station interface
++ * @param svc VAP service pointer
++ * @param vap_index VAP index where WPS occurred
++ * @return 0 on success, -1 on failure
++ */
++int vap_svc_mesh_ext_wps_credentials_received(vap_svc_t *svc, unsigned int vap_index)
++{
++    vap_svc_ext_t *ext = &svc->u.ext;
++
++    wifi_util_info_print(WIFI_CTRL, "%s:%d: WPS credentials received for vap_index %d\n",
++        __func__, __LINE__, vap_index);
++
++    /* Credentials are already updated in vap_info structure by wifi_hal_wps_event */
++    /* Just set the connection state to set_wps_sta_mode_completed */
++    if (ext->conn_state == connection_state_set_wps_sta_mode ||
++        ext->conn_state == connection_state_set_wps_sta_mode_started ||
++	ext->conn_state == connection_state_disconnected_scan_list_none) {
++        wifi_util_info_print(WIFI_CTRL, "%s:%d: Setting state to set_wps_sta_mode_completed "
++            "(current state: %s)\n", __func__, __LINE__,
++            ext_conn_state_to_str(ext->conn_state));
++
++        ext_set_conn_state(ext, connection_state_set_wps_sta_mode_completed, __func__, __LINE__);
++
++        /* Schedule connect algorithm to process the state change */
++        schedule_connect_sm(svc);
++    } else {
++        wifi_util_dbg_print(WIFI_CTRL, "%s:%d: WPS credentials received but not in expected state "
++            "(current state: %s)\n", __func__, __LINE__,
++            ext_conn_state_to_str(ext->conn_state));
++    }
++
++    return 0;
++}
++#endif
++
+ int process_ext_hal_ind(vap_svc_t *svc, wifi_event_subtype_t sub_type, void *arg)
+ {
+     switch (sub_type) {
+diff -ruN a/source/core/services/vap_svc_private.c b/source/core/services/vap_svc_private.c
+--- a/source/core/services/vap_svc_private.c
++++ b/source/core/services/vap_svc_private.c
+@@ -21,9 +21,12 @@
+ #include <stdbool.h>
+ #include "stdlib.h"
+ #include <sys/time.h>
++#include <string.h>
++#include <unistd.h>
+ #include "vap_svc.h"
+ #include "wifi_ctrl.h"
+ #include "wifi_util.h"
++#include "wifi_hal.h"
+ 
+ bool vap_svc_is_private(unsigned int vap_index)
+ {
+@@ -92,6 +95,11 @@
+     unsigned int i;
+     wifi_vap_info_map_t *p_tgt_vap_map = NULL;
+     int ret;
++    int band;
++    wifi_platform_property_t *wifi_prop = get_wifi_hal_cap_prop();
++    wifi_vap_info_t *vap = NULL;
++    unsigned int vap_index = 0;
++
+     p_tgt_vap_map = (wifi_vap_info_map_t *) malloc( sizeof(wifi_vap_info_map_t) );
+     if (p_tgt_vap_map == NULL) {
+         wifi_util_error_print(WIFI_CTRL,"%s:%d Failed to allocate memory.\n", __FUNCTION__,__LINE__);
+@@ -112,6 +120,24 @@
+             free(p_tgt_vap_map);
+             return -1;
+         }
++
++        vap = &p_tgt_vap_map->vap_array[0];
++        vap_index = map->vap_array[i].vap_index;
++
++        if (convert_radio_index_to_freq_band(wifi_prop, radio_index, &band) == RETURN_OK) {
++            if (isVapPrivate(vap_index) && map->vap_array[i].u.bss_info.wps.enable) {
++                if (band != WIFI_FREQUENCY_6_BAND) {
++                    vap->u.bss_info.security.mode = wifi_security_mode_wpa2_personal;
++                }
++            }
++            else if (isVapMeshBackhaul(vap_index)) {
++                vap->u.bss_info.security.mode = wifi_security_mode_wpa3_personal;
++                vap->u.bss_info.security.wpa3_transition_disable = false;
++                vap->u.bss_info.security.mfp = wifi_mfp_cfg_optional;
++                vap->u.bss_info.security.u.key.type = wifi_security_key_type_psk_sae;
++            }
++        }
++
+ #if defined(_WNXL11BWL_PRODUCT_REQ_)
+         if (rdk_vap_info[i].exists == false && isVapPrivate(map->vap_array[i].vap_index)) {
+             wifi_util_error_print(WIFI_CTRL,"%s:%d VAP_EXISTS_FALSE for vap_index=%d, setting to TRUE \n",__FUNCTION__,__LINE__,map->vap_array[i].vap_index);
+@@ -132,6 +158,43 @@
+ #endif /* !defined(_PP203X_PRODUCT_REQ_) && !defined(_GREXT02ACTS_PRODUCT_REQ_) */
+         p_tgt_vap_map->vap_array[0].u.bss_info.enabled &= rdk_vap_info[i].exists;
+ 
++        // If WPS is enabled on private VAP, copy mesh backhaul credentials into multi_ap_backhaul structure
++        if (map->vap_array[i].u.bss_info.wps.enable && isVapPrivate(map->vap_array[i].vap_index)) {
++            wifi_platform_property_t *wifi_prop = get_wifi_hal_cap_prop();
++            wifi_vap_name_t vap_names[MAX_NUM_RADIOS] = {0};
++            unsigned int num_vaps = get_list_of_mesh_backhaul(wifi_prop, MAX_NUM_RADIOS, vap_names);
++            wifi_vap_info_t *backhaul_vap_info = NULL;
++
++            if (num_vaps > 0) {
++                int backhaul_vap_index = convert_vap_name_to_index(wifi_prop, vap_names[0]);
++                if (backhaul_vap_index >= 0) {
++                    backhaul_vap_info = get_wifidb_vap_parameters(backhaul_vap_index);
++                }
++            }
++            if (backhaul_vap_info != NULL &&
++                strlen((char *)backhaul_vap_info->u.bss_info.ssid) > 0 &&
++                strlen((char *)backhaul_vap_info->u.bss_info.security.u.key.key) > 0 &&
++                strcmp((char *)backhaul_vap_info->u.bss_info.security.u.key.key, INVALID_KEY) != 0) {
++                memset(p_tgt_vap_map->vap_array[0].u.bss_info.multi_ap_backhaul_ssid, 0,
++                       sizeof(p_tgt_vap_map->vap_array[0].u.bss_info.multi_ap_backhaul_ssid));
++                strncpy((char *)p_tgt_vap_map->vap_array[0].u.bss_info.multi_ap_backhaul_ssid,
++                       (char *)backhaul_vap_info->u.bss_info.ssid,
++                       sizeof(p_tgt_vap_map->vap_array[0].u.bss_info.multi_ap_backhaul_ssid) - 1);
++
++                memset(p_tgt_vap_map->vap_array[0].u.bss_info.multi_ap_backhaul_network_key, 0,
++                       sizeof(p_tgt_vap_map->vap_array[0].u.bss_info.multi_ap_backhaul_network_key));
++                strncpy((char *)p_tgt_vap_map->vap_array[0].u.bss_info.multi_ap_backhaul_network_key,
++                       (char *)backhaul_vap_info->u.bss_info.security.u.key.key,
++                       sizeof(p_tgt_vap_map->vap_array[0].u.bss_info.multi_ap_backhaul_network_key) - 1);
++
++                wifi_util_info_print(WIFI_CTRL, "%s:%d Copied mesh backhaul credentials to multi_ap_backhaul for private VAP %d\n",
++                                   __FUNCTION__, __LINE__, map->vap_array[i].vap_index);
++            } else {
++                wifi_util_dbg_print(WIFI_CTRL, "%s:%d Mesh backhaul credentials not found or invalid, WPS enabled without backhaul for VAP %d\n",
++                                   __FUNCTION__, __LINE__, map->vap_array[i].vap_index);
++            }
++        }
++
+         ret = wifi_hal_createVAP(radio_index, p_tgt_vap_map);
+         if (ret != RETURN_OK) {
+             wifi_util_error_print(WIFI_CTRL,"%s: wifi vap create failure: radio_index:%d vap_index:%d\n",__FUNCTION__,
+diff -ruN a/source/core/wifi_ctrl.c b/source/core/wifi_ctrl.c
+--- a/source/core/wifi_ctrl.c
++++ b/source/core/wifi_ctrl.c
+@@ -1467,6 +1467,49 @@
+     return RETURN_OK;
+ }
+ 
++#ifdef UWM_EXT_WPS_SUPPORT
++/**
++ * @brief WPS STA event callback - called when WPS credentials are received for station interface
++ * @param vap_index VAP index where WPS occurred
++ * @param event WPS event (2 = WPS_EV_SUCCESS)
++ * @return None
++ */
++static void wps_sta_event_callback(unsigned int vap_index, unsigned int event)
++{
++    wifi_ctrl_t *ctrl = get_wifictrl_obj();
++    vap_svc_t *ext_svc = NULL;
++
++    wifi_util_info_print(WIFI_CTRL, "%s:%d: WPS STA event callback: vap_index=%d, event=%d\n",
++        __func__, __LINE__, vap_index, event);
++
++    /* Only handle WPS_EV_SUCCESS (value 2) */
++    if (event != 2) {
++        wifi_util_dbg_print(WIFI_CTRL, "%s:%d: Ignoring non-success WPS event %d\n",
++            __func__, __LINE__, event);
++        return;
++    }
++
++    if (ctrl == NULL) {
++        wifi_util_error_print(WIFI_CTRL, "%s:%d: ctrl is NULL\n",
++            __func__, __LINE__);
++        return;
++    }
++
++    /* Find the mesh extender service for this VAP using the existing API */
++    ext_svc = get_svc_by_vap_index(ctrl, vap_index);
++    if (ext_svc != NULL && ext_svc->type == vap_svc_type_mesh_ext) {
++        /* Found the service - call the WPS credentials handler */
++        wifi_util_info_print(WIFI_CTRL, "%s:%d: Calling vap_svc_mesh_ext_wps_credentials_received "
++            "for vap_index %d\n", __func__, __LINE__, vap_index);
++        vap_svc_mesh_ext_wps_credentials_received(ext_svc, vap_index);
++    } else {
++        wifi_util_dbg_print(WIFI_CTRL, "%s:%d: Could not find mesh extender service for vap_index %d "
++            "(ext_svc=%p, type=%d)\n", __func__, __LINE__, vap_index, ext_svc,
++            ext_svc ? ext_svc->type : -1);
++    }
++}
++#endif
++
+ int init_wifi_ctrl(wifi_ctrl_t *ctrl)
+ {
+     unsigned int i;
+@@ -1533,6 +1576,11 @@
+     //Register to BUS for webconfig interactions
+     bus_register_handlers(ctrl);
+ 
++#ifdef UWM_EXT_WPS_SUPPORT
++    /* Register WPS STA event callback for mesh extender WPS support */
++    wifi_wpsStaEvent_callback_register(wps_sta_event_callback);
++#endif
++
+     ctrl->bus_events_subscribed = false;
+     ctrl->device_tunnel_status_subscribed = false;
+     ctrl->hotspot_status_subscribed = false;
+diff -ruN a/source/db/wifi_db.c b/source/db/wifi_db.c
+--- a/source/db/wifi_db.c
++++ b/source/db/wifi_db.c
+@@ -383,13 +383,15 @@
+         cfg.u.sta_info.enabled = false;
+         cfg.u.sta_info.scan_params.period = 10;
+         memset(ssid, 0, sizeof(ssid));
+-        if (wifi_hal_get_default_ssid(ssid, vap_index) == 0) {
++        int ret_ssid = wifi_hal_get_default_ssid(ssid, vap_index);
++        if (ret_ssid == 0) {
+             strcpy(cfg.u.sta_info.ssid, ssid);
+         } else {
+             strcpy(cfg.u.sta_info.ssid, vap_name);
+         }
+         memset(password, 0, sizeof(password));
+-        if (wifi_hal_get_default_keypassphrase(password,vap_index) == 0) {
++        int ret_key = wifi_hal_get_default_keypassphrase(password, vap_index);
++        if (ret_key == 0) {
+             strcpy(cfg.u.sta_info.security.u.key.key, password);
+         } else {
+             strcpy(cfg.u.sta_info.security.u.key.key, INVALID_KEY);
+@@ -398,6 +400,23 @@
+             wifi_util_error_print(WIFI_DB, "%s:%d: Incorrect password length %d for vap '%s'\n", __func__, __LINE__, strlen(cfg.u.sta_info.security.u.key.key), vap_name);
+             strncpy(cfg.u.sta_info.security.u.key.key, INVALID_KEY, sizeof(cfg.u.sta_info.security.u.key.key));
+         }
++
++#ifdef UWM_EXT_WPS_SUPPORT
++        // Set valid_bh_credentials: 1 if SSID is not vap_name and key is not INVALID_KEY
++        int cmp_ssid_ne_vap = (strcmp(cfg.u.sta_info.ssid, vap_name) != 0);
++        int cmp_key_ne_invalid = (strcmp((char *)cfg.u.sta_info.security.u.key.key, INVALID_KEY) != 0);
++        if (cmp_ssid_ne_vap && cmp_key_ne_invalid) {
++            cfg.u.sta_info.valid_bh_credentials = TRUE;
++            wifi_util_info_print(WIFI_DB, "%s:%d: Set valid_bh_credentials=1 for vap '%s' (SSID=%s)\n",
++                __func__, __LINE__, vap_name, cfg.u.sta_info.ssid);
++        } else {
++            cfg.u.sta_info.valid_bh_credentials = FALSE;
++            wifi_util_dbg_print(WIFI_DB, "%s:%d: Set valid_bh_credentials=0 for vap '%s' (SSID=%s, key=%s)\n",
++                __func__, __LINE__, vap_name, cfg.u.sta_info.ssid,
++                strcmp((char *)cfg.u.sta_info.security.u.key.key, INVALID_KEY) == 0 ? "INVALID" : "valid");
++        }
++#endif
++
+         cfg.u.sta_info.scan_params.channel.band = band;
+         cfg.u.sta_info.scan_params.channel.channel = 0;
+         cfg.u.sta_info.conn_status = wifi_connection_status_disabled;
+diff -ruN a/source/dml/tr_181/ml/cosa_wifi_dml.c b/source/dml/tr_181/ml/cosa_wifi_dml.c
+--- a/source/dml/tr_181/ml/cosa_wifi_dml.c
++++ b/source/dml/tr_181/ml/cosa_wifi_dml.c
+@@ -11921,10 +11921,12 @@
+         return FALSE;
+     }
+ 
++#if !defined(UWM_EXT_WPS_SUPPORT)
+     if (isVapSTAMesh(pcfg->vap_index)) {
+         wifi_util_dbg_print(WIFI_DMCLI,"%s:%d %s does not support configuration\n", __FUNCTION__,__LINE__,pcfg->vap_name);
+         return TRUE;
+     }
++#endif
+ 
+     if( AnscEqualString(ParamName, "Enable", TRUE))
+     {
+@@ -12373,10 +12375,14 @@
+         wifi_util_dbg_print(WIFI_DMCLI,"%s:%d Unable to get VAP info for instance_number:%d\n", __FUNCTION__,__LINE__,instance_number);
+         return FALSE;
+     }
++
++#if !defined(UWM_EXT_WPS_SUPPORT)
+     if (isVapSTAMesh(pcfg->vap_index)) {
+         wifi_util_dbg_print(WIFI_DMCLI,"%s:%d %s does not support configuration\n", __FUNCTION__,__LINE__,pcfg->vap_name);
+         return TRUE;
+     }
++#endif
++
+     /* check the parameter name and set the corresponding value */
+     if (AnscEqualString(ParamName, "Enable", TRUE)) {
+         if (vapInfo->u.bss_info.wps.enable != bValue) {
+@@ -12679,6 +12685,12 @@
+                 __FUNCTION__, __LINE__, instance_number);
+             return FALSE;
+         }
++#ifdef UWM_EXT_WPS_SUPPORT
++        /* STA interface (extender backhaul): skip private AP validation - WPS client is allowed */
++        if (isVapSTAMesh((UINT)wlanIndex) || pcfg->vap_mode == wifi_vap_mode_sta) {
++            return TRUE;
++        }
++#endif
+         if (wifiApIsSecmodeOpenForPrivateAP(wlanIndex) != ANSC_STATUS_SUCCESS) {
+             return FALSE;
+         }
+diff -ruN a/source/platform/common/data_model/wifi_dml_cb.c b/source/platform/common/data_model/wifi_dml_cb.c
+--- a/source/platform/common/data_model/wifi_dml_cb.c
++++ b/source/platform/common/data_model/wifi_dml_cb.c
+@@ -4714,11 +4714,13 @@
+ 
+     DM_CHECK_NULL_WITH_RC(p_dm_vap_default, false);
+ 
++#if !defined(UWM_EXT_WPS_SUPPORT)
+     if (isVapSTAMesh(pcfg->vap_index)) {
+         wifi_util_info_print(WIFI_DMCLI, "%s:%d %s does not support configuration\n", __func__,
+             __LINE__, pcfg->vap_name);
+         return true;
+     }
++#endif
+ 
+     if (STR_CMP(param_name, "ConfigMethodsSupported")) {
+         char buff[128] = { 0 };
+@@ -4766,11 +4768,15 @@
+         return false;
+     }
+ 
++#if !defined(UWM_EXT_WPS_SUPPORT)
+     if (isVapSTAMesh(pcfg->vap_index)) {
+         wifi_util_dbg_print(WIFI_DMCLI, "%s:%d %s does not support configuration\n", __func__,
+             __LINE__, pcfg->vap_name);
+         return true;
+     } else if (is_sec_mode_open_for_private_ap(pcfg->vap_index) != RETURN_OK) {
++#else
++    if (!isVapSTAMesh(pcfg->vap_index) && is_sec_mode_open_for_private_ap(pcfg->vap_index) != RETURN_OK) {
++#endif
+         wifi_util_error_print(WIFI_DMCLI, "%s:%d [%s] does not support configuration\n", __func__,
+             __LINE__, pcfg->vap_name);
+         return false;
+@@ -4841,11 +4847,15 @@
+     wifi_vap_info_t *pcfg = (wifi_vap_info_t *)obj_ins_context;
+     DM_CHECK_NULL_WITH_RC(pcfg, false);
+ 
++#if !defined(UWM_EXT_WPS_SUPPORT)
+     if (isVapSTAMesh(pcfg->vap_index)) {
+         wifi_util_dbg_print(WIFI_DMCLI, "%s:%d %s does not support configuration\n", __func__,
+             __LINE__, pcfg->vap_name);
+         return true;
+     } else if (is_sec_mode_open_for_private_ap(pcfg->vap_index) != RETURN_OK) {
++#else
++    if (!isVapSTAMesh(pcfg->vap_index) && is_sec_mode_open_for_private_ap(pcfg->vap_index) != RETURN_OK) {
++#endif
+         wifi_util_error_print(WIFI_DMCLI, "%s:%d [%s] does not support configuration\n", __func__,
+             __LINE__, pcfg->vap_name);
+         return false;
+@@ -4867,11 +4877,15 @@
+     wifi_vap_info_t *pcfg = (wifi_vap_info_t *)obj_ins_context;
+     DM_CHECK_NULL_WITH_RC(pcfg, false);
+ 
++#if !defined(UWM_EXT_WPS_SUPPORT)
+     if (isVapSTAMesh(pcfg->vap_index)) {
+         wifi_util_dbg_print(WIFI_DMCLI, "%s:%d %s does not support configuration\n", __func__,
+             __LINE__, pcfg->vap_name);
+         return true;
+     } else if (is_sec_mode_open_for_private_ap(pcfg->vap_index) != RETURN_OK) {
++#else
++    if (!isVapSTAMesh(pcfg->vap_index) && is_sec_mode_open_for_private_ap(pcfg->vap_index) != RETURN_OK) {
++#endif
+         wifi_util_error_print(WIFI_DMCLI, "%s:%d [%s] does not support configuration\n", __func__,
+             __LINE__, pcfg->vap_name);
+         return false;
+@@ -4900,11 +4914,15 @@
+         return false;
+     }
+ 
++#if !defined(UWM_EXT_WPS_SUPPORT)
+     if (isVapSTAMesh(pcfg->vap_index)) {
+         wifi_util_dbg_print(WIFI_DMCLI, "%s:%d %s does not support configuration\n", __func__,
+             __LINE__, pcfg->vap_name);
+         return true;
+     } else if (is_sec_mode_open_for_private_ap(pcfg->vap_index) != RETURN_OK) {
++#else
++    if (!isVapSTAMesh(pcfg->vap_index) && is_sec_mode_open_for_private_ap(pcfg->vap_index) != RETURN_OK) {
++#endif
+         wifi_util_error_print(WIFI_DMCLI, "%s:%d [%s] does not support configuration\n", __func__,
+             __LINE__, pcfg->vap_name);
+         return false;

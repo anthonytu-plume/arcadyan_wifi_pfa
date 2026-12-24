@@ -1,0 +1,36 @@
+From 44ccb7636e5a5e8ca093f88ba94ad380fd77ad52 Mon Sep 17 00:00:00 2001
+From: Iztok Blazinsek <iztok@plume.com>
+Date: Thu, 1 Oct 2026 15:51:15 +0200
+Subject: CORE-2713: smp: disable SW offload by default
+
+Device.IP.Interface.{wan,lan}.Stats (erouter0/brlan0) stay near zero
+during large transfers: established TCP/UDP flows are short-circuited
+at port ingress by the netfilter software fast path (nft flowtable /
+xt_FLOWOFFLOAD), bypassing brlan0 and the IP stack even with hardware
+(PPE) offload already disabled by commit 81d1763e ("CORE-2730: disable
+MediaTek hardware flow offload by default").
+
+The underlying problem is Linux itself: with flow offload enabled it
+does not update stats on the entire interface hierarchy (bridge, VLAN,
+etc.) that a packet would transit if it took the slow path - only the
+ingress/egress ports see the traffic.
+
+Interim mitigation: flip smp-mt76.sh's effective SW_OFFLOAD default
+to 0 so no flow offload rules are installed and all traffic takes the
+normal bridge/IP path. Re-enabling the fast path with accurate stats
+is follow-up work.
+
+Signed-off-by: Iztok Blazinsek <iztok@plume.com>
+---
+diff --git a/smp-mt76.sh b/smp-mt76.sh
+--- a/smp-mt76.sh
++++ b/smp-mt76.sh
+@@ -18,7 +18,7 @@
+ WED_ENABLE=0
+ NFT_ENABLE=1
+ HW_OFFLOAD=0
+-SW_OFFLOAD=1
++SW_OFFLOAD=0
+ 
+ WIFI_MODULE_LIST='mt7915e mt7996e'
+ 

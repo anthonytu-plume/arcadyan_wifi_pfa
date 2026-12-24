@@ -1,0 +1,127 @@
+From 99da782a847103f5c9f65621c8574ada1d6e4704 Mon Sep 17 00:00:00 2001
+From: Somanath Bulusu <bsomanath@plume.com>
+Date: Fri, 10 Jul 2026 12:30:00 +0000
+Subject: [PATCH] CORE-2365: easymesh-connection-instability-fixes
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Combine EasyMesh connection instability fixes:
+
+1) AP Radio Basic Cap TLV serialization — only advance the op_class
+   write pointer when a capability entry is written, so M1 is not
+   corrupted on radios with many op_class rows (e.g. 5 GHz).
+
+2) Agent topo sync deadlock — complete onewifi_cnf on VAP ack, only
+   block topology for radios still in owconfig, preserve bssconfig_ind
+   across command timeouts.
+
+3) Operational BSS TLV — omit non-AP (STA) VAPs so extender topology
+   responses are not rejected for mesh_sta SSID mismatch.
+
+Test Procedure: On multi-radio gateway/extender, verify 5 GHz M1 is
+accepted, topology sync completes without onewifi_cnf deadlock, and
+extender onboarding does not loop on mesh_sta SSID mismatch.
+
+Signed-off-by: Somanath Bulusu <bsomanath@plume.com>
+---
+ src/em/config/em_configuration.cpp | 22 ++++++++++++++++++----
+ src/em/em.cpp                      | 13 +++++++++++--
+ src/orch/em_orch_agent.cpp         |  6 ++++--
+ 3 files changed, 33 insertions(+), 8 deletions(-)
+
+diff --git a/src/em/config/em_configuration.cpp b/src/em/config/em_configuration.cpp
+index 5fb51d1..5e4c62e 100644
+--- a/src/em/config/em_configuration.cpp
++++ b/src/em/config/em_configuration.cpp
+@@ -927,6 +927,9 @@
+         	if (memcmp(dm->m_bss[j].m_bss_info.ruid.mac, get_radio_interface_mac(), sizeof(mac_address_t)) != 0) {
+             	continue;
+         	}
++            if (dm->m_bss[j].m_bss_info.vap_mode != em_vap_mode_ap) {
++                continue;
++            }
+         	radio->bss_num++;
+         	memcpy(bss->bssid, dm->m_bss[j].m_bss_info.bssid.mac, sizeof(mac_address_t));
+         	strncpy(bss->ssid, dm->m_bss[j].m_bss_info.ssid, sizeof(ssid_t));
+@@ -978,6 +981,11 @@
+             if (memcmp(dm->m_bss[bss_index].m_bss_info.ruid.mac, radio->ruid, sizeof(mac_address_t)) != 0) {
+                 continue;
+             }
++            /* mesh STA VAPs (e.g. mesh_sta_5g) are not AP BSSes; omit them so the
++             * controller does not reject the topology response during extender onboarding. */
++            if (dm->m_bss[bss_index].m_bss_info.vap_mode != em_vap_mode_ap) {
++                continue;
++            }
+             radio->bss_num++;
+             memcpy(bss->bssid, dm->m_bss[bss_index].m_bss_info.bssid.mac, sizeof(mac_address_t));
+             strncpy(bss->ssid, dm->m_bss[bss_index].m_bss_info.ssid, sizeof(ssid_t));
+@@ -6164,11 +6172,17 @@
+                 std::vector<em_t*> em_radios;
+                 get_mgr()->get_all_em_for_al_mac(hdr->dst, em_radios);
+                 for (auto &em : em_radios) {
+-                    if ((em->get_service_type() == em_service_type_agent) && (em->get_state() < em_state_agent_onewifi_bssconfig_ind)) {
+-                        em_printfout("radio %s is not configured, ignoring", util::mac_to_string(em->get_radio_interface_mac()).c_str());
+-                        em_radios.clear();
+-                        return;
++                    if ((em->get_service_type() != em_service_type_agent) ||
++                            (em->get_state() >= em_state_agent_onewifi_bssconfig_ind)) {
++                        continue;
++                    }
++                    /* Radios not yet started on OneWifi VAP apply are omitted from the response. */
++                    if (em->get_state() <= em_state_agent_wsc_m2_pending) {
++                        continue;
+                     }
++                    em_printfout("radio %s is not configured, ignoring", util::mac_to_string(em->get_radio_interface_mac()).c_str());
++                    em_radios.clear();
++                    return;
+                 }
+                 em_printfout("All radios are configured for al_mac:%s, sending topology response", util::mac_to_string(hdr->dst).c_str());
+                 len = send_topology_response_msg(data, ntohs(cmdu->id));
+--- a/src/em/em.cpp
++++ b/src/em/em.cpp
+@@ -1112,9 +1112,18 @@
+ 					   i, op_class_info->op_class, op_class_info->max_tx_power, op_class_info->num_channels);
+                 printf(" cap->op_classes[%d].op_class: %d, cap->op_classes[%d].max_tx_eirp %d,	cap->op_classes[%d].channels.num %d\n",
+ 					   i, cap->op_classes[i].op_class, i, cap->op_classes[i].max_tx_eirp, i, cap->op_classes[i].num);
++                /*
++                 * Only advance the write pointer when we actually wrote a
++                 * capability op_class entry.  Advancing for matching-ruid
++                 * non-capability entries (e.g. preference / restricted)
++                 * left holes of uninitialised buffer memory between the
++                 * encoded entries, which corrupted the TLV body and made
++                 * the controller silently drop the M1 (most visible on
++                 * 5 GHz where the data model carries many op_class rows).
++                 */
++                op_class = reinterpret_cast<em_op_class_t *>(reinterpret_cast<unsigned char *>(op_class) + sizeof(em_op_class_t) + all_channel_len);
++                all_channel_len = 0;
+             }
+-            op_class = reinterpret_cast<em_op_class_t *>(reinterpret_cast<unsigned char *>(op_class) + sizeof(em_op_class_t) + all_channel_len);
+-            all_channel_len = 0;
+         }
+     }
+     em_printfout("Created AP Radio Basic Cap TLV for Radio:%s, num_bss:%d, op_class_num:%d, len:%d",
+--- a/src/orch/em_orch_agent.cpp
++++ b/src/orch/em_orch_agent.cpp
+@@ -64,8 +64,10 @@
+     if (stats->time > EM_MAX_CMD_GEN_TTL) {
+         em_printfout("Canceling cmd: %s because time limit exceeded\n", pcmd->get_cmd_name());
+         cancel_command(pcmd->get_type());
+-    	if (em->get_state() < em_state_agent_topo_synchronized) {
++    	if (em->get_state() < em_state_agent_onewifi_bssconfig_ind) {
+ 	    	em->set_state(em_state_agent_unconfigured);
++		} else if (em->get_state() < em_state_agent_topo_synchronized) {
++            /* Keep bssconfig_ind; OneWifi VAP apply already succeeded. */
+ 		} else {
+ 	    	em->set_state(em_state_agent_topo_synchronized);
+ 		}
+@@ -83,7 +85,7 @@
+             }
+             break;
+         case em_cmd_type_onewifi_cb:
+-            if (em->get_state() == em_state_agent_topo_synchronized) {
++            if (em->get_state() >= em_state_agent_onewifi_bssconfig_ind) {
+                 return true;
+             }
+             break;
+

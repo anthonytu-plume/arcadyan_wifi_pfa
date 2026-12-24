@@ -1,0 +1,54 @@
+From: Somanath Bulusu <bsomanath@plume.com>
+Date: Fri, 10 Jul 2026 10:00:00 +0000
+Subject: [PATCH] CORE-2027: allow RBus methods with NULL/empty inParams
+
+get_rbus_object_data() treated a NULL inParams object, and an empty
+object with no properties/value, as invalid input. That breaks
+no-argument method invokes from:
+
+  - rbuscli method_noargs (passes NULL)
+  - obuspa/UspPa Operate with no input args (passes an empty rbusObject)
+
+TR-181 methods such as Device.{i}.RefreshAPMetrics() declare only
+optional inputs (IN_OPT:RUID), so a no-arg call is valid and must reach
+the method handler with an empty bus_data_prop_t list.
+
+Treat NULL/empty inParams as success with no properties set, and
+explicitly zero *bus_data so callers do not see uninitialized fields.
+
+Upstream-Status: Pending
+---
+--- a/source/platform/rdkb/bus.c
++++ b/source/platform/rdkb/bus.c
+@@ -825,10 +825,18 @@
+ // get rbus object data from rbus
+ static bus_error_t get_rbus_object_data(char *name, rbusObject_t inParams, bus_data_prop_t *bus_data)
+ {
+-    if (bus_data == NULL || inParams == NULL) {
++    if (bus_data == NULL) {
+         wifi_util_error_print(WIFI_BUS, "%s:%d bus buff is NULL\n",__func__, __LINE__);
+         return bus_error_invalid_input;
+     }
++    /* No-arg method invokes (rbuscli method_noargs, USP Operate with no
++     * input args) pass NULL or an empty rbusObject. That is valid when
++     * the method has only optional inputs — leave bus_data empty. */
++    if (inParams == NULL) {
++        (void)name;
++        memset(bus_data, 0, sizeof(*bus_data));
++        return bus_error_success;
++    }
+ 
+     bus_error_t rc = bus_error_success;
+     rbusProperty_t prop_head = rbusObject_GetProperties(inParams);
+@@ -846,7 +854,10 @@
+         // Fallback: no properties, try value as a single unnamed parameter.
+         rbusValue_t value = rbusObject_GetValue(inParams, NULL);
+         if (value == NULL) {
+-            return bus_error_invalid_input;
++            /* Empty object with no properties and no value — treat as
++             * no input args (USP/obuspa no-arg Operate path). */
++            memset(bus_data, 0, sizeof(*bus_data));
++            return bus_error_success;
+         }
+         rbusValueType_t type = rbusValue_GetType(value);
+         if (type == RBUS_NONE) {

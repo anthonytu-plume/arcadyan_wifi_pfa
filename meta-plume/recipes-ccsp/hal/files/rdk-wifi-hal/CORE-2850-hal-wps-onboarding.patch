@@ -1,0 +1,209 @@
+rdk-wifi-hal: gate CORE-2850 extender WPS re-onboarding fixes on UWM_EXT_WPS_SUPPORT
+
+BSS-cache sizing, stale-link suppression during STA re-onboarding, and
+deauthenticate-on-disconnect are extender station-side changes and compile
+only when the EasyMesh WPS feature is enabled on an em_extender build.
+
+--- a/src/wifi_hal.c
++++ b/src/wifi_hal.c
+@@ -111,6 +111,10 @@
+ #define DEFAULT_BSS_MAX_COUNT 200
+ #define DEFAULT_BSS_EXPIRATION_AGE 180
+ #define DEFAULT_BSS_EXPIRATION_SCAN_COUNT 2
++#ifdef UWM_EXT_WPS_SUPPORT
++/* Must stay above the number of BSSes a dense deployment can beacon. */
++#define WIFI_HAL_BSS_MAX_COUNT 512
++#endif /* UWM_EXT_WPS_SUPPORT */
+ 
+ static wifi_wps_sta_event_callback_t g_wps_sta_event_callback = NULL;
+ 
+@@ -1400,7 +1404,11 @@
+         return WIFI_HAL_INVALID_ARGUMENTS;     // RDKB-45722 - Returns -4 when the ap index is not suitable for station mode
+     }
+ 
++#ifdef UWM_EXT_WPS_SUPPORT
++    if (nl80211_deauthenticate_sta(interface) != 0) {
++#else
+     if (nl80211_disconnect_sta(interface) != 0) {
++#endif /* UWM_EXT_WPS_SUPPORT */
+         return RETURN_ERR;
+     }
+ 
+@@ -1600,8 +1608,19 @@
+     interface->wpa_s.conf->ap_scan = DEFAULT_AP_SCAN;  // DEFAULT_AP_SCAN = 1 (normal scan mode)
+ 
+ 
++#ifdef UWM_EXT_WPS_SUPPORT
++    /*
++     * DEFAULT_BSS_MAX_COUNT is 200, which a dense deployment exceeds. Once the
++     * cache is full wpa_bss_remove_oldest_unknown() drops entries that match no
++     * configured network, and a WPS target is unknown until enrollment returns
++     * credentials. The onboarding BSS is then evicted while its connect radio
++     * work is still pending and the association is never sent.
++     */
++    interface->wpa_s.conf->bss_max_count = WIFI_HAL_BSS_MAX_COUNT;
++#else
+     // Set bss_max_count to prevent premature BSS entry removal during scan processing
+     interface->wpa_s.conf->bss_max_count = DEFAULT_BSS_MAX_COUNT;
++#endif /* UWM_EXT_WPS_SUPPORT */
+     interface->wpa_s.conf->bss_expiration_age = DEFAULT_BSS_EXPIRATION_AGE;
+     interface->wpa_s.conf->bss_expiration_scan_count = DEFAULT_BSS_EXPIRATION_SCAN_COUNT;
+ 
+--- a/src/wifi_hal_nl80211_events.c
++++ b/src/wifi_hal_nl80211_events.c
+@@ -195,6 +195,24 @@
+         pthread_mutex_lock(&g_wifi_hal.hapd_lock);
+         if (is_sta_wps_onboarding_band(interface) &&
+             interface->wpa_s.wpa != NULL && interface->wpa_s.conf != NULL) {
++#ifdef UWM_EXT_WPS_SUPPORT
++            /*
++             * WPS re-onboarding drops the previous backhaul link and then starts PBC
++             * against the onboarding BSS. The kernel deletes the old AP peer only after
++             * the new SME exchange is under way, and wpa_supplicant does not compare
++             * the address of a disassociation against its connection target while it
++             * is authenticating, so the stale event would abort the WPS attempt and
++             * blacklist the onboarding BSS. Drop events for anything other than the
++             * BSS the supplicant is currently working on.
++             */
++            if (interface->wps_sta_reonboard_in_progress &&
++                os_memcmp(mac, interface->wpa_s.bssid, ETH_ALEN) != 0 &&
++                os_memcmp(mac, interface->wpa_s.pending_bssid, ETH_ALEN) != 0) {
++                wifi_hal_info_print("%s:%d: %s: ignoring stale peer removal of %s during "
++                    "WPS re-onboarding\n", __func__, __LINE__, interface->name,
++                    to_mac_str(mac, mac_str));
++            } else
++#endif /* UWM_EXT_WPS_SUPPORT */
+             supplicant_event(&interface->wpa_s, EVENT_DISASSOC, &event);
+         }
+         pthread_mutex_unlock(&g_wifi_hal.hapd_lock);
+@@ -981,6 +999,20 @@
+     interface->u.sta.state = WPA_DISCONNECTED;
+     callbacks = get_hal_device_callbacks();
+ 
++#ifdef UWM_EXT_WPS_SUPPORT
++    if (interface->wps_sta_reonboard_in_progress) {
++        /* This is the teardown of the previous link. The supplicant and the state machines
++         * already belong to the WPS session started for re-onboarding, so tearing them down
++         * here would leave the session running on freed memory. The controller was already
++         * told about the WPS session through WIFI_WPS_STA_REONBOARD_START; reporting the
++         * old link as disconnected now would make it leave WPS mode and resume the regular
++         * connection algorithm against the WPS supplicant. */
++        wifi_hal_info_print("%s:%d: WPS re-onboarding in progress on %s, keeping supplicant "
++            "state\n", __func__, __LINE__, interface->name);
++        return;
++    }
++#endif /* UWM_EXT_WPS_SUPPORT */
++
+     if (callbacks->sta_conn_status_callback) {
+         memcpy(bss.bssid, interface->u.sta.backhaul.bssid, sizeof(bssid_t));
+ 
+@@ -994,17 +1026,6 @@
+ 
+         callbacks->sta_conn_status_callback(vap->vap_index, &bss, &sta);
+     }
+-
+-#ifdef UWM_EXT_WPS_SUPPORT
+-    if (interface->wps_sta_reonboard_in_progress) {
+-        /* This is the teardown of the previous link. The supplicant and the state machines
+-         * already belong to the WPS session started for re-onboarding, so tearing them down
+-         * here would leave the session running on freed memory. */
+-        wifi_hal_info_print("%s:%d: WPS re-onboarding in progress on %s, keeping supplicant "
+-            "state\n", __func__, __LINE__, interface->name);
+-        return;
+-    }
+-#endif
+ 
+ #if defined(CONFIG_WIFI_EMULATOR) || defined(BANANA_PI_PORT)
+     pthread_mutex_lock(&g_wifi_hal.hapd_lock);
+--- a/src/wifi_hal_priv.h
++++ b/src/wifi_hal_priv.h
+@@ -1117,6 +1117,9 @@
+ void wifi_send_wpa_supplicant_event(int ap_index, uint8_t *frame, int len);
+ int wifi_send_response_failure(int ap_index, const u8 *mac, int frame_type, int status_code, int rssi);
+ int nl80211_disconnect_sta(wifi_interface_info_t *interface);
++#ifdef UWM_EXT_WPS_SUPPORT
++int nl80211_deauthenticate_sta(wifi_interface_info_t *interface);
++#endif /* UWM_EXT_WPS_SUPPORT */
+ int wifi_hal_purgeScanResult(unsigned int vap_index, unsigned char *sta_mac);
+ void get_wifi_interface_info_map(wifi_interface_name_idex_map_t *interface_map);
+ void get_radio_interface_info_map(radio_interface_mapping_t *radio_interface_map);
+--- a/src/wifi_hal_nl80211.c
++++ b/src/wifi_hal_nl80211.c
+@@ -9605,6 +9605,77 @@
+     wifi_hal_error_print("%s:%d: disconnect command failed: ret=%d (%s)\n", __func__, __LINE__,
+                       ret, strerror(-ret));
+ 
++#ifdef UWM_EXT_WPS_SUPPORT
++    return -1;
++}
++
++static int nl80211_send_on_nl_event_thread(struct nl_msg *msg)
++{
++    char thread_id[24];
++    wifi_netlink_thread_info_t *nl_info;
++
++    snprintf(thread_id, sizeof(thread_id), "%lu", (unsigned long)g_wifi_hal.nl_tid);
++    pthread_mutex_lock(&g_wifi_hal.nl_create_socket_lock);
++    nl_info = hash_map_get(g_wifi_hal.netlink_socket_map, thread_id);
++    pthread_mutex_unlock(&g_wifi_hal.nl_create_socket_lock);
++
++    if (nl_info == NULL) {
++        return nl80211_send_and_recv(msg, NULL, &g_wifi_hal, NULL, NULL);
++    }
++
++    return execute_send_and_recv(nl_info->nl_cb, nl_info->nl, msg, NULL, &g_wifi_hal, NULL,
++        NULL);
++}
++
++int nl80211_deauthenticate_sta(wifi_interface_info_t *interface)
++{
++    struct nl_msg *msg;
++    int ret;
++    mac_addr_str_t bssid_str;
++    static const u8 zero_bssid[ETH_ALEN] = { 0 };
++
++    if (interface == NULL) {
++        return -1;
++    }
++
++    /*
++     * Association is sent with NL80211_ATTR_IFACE_SOCKET_OWNER from the
++     * nl80211 event thread. This kernel rejects both DISCONNECT and
++     * DEAUTHENTICATE with EPERM unless the command comes from that socket.
++     * wifi_hal_disconnect() runs on the caller thread, so send the deauth on
++     * the event thread's socket.
++     */
++    if (memcmp(interface->u.sta.backhaul.bssid, zero_bssid, ETH_ALEN) == 0) {
++        wifi_hal_error_print("%s:%d: no associated BSSID to deauthenticate on %s\n",
++            __func__, __LINE__, interface->name);
++        return -1;
++    }
++
++    if ((msg = nl80211_drv_cmd_msg(g_wifi_hal.nl80211_id, interface, 0,
++            NL80211_CMD_DEAUTHENTICATE)) == NULL) {
++        return -1;
++    }
++
++    /* Reason 3: deauthenticated because the sending STA is leaving. */
++    if (nla_put(msg, NL80211_ATTR_MAC, ETH_ALEN, interface->u.sta.backhaul.bssid) ||
++        nla_put_u16(msg, NL80211_ATTR_REASON_CODE, 3)) {
++        wifi_hal_error_print("%s:%d: failed to set deauthenticate attributes on %s\n",
++            __func__, __LINE__, interface->name);
++        nlmsg_free(msg);
++        return -1;
++    }
++
++    ret = nl80211_send_on_nl_event_thread(msg);
++    if (ret == 0) {
++        wifi_hal_info_print("%s:%d: deauthenticated %s from %s\n",
++            __func__, __LINE__, interface->name,
++            to_mac_str(interface->u.sta.backhaul.bssid, bssid_str));
++        return 0;
++    }
++
++    wifi_hal_error_print("%s:%d: deauthenticate command failed: ret=%d (%s)\n",
++        __func__, __LINE__, ret, strerror(-ret));
++#endif /* UWM_EXT_WPS_SUPPORT */
+     return -1;
+ }
+ 

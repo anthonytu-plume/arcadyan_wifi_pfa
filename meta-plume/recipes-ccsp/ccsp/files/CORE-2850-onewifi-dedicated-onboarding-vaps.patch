@@ -1,0 +1,1231 @@
+OneWifi: dedicated WPS onboarding VAPs gated on UWM_CTRL_WPS_SUPPORT
+
+The dedicated onboarding VAP path and private-VAP WPS suppression are
+controller-side and compile only on the gateway build with the EasyMesh WPS
+feature enabled (UWM_CTRL_WPS_SUPPORT). Extender builds and builds without
+that feature keep the previous behavior. The EM_WPS_FH_HACK fronthaul
+override is not part of the enabled path.
+
+Single patch shared by ccsp-one-wifi and ccsp-one-wifi-libwebconfig: it
+carries the webconfig/wifi_util.h "onboarding_" VAP recognition, PRIVATE /
+multivap / DML subdoc decode and EasyMesh / OVSDB translation as well as the
+core / db / dml controller changes. Both recipes must apply the same
+prerequisite CORE patches (CORE-1194, CORE-1836, CORE-2490-onewifi-hitless)
+before this one.
+
+--- a/source/utils/wifi_util.h
++++ b/source/utils/wifi_util.h
+@@ -351,6 +351,29 @@ BOOL is_vap_hotspot_secure_5g(wifi_platform_property_t *wifi_prop, unsigned int
+ BOOL is_vap_hotspot_secure_6g(wifi_platform_property_t *wifi_prop, unsigned int ap_index);
+ BOOL is_vap_lnf_radius(wifi_platform_property_t *wifi_prop, unsigned int ap_index);
+ BOOL is_vap_mesh_sta(wifi_platform_property_t *wifi_prop, unsigned int ap_index);
++#ifdef UWM_CTRL_WPS_SUPPORT
++static inline BOOL is_vap_onboarding(wifi_platform_property_t *wifi_prop,
++    unsigned int ap_index)
++{
++    wifi_interface_name_idex_map_t *vap_prop;
++    unsigned int radio;
++    unsigned int interface;
++    unsigned int total_interfaces = 0;
++
++    for (radio = 0; radio < wifi_prop->numRadios; radio++) {
++        total_interfaces += wifi_prop->radiocap[radio].maxNumberVAPs;
++    }
++    for (interface = 0; interface < total_interfaces; interface++) {
++        vap_prop = &wifi_prop->interface_map[interface];
++        if (vap_prop->index == ap_index) {
++            return strncmp((char *)&vap_prop->vap_name[0], "onboarding_",
++                strlen("onboarding_")) == 0 ? TRUE : FALSE;
++        }
++    }
++
++    return FALSE;
++}
++#endif /* UWM_CTRL_WPS_SUPPORT */
+ 
+ int country_code_conversion(wifi_countrycode_type_t *country_code, char *country, int country_len,
+     unsigned int conv_type);
+@@ -417,6 +440,16 @@ int get_list_of_mesh_sta(wifi_platform_property_t *wifi_prop, int list_size,
+     wifi_vap_name_t vap_names[]);
+ int get_list_of_iot_ssid(wifi_platform_property_t *wifi_prop, int list_size,
+     wifi_vap_name_t vap_names[]);
++#ifdef UWM_CTRL_WPS_SUPPORT
++/* Dedicated onboarding: collect dedicated EasyMesh onboarding VAPs (prefix
++ * "onboarding_") so the PRIVATE subdoc apply pipeline can also
++ * reach them. */
++static inline int get_list_of_onboarding_ssid(wifi_platform_property_t *wifi_prop,
++    int list_size, wifi_vap_name_t vap_names[])
++{
++    return get_list_of_vap_names(wifi_prop, vap_names, list_size, 1, "onboarding");
++}
++#endif /* UWM_CTRL_WPS_SUPPORT */
+ int get_radio_index_for_vap_index(wifi_platform_property_t *wifi_prop, int vap_index);
+ int min_hw_mode_conversion(unsigned int vapIndex, char *inputStr, char *outputStr, char *tableType);
+ int vif_radio_idx_conversion(unsigned int vapIndex, int *input, int *output, char *tableType);
+--- a/source/webconfig/wifi_easymesh_translator.c
++++ b/source/webconfig/wifi_easymesh_translator.c
+@@ -2544,6 +2544,23 @@ webconfig_error_t translate_vap_object_to_easymesh_for_dml(webconfig_subdoc_data
+                     wifi_util_error_print(WIFI_WEBCONFIG,"%s:%d: Translation of mesh sta vap to EM failed for %d\n", __func__, __LINE__, vap->vap_index);
+                     return webconfig_error_translate_to_easymesh;
+                 }
++#ifdef UWM_CTRL_WPS_SUPPORT
++            } else if (is_vap_onboarding(wifi_prop, vap->vap_index) == TRUE) {
++                /*
++                 * Dedicated onboarding: dedicated EasyMesh onboarding VAPs (AP.5/AP.6)
++                 * live outside the EasyMesh fronthaul/backhaul. They appear
++                 * in this VAP iteration because OneWifi exposes them in the
++                 * dml subdoc (so the controller can see onboarding state),
++                 * but they don't map to any em_bss_info row. Skip so the
++                 * dispatch ladder doesn't abort with "Unknown vap type 14"
++                 * and break webconfig_easymesh_decode -> agent dml publish
++                 * path. Without this skip, 5G/6G non-MLO VAPs never get
++                 * the M2-pushed SSID propagated through the agent.
++                 */
++                wifi_util_dbg_print(WIFI_WEBCONFIG,"%s:%d: Dedicated onboarding: skipping onboarding VAP %s (idx %d) in vap->EM translate\n",
++                    __func__, __LINE__, vap->vap_name, vap->vap_index);
++                continue;
++#endif /* UWM_CTRL_WPS_SUPPORT */
+             } else {
+                 wifi_util_error_print(WIFI_WEBCONFIG,"%s:%d: Unknown vap type %d\n", __func__, __LINE__, vap->vap_index);
+                 return webconfig_error_translate_to_easymesh;
+@@ -2695,6 +2712,23 @@ webconfig_error_t translate_vap_object_to_easymesh_bss_info(webconfig_subdoc_dat
+                     wifi_util_error_print(WIFI_WEBCONFIG,"%s:%d: Translation of mesh sta vap to EM failed for %d\n", __func__, __LINE__, vap->vap_index);
+                     return webconfig_error_translate_to_easymesh;
+                 }
++#ifdef UWM_CTRL_WPS_SUPPORT
++            } else if (is_vap_onboarding(wifi_prop, vap->vap_index) == TRUE) {
++                /*
++                 * Dedicated onboarding: dedicated EasyMesh onboarding VAPs (AP.5/AP.6)
++                 * live outside the EasyMesh fronthaul/backhaul. They appear
++                 * in this VAP iteration because OneWifi exposes them in the
++                 * dml subdoc (so the controller can see onboarding state),
++                 * but they don't map to any em_bss_info row. Skip so the
++                 * dispatch ladder doesn't abort with "Unknown vap type 14"
++                 * and break webconfig_easymesh_decode -> agent dml publish
++                 * path. Without this skip, 5G/6G non-MLO VAPs never get
++                 * the M2-pushed SSID propagated through the agent.
++                 */
++                wifi_util_dbg_print(WIFI_WEBCONFIG,"%s:%d: Dedicated onboarding: skipping onboarding VAP %s (idx %d) in vap->EM translate\n",
++                    __func__, __LINE__, vap->vap_name, vap->vap_index);
++                continue;
++#endif /* UWM_CTRL_WPS_SUPPORT */
+             } else {
+                 wifi_util_error_print(WIFI_WEBCONFIG,"%s:%d: Unknown vap type %d\n", __func__, __LINE__, vap->vap_index);
+                 return webconfig_error_translate_to_easymesh;
+@@ -2833,6 +2867,23 @@ webconfig_error_t translate_per_radio_vap_object_to_easymesh_bss_info(webconfig_
+                     wifi_util_error_print(WIFI_WEBCONFIG,"%s:%d: Translation of mesh sta vap to EM failed for %d\n", __func__, __LINE__, vap->vap_index);
+                     return webconfig_error_translate_to_easymesh;
+                 }
++#ifdef UWM_CTRL_WPS_SUPPORT
++            } else if (is_vap_onboarding(wifi_prop, vap->vap_index) == TRUE) {
++                /*
++                 * Dedicated onboarding: dedicated EasyMesh onboarding VAPs (AP.5/AP.6)
++                 * live outside the EasyMesh fronthaul/backhaul. They appear
++                 * in this VAP iteration because OneWifi exposes them in the
++                 * dml subdoc (so the controller can see onboarding state),
++                 * but they don't map to any em_bss_info row. Skip so the
++                 * dispatch ladder doesn't abort with "Unknown vap type 14"
++                 * and break webconfig_easymesh_decode -> agent dml publish
++                 * path. Without this skip, 5G/6G non-MLO VAPs never get
++                 * the M2-pushed SSID propagated through the agent.
++                 */
++                wifi_util_dbg_print(WIFI_WEBCONFIG,"%s:%d: Dedicated onboarding: skipping onboarding VAP %s (idx %d) in vap->EM translate\n",
++                    __func__, __LINE__, vap->vap_name, vap->vap_index);
++                continue;
++#endif /* UWM_CTRL_WPS_SUPPORT */
+             } else {
+                 wifi_util_error_print(WIFI_WEBCONFIG,"%s:%d: Unknown vap type %d\n", __func__, __LINE__, vap->vap_index);
+                 return webconfig_error_translate_to_easymesh;
+@@ -3296,6 +3347,21 @@ webconfig_error_t translate_from_easymesh_bssinfo_to_vap_per_radio(webconfig_sub
+                 wifi_util_error_print(WIFI_WEBCONFIG,"%s:%d: Translation from EM to  mesh sta vap  failed for %d\n", __func__, __LINE__, vap->vap_index);
+                 return webconfig_error_translate_from_easymesh;
+             }
++#ifdef UWM_CTRL_WPS_SUPPORT
++        } else if (is_vap_onboarding(wifi_prop, vap->vap_index) == TRUE) {
++            /*
++             * Dedicated onboarding: onboarding VAPs (AP.5/AP.6) live outside the
++             * EasyMesh fronthaul/backhaul. The controller never pushes
++             * credentials for them; rdk-wps-monitor flips Enable / WPS
++             * via TR-181 and the AccessPoint webconfig pass owns the
++             * actual program. Skip them so this per-radio EM->vap
++             * translator no longer aborts once vapIndex 4 / 5 are
++             * onboarding_2g / onboarding_5g.
++             */
++            wifi_util_dbg_print(WIFI_WEBCONFIG,"%s:%d: Dedicated onboarding: skipping onboarding VAP %s (idx %d) in EM translate\n",
++                __func__, __LINE__, vap->vap_name, vap->vap_index);
++            continue;
++#endif /* UWM_CTRL_WPS_SUPPORT */
+         } else {
+             wifi_util_error_print(WIFI_WEBCONFIG,"%s:%d: Unknown vap type %d\n", __func__, __LINE__, vap->vap_index);
+             return webconfig_error_translate_from_easymesh;
+@@ -3539,6 +3605,21 @@ webconfig_error_t translate_from_easymesh_bssinfo_to_vap_object(webconfig_subdoc
+                     wifi_util_error_print(WIFI_WEBCONFIG,"%s:%d: Translation from EM to  mesh sta vap  failed for %d\n", __func__, __LINE__, vap->vap_index);
+                     return webconfig_error_translate_from_easymesh;
+                 }
++#ifdef UWM_CTRL_WPS_SUPPORT
++            } else if (is_vap_onboarding(wifi_prop, vap->vap_index) == TRUE) {
++                /*
++                 * Dedicated onboarding: onboarding VAPs (AP.5/AP.6) live outside the
++                 * EasyMesh fronthaul/backhaul. The controller never pushes
++                 * credentials for them; rdk-wps-monitor flips Enable / WPS
++                 * via TR-181 and the AccessPoint webconfig pass owns the
++                 * actual program. Skip them so this aggregate EM->vap
++                 * translator no longer aborts once vapIndex 4 / 5 are
++                 * onboarding_2g / onboarding_5g.
++                 */
++                wifi_util_dbg_print(WIFI_WEBCONFIG,"%s:%d: Dedicated onboarding: skipping onboarding VAP %s (idx %d) in EM translate\n",
++                    __func__, __LINE__, vap->vap_name, vap->vap_index);
++                continue;
++#endif /* UWM_CTRL_WPS_SUPPORT */
+             } else {
+                 wifi_util_error_print(WIFI_WEBCONFIG,"%s:%d: Unknown vap type %d\n", __func__, __LINE__, vap->vap_index);
+                 return webconfig_error_translate_from_easymesh;
+@@ -3809,6 +3890,21 @@ webconfig_error_t   translate_vap_object_from_easymesh_to_dml(webconfig_subdoc_d
+                     wifi_util_error_print(WIFI_WEBCONFIG,"%s:%d: Translation of mesh_stavap to EM failed for %d\n", __func__, __LINE__, vap->vap_index);
+                     return webconfig_error_translate_from_easymesh;
+                 }
++#ifdef UWM_CTRL_WPS_SUPPORT
++            } else if (is_vap_onboarding(wifi_prop, vap->vap_index) == TRUE) {
++                /*
++                 * Dedicated onboarding: dedicated EasyMesh onboarding VAPs (AP.5/AP.6)
++                 * live outside the EasyMesh fronthaul/backhaul. The controller
++                 * never pushes credentials for them; they're owned by the
++                 * local rdk-wps-monitor + AccessPoint webconfig pass. Skip
++                 * here so the EM->vap dispatcher doesn't abort with
++                 * "Unknown vap type 14" once vapIndex 4/5 are
++                 * onboarding_2g/onboarding_5g.
++                 */
++                wifi_util_dbg_print(WIFI_WEBCONFIG,"%s:%d: Dedicated onboarding: skipping onboarding VAP %s (idx %d) in EM->vap translate\n",
++                    __func__, __LINE__, vap->vap_name, vap->vap_index);
++                continue;
++#endif /* UWM_CTRL_WPS_SUPPORT */
+             } else {
+                 wifi_util_error_print(WIFI_WEBCONFIG,"%s:%d: Unknown vap type %d\n", __func__, __LINE__, vap->vap_index);
+                 return webconfig_error_translate_from_easymesh;
+--- a/source/webconfig/wifi_ovsdb_translator.c
++++ b/source/webconfig/wifi_ovsdb_translator.c
+@@ -946,7 +946,12 @@ webconfig_error_t translator_ovsdb_init(webconfig_subdoc_data_t *data)
+             default_vap_info->u.bss_info.network_initiated_greylist = false;
+             default_vap_info->u.bss_info.vapStatsEnable = true;
+             default_vap_info->u.bss_info.wpsPushButton = 0;
++#ifdef UWM_CTRL_WPS_SUPPORT
++            /* WPS is carried by the dedicated onboarding VAPs only. */
++            default_vap_info->u.bss_info.wps.enable = false;
++#else
+             default_vap_info->u.bss_info.wps.enable = true;
++#endif /* UWM_CTRL_WPS_SUPPORT */
+             default_vap_info->u.bss_info.rapidReconnectEnable = true;
+             if (band == WIFI_FREQUENCY_6_BAND) {
+                 default_vap_info->u.bss_info.security.mode = wifi_security_mode_wpa3_personal;
+--- a/source/webconfig/wifi_webconfig_dml.c
++++ b/source/webconfig/wifi_webconfig_dml.c
+@@ -275,6 +275,33 @@ webconfig_error_t encode_dml_subdoc(webconfig_t *config, webconfig_subdoc_data_t
+                     return webconfig_error_encode;
+ 
+                 }
++#ifdef UWM_CTRL_WPS_SUPPORT
++            } else if (strncmp("onboarding", vap_name, strlen("onboarding")) == 0) {
++                /*
++                 * Dedicated onboarding: dedicated EasyMesh onboarding VAPs (AP.5 / AP.6)
++                 * are WPA2-Personal AP VAPs that share the on-the-wire shape
++                 * of private/iot. Without this branch the dml subdoc OneWifi
++                 * pushes NB to em_agent silently drops the onboarding slot
++                 * (the existing chain has no else clause). That leaves
++                 * radio[N].vaps.vap_array[X] zeroed on the agent
++                 * (vap_name="", vap_index=0, security.mode=0). Downstream
++                 * symptoms are translate_vap_object_to_easymesh_for_dml
++                 * failing at translate_private_vap_info_to_em_bss_config:
++                 * "security mode 0x0", and the subsequent agent->OneWifi
++                 * vap_24G / vap_5G subdoc encode hitting "Unknown vap:" in
++                 * encode_multivap_subdoc, which is what blocks the EasyMesh
++                 * agent from applying the M2-derived mesh config south.
++                 */
++                obj = cJSON_CreateObject();
++                cJSON_AddItemToArray(obj_array, obj);
++                if (encode_private_vap_object(vap, rdk_vap, obj) != webconfig_error_none) {
++                    wifi_util_error_print(WIFI_WEBCONFIG,
++                        "%s:%d: Failed to encode onboarding vap object (%s)\n",
++                        __func__, __LINE__, vap_name);
++                    cJSON_Delete(json);
++                    return webconfig_error_encode;
++                }
++#endif /* UWM_CTRL_WPS_SUPPORT */
+             }
+         }
+     }
+@@ -519,10 +546,17 @@ webconfig_error_t decode_dml_subdoc(webconfig_t *config, webconfig_subdoc_data_t
+     params->hal_cap.wifi_prop.numRadios = size;
+ 
+     /* get the vap names interested */
++#ifdef UWM_CTRL_WPS_SUPPORT
++    num_vaps = get_list_of_vap_names(wifi_prop, vap_names, MAX_NUM_RADIOS*MAX_NUM_VAP_PER_RADIO, \
++                                     9, VAP_PREFIX_PRIVATE, VAP_PREFIX_HOTSPOT_OPEN, VAP_PREFIX_HOTSPOT_SECURE, \
++                                     VAP_PREFIX_LNF_PSK, VAP_PREFIX_LNF_RADIUS, VAP_PREFIX_MESH_BACKHAUL, \
++                                     VAP_PREFIX_MESH_STA, VAP_PREFIX_IOT, "onboarding");
++#else
+     num_vaps = get_list_of_vap_names(wifi_prop, vap_names, MAX_NUM_RADIOS*MAX_NUM_VAP_PER_RADIO, \
+                                      8, VAP_PREFIX_PRIVATE, VAP_PREFIX_HOTSPOT_OPEN, VAP_PREFIX_HOTSPOT_SECURE, \
+                                      VAP_PREFIX_LNF_PSK, VAP_PREFIX_LNF_RADIUS, VAP_PREFIX_MESH_BACKHAUL, \
+                                      VAP_PREFIX_MESH_STA, VAP_PREFIX_IOT);
++#endif /* UWM_CTRL_WPS_SUPPORT */
+ 
+     // decode VAP objects
+     obj_vaps = cJSON_GetObjectItem(json, "WifiVapConfig");
+@@ -651,6 +685,32 @@ webconfig_error_t decode_dml_subdoc(webconfig_t *config, webconfig_subdoc_data_t
+                 wifi_util_error_print(WIFI_WEBCONFIG, "%s\n", (char *)data->u.encoded.raw);
+                 return webconfig_error_decode;
+             }
++#ifdef UWM_CTRL_WPS_SUPPORT
++        } else if (strncmp(name, "onboarding", strlen("onboarding")) == 0) {
++            /*
++             * Dedicated onboarding: dedicated EasyMesh onboarding VAPs (AP.5/AP.6)
++             * decode through the same private-VAP shape as their encoder
++             * branch (encode_private_vap_object). Without this dispatch
++             * decode_dml_subdoc returns webconfig_error_invalid_subdoc:
++             * the presence_mask check above passes only when "onboarding"
++             * is the 9th prefix in get_list_of_vap_names, and at runtime
++             * each onboarding entry must still be decoded into the
++             * matching radio[N].vaps.vap_array slot or downstream EM
++             * translators see a zeroed slot (security mode 0x0).
++             * Pre-fix symptom chain: OneWifi self-roundtrip
++             * webconfig_set:214 "Subdocument decode failed" ~3ms after
++             * encode_dml_subdoc success, then onewifi_em_agent
++             * webconfig_easymesh_decode:107 fail and "No of BSS=0
++             * No of Radios=0" -> agent never applies M2 mesh config.
++             */
++            if (decode_private_vap_object(obj_vap, vap_info, rdk_vap_info, wifi_prop) != webconfig_error_none) {
++                wifi_util_error_print(WIFI_WEBCONFIG, "%s:%d: VAP object validation failed (onboarding %s)\n",
++                        __func__, __LINE__, name);
++                cJSON_Delete(json);
++                wifi_util_error_print(WIFI_WEBCONFIG, "%s\n", (char *)data->u.encoded.raw);
++                return webconfig_error_decode;
++            }
++#endif /* UWM_CTRL_WPS_SUPPORT */
+         }
+     }
+ 
+--- a/source/webconfig/wifi_webconfig_multivap.c
++++ b/source/webconfig/wifi_webconfig_multivap.c
+@@ -292,6 +292,27 @@ webconfig_error_t encode_multivap_subdoc(webconfig_t *config, webconfig_subdoc_d
+                 cJSON_Delete(json);
+                 return webconfig_error_encode;
+             }
++#ifdef UWM_CTRL_WPS_SUPPORT
++        } else if (is_vap_onboarding(&params->hal_cap.wifi_prop, vap->vap_index)) {
++            /*
++             * Dedicated onboarding: dedicated EasyMesh onboarding VAPs (vap_name
++             * prefix "onboarding_", AP.5 / AP.6) are not part of the
++             * EasyMesh fronthaul/backhaul subdoc. They are owned by
++             * the local OneWifi side and only come up when
++             * rdk-wps-monitor toggles Device.WiFi.AccessPoint.{5,6}
++             * .Enable + WPS.X_CISCO_COM_ActivatePushButton, which
++             * lands in vap_svc_private_update -> wifi_hal_createVAP
++             * via the AccessPoint webconfig pass. The agent->OneWifi
++             * Vap_2.4G / Vap_5G subdoc emitted here must not carry
++             * their state, or the agent would clobber what
++             * rdk-wps-monitor just programmed. See em_agent.log
++             * "Private subdoc encode failure" pre-fix.
++             */
++            wifi_util_dbg_print(WIFI_WEBCONFIG,
++                "%s:%d: Dedicated onboarding: skipping onboarding VAP %s (idx %d) "
++                "in multivap encode (subdoc type %d)\n", __func__,
++                __LINE__, vap->vap_name, vap->vap_index, data->type);
++#endif /* UWM_CTRL_WPS_SUPPORT */
+         } else {
+             wifi_util_error_print(WIFI_WEBCONFIG,
+                 "%s:%d: Unknown vap:%s unable to encode for Radio index: %d\n", __func__, __LINE__,
+--- a/source/webconfig/wifi_webconfig_private.c
++++ b/source/webconfig/wifi_webconfig_private.c
+@@ -114,7 +114,26 @@ webconfig_error_t encode_private_subdoc(webconfig_t *config, webconfig_subdoc_da
+         for (j = 0; j < map->num_vaps; j++) {
+             vap = &map->vap_array[j];
+             rdk_vap = &radio->vaps.rdk_vap_array[j];
++#ifdef UWM_CTRL_WPS_SUPPORT
++            /*
++             * Dedicated onboarding: also emit the dedicated EasyMesh onboarding
++             * VAPs (prefix "onboarding_", AP.5 / AP.6) into the
++             * "private" subdoc so a rdk-wps-monitor flip of
++             * Device.WiFi.AccessPoint.{5,6}.Enable +
++             * ApplyAccessPointSettings carries the cached
++             * SSID="onboarding" / WPA2-PSK / key="onboarding"
++             * payload to webconfig_hal_private_vap_apply ->
++             * vap_svc_private_update -> wifi_hal_createVAP. Without
++             * this branch encode_private_subdoc skips them, the
++             * decoded radio slot stays zero and the BSS comes up
++             * blank with no SSID/security.
++             */
++            if ((is_vap_private(&params->hal_cap.wifi_prop, vap->vap_index) ||
++                    is_vap_onboarding(&params->hal_cap.wifi_prop, vap->vap_index)) &&
++                (strlen(vap->vap_name) != 0)) {
++#else
+             if (is_vap_private(&params->hal_cap.wifi_prop, vap->vap_index) && (strlen(vap->vap_name) != 0)) {
++#endif /* UWM_CTRL_WPS_SUPPORT */
+                 obj = cJSON_CreateObject();
+                 cJSON_AddItemToArray(obj_array, obj);
+                 if (encode_private_vap_object(vap, rdk_vap, obj) != webconfig_error_none) {
+@@ -213,7 +232,21 @@ webconfig_error_t decode_private_subdoc(webconfig_t *config, webconfig_subdoc_da
+     }
+ 
+     size = cJSON_GetArraySize(obj_vaps);
++#ifdef UWM_CTRL_WPS_SUPPORT
++    /*
++     * Dedicated onboarding: allow the optional onboarding VAPs (prefix
++     * "onboarding_", AP.5 / AP.6) to ride this subdoc on top of
++     * the per-radio private SSIDs. The original upper bound was
++     * MAX_NUM_RADIOS (one private SSID per radio); with up to 2
++     * onboarding VAPs added we generously cap at MAX_NUM_RADIOS *
++     * MAX_NUM_VAP_PER_RADIO. encode_private_subdoc continues to
++     * emit only is_vap_private + is_vap_onboarding entries, so
++     * the upper bound is purely a sanity guard.
++     */
++    if (size < MIN_NUM_RADIOS || size > (MAX_NUM_RADIOS * MAX_NUM_VAP_PER_RADIO)) {
++#else
+     if (size < MIN_NUM_RADIOS || size > MAX_NUM_RADIOS) {
++#endif /* UWM_CTRL_WPS_SUPPORT */
+         wifi_util_error_print(WIFI_WEBCONFIG, "%s:%d: Not correct number of vap objects: %d, expected: %d\n",
+             __func__, __LINE__, size, params->hal_cap.wifi_prop.numRadios);
+         cJSON_Delete(json);
+@@ -274,6 +307,38 @@ webconfig_error_t decode_private_subdoc(webconfig_t *config, webconfig_subdoc_da
+                 wifi_util_error_print(WIFI_WEBCONFIG, "%s\n", (char *)data->u.encoded.raw);
+                 return webconfig_error_decode;
+             }
++#ifdef UWM_CTRL_WPS_SUPPORT
++        } else if (!strncmp(name, "onboarding", strlen("onboarding"))) {
++            /*
++             * Dedicated onboarding: dedicated EasyMesh onboarding VAPs
++             * (AP.5/AP.6) decode through the same private-VAP shape as
++             * their encoder branch (encode_private_vap_object).
++             * Without this dispatch the decoded radio slot stays
++             * zeroed and webconfig_hal_private_vap_apply ->
++             * vap_svc_private_update -> wifi_hal_createVAP would
++             * push an empty bss_info to HAL, which the user
++             * observes as an onboarding BSS with no SSID/security
++             * after a WPS button press.
++             */
++            memset(vap_info, 0, sizeof(wifi_vap_info_t));
++            if (decode_private_vap_object(obj_vap, vap_info, rdk_vap_info,
++                    &params->hal_cap.wifi_prop) != webconfig_error_none) {
++                wifi_util_error_print(WIFI_WEBCONFIG,
++                    "%s:%d: VAP object validation failed (onboarding %s)\n",
++                    __func__, __LINE__, name);
++                cJSON_Delete(json);
++                wifi_util_error_print(WIFI_WEBCONFIG, "%s\n", (char *)data->u.encoded.raw);
++                return webconfig_error_decode;
++            }
++        }
++    }
++
++    wifi_util_info_print(WIFI_WEBCONFIG, "%s:%d: decode success\n", __func__, __LINE__);
++
++    cJSON_Delete(json);
++    return webconfig_error_none;
++}
++#else
+         }
+     }
+ 
+@@ -282,3 +347,4 @@ webconfig_error_t decode_private_subdoc(webconfig_t *config, webconfig_subdoc_da
+     cJSON_Delete(json);
+     return webconfig_error_none;
+ }
++#endif /* UWM_CTRL_WPS_SUPPORT */
+--- a/source/core/services/vap_svc.c
++++ b/source/core/services/vap_svc.c
+@@ -356,6 +356,28 @@ vap_svc_t *get_svc_by_name(wifi_ctrl_t *ct, char *vap_name)
+         type = vap_svc_type_private;
+     } else if (strstr(vap_name, "lnf") != NULL) {
+         type = vap_svc_type_private;
++#ifdef UWM_CTRL_WPS_SUPPORT
++    } else if (strncmp(vap_name, "onboarding", strlen("onboarding")) == 0) {
++        /*
++         * Dedicated onboarding: dedicated EasyMesh onboarding VAPs (vap_name
++         * prefix "onboarding_", AP.5 / AP.6) ride the private VAP
++         * service -- consistent with vap_svc_is_private() and
++         * get_subdoc_name_from_vap_index() which already route them
++         * through the PRIVATE pipeline. Without this match
++         * webconfig_hal_vap_apply_by_name() short-circuits with
++         * "if ((svc = get_svc_by_name(...)) == NULL) continue;"
++         * and skips the onboarding VAPs entirely -- the apply
++         * pass runs (private VAPs DO go through wifi_hal_createVAP),
++         * but onboarding entries are silently dropped before the
++         * vap_svc_private_update() -> wifi_hal_createVAP() call.
++         * Symptom: rdk-wps-monitor sets Enable=true on AP.{5,6}
++         * + ApplyAccessPointSettings, the encode/decode now
++         * carries the cached SSID/security correctly, but the
++         * BSSes never come up because the apply loop never
++         * reaches HAL for onboarding.
++         */
++        type = vap_svc_type_private;
++#endif /* UWM_CTRL_WPS_SUPPORT */
+     } else if (strstr(vap_name, "xfinity") != NULL) {
+         type = vap_svc_type_public;
+     } else if (strstr(vap_name, "hotspot") != NULL) {
+--- a/source/core/services/vap_svc_private.c
++++ b/source/core/services/vap_svc_private.c
+@@ -30,7 +30,20 @@
+ 
+ bool vap_svc_is_private(unsigned int vap_index)
+ {
++#ifdef UWM_CTRL_WPS_SUPPORT
++    /*
++     * Dedicated onboarding: dedicated EasyMesh onboarding VAPs (vap_name prefix
++     * "onboarding_") share the private-VAP service so they go through
++     * vap_svc_private_update -> wifi_hal_createVAP when rdk-wps-monitor
++     * flips Device.WiFi.AccessPoint.{5,6}.Enable. Without this, the
++     * onboarding APs would have no service owner and the AccessPoint
++     * webconfig pass would skip them silently.
++     */
++    if (isVapPrivate(vap_index) || isVapXhs(vap_index) || isVapLnf(vap_index) ||
++        is_vap_onboarding(get_wifi_hal_cap_prop(), vap_index)) {
++#else
+     if (isVapPrivate(vap_index) || isVapXhs(vap_index) || isVapLnf(vap_index)) {
++#endif /* UWM_CTRL_WPS_SUPPORT */
+         return true;
+     }
+ 
+@@ -88,6 +101,25 @@ static int configure_lnf_psk_radius_from_hotspot(wifi_vap_info_t *vap_info)
+     return 0;
+ }
+ 
++#ifdef UWM_CTRL_WPS_SUPPORT
++static wifi_vap_info_t *get_vap_for_radio(wifi_platform_property_t *wifi_prop,
++    wifi_vap_name_t vap_names[], unsigned int num_vaps, unsigned int radio_index)
++{
++    unsigned int i;
++
++    for (i = 0; i < num_vaps; i++) {
++        int vap_index = convert_vap_name_to_index(wifi_prop, vap_names[i]);
++
++        if (vap_index >= 0 &&
++            get_radio_index_for_vap_index(wifi_prop, vap_index) == (int)radio_index) {
++            return get_wifidb_vap_parameters(vap_index);
++        }
++    }
++
++    return NULL;
++}
++
++#endif /* UWM_CTRL_WPS_SUPPORT */
+ int vap_svc_private_update(vap_svc_t *svc, unsigned int radio_index, wifi_vap_info_map_t *map,
+     rdk_wifi_vap_info_t *rdk_vap_info)
+ {
+@@ -118,6 +150,40 @@ int vap_svc_private_update(vap_svc_t *svc, unsigned int radio_index, wifi_vap_in
+             return -1;
+         }
+ 
++#ifdef UWM_CTRL_WPS_SUPPORT
++        if (is_vap_onboarding(wifi_prop, map->vap_array[i].vap_index)) {
++            wifi_vap_info_t *onboarding_vap = &p_tgt_vap_map->vap_array[0];
++            int band;
++
++            convert_radio_index_to_freq_band(wifi_prop, radio_index, &band);
++            snprintf((char *)onboarding_vap->u.bss_info.ssid,
++                sizeof(onboarding_vap->u.bss_info.ssid), "%s",
++                (band == WIFI_FREQUENCY_2_4_BAND) ?
++                    "onboarding_2G" : "onboarding_5G");
++            snprintf((char *)onboarding_vap->u.bss_info.security.u.key.key,
++                sizeof(onboarding_vap->u.bss_info.security.u.key.key), "%s",
++                "onboarding");
++            onboarding_vap->u.bss_info.security.mode = wifi_security_mode_wpa2_personal;
++            onboarding_vap->u.bss_info.security.encr = wifi_encryption_aes;
++            onboarding_vap->u.bss_info.security.mfp = wifi_mfp_cfg_optional;
++            onboarding_vap->u.bss_info.security.u.key.type = wifi_security_key_type_psk;
++            onboarding_vap->u.bss_info.security.wpa3_transition_disable = false;
++            onboarding_vap->u.bss_info.showSsid = true;
++            onboarding_vap->u.bss_info.mld_info.common_info.mld_enable = 0;
++            onboarding_vap->u.bss_info.mld_info.common_info.mld_id = 255;
++            onboarding_vap->u.bss_info.mld_info.common_info.mld_link_id = 255;
++            memset(onboarding_vap->u.bss_info.mld_info.common_info.mld_addr, 0,
++                sizeof(onboarding_vap->u.bss_info.mld_info.common_info.mld_addr));
++        } else {
++            /*
++             * Only the onboarding BSS may run a registrar. An enrollee that sees a
++             * second active PBC registrar with a different UUID reports a PBC
++             * session overlap and aborts, so keep WPS off everywhere else.
++             */
++            p_tgt_vap_map->vap_array[0].u.bss_info.wps.enable = false;
++            p_tgt_vap_map->vap_array[0].u.bss_info.wpsPushButton = false;
++        }
++#else
+ #if defined(_PLATFORM_BANANAPI_R4_) && defined(EM_WPS_FH_HACK)
+         {
+             int band;
+@@ -147,6 +213,7 @@ int vap_svc_private_update(vap_svc_t *svc, unsigned int radio_index, wifi_vap_in
+             }
+         }
+ #endif
++#endif /* UWM_CTRL_WPS_SUPPORT */
+ 
+ #if defined(_WNXL11BWL_PRODUCT_REQ_)
+         if (rdk_vap_info[i].exists == false && isVapPrivate(map->vap_array[i].vap_index)) {
+@@ -168,6 +235,16 @@ int vap_svc_private_update(vap_svc_t *svc, unsigned int radio_index, wifi_vap_in
+ #endif /* !defined(_PP203X_PRODUCT_REQ_) && !defined(_GREXT02ACTS_PRODUCT_REQ_) */
+         p_tgt_vap_map->vap_array[0].u.bss_info.enabled &= rdk_vap_info[i].exists;
+ 
++#ifdef UWM_CTRL_WPS_SUPPORT
++        // The onboarding registrar carries credentials for the real mesh backhaul BSS.
++        if (map->vap_array[i].u.bss_info.wps.enable &&
++            is_vap_onboarding(wifi_prop, map->vap_array[i].vap_index)) {
++            wifi_vap_name_t vap_names[MAX_NUM_RADIOS] = {0};
++            unsigned int num_vaps = get_list_of_mesh_backhaul(wifi_prop, MAX_NUM_RADIOS, vap_names);
++            wifi_vap_info_t *backhaul_vap_info = get_vap_for_radio(wifi_prop, vap_names,
++                num_vaps, radio_index);
++
++#else
+         // If WPS is enabled on private VAP, copy mesh backhaul credentials into multi_ap_backhaul structure
+         if (map->vap_array[i].u.bss_info.wps.enable && isVapPrivate(map->vap_array[i].vap_index)) {
+             wifi_platform_property_t *wifi_prop = get_wifi_hal_cap_prop();
+@@ -181,6 +258,7 @@ int vap_svc_private_update(vap_svc_t *svc, unsigned int radio_index, wifi_vap_in
+                     backhaul_vap_info = get_wifidb_vap_parameters(backhaul_vap_index);
+                 }
+             }
++#endif /* UWM_CTRL_WPS_SUPPORT */
+             if (backhaul_vap_info != NULL &&
+                 strlen((char *)backhaul_vap_info->u.bss_info.ssid) > 0 &&
+                 strlen((char *)backhaul_vap_info->u.bss_info.security.u.key.key) > 0 &&
+@@ -197,11 +275,21 @@ int vap_svc_private_update(vap_svc_t *svc, unsigned int radio_index, wifi_vap_in
+                        (char *)backhaul_vap_info->u.bss_info.security.u.key.key,
+                        sizeof(p_tgt_vap_map->vap_array[0].u.bss_info.multi_ap_backhaul_network_key) - 1);
+ 
++#ifdef UWM_CTRL_WPS_SUPPORT
++                wifi_util_info_print(WIFI_CTRL, "%s:%d copied mesh backhaul credentials for onboarding VAP %d\n",
++                                   __FUNCTION__, __LINE__, map->vap_array[i].vap_index);
++            } else {
++                wifi_util_error_print(WIFI_CTRL, "%s:%d mesh backhaul credentials unavailable for onboarding VAP %d\n",
++                                   __FUNCTION__, __LINE__, map->vap_array[i].vap_index);
++                free(p_tgt_vap_map);
++                return -1;
++#else
+                 wifi_util_info_print(WIFI_CTRL, "%s:%d Copied mesh backhaul credentials to multi_ap_backhaul for private VAP %d\n",
+                                    __FUNCTION__, __LINE__, map->vap_array[i].vap_index);
+             } else {
+                 wifi_util_dbg_print(WIFI_CTRL, "%s:%d Mesh backhaul credentials not found or invalid, WPS enabled without backhaul for VAP %d\n",
+                                    __FUNCTION__, __LINE__, map->vap_array[i].vap_index);
++#endif /* UWM_CTRL_WPS_SUPPORT */
+             }
+         }
+ 
+--- a/source/core/wifi_ctrl.c
++++ b/source/core/wifi_ctrl.c
+@@ -3985,6 +3985,26 @@ void get_subdoc_name_from_vap_index(uint8_t vap_index, int* subdoc)
+     if (isVapPrivate(vap_index)) {
+         *subdoc = PRIVATE;
+         return;
++#ifdef UWM_CTRL_WPS_SUPPORT
++    } else if (is_vap_onboarding(get_wifi_hal_cap_prop(), vap_index)) {
++        /*
++         * Dedicated onboarding: dedicated EasyMesh onboarding VAPs (vap_name prefix
++         * "onboarding_", AP.5 / AP.6) ride the PRIVATE subdoc so a
++         * rdk-wps-monitor write of Device.WiFi.AccessPoint.{5,6}.Enable
++         * + Device.WiFi.ApplyAccessPointSettings flushes through
++         * push_vap_dml_cache_to_one_wifidb -> push_subdoc_to_one_wifidb
++         * (PRIVATE arm) -> webconfig_hal_private_vap_apply ->
++         * vap_svc_private_update -> wifi_hal_createVAP with the
++         * cached SSID="onboarding" / WPA2-PSK / key="onboarding"
++         * payload. Without this routing the dispatch falls through
++         * to the default arm (MESH_STA), encode_mesh_sta_subdoc()
++         * doesn't iterate onboarding VAPs, and the WPS press is
++         * silently dropped on the apply side -- the BSS comes up
++         * blank with no SSID/security.
++         */
++        *subdoc = ONBOARDING;
++        return;
++#endif /* UWM_CTRL_WPS_SUPPORT */
+     } else if (isVapHotspot(vap_index) || isVapHotspotSecure(vap_index)) {
+         *subdoc = HOTSPOT;
+         return;
+--- a/source/core/wifi_ctrl.h
++++ b/source/core/wifi_ctrl.h
+@@ -115,6 +115,9 @@ extern "C" {
+ #define MESH_STA 0b10000
+ #define MESH_BACKHAUL 0b100000
+ #define LNF 0b1000000
++#ifdef UWM_CTRL_WPS_SUPPORT
++#define ONBOARDING 0b10000000
++#endif /* UWM_CTRL_WPS_SUPPORT */
+ 
+ #define BUS_DML_CONFIG_FILE "bus_dml_config.json"
+ #define BUS_WFA_DML_CONFIG_FILE "Data_Elements_JSON_Schema_v3.0.json"
+--- a/source/core/wifi_ctrl_queue_handlers.c
++++ b/source/core/wifi_ctrl_queue_handlers.c
+@@ -4777,6 +4777,24 @@ void handle_webconfig_event(wifi_ctrl_t *ctrl, const char *raw, unsigned int len
+         case webconfig_subdoc_type_private:
+             num_ssid += get_list_of_private_ssid(&mgr->hal_cap.wifi_prop, MAX_NUM_RADIOS,
+                 &vap_names[num_ssid]);
++#ifdef UWM_CTRL_WPS_SUPPORT
++            /*
++             * Dedicated onboarding: also include the dedicated EasyMesh
++             * onboarding VAPs (prefix "onboarding_", AP.5 / AP.6).
++             * They are routed through the PRIVATE subdoc by
++             * get_subdoc_name_from_vap_index and emitted by
++             * encode_private_subdoc, but update_subdoc_data() only
++             * pre-loads the live mgr state for vap_names listed
++             * here. Without this addition the decoded radio slot
++             * for onboarding stays at the JSON-decoded value with
++             * no fall-back from mgr -- and any private VAP that
++             * encode_private_subdoc didn't touch would be missing
++             * downstream. The webconfig_hal_private_vap_apply
++             * pass also relies on this list to scope the apply.
++             */
++            num_ssid += get_list_of_onboarding_ssid(&mgr->hal_cap.wifi_prop,
++                MAX_NUM_RADIOS, &vap_names[num_ssid]);
++#endif /* UWM_CTRL_WPS_SUPPORT */
+             break;
+         case webconfig_subdoc_type_home:
+             num_ssid += get_list_of_iot_ssid(&mgr->hal_cap.wifi_prop, MAX_NUM_RADIOS,
+--- a/source/core/wifi_ctrl_webconfig.c
++++ b/source/core/wifi_ctrl_webconfig.c
+@@ -828,6 +828,13 @@ static void webconfig_send_sta_bssid_change_event(wifi_ctrl_t *ctrl, wifi_vap_in
+ static void webconfig_send_wps_change_event(int tgt_vap_index, wifi_vap_info_t *vap_info_old,
+     wifi_vap_info_t *vap_info_new)
+ {
++#ifdef UWM_CTRL_WPS_SUPPORT
++    /* Onboarding PBC must wait until createVAP has started the hostap BSS. */
++    if (is_vap_onboarding(get_wifi_hal_cap_prop(), tgt_vap_index)) {
++        return;
++    }
++
++#endif /* UWM_CTRL_WPS_SUPPORT */
+     if (!isVapPrivate(tgt_vap_index) ||
+         !IS_CHANGED(vap_info_old->u.bss_info.wpsPushButton,
+             vap_info_new->u.bss_info.wpsPushButton)) {
+@@ -1047,6 +1054,19 @@ int webconfig_hal_vap_apply_by_name(wifi_ctrl_t *ctrl, webconfig_subdoc_decoded_
+                 free(p_tgt_vap_map);
+                 p_tgt_vap_map = NULL;
+                 return RETURN_ERR;
++#ifdef UWM_CTRL_WPS_SUPPORT
++            }
++
++            if (is_vap_onboarding(get_wifi_hal_cap_prop(), tgt_vap_index) &&
++                p_tgt_vap_map->vap_array[0].u.bss_info.wpsPushButton) {
++                wifi_util_info_print(WIFI_WEBCONFIG,
++                    "%s:%d: starting deferred PBC after onboarding VAP %d create\n",
++                    __func__, __LINE__, tgt_vap_index);
++                push_event_to_ctrl_queue(&tgt_vap_index, sizeof(tgt_vap_index),
++                    wifi_event_type_command, wifi_event_type_command_wps, NULL);
++                p_tgt_vap_map->vap_array[0].u.bss_info.wpsPushButton = false;
++                vap_info->u.bss_info.wpsPushButton = false;
++#endif /* UWM_CTRL_WPS_SUPPORT */
+             }
+ 
+             memset(update_status, 0, sizeof(update_status));
+@@ -1785,7 +1805,24 @@ int webconfig_hal_private_vap_apply(wifi_ctrl_t *ctrl, webconfig_subdoc_decoded_
+ 
+     for (UINT index = 0; index < getTotalNumberVAPs(); index++){
+         ap_index = VAP_INDEX(mgr->hal_cap, index);
++#ifdef UWM_CTRL_WPS_SUPPORT
++        /*
++         * Dedicated onboarding: also apply the dedicated EasyMesh onboarding
++         * VAPs (prefix "onboarding_", AP.5 / AP.6) through the
++         * private apply pipeline. encode_private_subdoc /
++         * decode_private_subdoc and get_subdoc_name_from_vap_index
++         * already route them via the PRIVATE bit and emit them
++         * into the JSON; the apply pass would otherwise scope
++         * the loop to is_vap_private only and silently drop the
++         * onboarding entries -- which is exactly the symptom
++         * users see after a WPS press: the BSS comes up with no
++         * SSID / no security.
++         */
++        if (isVapPrivate(ap_index) ||
++            is_vap_onboarding(&mgr->hal_cap.wifi_prop, ap_index)) {
++#else
+         if(isVapPrivate(ap_index)){
++#endif /* UWM_CTRL_WPS_SUPPORT */
+             vap_name = getVAPName(ap_index);
+             vap_names[num_vaps] = vap_name;
+             num_vaps++;
+--- a/source/core/wifi_mgr.c
++++ b/source/core/wifi_mgr.c
+@@ -116,6 +116,44 @@ int init_wifi_hal()
+     if (ret != RETURN_OK) {
+         wifi_util_error_print(WIFI_CTRL,"RDK_LOG_ERROR, %s wifi_getHalCapability returned with error %d\n", __FUNCTION__, ret);
+         return RETURN_ERR;
++#ifdef UWM_CTRL_WPS_SUPPORT
++    }
++
++    /*
++     * The driver reports its legacy AP capacity, while InterfaceMap also
++     * contains mesh-STA slots. A dedicated onboarding AP added after those
++     * entries can therefore be present in interface_map but truncated from
++     * radio_config by webconfig decoders that use maxNumberVAPs. Treat the
++     * configured interface count as the logical capacity only on radios
++     * carrying a dedicated onboarding VAP.
++     */
++    for (unsigned int radio = 0;
++            radio < g_wifi_mgr.hal_cap.wifi_prop.numRadios; radio++) {
++        unsigned int interface_count = 0;
++        bool has_onboarding = false;
++
++        for (unsigned int i = 0;
++                i < (sizeof(g_wifi_mgr.hal_cap.wifi_prop.interface_map) /
++                    sizeof(wifi_interface_name_idex_map_t)); i++) {
++            wifi_interface_name_idex_map_t *entry =
++                &g_wifi_mgr.hal_cap.wifi_prop.interface_map[i];
++
++            if (entry->vap_name[0] == '\0' || entry->rdk_radio_index != radio) {
++                continue;
++            }
++            interface_count++;
++            if (strncmp(entry->vap_name, "onboarding_",
++                    strlen("onboarding_")) == 0) {
++                has_onboarding = true;
++            }
++        }
++        if (has_onboarding && interface_count <= MAX_NUM_VAP_PER_RADIO &&
++                interface_count >
++                    g_wifi_mgr.hal_cap.wifi_prop.radiocap[radio].maxNumberVAPs) {
++            g_wifi_mgr.hal_cap.wifi_prop.radiocap[radio].maxNumberVAPs =
++                interface_count;
++        }
++#endif /* UWM_CTRL_WPS_SUPPORT */
+     }
+     return RETURN_OK;
+ }
+--- a/source/db/wifi_db.c
++++ b/source/db/wifi_db.c
+@@ -464,7 +464,12 @@ static int init_vap_config_default(int vap_index, wifi_vap_info_t *config,
+         if (isVapPrivate(vap_index)) {
+             cfg.u.bss_info.vapStatsEnable = true;
+             cfg.u.bss_info.wpsPushButton = 0;
++#ifdef UWM_CTRL_WPS_SUPPORT
++            /* WPS is carried by the dedicated onboarding VAPs only. */
++            cfg.u.bss_info.wps.enable = false;
++#else
+             cfg.u.bss_info.wps.enable = true;
++#endif /* UWM_CTRL_WPS_SUPPORT */
+             cfg.u.bss_info.rapidReconnectEnable = true;
+         } else {
+             cfg.u.bss_info.vapStatsEnable = false;
+@@ -676,6 +681,50 @@ static int init_vap_config_default(int vap_index, wifi_vap_info_t *config,
+                 wifi_util_error_print(WIFI_DB, "%s:%d: Incorrect password length %d for vap '%s'\n", __func__, __LINE__, strlen(cfg.u.bss_info.security.u.key.key), vap_name);
+                 strncpy(cfg.u.bss_info.security.u.key.key, INVALID_KEY, sizeof(cfg.u.bss_info.security.u.key.key));
+             }
++#ifdef UWM_CTRL_WPS_SUPPORT
++        }
++
++        /*
++         * Dedicated onboarding: dedicated EasyMesh onboarding VAPs (e.g. wifi0.4 /
++         * wifi1.4 with vap_name = "onboarding_*"). These VAPs exist in
++         * dmcli at boot but stay disabled (no createVAP) until the WPS
++         * button enables them via TR-181. Pin a deterministic on-boot
++         * configuration here so neither HAL defaults nor the persistent
++         * DB can deviate from {SSID=onboarding, key=onboarding,
++         * WPA2-Personal+AES, MFP optional, MLO off, Enabled=false,
++         * WPS.Enable=false}. The private identity is copied immediately
++         * before activation. Replaces the previous EM_WPS_FH_HACK that
++         * hijacked the private fronthaul SSID.
++         */
++        if (is_vap_onboarding(&wifi_hal_cap_obj->wifi_prop, vap_index)) {
++            const char *onboarding_ssid =
++                (band == WIFI_FREQUENCY_2_4_BAND) ? "onboarding_2G" :
++                ((band == WIFI_FREQUENCY_5_BAND ||
++                  band == WIFI_FREQUENCY_5L_BAND ||
++                  band == WIFI_FREQUENCY_5H_BAND) ?
++                    "onboarding_5G" : "onboarding");
++            strncpy(cfg.u.bss_info.ssid, onboarding_ssid, sizeof(cfg.u.bss_info.ssid)-1);
++            cfg.u.bss_info.ssid[sizeof(cfg.u.bss_info.ssid)-1] = '\0';
++            strncpy(cfg.u.bss_info.security.u.key.key, "onboarding", sizeof(cfg.u.bss_info.security.u.key.key)-1);
++            cfg.u.bss_info.security.u.key.key[sizeof(cfg.u.bss_info.security.u.key.key)-1] = '\0';
++            cfg.u.bss_info.security.mode       = wifi_security_mode_wpa2_personal;
++            cfg.u.bss_info.security.encr       = wifi_encryption_aes;
++            cfg.u.bss_info.security.mfp        = wifi_mfp_cfg_optional;
++            cfg.u.bss_info.security.u.key.type = wifi_security_key_type_psk;
++            cfg.u.bss_info.security.wpa3_transition_disable = false;
++            cfg.u.bss_info.wps.enable          = false;
++            cfg.u.bss_info.wps.methods         = WIFI_ONBOARDINGMETHODS_PUSHBUTTON;
++            cfg.u.bss_info.enabled             = false;
++            cfg.u.bss_info.showSsid            = true;
++            cfg.u.bss_info.bssHotspot          = false;
++            cfg.u.bss_info.bssMaxSta           = BSS_MAX_NUM_STA_COMMON;
++            cfg.u.bss_info.mld_info.common_info.mld_enable  = 0;
++            cfg.u.bss_info.mld_info.common_info.mld_id      = 255;
++            cfg.u.bss_info.mld_info.common_info.mld_link_id = 255;
++            wifi_util_info_print(WIFI_DB,
++                "%s:%d: dedicated onboarding VAP defaults applied: vap_index=%d vap_name=%s ssid=%s\n",
++                __func__, __LINE__, vap_index, vap_name, cfg.u.bss_info.ssid);
++#endif /* UWM_CTRL_WPS_SUPPORT */
+         }
+     }
+ 
+--- a/source/db/wifi_db_apis.c
++++ b/source/db/wifi_db_apis.c
+@@ -5548,9 +5548,22 @@ void wifidb_vap_config_correction(uint8_t r_index, wifi_vap_info_map_t *l_vap_ma
+         if (isVapPrivate(vap_config->vap_index) &&
+             is_sec_mode_personal(vap_config->u.bss_info.security.mode)) {
+ #if defined(FEATURE_SUPPORT_WPS) &&  !defined(_HUB4_PRODUCT_REQ_)
++#ifdef UWM_CTRL_WPS_SUPPORT
++            /*
++             * Only the dedicated onboarding VAPs act as WPS registrars. A private
++             * VAP advertising WPS makes an enrollee see two registrars with
++             * different UUIDs while onboarding is open, and it aborts with a PBC
++             * session overlap instead of enrolling.
++             */
++            if (vap_config->u.bss_info.wps.enable == true) {
++                vap_config->u.bss_info.wps.enable = false;
++                vap_config->u.bss_info.wpsPushButton = false;
++                wifi_util_info_print(WIFI_DB, "%s:%d: force wps disabled for private_vap:%d\r\n",
++#else
+             if (vap_config->u.bss_info.wps.enable == false) {
+                 vap_config->u.bss_info.wps.enable = true;
+                 wifi_util_info_print(WIFI_DB, "%s:%d: force wps enabled for private_vap:%d\r\n",
++#endif /* UWM_CTRL_WPS_SUPPORT */
+                     __func__, __LINE__, vap_config->vap_index);
+             }
+             continue;
+--- a/source/dml/dml_webconfig/dml_onewifi_api.c
++++ b/source/dml/dml_webconfig/dml_onewifi_api.c
+@@ -448,8 +448,33 @@ void update_dml_assoc_list(webconfig_subdoc_data_t *data)
+ void dml_cache_update(webconfig_subdoc_data_t *data)
+ {
+     webconfig_subdoc_decoded_data_t *params;
++#ifdef UWM_CTRL_WPS_SUPPORT
++    wifi_vap_info_t onboarding_vaps[MAX_NUM_RADIOS];
++    rdk_wifi_vap_info_t onboarding_rdk_vaps[MAX_NUM_RADIOS];
++    int onboarding_slots[MAX_NUM_RADIOS];
+     unsigned int i;
+ 
++    memset(onboarding_slots, -1, sizeof(onboarding_slots));
++    for (unsigned int radio = 0; radio < get_num_radio_dml(); radio++) {
++        for (unsigned int slot = 0; slot < MAX_NUM_VAP_PER_RADIO; slot++) {
++            wifi_vap_info_t *vap =
++                &webconfig_dml.radios[radio].vaps.vap_map.vap_array[slot];
++
++            if (strncmp(vap->vap_name, "onboarding_",
++                    strlen("onboarding_")) == 0) {
++                memcpy(&onboarding_vaps[radio], vap, sizeof(*vap));
++                memcpy(&onboarding_rdk_vaps[radio],
++                    &webconfig_dml.radios[radio].vaps.rdk_vap_array[slot],
++                    sizeof(rdk_wifi_vap_info_t));
++                onboarding_slots[radio] = slot;
++                break;
++            }
++        }
++    }
++#else
++    unsigned int i;
++#endif /* UWM_CTRL_WPS_SUPPORT */
++
+     switch(data->type) {
+         case webconfig_subdoc_type_radio:
+             params = &data->u.decoded;
+@@ -465,6 +490,24 @@ void dml_cache_update(webconfig_subdoc_data_t *data)
+             memcpy((unsigned char *)&webconfig_dml.config, (unsigned char *)&data->u.decoded.config, sizeof(wifi_global_config_t));
+             memcpy((unsigned char *)&webconfig_dml.hal_cap,(unsigned char *)&data->u.decoded.hal_cap, sizeof(wifi_hal_capability_t));
+             webconfig_dml.hal_cap.wifi_prop.numRadios = data->u.decoded.num_radios;
++#ifdef UWM_CTRL_WPS_SUPPORT
++            for (unsigned int radio = 0; radio < get_num_radio_dml(); radio++) {
++                int slot = onboarding_slots[radio];
++
++                if (slot < 0) {
++                    continue;
++                }
++                memcpy(&webconfig_dml.radios[radio].vaps.vap_map.vap_array[slot],
++                    &onboarding_vaps[radio], sizeof(wifi_vap_info_t));
++                memcpy(&webconfig_dml.radios[radio].vaps.rdk_vap_array[slot],
++                    &onboarding_rdk_vaps[radio], sizeof(rdk_wifi_vap_info_t));
++                if (webconfig_dml.radios[radio].vaps.vap_map.num_vaps <=
++                        (unsigned int)slot) {
++                    webconfig_dml.radios[radio].vaps.vap_map.num_vaps = slot + 1;
++                    webconfig_dml.radios[radio].vaps.num_vaps = slot + 1;
++                }
++            }
++#endif /* UWM_CTRL_WPS_SUPPORT */
+ #ifndef ONEWIFI_DML_SUPPORT
+             sync_dml_macfilter_table_entries();
+ #endif
+@@ -1070,6 +1113,65 @@ int init(webconfig_dml_t *consumer)
+     memcpy((unsigned char *)&consumer->config, (unsigned char *)&data->u.decoded.config, sizeof(wifi_global_config_t));
+     memcpy((unsigned char *)&consumer->hal_cap, (unsigned char *)&data->u.decoded.hal_cap, sizeof(wifi_hal_capability_t));
+     consumer->hal_cap.wifi_prop.numRadios = data->u.decoded.num_radios;
++#ifdef UWM_CTRL_WPS_SUPPORT
++    /*
++     * Existing persistent/default data may predate InterfaceMap onboarding
++     * entries. Materialise those capability entries in the northbound DML
++     * cache so AP.5/AP.6 setters can stage the first createVAP transaction.
++     */
++    for (unsigned int i = 0;
++            i < (sizeof(consumer->hal_cap.wifi_prop.interface_map) /
++                sizeof(wifi_interface_name_idex_map_t)); i++) {
++        wifi_interface_name_idex_map_t *entry =
++            &consumer->hal_cap.wifi_prop.interface_map[i];
++        unsigned int radio;
++        int array_index;
++        wifi_vap_info_t *vap;
++        rdk_wifi_vap_info_t *rdk_vap;
++
++        if (strncmp(entry->vap_name, "onboarding_",
++                strlen("onboarding_")) != 0) {
++            continue;
++        }
++        radio = entry->rdk_radio_index;
++        array_index = convert_vap_name_to_array_index(
++            &consumer->hal_cap.wifi_prop, entry->vap_name);
++        if (radio >= consumer->hal_cap.wifi_prop.numRadios ||
++                array_index < 0 || array_index >= MAX_NUM_VAP_PER_RADIO) {
++            continue;
++        }
++        vap = &consumer->radios[radio].vaps.vap_map.vap_array[array_index];
++        rdk_vap = &consumer->radios[radio].vaps.rdk_vap_array[array_index];
++        vap->vap_index = entry->index;
++        vap->radio_index = radio;
++        vap->vap_mode = wifi_vap_mode_ap;
++        snprintf(vap->vap_name, sizeof(vap->vap_name), "%s", entry->vap_name);
++        snprintf(vap->bridge_name, sizeof(vap->bridge_name), "%s",
++            entry->bridge_name);
++        snprintf(vap->u.bss_info.ssid, sizeof(vap->u.bss_info.ssid), "%s",
++            "onboarding");
++        snprintf((char *)vap->u.bss_info.security.u.key.key,
++            sizeof(vap->u.bss_info.security.u.key.key), "%s", "onboarding");
++        vap->u.bss_info.security.mode = wifi_security_mode_wpa2_personal;
++        vap->u.bss_info.security.encr = wifi_encryption_aes;
++        vap->u.bss_info.security.mfp = wifi_mfp_cfg_optional;
++        vap->u.bss_info.security.u.key.type = wifi_security_key_type_psk;
++        vap->u.bss_info.wps.methods = WIFI_ONBOARDINGMETHODS_PUSHBUTTON;
++        vap->u.bss_info.enabled = false;
++        vap->u.bss_info.showSsid = true;
++        snprintf(rdk_vap->vap_name, sizeof(rdk_vap->vap_name), "%s",
++            entry->vap_name);
++        rdk_vap->vap_index = entry->index;
++        rdk_vap->exists = true;
++        if (consumer->radios[radio].vaps.vap_map.num_vaps <=
++                (unsigned int)array_index) {
++            consumer->radios[radio].vaps.vap_map.num_vaps =
++                (unsigned int)array_index + 1;
++        }
++        consumer->radios[radio].vaps.num_vaps =
++            consumer->radios[radio].vaps.vap_map.num_vaps;
++    }
++#endif /* UWM_CTRL_WPS_SUPPORT */
+     consumer->harvester.b_inst_client_enabled=consumer->config.global_parameters.inst_wifi_client_enabled;
+     consumer->harvester.u_inst_client_reporting_period=consumer->config.global_parameters.inst_wifi_client_reporting_period;
+     consumer->harvester.u_inst_client_def_reporting_period=consumer->config.global_parameters.inst_wifi_client_def_reporting_period;
+@@ -1468,7 +1570,47 @@ void set_dml_cache_vap_config_changed(uint8_t vap_index)
+     }
+ }
+ 
++#ifdef UWM_CTRL_WPS_SUPPORT
++/*
++ * EasyMesh South applies private credentials directly to the live manager,
++ * while the TR-181 DML cache may still contain factory BPI credentials.
++ * For an onboarding-only transaction, preserve those live private entries
++ * in the encoded PRIVATE subdoc so AP.5/AP.6 can change without bouncing or
++ * reconfiguring wifi0/mld0/wifi2.
++ */
++static void preserve_runtime_private_vaps(webconfig_subdoc_data_t *data)
++{
++    unsigned int radio_index, dst_index, src_index;
++
++    for (radio_index = 0; radio_index < data->u.decoded.num_radios; radio_index++) {
++        wifi_vap_info_map_t *dst = &data->u.decoded.radios[radio_index].vaps.vap_map;
++        wifi_vap_info_map_t *live = get_wifidb_vap_map(radio_index);
++
++        if (live == NULL) {
++            continue;
++        }
++        for (dst_index = 0; dst_index < dst->num_vaps; dst_index++) {
++            if (!is_vap_private(&data->u.decoded.hal_cap.wifi_prop,
++                    dst->vap_array[dst_index].vap_index)) {
++                continue;
++            }
++            for (src_index = 0; src_index < live->num_vaps; src_index++) {
++                if (live->vap_array[src_index].vap_index ==
++                        dst->vap_array[dst_index].vap_index) {
++                    memcpy(&dst->vap_array[dst_index], &live->vap_array[src_index],
++                        sizeof(wifi_vap_info_t));
++                    break;
++                }
++            }
++        }
++    }
++}
++
++static int push_subdoc_to_one_wifidb_internal(uint8_t subdoc,
++    bool preserve_private)
++#else
+ int push_subdoc_to_one_wifidb(uint8_t subdoc)
++#endif /* UWM_CTRL_WPS_SUPPORT */
+ {
+     webconfig_subdoc_data_t *data = NULL;
+     char *str = NULL;
+@@ -1483,6 +1625,11 @@ int push_subdoc_to_one_wifidb(uint8_t subdoc)
+     memcpy((unsigned char *)&data->u.decoded.radios, (unsigned char *)&webconfig_dml.radios, get_num_radio_dml()*sizeof(rdk_wifi_radio_t));
+     memcpy((unsigned char *)&data->u.decoded.hal_cap, (unsigned char *)&webconfig_dml.hal_cap, sizeof(wifi_hal_capability_t));
+     data->u.decoded.num_radios = get_num_radio_dml();
++#ifdef UWM_CTRL_WPS_SUPPORT
++    if (preserve_private) {
++        preserve_runtime_private_vaps(data);
++    }
++#endif /* UWM_CTRL_WPS_SUPPORT */
+ 
+     if (webconfig_encode(&webconfig_dml.webconfig, data, subdoc) == webconfig_error_none) {
+         str = data->u.encoded.raw;
+@@ -1500,7 +1647,16 @@ int push_subdoc_to_one_wifidb(uint8_t subdoc)
+     data = NULL;
+ 
+     return RETURN_OK;
++#ifdef UWM_CTRL_WPS_SUPPORT
++}
++
++int push_subdoc_to_one_wifidb(uint8_t subdoc)
++{
++    return push_subdoc_to_one_wifidb_internal(subdoc, false);
++}
++#else
+ }
++#endif /* UWM_CTRL_WPS_SUPPORT */
+ int push_factory_reset_to_ctrl_queue()
+ {
+     wifi_util_info_print(WIFI_DMCLI, "Inside :%s  \n", __FUNCTION__);
+@@ -1551,6 +1707,13 @@ int push_vap_dml_cache_to_one_wifidb()
+     if (is_vap_config_changed & PRIVATE) {
+         wifi_util_info_print(WIFI_DMCLI, "%s: Subdoc webconfig_subdoc_type_private DML Modified  \n", __FUNCTION__);
+         push_subdoc_to_one_wifidb(webconfig_subdoc_type_private);
++#ifdef UWM_CTRL_WPS_SUPPORT
++    } else if (is_vap_config_changed & ONBOARDING) {
++        wifi_util_info_print(WIFI_DMCLI,
++            "%s: Dedicated onboarding DML modified; preserving runtime private VAPs\n",
++            __FUNCTION__);
++        push_subdoc_to_one_wifidb_internal(webconfig_subdoc_type_private, true);
++#endif /* UWM_CTRL_WPS_SUPPORT */
+     }
+     if (is_vap_config_changed & HOTSPOT) {
+         wifi_util_info_print(WIFI_DMCLI, "%s: Subdoc webconfig_subdoc_type_xfinity DML Modified  \n", __FUNCTION__);
+--- a/source/dml/tr_181/ml/cosa_wifi_dml.c
++++ b/source/dml/tr_181/ml/cosa_wifi_dml.c
+@@ -12713,6 +12713,20 @@ WPS_SetParamIntValue
+                 __FUNCTION__, __LINE__, instance_number);
+             return FALSE;
+         }
++#ifdef UWM_CTRL_WPS_SUPPORT
++        /*
++         * Dedicated onboarding VAPs are materialized in the DML cache before
++         * activation and pinned to WPA2/AES with push-button capability.
++         * They are not private VAPs, so bypass the legacy private-only check.
++         */
++        if (is_vap_onboarding(&((webconfig_dml_t *)get_webconfig_dml())->hal_cap.wifi_prop,
++                wlanIndex)) {
++            wifi_util_info_print(WIFI_DMCLI,
++                "%s:%d validating dedicated onboarding VAP %d\n",
++                __func__, __LINE__, wlanIndex);
++            return TRUE;
++        }
++#endif /* UWM_CTRL_WPS_SUPPORT */
+ #ifdef UWM_EXT_WPS_SUPPORT
+         /* STA interface (extender backhaul): skip private AP validation - WPS client is allowed */
+         if (isVapSTAMesh((UINT)wlanIndex) || pcfg->vap_mode == wifi_vap_mode_sta) {
+@@ -12777,7 +12791,13 @@ WPS_SetParamIntValue
+             1;
+         INT wlanIndex = instance_number - 1;
+         wifi_vap_info_t *vapInfo = (wifi_vap_info_t *)get_dml_cache_vap_info(instance_number - 1);
++#ifdef UWM_CTRL_WPS_SUPPORT
++        if ((vapInfo != NULL) && (vapInfo->u.bss_info.wpsPushButton == true) &&
++            !is_vap_onboarding(&((webconfig_dml_t *)get_webconfig_dml())->hal_cap.wifi_prop,
++                wlanIndex)) {
++#else
+         if ((vapInfo != NULL) && (vapInfo->u.bss_info.wpsPushButton == true)) {
++#endif /* UWM_CTRL_WPS_SUPPORT */
+             wifi_util_dbg_print(WIFI_DMCLI, "%s:%d:Activate push button for vap %d\n", __func__,
+                 __LINE__, wlanIndex);
+             push_event_to_ctrl_queue(&wlanIndex, sizeof(wlanIndex), wifi_event_type_command,
+--- a/source/dml/tr_181/sbapi/cosa_wifi_apis.c
++++ b/source/dml/tr_181/sbapi/cosa_wifi_apis.c
+@@ -997,6 +997,18 @@ ANSC_STATUS wifiApIsSecmodeOpenForPrivateAP(UINT vapIndex)
+     wifi_vap_info_t *wifiVapInfo = NULL;
+     ccspWifiDbgPrint(CCSP_WIFI_TRACE, "%s for vapIndex: %d\n", __FUNCTION__, vapIndex);
+ 
++#ifdef UWM_CTRL_WPS_SUPPORT
++    // WPS is supported on private APs and dedicated onboarding APs.
++    if (isVapPrivate(vapIndex) != TRUE &&
++        !is_vap_onboarding(get_wifi_hal_cap_prop(), vapIndex))
++    {
++        CcspWifiTrace(("RDK_LOG_ERROR, %s VapIndex %d is not WPS-capable VAP\n", __FUNCTION__, vapIndex));
++        return ANSC_STATUS_FAILURE;
++    }
++
++    wifiVapInfo = is_vap_onboarding(get_wifi_hal_cap_prop(), vapIndex) ?
++        get_dml_cache_vap_info(vapIndex) : getVapInfo(vapIndex);
++#else
+     //Check is the Vap is private
+     if(isVapPrivate(vapIndex) != TRUE)
+     {
+@@ -1005,6 +1017,7 @@ ANSC_STATUS wifiApIsSecmodeOpenForPrivateAP(UINT vapIndex)
+     }
+ 
+     wifiVapInfo = getVapInfo(vapIndex);
++#endif /* UWM_CTRL_WPS_SUPPORT */
+     if (wifiVapInfo == NULL)
+     {
+         CcspWifiTrace(("RDK_LOG_ERROR, %s Unable to get VAP info for vapIndex : %d\n", __FUNCTION__, vapIndex));
+--- a/source/platform/common/data_model/wifi_dml_api.c
++++ b/source/platform/common/data_model/wifi_dml_api.c
+@@ -1500,6 +1500,18 @@ int is_sec_mode_open_for_private_ap(uint32_t vap_index)
+     wifi_vap_info_t *p_vap_info = NULL;
+     wifi_util_dbg_print(WIFI_DMCLI, "%s for vap_index:%d\n", __func__, vap_index);
+ 
++#ifdef UWM_CTRL_WPS_SUPPORT
++    // WPS is supported on private APs and dedicated onboarding APs.
++    if (isVapPrivate(vap_index) != true &&
++        !is_vap_onboarding(get_wifi_hal_cap_prop(), vap_index)) {
++        wifi_util_error_print(WIFI_DMCLI, "%s vap_index %d is not WPS-capable VAP\n", __func__,
++            vap_index);
++        return RETURN_ERR;
++    }
++
++    p_vap_info = is_vap_onboarding(get_wifi_hal_cap_prop(), vap_index) ?
++        get_dml_cache_vap_info(vap_index) : getVapInfo(vap_index);
++#else
+     // Check is the Vap is private
+     if (isVapPrivate(vap_index) != true) {
+         wifi_util_error_print(WIFI_DMCLI, "%s vap_index %d is not private VAP\n", __func__,
+@@ -1508,6 +1520,7 @@ int is_sec_mode_open_for_private_ap(uint32_t vap_index)
+     }
+ 
+     p_vap_info = getVapInfo(vap_index);
++#endif /* UWM_CTRL_WPS_SUPPORT */
+     if (p_vap_info == NULL) {
+         wifi_util_error_print(WIFI_DMCLI, "%s Unable to get VAP info for vap_index : %d\n",
+             __func__, vap_index);
+--- a/source/platform/common/data_model/wifi_dml_cb.c
++++ b/source/platform/common/data_model/wifi_dml_cb.c
+@@ -4773,9 +4773,21 @@ bool wps_set_param_bool_value(void *obj_ins_context, char *param_name, bool outp
+         wifi_util_dbg_print(WIFI_DMCLI, "%s:%d %s does not support configuration\n", __func__,
+             __LINE__, pcfg->vap_name);
+         return true;
++#ifdef UWM_CTRL_WPS_SUPPORT
++    } else if (!is_vap_onboarding(
++            &((webconfig_dml_t *)get_webconfig_dml())->hal_cap.wifi_prop, pcfg->vap_index) &&
++        is_sec_mode_open_for_private_ap(pcfg->vap_index) != RETURN_OK) {
++#else
+     } else if (is_sec_mode_open_for_private_ap(pcfg->vap_index) != RETURN_OK) {
++#endif /* UWM_CTRL_WPS_SUPPORT */
++#else
++#ifdef UWM_CTRL_WPS_SUPPORT
++    if (!isVapSTAMesh(pcfg->vap_index) &&
++        !is_vap_onboarding(&((webconfig_dml_t *)get_webconfig_dml())->hal_cap.wifi_prop,
++            pcfg->vap_index) && is_sec_mode_open_for_private_ap(pcfg->vap_index) != RETURN_OK) {
+ #else
+     if (!isVapSTAMesh(pcfg->vap_index) && is_sec_mode_open_for_private_ap(pcfg->vap_index) != RETURN_OK) {
++#endif /* UWM_CTRL_WPS_SUPPORT */
+ #endif
+         wifi_util_error_print(WIFI_DMCLI, "%s:%d [%s] does not support configuration\n", __func__,
+             __LINE__, pcfg->vap_name);
+@@ -4817,8 +4829,19 @@ bool wps_set_param_bool_value(void *obj_ins_context, char *param_name, bool outp
+             }
+             p_dm_vap_info->u.bss_info.wpsPushButton = output_value;
+             set_dml_cache_vap_config_changed(instance_number - 1);
++#ifdef UWM_CTRL_WPS_SUPPORT
++            /*
++             * A dedicated onboarding BSS is created by the subsequent
++             * ApplyAccessPointSettings transaction. Preserve its PBC marker
++             * so the webconfig apply path can start PBC after createVAP.
++             */
++            if (output_value == true &&
++                !is_vap_onboarding(&((webconfig_dml_t *)get_webconfig_dml())->hal_cap.wifi_prop,
++                    instance_number - 1)) {
++#else
+             // WPS commit
+             if (output_value == true) {
++#endif /* UWM_CTRL_WPS_SUPPORT */
+                 int32_t temp_vap_index = instance_number - 1;
+                 wifi_util_dbg_print(WIFI_DMCLI, "%s:%d:Activate push button for vap %d\n", __func__,
+                     __LINE__, temp_vap_index);

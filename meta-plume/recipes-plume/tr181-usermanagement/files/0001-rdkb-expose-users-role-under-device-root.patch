@@ -1,0 +1,33 @@
+From: Damjan Lango <damjan@plume.com>
+Subject: [PATCH] RDK-B: publish Users.Role under Device.Users.Role on rbus
+
+The plugin registers its data model on rbus without the Device. prefix.
+PRPL maps it to Device.Users. through the tr181-device proxy, but RDK-B
+has no such proxy, so Users.Role. is not visible to USP controllers
+(and thus the TR-369 web UI), which only see Device.* paths.
+Role.N.RequiredCapabilities could therefore not be configured from the
+cloud.
+
+CCSP owns Device.Users.User on RDK-B, so the whole Users. tree cannot be
+translated to Device.Users. Translate only the Role table so that
+Device.Users.Role.{i} is reachable through USP, dmcli and rbuscli.
+
+Signed-off-by: Damjan Lango <damjan@plume.com>
+
+--- a/odl/tr181-usermanagement.odl
++++ b/odl/tr181-usermanagement.odl
+@@ -24,6 +24,14 @@
+         register-on-start-event = true
+     };
+ 
++    // RDK-B: CCSP owns Device.Users.User, so only publish the Role table
++    // under the Device. root (Users.Role. is not reachable via USP).
++    rbus = {
++        translate = {
++            "'Users.Role.'" = "Device.Users.Role."
++        }
++    };
++
+     privileges = {
+         keep-all = true
+     };

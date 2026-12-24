@@ -1,0 +1,158 @@
+From: Plume Build <build@plume.com>
+Date: Tue, 11 Aug 2026 00:00:00 +0000
+Subject: [PATCH] CORE-2489: hostapd bSTA disallow status 82 + Neighbor Report
+
+When check_multi_ap rejects Profile-1/2 bSTA due to
+multi_ap_client_disallow, query HAL for alternate BH BSS candidates.
+If any exist, reject with status 82 and append Neighbor Report IE(s)
+(EID 52) in Assoc Resp (same pattern as no_auth_if_seen_on). Otherwise
+keep status 12.
+
+Signed-off-by: Bulusu Somanath <bsomanath@plume.com>
+
+--- a/src/ap/ieee802_11.c	2026-08-11 07:35:30.046443930 +0000
++++ b/src/ap/ieee802_11.c	2026-08-11 07:36:48.010968770 +0000
+@@ -3897,6 +3897,94 @@
+ 	sta->mtk_sta = 1;
+ }
+ 
++/* CORE-2489: HAL enumerator for alternate BH BSS Neighbor Reports (status 82). */
++#ifndef WIFI_HAL_BH_DISALLOW_NR_MAX
++#define WIFI_HAL_BH_DISALLOW_NR_MAX 8
++#endif
++
++struct wifi_hal_bh_disallow_neighbor {
++	u8 bssid[ETH_ALEN];
++	u32 bssid_info;
++	u8 op_class;
++	u8 channel;
++	u8 phy_type;
++};
++
++#ifdef __GNUC__
++int __attribute__((weak)) wifi_hal_get_bh_disallow_neighbors(
++	const u8 *self_bssid, unsigned int sta_profile,
++	struct wifi_hal_bh_disallow_neighbor *out, unsigned int max_out,
++	unsigned int *out_count);
++#else /* __GNUC__ */
++int wifi_hal_get_bh_disallow_neighbors(
++	const u8 *self_bssid, unsigned int sta_profile,
++	struct wifi_hal_bh_disallow_neighbor *out, unsigned int max_out,
++	unsigned int *out_count);
++#endif /* __GNUC__ */
++
++/* Pending NR IEs for Assoc Resp status 82 (same-thread check_multi_ap -> send_assoc_resp). */
++static u8 bsta_disallow_nr_ies[WIFI_HAL_BH_DISALLOW_NR_MAX * (2 + 13)];
++static size_t bsta_disallow_nr_ies_len;
++static u8 bsta_disallow_nr_sta[ETH_ALEN];
++
++static u16 bsta_disallow_status_with_nr(struct hostapd_data *hapd,
++					struct sta_info *sta,
++					unsigned int sta_profile)
++{
++	struct wifi_hal_bh_disallow_neighbor cands[WIFI_HAL_BH_DISALLOW_NR_MAX];
++	unsigned int nr_count = 0, i;
++	u8 *pos;
++	int ret;
++
++	bsta_disallow_nr_ies_len = 0;
++	os_memset(bsta_disallow_nr_sta, 0, ETH_ALEN);
++
++	if (!wifi_hal_get_bh_disallow_neighbors)
++		return WLAN_STATUS_ASSOC_DENIED_UNSPEC;
++
++	os_memset(cands, 0, sizeof(cands));
++	ret = wifi_hal_get_bh_disallow_neighbors(hapd->own_addr, sta_profile,
++						 cands, WIFI_HAL_BH_DISALLOW_NR_MAX,
++						 &nr_count);
++	if (ret != 0 || nr_count == 0) {
++		wpa_printf(MSG_INFO,
++			   "bSTA disallow reject status=%u nr_count=%u",
++			   WLAN_STATUS_ASSOC_DENIED_UNSPEC, 0);
++		return WLAN_STATUS_ASSOC_DENIED_UNSPEC;
++	}
++
++	pos = bsta_disallow_nr_ies;
++	for (i = 0; i < nr_count; i++) {
++		if (pos + 2 + 13 > bsta_disallow_nr_ies + sizeof(bsta_disallow_nr_ies))
++			break;
++		*pos++ = WLAN_EID_NEIGHBOR_REPORT;
++		*pos++ = 13;
++		os_memcpy(pos, cands[i].bssid, ETH_ALEN);
++		pos += ETH_ALEN;
++		WPA_PUT_LE32(pos, cands[i].bssid_info);
++		pos += 4;
++		*pos++ = cands[i].op_class;
++		*pos++ = cands[i].channel;
++		*pos++ = cands[i].phy_type;
++		wpa_printf(MSG_INFO,
++			   "bSTA disallow NR[%u] " MACSTR
++			   " op_class=%u chan=%u phy=%u",
++			   i, MAC2STR(cands[i].bssid),
++			   cands[i].op_class, cands[i].channel,
++			   cands[i].phy_type);
++	}
++	bsta_disallow_nr_ies_len = pos - bsta_disallow_nr_ies;
++	if (sta)
++		os_memcpy(bsta_disallow_nr_sta, sta->addr, ETH_ALEN);
++	else
++		os_memcpy(bsta_disallow_nr_sta, hapd->own_addr, ETH_ALEN);
++
++	wpa_printf(MSG_INFO, "bSTA disallow reject status=%u nr_count=%u",
++		   WLAN_STATUS_REJECTED_WITH_SUGGESTED_BSS_TRANSITION,
++		   nr_count);
++	return WLAN_STATUS_REJECTED_WITH_SUGGESTED_BSS_TRANSITION;
++}
++
+ static u16 check_multi_ap(struct hostapd_data *hapd, struct sta_info *sta,
+ 			  const u8 *multi_ap_ie, size_t multi_ap_len)
+ {
+@@ -3938,7 +4026,8 @@
+ 			       HOSTAPD_MODULE_IEEE80211,
+ 			       HOSTAPD_LEVEL_INFO,
+ 			       "Multi-AP Profile-1 clients not allowed");
+-		return WLAN_STATUS_ASSOC_DENIED_UNSPEC;
++		return bsta_disallow_status_with_nr(hapd, sta,
++						    multi_ap.profile);
+ 	}
+ 
+ 	if (multi_ap.profile >= MULTI_AP_PROFILE_2 &&
+@@ -3948,7 +4037,8 @@
+ 			       HOSTAPD_MODULE_IEEE80211,
+ 			       HOSTAPD_LEVEL_INFO,
+ 			       "Multi-AP Profile-2 clients not allowed");
+-		return WLAN_STATUS_ASSOC_DENIED_UNSPEC;
++		return bsta_disallow_status_with_nr(hapd, sta,
++						    multi_ap.profile);
+ 	}
+ 
+ 	if (!(multi_ap.capability & MULTI_AP_BACKHAUL_STA)) {
+@@ -5410,6 +5500,8 @@
+ 	u16 res = WLAN_STATUS_SUCCESS;
+ 
+ 	buflen = sizeof(struct ieee80211_mgmt) + 1024;
++	if (status_code == WLAN_STATUS_REJECTED_WITH_SUGGESTED_BSS_TRANSITION)
++		buflen += sizeof(bsta_disallow_nr_ies);
+ #ifdef CONFIG_FILS
+ 	if (sta && sta->fils_hlp_resp)
+ 		buflen += wpabuf_len(sta->fils_hlp_resp);
+@@ -5696,6 +5788,19 @@
+ 		p += wpabuf_len(hapd->conf->assocresp_elements);
+ 	}
+ 
++	if (status_code == WLAN_STATUS_REJECTED_WITH_SUGGESTED_BSS_TRANSITION) {
++		if (bsta_disallow_nr_ies_len &&
++		    (!sta || os_memcmp(bsta_disallow_nr_sta, addr, ETH_ALEN) == 0) &&
++		    (size_t) (buf + buflen - p) >= bsta_disallow_nr_ies_len) {
++			os_memcpy(p, bsta_disallow_nr_ies, bsta_disallow_nr_ies_len);
++			p += bsta_disallow_nr_ies_len;
++		}
++		/* Always drop pending NR after the append attempt so a skipped
++		 * append (STA mismatch / buffer layout) cannot leak into a later
++		 * Assoc Resp. */
++		bsta_disallow_nr_ies_len = 0;
++	}
++
+ 	send_len += p - reply->u.assoc_resp.variable;
+ 
+ #ifdef CONFIG_FILS

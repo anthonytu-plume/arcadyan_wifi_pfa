@@ -1,0 +1,189 @@
+From: Amalesh Nandh KR <anandhkr@plume.com>
+Date: Fri, 6 Nov 2026 09:20:00 +0530
+Subject: [PATCH] CORE-2942: banana-pi WDS STA list and non-MLD VAP guard
+
+Include 4-address backhaul STAs in the AP associated device list. A WDS STA
+is moved onto an AP_VLAN interface "<ap|mld>.sta<aid>", and mac80211 then
+reports it only on that ifindex, so a station dump on the parent AP drops
+the bSTA from the EasyMesh STA list. get_sta_list() also dumps those
+AP_VLAN children and skips duplicate MACs.
+
+Keep VAPs that have no MLD netdev out of MLO. OneWifi marks every private
+VAP mld_enable=1, but only wifi1 is mapped to mld0. platform_pre_create_vap()
+forces mld_enable off when the interface has no MldName, and
+platform_create_vap() skips the beacon set when hapd->mld is NULL and clears
+mld_enable if MLD link setup fails. Without this, a later config change runs
+teardown on a non-MLD BSS and the 6 GHz SSID stays stuck.
+
+--- a/platform/banana-pi/platform.c	2026-11-06 03:49:06.356827203 +0000
++++ b/platform/banana-pi/platform.c	2026-11-06 03:49:06.359827143 +0000
+@@ -33,6 +33,7 @@
+ #include <string.h>
+ #include <stdio.h>
+ #include <errno.h>
++#include <dirent.h>
+ #include <cjson/cJSON.h>
+ 
+ #define NULL_CHAR '\0'
+@@ -165,6 +166,13 @@
+ 
+         /* beacon has to be set twice to make it broadcast */
+         hapd = &interface->u.ap.hapd;
++        if (hapd->mld == NULL) {
++            wifi_hal_error_print("%s:%d: mld_enable set but hapd->mld is NULL "
++                "for interface %s vap_index %d - skipping beacon set\n",
++                __func__, __LINE__, wifi_hal_get_interface_name(interface),
++                vap->vap_index);
++            continue;
++        }
+         for_each_mld_link(link_bss, hapd) {
+             if (ieee802_11_set_beacon(link_bss) != 0) {
+                 wifi_hal_error_print("%s:%d: Failed to set beacon for interface: %s link id: %d\n",
+@@ -602,6 +610,23 @@
+         }
+ 
+ #if defined(CONFIG_IEEE80211BE) && defined(CONFIG_GENERIC_MLO)
++        // MLO is only possible on interfaces that have an MLD netdev mapped
++        // (MldName in InterfaceMap). OneWifi marks every private VAP on BPi as
++        // mld_enable=1, so a VAP whose interface has no MldName must stay a
++        // standalone BSS: force the incoming flag off here so that no MLD
++        // setup/teardown is attempted and the value copied into
++        // interface->vap_info by wifi_hal_createVAP() stays consistent with
++        // hapd->mld (NULL). Without this, the stale mld_enable=1 makes a later
++        // config change run teardown_mlo_vap()/reload on a non-MLD BSS
++        // (STOP_AP with link id -> -EINVAL), after which start_bss() fails
++        // and the VAP keeps the old SSID.
++        if (vap->u.bss_info.mld_info.common_info.mld_enable &&
++            wifi_hal_get_mld_name_by_interface_name(interface->name) == NULL) {
++            wifi_hal_info_print("%s:%d: interface %s vap_index %d has no MLD interface mapped - "
++                "forcing mld_enable off\n", __func__, __LINE__, interface->name, vap->vap_index);
++            vap->u.bss_info.mld_info.common_info.mld_enable = 0;
++        }
++
+         // Prevent modifications of MLD_Addr and link ID
+         memcpy(vap->u.bss_info.mld_info.common_info.mld_addr,
+             interface->vap_info.u.bss_info.mld_info.common_info.mld_addr, sizeof(mac_address_t));
+@@ -678,6 +703,7 @@
+                 wifi_hal_error_print("%s:%d: Failed to setup link for MLD ID %d with VAP idx %d\n",
+                     __func__, __LINE__, vap->u.bss_info.mld_info.common_info.mld_id,
+                     vap->vap_index);
++                interface->vap_info.u.bss_info.mld_info.common_info.mld_enable = 0;
+                 return -1;
+             }
+ 
+@@ -1085,6 +1111,16 @@
+     }
+ 
+     if (tb[NL80211_ATTR_MAC]) {
++        unsigned int i;
++
++        /* The list is built from the AP interface and its AP_VLAN children;
++         * skip a station already collected from another dump. */
++        for (i = 0; i < sta_list->num; i++) {
++            if (memcmp(sta_list->macs[i], nla_data(tb[NL80211_ATTR_MAC]), sizeof(mac_address_t)) == 0) {
++                return NL_OK;
++            }
++        }
++
+         sta_list->macs = realloc(sta_list->macs, (sta_list->num + 1) * sizeof(mac_address_t));
+         if (sta_list->macs) {
+             memcpy(sta_list->macs[sta_list->num], nla_data(tb[NL80211_ATTR_MAC]), sizeof(mac_address_t));
+@@ -1095,6 +1131,86 @@
+     return NL_OK;
+ }
+ 
++static int get_sta_list_by_ifindex(unsigned int ifindex, sta_list_t *sta_list)
++{
++    int ret;
++    struct nl_msg *msg = NULL;
++
++    msg = nlmsg_alloc();
++    if (msg == NULL) {
++        wifi_hal_stats_error_print("%s:%d Failed to create NL command\n", __func__, __LINE__);
++        return -1;
++    }
++
++    if (genlmsg_put(msg, 0, 0, g_wifi_hal.nl80211_id, 0, NLM_F_DUMP, NL80211_CMD_GET_STATION, 0) == NULL ||
++        nla_put_u32(msg, NL80211_ATTR_IFINDEX, ifindex) < 0) {
++        wifi_hal_stats_error_print("%s:%d Failed to build NL command\n", __func__, __LINE__);
++        nlmsg_free(msg);
++        return -1;
++    }
++
++    ret = nl80211_send_and_recv(msg, get_sta_list_handler, sta_list, NULL, NULL);
++    if (ret < 0) {
++        wifi_hal_stats_error_print("%s:%d Failed to execute NL command for ifindex %u\n", __func__,
++            __LINE__, ifindex);
++        return -1;
++    }
++
++    return 0;
++}
++
++/* A 4-address (WDS) backhaul STA is moved by wifi_drv_set_wds_sta() onto an
++ * AP_VLAN interface named "<ap|mld>.sta<aid>" (nl80211_set_sta_vlan). mac80211
++ * then reports it only on that AP_VLAN ifindex, so a station dump on the
++ * parent AP ifindex no longer lists it. Dump the AP_VLAN children as well so
++ * the backhaul STA stays in the BSS associated device list. */
++static void get_wds_sta_list(wifi_interface_info_t *interface, sta_list_t *sta_list)
++{
++    DIR *dir;
++    struct dirent *entry;
++    char prefix[IFNAMSIZ + 8];
++    size_t prefix_len;
++    unsigned int ifindex;
++    char *base_name = interface->name;
++
++#ifdef CONFIG_GENERIC_MLO
++    char *mld_name = wifi_hal_get_mld_name_by_interface_name(interface->name);
++    if (mld_name != NULL) {
++        base_name = mld_name;
++    }
++#endif /* CONFIG_GENERIC_MLO */
++
++    prefix_len = (size_t)snprintf(prefix, sizeof(prefix), "%s.sta", base_name);
++    if (prefix_len >= sizeof(prefix)) {
++        return;
++    }
++
++    dir = opendir("/sys/class/net");
++    if (dir == NULL) {
++        wifi_hal_stats_error_print("%s:%d Failed to open /sys/class/net: %s\n", __func__, __LINE__,
++            strerror(errno));
++        return;
++    }
++
++    while ((entry = readdir(dir)) != NULL) {
++        if (strncmp(entry->d_name, prefix, prefix_len) != 0) {
++            continue;
++        }
++
++        ifindex = if_nametoindex(entry->d_name);
++        if (ifindex == 0) {
++            continue;
++        }
++
++        if (get_sta_list_by_ifindex(ifindex, sta_list) < 0) {
++            wifi_hal_stats_error_print("%s:%d Failed to get sta list for WDS interface %s\n",
++                __func__, __LINE__, entry->d_name);
++        }
++    }
++
++    closedir(dir);
++}
++
+ static int get_sta_list(wifi_interface_info_t *interface, sta_list_t *sta_list)
+ {
+     int ret;
+@@ -1112,6 +1228,11 @@
+         return -1;
+     }
+ 
++    /* Backhaul STAs live on the AP_VLAN children of this AP interface. */
++    if (interface->vap_info.vap_mode == wifi_vap_mode_ap) {
++        get_wds_sta_list(interface, sta_list);
++    }
++
+     return 0;
+ }
+ 

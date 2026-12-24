@@ -1,0 +1,41 @@
+From: Mitja Horvat <mitja@plume.com>
+Date: Mon, 17 Aug 2026 00:00:00 +0000
+Subject: [PATCH] banana-pi: populate cli_SignalStrength from the station signal
+
+Banana Pi filled cli_RSSI but left cli_SignalStrength at 0. This made
+AssociatedDevice.SignalStrength return 0 for connected clients.
+
+Use NL80211_STA_INFO_SIGNAL_AVG when the driver provides it. Otherwise use
+NL80211_STA_INFO_SIGNAL. SignalStrength is an average value, and EasyMesh
+also uses it to calculate RCPI.
+
+Signed-off-by: Mitja Horvat <mitja@plume.com>
+
+--- a/platform/banana-pi/platform.c
++++ b/platform/banana-pi/platform.c
+@@ -880,6 +880,7 @@
+                 [NL80211_STA_INFO_STA_FLAGS] = { .minlen = sizeof(struct nl80211_sta_flag_update) },
+                 [NL80211_STA_INFO_RX_DROP_MISC] = { .type = NLA_U64 },
+                 [NL80211_STA_INFO_SIGNAL] = { .type = NLA_U8 },
++                [NL80211_STA_INFO_SIGNAL_AVG] = { .type = NLA_U8 },
+                 /* 64-bit canonical byte counters: mac80211 always sets
+                  * BIT_ULL(NL80211_STA_INFO_{RX,TX}_BYTES64) in sinfo->filled,
+                  * and on some kernels these are the only ones that survive
+@@ -959,6 +960,17 @@
+         dev->cli_RSSI = (int8_t)nla_get_u8(stats[NL80211_STA_INFO_SIGNAL]);
+     }
+ 
++    /* SignalStrength is an average. Use SIGNAL_AVG when it is available.
++     * Otherwise use the latest signal value.
++     * Nothing else fills this field, so set it here.
++     */
++    if (stats[NL80211_STA_INFO_SIGNAL_AVG]) {
++        dev->cli_SignalStrength =
++            (int8_t)nla_get_u8(stats[NL80211_STA_INFO_SIGNAL_AVG]);
++    } else if (stats[NL80211_STA_INFO_SIGNAL]) {
++        dev->cli_SignalStrength = dev->cli_RSSI;
++    }
++
+     if (stats[NL80211_STA_INFO_TX_BITRATE] &&
+         nla_parse_nested(rate, NL80211_RATE_INFO_MAX, stats[NL80211_STA_INFO_TX_BITRATE], rate_policy) == 0) {
+         /* Prefer NL80211_RATE_INFO_BITRATE32 (set by the kernel for rates

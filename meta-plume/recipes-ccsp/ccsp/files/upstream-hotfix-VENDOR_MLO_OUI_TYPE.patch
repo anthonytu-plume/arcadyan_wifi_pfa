@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Bulusu Somanath <bsomanath@plume.com>
+Date: Wed, 3 Jun 2026 18:30:00 +0530
+Subject: upstream-hotfix: define VENDOR_MLO_OUI_TYPE so wifi_levl.c builds
+
+Upstream rdkcentral/OneWifi commit a0ccf81 ("RDKB-64295: Match MLO Assoc
+addresses (#1121)", merged 2026-06-01) added a Broadcom-specific
+ProbeReq matching block in source/apps/levl/wifi_levl.c, gated by
+CONFIG_IEEE80211BE, that references the macro VENDOR_MLO_OUI_TYPE. The
+macro is not defined anywhere in the OneWifi tree, in rdk-wifi-halif,
+in rdk-wifi-libhostap, nor in any of the public sysroot headers. The
+build therefore fails with:
+
+  source/apps/levl/wifi_levl.c:441:25: error: 'VENDOR_MLO_OUI_TYPE'
+  undeclared (first use in this function)
+
+Drop this patch as soon as upstream provides the canonical definition
+(track https://jira.rdkcentral.com/jira/browse/RDKB-64295 for the
+follow-up). Until then, define it as 0xFF -- an unused vendor-IE OUI
+type byte that no real Broadcom IE will ever carry, so the runtime
+matching path becomes a guaranteed no-op on the MediaTek MT76 platform
+where this build runs (BCM-replaced-MAC vendor IEs are not emitted).
+
+The #define is guarded with #ifndef so it cleanly disappears the moment
+upstream ships its own definition (whether in OneWifi itself or in a
+header pulled in via "common/ieee802_11_defs.h").
+
+Signed-off-by: Bulusu Somanath <bsomanath@plume.com>
+
+diff --git a/source/apps/levl/wifi_levl.c b/source/apps/levl/wifi_levl.c
+--- a/source/apps/levl/wifi_levl.c
++++ b/source/apps/levl/wifi_levl.c
+@@ -32,6 +32,16 @@
+ #include "common/ieee802_11_common.h"
+ #include <errno.h>
+ #include <fcntl.h>
++
++/*
++ * Plume upstream-hotfix: upstream OneWifi commit a0ccf81 references
++ * VENDOR_MLO_OUI_TYPE inside #ifdef CONFIG_IEEE80211BE without ever
++ * defining the macro. Sentinel value 0xFF guarantees no real Broadcom
++ * vendor IE matches. Drop this define when upstream ships its own.
++ */
++#ifndef VENDOR_MLO_OUI_TYPE
++#define VENDOR_MLO_OUI_TYPE 0xFF
++#endif
+ 
+ #define WIFI_ANALYTICS_FRAME_EVENTS_NAMESPACE   "Device.WiFi.Events.VAP.%d.Frames.Mgmt"
+ #define CSI_LEVL_PIPE                           "/tmp/csi_levl_pipe"
+-- 
+2.34.1
+

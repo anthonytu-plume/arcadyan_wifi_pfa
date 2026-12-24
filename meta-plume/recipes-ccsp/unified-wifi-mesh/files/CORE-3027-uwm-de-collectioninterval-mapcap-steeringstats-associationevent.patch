@@ -1,0 +1,1918 @@
+From: Amalesh Nandh KR <anandhkr@plume.com>
+Date: Mon, 23 Nov 2026 15:40:00 +0530
+Subject: [PATCH] CORE-3027: populate Device MultiAPCapabilities, CollectionInterval,
+ APMetricsReportingInterval, MultiAPSteeringSummaryStats, publish
+ AssociationEvent.Associated! and add Network.SetPreferredBackhauls()
+
+MultiAPCapabilities is stored as the hex of the AP Capability TLV
+value (like other TLV values) and CollectionInterval from the Metric
+Collection Interval TLV, both received in the AP Capability Report.
+APMetricsReportingInterval is read from the AP Metrics reporting policy
+the controller configured.
+
+Device Get and the device list also return EasyMeshControllerOperationMode,
+EasyMeshAgentOperationMode and the Backhaul STA traffic counters,
+registered under MultiAPDevice and MultiAPDevice.Backhaul.Stats. Radio
+AssociatedSTATrafficStatsInclusionPolicy is bit 7 of the Metric
+Reporting Policy sta_policy for that radio.
+
+The agent sends its Device CollectionInterval in the Metric Collection
+Interval TLV instead of the unpopulated radio capability field (was 0).
+
+Network.MultiAPSteeringSummaryStats is the sum of the per device
+em_steering_summary_stats_t kept in dm_easy_mesh_t: Blacklist attempts
+on each Block Client Association Control Request sent, success/failure
+from its 1905 ACK (failure when it carries an Error Code TLV); BTM
+attempts, success and failure from the Client Steering BTM Report status.
+
+AssociationEvent.Associated! follows the DisassociationEvent path: the
+agent subscribes to the OneWifi Device.WiFi.EM.ClientAssoc event and
+sends an Association Status Notification message to the controller, with
+the BSSID in the Association Status Notification TLV and the client in a
+STA MAC Address Type TLV. The controller publishes the event with the
+capabilities it holds for the client. em_assoc_sts_notif_t is ordered as
+in 17.2.53 (Num_BSSID, BSSID, Status).
+
+Network.SetPreferredBackhauls() stores the BackhaulMACAddress /
+bSTAMACAddress pairs from its input table in the controller data model
+(em_preferred_backhaul_info_t array in dm_easy_mesh_ctrl_t) and syncs
+the readonly Network.PreferredBackhauls.{i}. table rows, reported by
+Network.PreferredBackhaulsNumberOfEntries. Both MACs are mandatory per
+row; bad input returns Status Error_Invalid_Input (TR-181 2.21).
+
+Network.Device BackhaulMACAddress is the parent backhaul BSS BSSID and
+BackhaulALID the parent agent AL MAC: update_network_topology() commits
+backhaul_mac only when the upstream BSSID resolves to a parent BSS
+(no longer polluted with the device's own VAP MAC) and the getters
+return the backhaul_alid the topology code maintains, falling back to
+the BSS-list lookup. The Backhaul STA Capability Report Client Info TLV
+now carries the bSTA MAC and the upstream AP BSSID it is associated to
+(was the agent's own mesh backhaul AP BSSID), and the controller
+ignores a reported BSSID that is zero or hosted on the reporting
+device itself.
+
+The unified-wifi-mesh Data_Elements_JSON_Schema_v3.0.json gets the same
+MultiAPDevice, MultiAPDevice.Backhaul.Stats, MultiAPSteeringSummaryStats
+and PreferredBackhaulsNumberOfEntries additions as the OneWifi copy.
+
+Applies on top of RDKBWIFI-612-publish-disassociation-event.patch.
+
+--- a/inc/dm_easy_mesh.h
++++ b/inc/dm_easy_mesh.h
+@@ -101,6 +101,8 @@
+ 
+ 	em_sta_timer_t  **m_sta_timers;
+ 	unsigned int      m_sta_timer_count;
++	// Not copied by operator= or commit_config so steering totals survive DM refreshes
++	em_steering_summary_stats_t m_steering_summary_stats = {};
+ public:
+ 
+ 	bool get_topo_state() { return m_topo_changed; }
+@@ -1031,6 +1033,8 @@
+ 	 * @note Ensure that the returned pointer is not modified directly.
+ 	 */
+ 	dm_network_t *get_network() { return &m_network; }
++
++	em_steering_summary_stats_t *get_steering_summary_stats() { return &m_steering_summary_stats; }
+     
+ 	/**!
+ 	 * @brief Retrieves the network reference.
+--- a/inc/dm_easy_mesh_ctrl.h
++++ b/inc/dm_easy_mesh_ctrl.h
+@@ -66,6 +66,12 @@
+ 
+     bus_error_t network_get(char *event_name, raw_data_t *p_data);
+     static bus_error_t network_get_inner(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data);
++
++    bus_error_t prefbh_get(char *event_name, raw_data_t *p_data);
++    static bus_error_t prefbh_get_inner(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data);
++    unsigned int get_num_preferred_backhauls() { return m_num_preferred_backhauls; }
++    em_preferred_backhaul_info_t *get_preferred_backhaul(unsigned int index);
++    void set_preferred_backhauls(const em_preferred_backhaul_info_t *entries, unsigned int num);
+ 
+     bus_error_t device_get(char* event_name, raw_data_t* p_data);
+     static bus_error_t device_get_inner(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data);
+@@ -241,6 +247,10 @@
+     dm_easy_mesh_list_t	m_data_model_list;
+ 	em_network_topo_t   *m_topology;
+     pthread_mutex_t m_dm_topo_mutex;
++
++    /* Network.PreferredBackhauls rows, written by SetPreferredBackhauls() */
++    em_preferred_backhaul_info_t m_preferred_backhauls[EM_MAX_PREFERRED_BACKHAULS] = {};
++    unsigned int m_num_preferred_backhauls = 0;
+ 
+ 	/**!
+ 	 * @brief Sets the device list.
+--- a/inc/em_agent.h
++++ b/inc/em_agent.h
+@@ -226,6 +226,14 @@
+ 	 */
+ 	void handle_recv_client_disassoc_stats(em_bus_event_t *event);
+ 
++	/**
++	 * @brief Handles the OneWifi ClientAssoc event: queues an Association Status
++	 * Notification message on the radio EM of the BSS the client joined.
++	 *
++	 * @param event The event containing the JSON payload (BSSID, STA MacAddress)
++	 */
++	void handle_recv_client_assoc(em_bus_event_t *event);
++
+ 	/**!
+ 	 * @brief Handles the BTM response action frame.
+ 	 *
+@@ -1136,6 +1144,16 @@
+ 	 * @return int 1 on success, otherwise -1
+ 	 */
+ 	static int client_disassoc_stats_cb(char *event_name, bus_data_prop_t *data, void *userData);
++
++	/**
++	 * @brief Bus callback for the OneWifi ClientAssoc event
++	 *
++	 * @param event_name The name of the event
++	 * @param data The raw event data
++	 * @param userData Optional user-provided callback data
++	 * @return int 1 on success, otherwise -1
++	 */
++	static int client_assoc_cb(char *event_name, bus_data_prop_t *data, void *userData);
+ 
+ 	/**
+ 	 * @brief Callback for BSS scan events
+--- a/inc/em_base.h
++++ b/inc/em_base.h
+@@ -42,6 +42,7 @@
+ #define EM_MAX_NET_SSIDS 5
+ #define EM_MAX_INTERFACES	8 
+ #define EM_MAX_DEVICES 16
++#define EM_MAX_PREFERRED_BACKHAULS 16
+ #define EM_MAX_PLATFORMS	5
+ #define ETH_P_1905      0x893a
+ #define MAX_INTF_NAME_SZ    16
+@@ -354,6 +355,10 @@
+ #define WIFI_EM_CLIENT_DISASSOC_STATS         "Device.WiFi.EM.ClientDisassocStats"
+ #endif
+ 
++#ifndef WIFI_EM_CLIENT_ASSOC
++#define WIFI_EM_CLIENT_ASSOC                  "Device.WiFi.EM.ClientAssoc"
++#endif
++
+ #ifndef WIFI_EM_CLIENT_ASSOC_CTRL_REQ
+ #define WIFI_EM_CLIENT_ASSOC_CTRL_REQ        "Device.WiFi.EM.ClientAssocCtrlRequest"
+ #endif
+@@ -1040,9 +1045,10 @@
+ 
+ }__attribute__((__packed__)) em_encap_dpp_t;
+ 
++/* Association Status Notification TLV (17.2.53) with one BSSID */
+ typedef struct {
+-    unsigned char bssid[6];
+     unsigned char num_bssid;
++    unsigned char bssid[6];
+     unsigned char assoc_allow_status;
+ }__attribute__((__packed__)) em_assoc_sts_notif_t;
+ 
+@@ -1223,6 +1229,17 @@
+     unsigned char ess_disassoc_imminent : 1;
+     unsigned char reserved : 3;
+ }__attribute__((__packed__)) em_80211_btm_req_reqmode_t;
++
++typedef struct {
++    unsigned int no_candidate_failure;
++    unsigned int blacklist_attempts;
++    unsigned int blacklist_success;
++    unsigned int blacklist_fail;
++    unsigned int btm_attempts;
++    unsigned int btm_success;
++    unsigned int btm_fail;
++    unsigned int btm_query_resp;
++}__attribute__((__packed__)) em_steering_summary_stats_t;
+ 
+ typedef struct {
+     unsigned char elem_id;//52
+@@ -2734,6 +2751,11 @@
+     em_string_t auth_type;
+     unsigned short vlan_id;
+ } em_network_ssid_info_t;
++
++typedef struct {
++    mac_address_t   backhaul_mac;
++    mac_address_t   bsta_mac;
++} em_preferred_backhaul_info_t;
+ 
+ typedef enum {
+     em_op_class_type_none,
+@@ -3309,6 +3331,7 @@
+     em_bus_event_type_btm_query,
+     em_bus_event_type_steering_window_expired,
+     em_bus_event_type_client_disassoc_stats,
++    em_bus_event_type_client_assoc,
+ 
+     em_bus_event_type_max
+ } em_bus_event_type_t;
+@@ -3678,6 +3701,7 @@
+     em_cmd_event_type_ap_metrics_report,
+     em_cmd_event_type_failed_connection,
+     em_cmd_event_type_client_disassoc_stats,
++    em_cmd_event_type_client_assoc,
+ 
+     em_cmd_event_type_max
+ } em_cmd_event_type_t;
+--- a/inc/em_configuration.h
++++ b/inc/em_configuration.h
+@@ -1642,6 +1642,19 @@
+ 	int send_client_disassoc_stats_msg(const em_client_disassoc_stats_evt_data_t *evt);
+ 
+ 	/**!
++	 * @brief Sends an Association Status Notification message (17.1.39) for a client
++	 * that associated: the Association Status Notification TLV carries the BSSID, a
++	 * STA MAC Address Type TLV carries the client.
++	 *
++	 * @param[in] evt Decoded OneWifi ClientAssoc event
++	 *
++	 * @returns int
++	 * @retval message length on success
++	 * @retval -1 on failure
++	 */
++	int send_assoc_status_notif_msg(const em_client_assoc_event_t *evt);
++
++	/**!
+ 	 * @brief Evaluates Unsuccessful Association Policy and sends a Failed Connection message if permitted.
+ 	 *
+ 	 * Checks report_unsuccess_assocs and rate-limiting before calling send_failed_connection_msg.
+--- a/inc/em_ctrl.h
++++ b/inc/em_ctrl.h
+@@ -515,6 +515,23 @@
+ 	void handle_client_disassoc_stats_event(em_bus_event_t *evt);
+ 
+ 	/**!
++	 * @brief Decodes an Association Status Notification message on the radio thread and
++	 * queues it as a client_assoc bus event for the controller thread when it names a client.
++	 *
++	 * @param[in] data Raw message
++	 * @param[in] len Message length
++	 */
++	void handle_assoc_status_notif_msg(unsigned char *data, unsigned int len) override;
++
++	/**!
++	 * @brief Publishes AssociationEvent.Associated! for a decoded Association Status
++	 * Notification message.
++	 *
++	 * @param[in] evt Bus event carrying em_bus_event_type_client_assoc_params_t
++	 */
++	void handle_client_assoc_event(em_bus_event_t *evt);
++
++	/**!
+ 	 * @brief Remembers the BSS a client left (Topology Notification), forgets it when the
+ 	 * client associates again.
+ 	 *
+@@ -789,6 +806,8 @@
+ 	 */
+ 	static bus_error_t cmd_setssid (const char *method_name, const bus_data_prop_t *input_params, bus_data_prop_t **output_params, void *async_handle);
+ 
++	static bus_error_t cmd_set_preferred_backhauls(const char *method_name, const bus_data_prop_t *input_params, bus_data_prop_t **output_params, void *async_handle);
++
+ 	/**!
+ 	 * @brief Handles the bus X_AIRTIES_UnassociatedStaLinkMetricsQuery method request.
+ 	 *
+--- a/inc/em_mgr.h
++++ b/inc/em_mgr.h
+@@ -718,6 +718,7 @@
+ 
+ 	virtual void handle_failed_conn_msg(unsigned char *data, unsigned int len) {}
+ 	virtual void handle_client_disassoc_stats_msg(unsigned char *data, unsigned int len) {}
++	virtual void handle_assoc_status_notif_msg(unsigned char *data, unsigned int len) {}
+ 
+ 	/**!
+ 	 * @brief Processes an event.
+--- a/inc/em_steering.h
++++ b/inc/em_steering.h
+@@ -34,6 +34,7 @@
+     em_freq_band_t m_bh_steer_target_band;
+     bool m_bh_steer_target_up;
+     bool m_bh_steer_teardown_pushed;
++    bool m_client_assoc_ctrl_req_block = false;
+ 
+     
+ 	/**!
+@@ -466,6 +467,8 @@
+ 	 */
+ 	void clear_client_assoc_ctrl_req_msg_id() { m_client_assoc_ctrl_req_msg_id = 0; }
+ 
++	bool is_client_assoc_ctrl_req_block() const { return m_client_assoc_ctrl_req_block; }
++
+ 	/**!
+ 	 * @brief Processes a message with the given data and length.
+ 	 *
+--- a/inc/tr_181.h
++++ b/inc/tr_181.h
+@@ -30,6 +30,7 @@
+ #define DEVICE_WIFI_DATAELEMENTS_NETWORK_CONTROLLERID       "Device.WiFi.DataElements.Network.ControllerID"
+ //#define DEVICE_WIFI_DATAELEMENTS_NETWORK_SETSSID_CMD "Device.WiFi.DataElements.Network.SetSSID()"
+ #define DEVICE_WIFI_DATAELEMENTS_NETWORK_SETSSID_CMD        "Device.WiFi.DataElements.Network.SetSSID"
++#define DEVICE_WIFI_DATAELEMENTS_NETWORK_SETPREFBH_CMD      "Device.WiFi.DataElements.Network.SetPreferredBackhauls()"
+ //Orchestrator
+ #define DEVICE_WIFI_DATAELEMENTS_NETWORK_TOPOLOGY           "Device.WiFi.DataElements.Network.Topology"
+ #define DEVICE_WIFI_DATAELEMENTS_NETWORK_NODE_SYNC          "Device.WiFi.DataElements.Network.NodeSynchronize"
+@@ -37,6 +38,7 @@
+ #define DEVICE_WIFI_DATAELEMENTS_NETWORK_NODE_LINKSTATS_ALARM    "Device.WiFi.DataElements.Network.NodeLinkStatsAlarm"
+ #define DEVICE_WIFI_DATAELEMENTS_FAILED_CONNECTION               "Device.WiFi.DataElements.FailedConnectionEvent.FailedConnection!"
+ #define DEVICE_WIFI_DATAELEMENTS_DISASSOCIATION                  "Device.WiFi.DataElements.DisassociationEvent.Disassociated!"
++#define DEVICE_WIFI_DATAELEMENTS_ASSOCIATION                     "Device.WiFi.DataElements.AssociationEvent.Associated!"
+ 
+ #define LIST_OF_DEFINITION_NAME "List_Of_Def"
+ #define MAX_NUM_OF_OBJECTS_NAME "Num_Of_Objects"
+@@ -84,6 +86,7 @@
+     { "NeighborList", "NeighborBSS" },
+     { "NumberOfNeighbors", "NeighborBSSNumberOfEntries" },
+     { "NetworkSSIDList", "SSID" },
++    { "BackhaulStaMACAddress", "bSTAMACAddress" },
+ 
+     { nullptr, nullptr } // Default case
+ };
+@@ -96,6 +99,7 @@
+     em_bus_table_type_sta,
+     em_bus_table_type_op_class,
+     em_bus_table_type_ssid,
++    em_bus_table_type_preferred_backhaul,
+ } em_bus_table_type_t;
+ 
+ #define DATAELEMS_NETWORK       "Device.WiFi.DataElements.Network."
+@@ -145,6 +149,16 @@
+ #define DE_NETWORK_DEVNOE       DATAELEMS_NETWORK       "DeviceNumberOfEntries"
+ #define DE_NETWORK_SSIDNOE      DATAELEMS_NETWORK       "SSIDNumberOfEntries"
+ #define DE_NETWORK_TIMESTAMP    DATAELEMS_NETWORK       "TimeStamp"
++/* Device.WiFi.DataElements.Network.MultiAPSteeringSummaryStats */
++#define DE_NETWORK_MAPSSS       DATAELEMS_NETWORK       "MultiAPSteeringSummaryStats."
++#define DE_MAPSSS_NOCANDFAIL    DE_NETWORK_MAPSSS       "NoCandidateAPFailures"
++#define DE_MAPSSS_BLATTEMPTS    DE_NETWORK_MAPSSS       "BlacklistAttempts"
++#define DE_MAPSSS_BLSUCCESS     DE_NETWORK_MAPSSS       "BlacklistSuccesses"
++#define DE_MAPSSS_BLFAILURES    DE_NETWORK_MAPSSS       "BlacklistFailures"
++#define DE_MAPSSS_BTMATTEMPTS   DE_NETWORK_MAPSSS       "BTMAttempts"
++#define DE_MAPSSS_BTMSUCCESS    DE_NETWORK_MAPSSS       "BTMSuccesses"
++#define DE_MAPSSS_BTMFAILURES   DE_NETWORK_MAPSSS       "BTMFailures"
++#define DE_MAPSSS_BTMQUERYRSP   DE_NETWORK_MAPSSS       "BTMQueryResponses"
+ #define DE_NETWORK_SETSSID      DATAELEMS_NETWORK       "SetSSID()"
+ /* Device.WiFi.DataElements.Network.SSID */
+ #define DE_NETWORK_SSID         DATAELEMS_NETWORK       "SSID.{i}."
+@@ -158,6 +172,12 @@
+ #define DE_SSID_MFPCONFIG       DE_NETWORK_SSID         "MFPConfig"
+ #define DE_SSID_MOBDOMAIN       DE_NETWORK_SSID         "MobilityDomain"
+ #define DE_SSID_HAULTYPE        DE_NETWORK_SSID         "HaulType"
++/* Device.WiFi.DataElements.Network.PreferredBackhauls */
++#define DE_NETWORK_PREFBHNOE    DATAELEMS_NETWORK       "PreferredBackhaulsNumberOfEntries"
++#define DE_NETWORK_PREFBH       DATAELEMS_NETWORK       "PreferredBackhauls.{i}."
++#define DE_PREFBH_TABLE         DATAELEMS_NETWORK       "PreferredBackhauls.{i}"
++#define DE_PREFBH_BHMACADDR     DE_NETWORK_PREFBH       "BackhaulMACAddress"
++#define DE_PREFBH_BSTAMACADDR   DE_NETWORK_PREFBH       "bSTAMACAddress"
+ /* Device.WiFi.DataElements.Network.Device */
+ #define DE_NETWORK_DEVICE       DATAELEMS_NETWORK       "Device.{i}."
+ #define DE_DEVICE_TABLE         DATAELEMS_NETWORK       "Device.{i}"
+@@ -235,6 +255,8 @@
+ #define DE_BHDOWN_MACADDR       DE_DEVICE_BHDOWN        "BackhaulDownMACAddress"
+ /* Device.WiFi.DataElements.Network.Device.MultiAPDevice */
+ #define DE_DEVICE_MAPDEV        DE_NETWORK_DEVICE       "MultiAPDevice."
++#define DE_MAPDEV_CTRLOPMODE    DE_DEVICE_MAPDEV        "EasyMeshControllerOperationMode"
++#define DE_MAPDEV_AGNTOPMODE    DE_DEVICE_MAPDEV        "EasyMeshAgentOperationMode"
+ /* Device.WiFi.DataElements.Network.Device.MultiAPDevice.Backhaul */
+ #define DE_MAPDEV_BACKHAUL      DE_DEVICE_MAPDEV        "Backhaul."
+ #define DE_MAPDEVBH_STEERWIFIBH DE_MAPDEV_BACKHAUL      "SteerWiFiBackhaul()"
+@@ -261,6 +283,7 @@
+ #define DE_RADIO_RECEIVESELF    DE_DEVICE_RADIO         "ReceiveSelf"
+ #define DE_RADIO_RECEIVEOTHER   DE_DEVICE_RADIO         "ReceiveOther"
+ #define DE_RADIO_CHIPVENDOR     DE_DEVICE_RADIO         "ChipsetVendor"
++#define DE_RADIO_ASTSINCPOL     DE_DEVICE_RADIO         "AssociatedSTATrafficStatsInclusionPolicy"
+ #define DE_RADIO_CURROPNOE      DE_DEVICE_RADIO         "CurrentOperatingClassProfileNumberOfEntries"
+ #define DE_RADIO_BSSNOE         DE_DEVICE_RADIO         "BSSNumberOfEntries"
+ #define DE_RADIO_SCANRESNOE     DE_DEVICE_RADIO         "ScanResultNumberOfEntries"
+@@ -595,6 +618,7 @@
+ private:
+     bus_handle_t m_bus_handle;
+     static inline unsigned int num_of_vaps = 0;
++    static inline unsigned int num_of_prefbh = 0;
+     static inline unsigned int num_of_devices = 0;
+     static inline em_bus_row_counters_t bus_row_counters = {};
+     static inline unsigned int cap_op_rows[EM_MAX_DEVICES][EM_MAX_RADIO_PER_AGENT] = {};
+@@ -664,6 +688,11 @@
+     static bus_error_t ssid_get(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data);
+     static bus_error_t ssid_table_add_row_handler(const char* table_name, const char* alias_name, uint32_t* instance_number);
+     static bus_error_t ssid_table_remove_row_handler(char const* rowName);
++
++    //PreferredBackhauls
++    static bus_error_t prefbh_get(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data);
++    static bus_error_t prefbh_table_add_row_handler(const char* table_name, const char* alias_name, uint32_t* instance_number);
++    static bus_error_t prefbh_table_remove_row_handler(char const* rowName);
+ 
+     /**!
+      * @brief Handles the RBUS SetSSID method invocation.
+@@ -686,6 +715,9 @@
+     static bus_error_t setssid_handler(const char *method_name, bus_data_prop_t *input_data,
+         bus_data_prop_t *output_data, void *async_handle);
+ 
++    static bus_error_t setpreferredbackhauls_handler(const char *method_name, bus_data_prop_t *input_data,
++        bus_data_prop_t *output_data, void *async_handle);
++
+     /**!
+      * @brief Handles the RBUS X_AIRTIES_UnassociatedStaLinkMetricsQuery method invocation.
+      *
+@@ -1020,6 +1052,7 @@
+     static void tr181_append_string_prop(bus_data_prop_t **list, const char *name, const char *value);
+     static void tr181_append_uint32_prop(bus_data_prop_t **list, const char *name, uint32_t value);
+     static void tr181_append_uint64_prop(bus_data_prop_t **list, const char *name, uint64_t value);
++    static void tr181_append_bool_prop(bus_data_prop_t **list, const char *name, bool value);
+ 
+     /**!
+      * @brief Build a "Status" output property.
+--- a/src/agent/em_agent.cpp
++++ b/src/agent/em_agent.cpp
+@@ -637,7 +637,85 @@
+                  evt_copy->reason_code);
+     em->push_to_queue(qevt);
+ }
++
++void em_agent_t::handle_recv_client_assoc(em_bus_event_t *event)
++{
++    em_bss_info_t *target_bss = nullptr;
++    em_t *em = nullptr;
++    em_event_t *qevt = nullptr;
++    em_client_assoc_event_t *evt_copy = nullptr;
++    std::string ruid_str;
++
++    if (event == nullptr) {
++        em_printfout("NULL event!");
++        return;
++    }
++    if (event->u.raw_buff == nullptr || event->data_len == 0) {
++        em_printfout("NULL client assoc payload!");
++        return;
++    }
++
++    // Fixed-length copy of the bus payload, not guaranteed to be NUL-terminated.
++    std::vector<char> payload(event->data_len + 1, '\0');
++    memcpy(payload.data(), event->u.raw_buff, event->data_len);
++
++    cJSON *obj = cJSON_Parse(payload.data());
++    if (obj == nullptr) {
++        em_printfout("Client assoc JSON parse failed, raw: %s", payload.data());
++        return;
++    }
+ 
++    cJSON *bssid_item = cJSON_GetObjectItem(obj, "BSSID");
++    cJSON *sta_item = cJSON_GetObjectItem(obj, "STA MacAddress");
++
++    if (!cJSON_IsString(bssid_item) || !cJSON_IsString(sta_item)) {
++        em_printfout("Client assoc JSON missing/invalid fields (BSSID/STA MacAddress), raw: %s", payload.data());
++        cJSON_Delete(obj);
++        return;
++    }
++
++    evt_copy = static_cast<em_client_assoc_event_t *>(calloc(1, sizeof(em_client_assoc_event_t)));
++    if (evt_copy == nullptr) {
++        em_printfout("Failed to alloc client assoc payload");
++        cJSON_Delete(obj);
++        return;
++    }
++
++    dm_easy_mesh_t::string_to_macbytes(bssid_item->valuestring, evt_copy->bssid);
++    dm_easy_mesh_t::string_to_macbytes(sta_item->valuestring, evt_copy->cli_mac_address);
++    evt_copy->assoc_event = 1;
++    cJSON_Delete(obj);
++
++    target_bss = m_data_model.get_bss_info_with_mac(evt_copy->bssid);
++    if (target_bss == nullptr) {
++        em_printfout("No BSS for bssid=%s, drop", util::mac_to_string(evt_copy->bssid).c_str());
++        free(evt_copy);
++        return;
++    }
++    ruid_str = util::mac_to_string(target_bss->ruid.mac);
++    em = static_cast<em_t *>(hash_map_get(g_agent.m_em_map, ruid_str.c_str()));
++    if (em == nullptr) {
++        em_printfout("No radio EM for bssid=%s, drop", util::mac_to_string(evt_copy->bssid).c_str());
++        free(evt_copy);
++        return;
++    }
++
++    qevt = static_cast<em_event_t *>(calloc(1, sizeof(em_event_t)));
++    if (qevt == nullptr) {
++        em_printfout("Failed to alloc client assoc event");
++        free(evt_copy);
++        return;
++    }
++    qevt->type = em_event_type_cmd;
++    qevt->u.cevt.type = em_cmd_event_type_client_assoc;
++    qevt->u.cevt.cmd_ptr = evt_copy;
++
++    em_printfout("Queue client assoc: sta=%s bssid=%s",
++                 util::mac_to_string(evt_copy->cli_mac_address).c_str(),
++                 util::mac_to_string(evt_copy->bssid).c_str());
++    em->push_to_queue(qevt);
++}
++
+ void em_agent_t::handle_bss_info(em_bus_event_t *event)
+ {
+     if (event == nullptr) {
+@@ -1895,6 +1973,10 @@
+ 
+         case em_bus_event_type_client_disassoc_stats:
+             handle_recv_client_disassoc_stats(evt);
++            break;
++
++        case em_bus_event_type_client_assoc:
++            handle_recv_client_assoc(evt);
+             break;
+ 
+         case em_bus_event_type_ap_metrics_report:
+@@ -2197,6 +2279,10 @@
+ 
+     if (desc->bus_event_subs_fn(&m_bus_hdl, WIFI_EM_CLIENT_DISASSOC_STATS, reinterpret_cast<void *>(&em_agent_t::client_disassoc_stats_cb), nullptr, 0) != 0) {
+         em_printfout("Warning: Failed to subscribe to '" WIFI_EM_CLIENT_DISASSOC_STATS "', Client Disassociation Stats reporting unavailable");
++    }
++
++    if (desc->bus_event_subs_fn(&m_bus_hdl, WIFI_EM_CLIENT_ASSOC, reinterpret_cast<void *>(&em_agent_t::client_assoc_cb), nullptr, 0) != 0) {
++        em_printfout("Warning: Failed to subscribe to '" WIFI_EM_CLIENT_ASSOC "', client association reporting unavailable");
+     }
+ 
+     if (desc->bus_event_subs_fn(&m_bus_hdl, "Device.WiFi.EC.BSSInfo", reinterpret_cast<void *>(&em_agent_t::bss_info_cb), nullptr, 0) != 0) {
+@@ -2321,6 +2407,21 @@
+         return -1;
+     }
+     g_agent.io_process(em_bus_event_type_client_disassoc_stats, reinterpret_cast<unsigned char *>(data->value.raw_data.bytes), data->value.raw_data_len);
++    return 1;
++}
++
++int em_agent_t::client_assoc_cb(char *event_name, bus_data_prop_t *data, void *userData)
++{
++    if (data == nullptr || data->value.raw_data.bytes == nullptr) {
++        em_printfout("NULL data from OneWiFi client assoc callback!");
++        return -1;
++    }
++    /* io_process() copies the payload into an event buffer of EM_MAX_EVENT_DATA_LEN bytes. */
++    if (data->value.raw_data_len == 0 || data->value.raw_data_len > EM_MAX_EVENT_DATA_LEN) {
++        em_printfout("Client assoc payload of %u bytes dropped", data->value.raw_data_len);
++        return -1;
++    }
++    g_agent.io_process(em_bus_event_type_client_assoc, reinterpret_cast<unsigned char *>(data->value.raw_data.bytes), data->value.raw_data_len);
+     return 1;
+ }
+ 
+--- a/src/cmd/em_cmd.cpp
++++ b/src/cmd/em_cmd.cpp
+@@ -540,6 +540,7 @@
+ 	BUS_EVENT_TYPE_2S(em_bus_event_type_unassoc_sta_result)
+ 	BUS_EVENT_TYPE_2S(em_bus_event_type_failed_conn)
+ 	BUS_EVENT_TYPE_2S(em_bus_event_type_client_disassoc_stats)
++	BUS_EVENT_TYPE_2S(em_bus_event_type_client_assoc)
+         BUS_EVENT_TYPE_2S(em_bus_event_type_client_assoc_ctrl_req)
+         BUS_EVENT_TYPE_2S(em_bus_event_type_beacon_query)
+         BUS_EVENT_TYPE_2S(em_bus_event_type_start_sta_timer)
+--- a/src/ctrl/dm_easy_mesh_ctrl.cpp
++++ b/src/ctrl/dm_easy_mesh_ctrl.cpp
+@@ -70,6 +70,91 @@
+ #include "em_cmd_beacon_query.h"
+ 
+ extern em_network_topo_t *g_network_topology;
++
++bus_error_t em_ctrl_t::cmd_set_preferred_backhauls(const char *method_name, const bus_data_prop_t *input_params, bus_data_prop_t **output_params, void *async_handle)
++{
++    em_preferred_backhaul_info_t entries[EM_MAX_PREFERRED_BACKHAULS];
++    bool has_bh[EM_MAX_PREFERRED_BACKHAULS] = { false };
++    bool has_bsta[EM_MAX_PREFERRED_BACKHAULS] = { false };
++    unsigned int num_entries = 0;
++    const bus_data_prop_t *prop;
++
++    (void)method_name;
++    (void)async_handle;
++
++    memset(entries, 0, sizeof(entries));
++
++    em_ctrl_t *em_ctrl = em_ctrl_t::get_em_ctrl_instance();
++    if (!input_params || !em_ctrl) {
++        if (output_params) *output_params = tr_181_t::tr181_set_status_output_prop("Error_Invalid_Input");
++        return bus_error_invalid_input;
++    }
++
++    // Input rows arrive flattened as PreferredBackhauls.{i}.BackhaulMACAddress / bSTAMACAddress
++    for (prop = input_params; prop; prop = prop->next_data) {
++        if (!prop->is_data_set || prop->name[0] == '\0') {
++            continue;
++        }
++
++        const char *leaf = strrchr(prop->name, '.');
++        leaf = (leaf != NULL) ? leaf + 1 : prop->name;
++
++        bool is_bh = (strcmp(leaf, "BackhaulMACAddress") == 0);
++        bool is_bsta = (strcmp(leaf, "bSTAMACAddress") == 0);
++        if (!is_bh && !is_bsta) {
++            continue;
++        }
++
++        unsigned int idx = 1;
++        const char *tbl = strstr(prop->name, "PreferredBackhauls.");
++        if (tbl != NULL) {
++            idx = static_cast<unsigned int>(atoi(tbl + strlen("PreferredBackhauls.")));
++        }
++        if ((idx < 1) || (idx > EM_MAX_PREFERRED_BACKHAULS)) {
++            em_printfout("SetPreferredBackhauls: invalid row index in '%s'", prop->name);
++            if (output_params) *output_params = tr_181_t::tr181_set_status_output_prop("Error_Invalid_Input");
++            return bus_error_invalid_input;
++        }
++
++        mac_address_t mac;
++        char mac_str[32] = { 0 };
++        if ((tr_181_t::tr181_copy_prop_string(prop, mac_str, sizeof(mac_str)) == false) ||
++            (util::str_is_mac_address(mac_str) == false)) {
++            em_printfout("SetPreferredBackhauls: '%s' is not a MAC address", prop->name);
++            if (output_params) *output_params = tr_181_t::tr181_set_status_output_prop("Error_Invalid_Input");
++            return bus_error_invalid_input;
++        }
++        dm_easy_mesh_t::string_to_macbytes(mac_str, mac);
++
++        if (is_bh) {
++            memcpy(entries[idx - 1].backhaul_mac, mac, sizeof(mac_address_t));
++            has_bh[idx - 1] = true;
++        } else {
++            memcpy(entries[idx - 1].bsta_mac, mac, sizeof(mac_address_t));
++            has_bsta[idx - 1] = true;
++        }
++        if (idx > num_entries) {
++            num_entries = idx;
++        }
++    }
++
++    // BackhaulMACAddress and bSTAMACAddress are both mandatory in every row
++    bool valid = (num_entries > 0);
++    for (unsigned int i = 0; valid && (i < num_entries); i++) {
++        valid = has_bh[i] && has_bsta[i];
++    }
++    if (!valid) {
++        em_printfout("SetPreferredBackhauls: missing mandatory BackhaulMACAddress/bSTAMACAddress");
++        if (output_params) *output_params = tr_181_t::tr181_set_status_output_prop("Error_Invalid_Input");
++        return bus_error_invalid_input;
++    }
++
++    em_ctrl->get_dm_ctrl()->set_preferred_backhauls(entries, num_entries);
++    em_printfout("SetPreferredBackhauls: stored %u preferred backhaul link(s)", num_entries);
++
++    if (output_params) *output_params = tr_181_t::tr181_set_status_output_prop("Success");
++    return bus_error_success;
++}
+ 
+ bus_error_t em_ctrl_t::cmd_setssid(const char *method_name, const bus_data_prop_t *input_params, bus_data_prop_t **output_params, void *async_handle)
+ {
+@@ -7191,8 +7276,29 @@
+ bus_error_t dm_easy_mesh_ctrl_t::ssid_tget(char *event_name, raw_data_t *p_data)
+ {
+     return bus_get_cb_fwd(event_name, p_data, ssid_tget_inner);
++}
++
++bus_error_t dm_easy_mesh_ctrl_t::prefbh_get(char *event_name, raw_data_t *p_data)
++{
++    return bus_get_cb_fwd(event_name, p_data, prefbh_get_inner);
++}
++
++em_preferred_backhaul_info_t *dm_easy_mesh_ctrl_t::get_preferred_backhaul(unsigned int index)
++{
++    return (index < m_num_preferred_backhauls) ? &m_preferred_backhauls[index] : NULL;
+ }
+ 
++void dm_easy_mesh_ctrl_t::set_preferred_backhauls(const em_preferred_backhaul_info_t *entries, unsigned int num)
++{
++    if (num > EM_MAX_PREFERRED_BACKHAULS) {
++        num = EM_MAX_PREFERRED_BACKHAULS;
++    }
++    memcpy(m_preferred_backhauls, entries, num * sizeof(em_preferred_backhaul_info_t));
++    m_num_preferred_backhauls = num;
++
++    sync_table_rows(em_bus_table_type_preferred_backhaul, NULL);
++}
++
+ bus_error_t dm_easy_mesh_ctrl_t::device_get(char *event_name, raw_data_t *p_data)
+ {
+     return bus_get_cb_fwd(event_name, p_data, device_get_inner);
+@@ -7395,6 +7501,24 @@
+ 	}
+ 
+ 	return src;
++}
++
++static em_steering_summary_stats_t get_network_steering_summary_stats(dm_easy_mesh_ctrl_t *dm_ctrl)
++{
++    em_steering_summary_stats_t total = {};
++
++    for (dm_easy_mesh_t *dm = dm_ctrl->get_first_dm(); dm != NULL; dm = dm_ctrl->get_next_dm(dm)) {
++        const em_steering_summary_stats_t *ss = dm->get_steering_summary_stats();
++        total.no_candidate_failure += ss->no_candidate_failure;
++        total.blacklist_attempts += ss->blacklist_attempts;
++        total.blacklist_success += ss->blacklist_success;
++        total.blacklist_fail += ss->blacklist_fail;
++        total.btm_attempts += ss->btm_attempts;
++        total.btm_success += ss->btm_success;
++        total.btm_fail += ss->btm_fail;
++        total.btm_query_resp += ss->btm_query_resp;
++    }
++    return total;
+ }
+ 
+ bus_error_t dm_easy_mesh_ctrl_t::network_get_inner(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data)
+@@ -7466,13 +7590,92 @@
+             ssid_cnt = EM_MAX_NET_SSIDS;
+         }
+         rc = dm_ctrl->raw_data_set(p_data, ssid_cnt);
++    } else if (strcmp(param, "PreferredBackhaulsNumberOfEntries") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, dm_ctrl->get_num_preferred_backhauls());
++    } else if (strcmp(param, "NoCandidateAPFailures") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, get_network_steering_summary_stats(dm_ctrl).no_candidate_failure);
++    } else if (strcmp(param, "BlacklistAttempts") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, get_network_steering_summary_stats(dm_ctrl).blacklist_attempts);
++    } else if (strcmp(param, "BlacklistSuccesses") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, get_network_steering_summary_stats(dm_ctrl).blacklist_success);
++    } else if (strcmp(param, "BlacklistFailures") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, get_network_steering_summary_stats(dm_ctrl).blacklist_fail);
++    } else if (strcmp(param, "BTMAttempts") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, get_network_steering_summary_stats(dm_ctrl).btm_attempts);
++    } else if (strcmp(param, "BTMSuccesses") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, get_network_steering_summary_stats(dm_ctrl).btm_success);
++    } else if (strcmp(param, "BTMFailures") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, get_network_steering_summary_stats(dm_ctrl).btm_fail);
++    } else if (strcmp(param, "BTMQueryResponses") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, get_network_steering_summary_stats(dm_ctrl).btm_query_resp);
+     } else {
+         rc = bus_error_invalid_input;
+     }
+ 
+     return rc;
++}
++
++static em_sta_info_t *get_device_bh_sta_info(dm_easy_mesh_ctrl_t *dm_ctrl, dm_easy_mesh_t *dm, em_device_info_t *di)
++{
++    if (!dm_ctrl || !dm || !di || dm->get_colocated()) {
++        return NULL;
++    }
++
++    if (memcmp(di->backhaul_sta, ZERO_MAC_ADDR, sizeof(mac_address_t)) != 0) {
++        for (dm_easy_mesh_t *sdm = dm_ctrl->get_first_dm(); sdm != NULL; sdm = dm_ctrl->get_next_dm(sdm)) {
++            if (sdm == dm || sdm->is_controller() || sdm->m_sta_map == NULL) {
++                continue;
++            }
++            for (dm_sta_t *sta = static_cast<dm_sta_t *>(hash_map_get_first(sdm->m_sta_map));
++                 sta != NULL;
++                 sta = static_cast<dm_sta_t *>(hash_map_get_next(sdm->m_sta_map, sta))) {
++                em_sta_info_t *si = sta->get_sta_info();
++                if (si && si->associated && memcmp(si->id, di->backhaul_sta, sizeof(mac_address_t)) == 0) {
++                    return si;
++                }
++            }
++        }
++    }
++
++    dm_sta_t *bh_sta = dm_ctrl->get_dm_bh_sta(dm, NULL);
++    return bh_sta ? bh_sta->get_sta_info() : NULL;
+ }
+ 
++static uint32_t get_device_bh_link_util(dm_easy_mesh_ctrl_t *dm_ctrl, dm_easy_mesh_t *dm,
++    em_device_info_t *di, const em_sta_info_t *bh_si)
++{
++    if (!dm_ctrl || !dm || !di || dm->get_colocated()) {
++        return 0U;
++    }
++
++    const unsigned char *bssid = bh_si ? bh_si->bssid : di->backhaul_mac.mac;
++    if (memcmp(bssid, ZERO_MAC_ADDR, sizeof(mac_address_t)) == 0) {
++        return 0U;
++    }
++
++    for (dm_easy_mesh_t *sdm = dm_ctrl->get_first_dm(); sdm != NULL; sdm = dm_ctrl->get_next_dm(sdm)) {
++        if (sdm == dm || sdm->is_controller()) {
++            continue;
++        }
++        em_bss_info_t *bi = sdm->get_bss_info_with_mac(const_cast<unsigned char *>(bssid));
++        if (bi != NULL) {
++            unsigned int u = bi->channel_util;
++            if (u == 0U) {
++                dm_radio_t *r = sdm->get_radio(bi->ruid.mac);
++                if (r != NULL && r->get_radio_info() != NULL) {
++                    u = r->get_radio_info()->utilization;
++                }
++            }
++            if (u > 255U) {
++                u = 255U;
++            }
++            return (u * 100U) / 255U;
++        }
++    }
++
++    return 0U;
++}
++
+ bus_error_t dm_easy_mesh_ctrl_t::device_get_inner(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data)
+ {
+     (void) user_data;
+@@ -7532,7 +7735,17 @@
+     } else if (strcmp(param, "MaxReportingRate") == 0) {
+         rc = dm_ctrl->raw_data_set(p_data, di->max_reporting_rate);
+     } else if (strcmp(param, "APMetricsReportingInterval") == 0) {
+-        rc = dm_ctrl->raw_data_set(p_data, di->ap_metrics_reporting_interval);
++        // Reported from the AP Metrics reporting policy this controller configured for the device
++        unsigned int ap_metrics_interval = di->ap_metrics_reporting_interval;
++        for (dm_policy_t *pi = dm->m_policy_map ? static_cast<dm_policy_t *>(hash_map_get_first(dm->m_policy_map)) : NULL;
++             pi != NULL;
++             pi = static_cast<dm_policy_t *>(hash_map_get_next(dm->m_policy_map, pi))) {
++            if (pi->m_policy.id.type == em_policy_id_type_ap_metrics_rep) {
++                ap_metrics_interval = static_cast<unsigned int>(pi->m_policy.interval);
++                break;
++            }
++        }
++        rc = dm_ctrl->raw_data_set(p_data, ap_metrics_interval);
+     } else if (strcmp(param, "AssociatedSTAReportingInterval") == 0) {
+         /* Wi-Fi DataElements
+          * Device.WiFi.DataElements.Network.Device.{i}.AssociatedSTAReportingInterval.
+@@ -7663,7 +7876,10 @@
+     } else if (strcmp(param, "MaxNumMLDs") == 0) {
+         rc = dm_ctrl->raw_data_set(p_data, di->max_nummlds);
+     } else if (strcmp(param, "BackhaulALID") == 0) {
+-        if (memcmp(di->backhaul_mac.mac, ZERO_MAC_ADDR, sizeof(ZERO_MAC_ADDR)) == 0) {
++        if (memcmp(di->backhaul_alid.mac, ZERO_MAC_ADDR, sizeof(ZERO_MAC_ADDR)) != 0) {
++            // Parent agent AL MAC resolved by update_network_topology()
++            rc = dm_ctrl->raw_data_set(p_data, di->backhaul_alid.mac);
++        } else if (memcmp(di->backhaul_mac.mac, ZERO_MAC_ADDR, sizeof(ZERO_MAC_ADDR)) == 0) {
+             rc = dm_ctrl->raw_data_set(p_data, "");
+         } else {
+             dm_device_t *bhdev = dm_ctrl->get_dm_dev(di->id.dev_mac, di->backhaul_mac.mac);
+@@ -7708,6 +7924,36 @@
+         rc = dm_ctrl->raw_data_set(p_data, sec_cap ? sec_cap->integrity_algo : 0);
+     } else if (strcmp(param, "EncryptionAlgorithm") == 0) {
+         rc = dm_ctrl->raw_data_set(p_data, sec_cap ? sec_cap->encryption_algo : 0);
++    } else if (strcmp(param, "EasyMeshControllerOperationMode") == 0) {
++        const char *ctrl_mode = (di->ctrl_operation_mode[0] != '\0') ?
++            di->ctrl_operation_mode : (dm->get_colocated() ? "Running" : "NotSupported");
++        rc = dm_ctrl->raw_data_set(p_data, ctrl_mode);
++    } else if (strcmp(param, "EasyMeshAgentOperationMode") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, "Running");
++    } else if (strcmp(param, "BytesSent") == 0) {
++        em_sta_info_t *bh_si = get_device_bh_sta_info(dm_ctrl, dm, di);
++        rc = dm_ctrl->raw_data_set(p_data, bh_si ? bh_si->bytes_tx : 0U);
++    } else if (strcmp(param, "BytesReceived") == 0) {
++        em_sta_info_t *bh_si = get_device_bh_sta_info(dm_ctrl, dm, di);
++        rc = dm_ctrl->raw_data_set(p_data, bh_si ? bh_si->bytes_rx : 0U);
++    } else if (strcmp(param, "PacketsSent") == 0) {
++        em_sta_info_t *bh_si = get_device_bh_sta_info(dm_ctrl, dm, di);
++        rc = dm_ctrl->raw_data_set(p_data, bh_si ? bh_si->pkts_tx : 0U);
++    } else if (strcmp(param, "PacketsReceived") == 0) {
++        em_sta_info_t *bh_si = get_device_bh_sta_info(dm_ctrl, dm, di);
++        rc = dm_ctrl->raw_data_set(p_data, bh_si ? bh_si->pkts_rx : 0U);
++    } else if (strcmp(param, "SignalStrength") == 0) {
++        em_sta_info_t *bh_si = get_device_bh_sta_info(dm_ctrl, dm, di);
++        rc = dm_ctrl->raw_data_set(p_data, static_cast<uint32_t>(sta_signal_strength_rcpi(bh_si)));
++    } else if (strcmp(param, "LinkUtilization") == 0) {
++        em_sta_info_t *bh_si = get_device_bh_sta_info(dm_ctrl, dm, di);
++        rc = dm_ctrl->raw_data_set(p_data, get_device_bh_link_util(dm_ctrl, dm, di, bh_si));
++    } else if (strcmp(param, "LastDataDownlinkRate") == 0) {
++        em_sta_info_t *bh_si = get_device_bh_sta_info(dm_ctrl, dm, di);
++        rc = dm_ctrl->raw_data_set(p_data, bh_si ? bh_si->last_dl_rate : 0U);
++    } else if (strcmp(param, "LastDataUplinkRate") == 0) {
++        em_sta_info_t *bh_si = get_device_bh_sta_info(dm_ctrl, dm, di);
++        rc = dm_ctrl->raw_data_set(p_data, bh_si ? bh_si->last_ul_rate : 0U);
+     } else {
+         em_printfout("Invalid param: %s", param);
+         rc = bus_error_invalid_input;
+@@ -7871,6 +8117,7 @@
+         em_ieee_1905_security_cap_t *sec_cap = dm->get_ieee_1905_security_cap();
+ 
+         dm_ctrl->property_append_tail(&property, root, idx, "ID", di->id.dev_mac);
++        dm_ctrl->property_append_tail(&property, root, idx, "MultiAPCapabilities", di->multi_ap_cap);
+         dm_ctrl->property_append_tail(&property, root, idx, "Manufacturer", di->manufacturer);
+         dm_ctrl->property_append_tail(&property, root, idx, "SerialNumber", di->serial_number);
+         dm_ctrl->property_append_tail(&property, root, idx, "ManufacturerModel", di->manufacturer_model);
+@@ -7891,7 +8138,10 @@
+         }
+         dm_ctrl->fill_comma_sep(tmp.data(), n, val_str);
+         dm_ctrl->property_append_tail(&property, root, idx, "BackhaulDownMACAddress", val_str);
+-        if (memcmp(di->backhaul_mac.mac, ZERO_MAC_ADDR, sizeof(ZERO_MAC_ADDR)) == 0) {
++        if (memcmp(di->backhaul_alid.mac, ZERO_MAC_ADDR, sizeof(ZERO_MAC_ADDR)) != 0) {
++            // Parent agent AL MAC resolved by update_network_topology()
++            dm_ctrl->property_append_tail(&property, root, idx, "BackhaulALID", di->backhaul_alid.mac);
++        } else if (memcmp(di->backhaul_mac.mac, ZERO_MAC_ADDR, sizeof(ZERO_MAC_ADDR)) == 0) {
+             dm_ctrl->property_append_tail(&property, root, idx, "BackhaulALID", "");
+         } else {
+             dm_device_t *bhdev = dm_ctrl->get_dm_dev(di->id.dev_mac, di->backhaul_mac.mac);
+@@ -7919,6 +8169,19 @@
+         dm_ctrl->property_append_tail(&property, root, idx, "X_AIRTIES_DeviceInfo.MemoryStatus.Cached", di->cached_mem);
+         dm_ctrl->property_append_tail(&property, root, idx, "X_AIRTIES_DeviceInfo.ProcessStatus.CPUUsage", di->cpu_load);
+         dm_ctrl->property_append_tail(&property, root, idx, "X_AIRTIES_DeviceInfo.ProcessStatus.CPUTemperature", di->cpu_temp);
++        const char *ctrl_mode = (di->ctrl_operation_mode[0] != '\0') ?
++            di->ctrl_operation_mode : (dm->get_colocated() ? "Running" : "NotSupported");
++        em_sta_info_t *bh_si = get_device_bh_sta_info(dm_ctrl, dm, di);
++        dm_ctrl->property_append_tail(&property, root, idx, "MultiAPDevice.EasyMeshControllerOperationMode", ctrl_mode);
++        dm_ctrl->property_append_tail(&property, root, idx, "MultiAPDevice.EasyMeshAgentOperationMode", "Running");
++        dm_ctrl->property_append_tail(&property, root, idx, "MultiAPDevice.Backhaul.Stats.BytesSent", bh_si ? bh_si->bytes_tx : 0U);
++        dm_ctrl->property_append_tail(&property, root, idx, "MultiAPDevice.Backhaul.Stats.BytesReceived", bh_si ? bh_si->bytes_rx : 0U);
++        dm_ctrl->property_append_tail(&property, root, idx, "MultiAPDevice.Backhaul.Stats.PacketsSent", bh_si ? bh_si->pkts_tx : 0U);
++        dm_ctrl->property_append_tail(&property, root, idx, "MultiAPDevice.Backhaul.Stats.PacketsReceived", bh_si ? bh_si->pkts_rx : 0U);
++        dm_ctrl->property_append_tail(&property, root, idx, "MultiAPDevice.Backhaul.Stats.SignalStrength", static_cast<uint32_t>(sta_signal_strength_rcpi(bh_si)));
++        dm_ctrl->property_append_tail(&property, root, idx, "MultiAPDevice.Backhaul.Stats.LinkUtilization", get_device_bh_link_util(dm_ctrl, dm, di, bh_si));
++        dm_ctrl->property_append_tail(&property, root, idx, "MultiAPDevice.Backhaul.Stats.LastDataDownlinkRate", bh_si ? bh_si->last_dl_rate : 0U);
++        dm_ctrl->property_append_tail(&property, root, idx, "MultiAPDevice.Backhaul.Stats.LastDataUplinkRate", bh_si ? bh_si->last_ul_rate : 0U);
+ 
+         snprintf(path, sizeof(path) - 1, "%s%d.Radio.", root, idx);
+         dm_ctrl->radio_tget_params(dm, path, &property);
+@@ -8092,6 +8355,47 @@
+     }
+ 
+     return rc;
++}
++
++bus_error_t dm_easy_mesh_ctrl_t::prefbh_get_inner(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data)
++{
++    (void) user_data;
++    const char *name = event_name;
++    const char *param;
++    char instance[MAX_INSTANCE_LEN] = { 0 };
++    bool is_num;
++    unsigned int inst = 0;
++    mac_addr_str_t mac_str = { 0 };
++
++    if (!name || !p_data) {
++        return bus_error_invalid_input;
++    }
++
++    param = strrchr(name, '.');
++    if (param == NULL) {
++        return bus_error_invalid_input;
++    }
++    ++param;
++
++    dm_easy_mesh_ctrl_t *dm_ctrl = em_ctrl_t::get_em_ctrl_instance()->get_dm_ctrl();
++    name += sizeof(DATAELEMS_NETWORK);
++    name = dm_ctrl->get_table_instance(name, instance, MAX_INSTANCE_LEN, &is_num);
++    inst = is_num ? static_cast<unsigned int>(atoi(instance)) : 0;
++
++    em_preferred_backhaul_info_t *pb = (inst >= 1) ? dm_ctrl->get_preferred_backhaul(inst - 1) : NULL;
++    if (pb == NULL) {
++        return bus_error_invalid_input;
++    }
++
++    if (strcmp(param, "BackhaulMACAddress") == 0) {
++        dm_easy_mesh_t::macbytes_to_string(pb->backhaul_mac, mac_str);
++        return dm_ctrl->raw_data_set(p_data, mac_str);
++    } else if (strcmp(param, "bSTAMACAddress") == 0) {
++        dm_easy_mesh_t::macbytes_to_string(pb->bsta_mac, mac_str);
++        return dm_ctrl->raw_data_set(p_data, mac_str);
++    }
++
++    return bus_error_invalid_input;
+ }
+ 
+ bus_error_t dm_easy_mesh_ctrl_t::ssid_tget_inner(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data)
+@@ -8408,6 +8712,24 @@
+     if (variant & WIFI_80211_VARIANT_BN) append("bn");
+ 
+     return buf;
++}
++
++static bool get_radio_sta_traffic_stats_policy(dm_easy_mesh_t *dm, const em_radio_info_t *ri)
++{
++    em_metric_rprt_policy_radio_t radio_metric = {};
++
++    for (dm_policy_t *pi = dm->m_policy_map ? static_cast<dm_policy_t *>(hash_map_get_first(dm->m_policy_map)) : NULL;
++         pi != NULL;
++         pi = static_cast<dm_policy_t *>(hash_map_get_next(dm->m_policy_map, pi))) {
++        if (pi->m_policy.id.type == em_policy_id_type_radio_metrics_rep &&
++            memcmp(pi->m_policy.id.radio_mac, ri->id.ruid, sizeof(mac_address_t)) == 0) {
++            if (pi->m_policy.sta_traffic_stats == true) {
++                radio_metric.sta_policy |= (1 << 7);
++            }
++            break;
++        }
++    }
++    return (radio_metric.sta_policy & (1 << 7)) != 0;
+ }
+ 
+ bus_error_t dm_easy_mesh_ctrl_t::radio_get_inner(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data)
+@@ -8477,6 +8799,8 @@
+         rc = dm_ctrl->raw_data_set(p_data, static_cast<unsigned int> (ri->receive_other));
+     } else if (strcmp(param, "ChipsetVendor") == 0) {
+         rc = dm_ctrl->raw_data_set(p_data, ri->chip_vendor);
++    } else if (strcmp(param, "AssociatedSTATrafficStatsInclusionPolicy") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, get_radio_sta_traffic_stats_policy(dm, ri));
+     } else if (strcmp(param, "CurrentOperatingClassProfileNumberOfEntries") == 0) {
+         rc = dm_ctrl->raw_data_set(p_data, tr_181_t::get_curr_op_row_count(dm->get_id(), radio_instance));
+     } else if (strcmp(param, "BSSNumberOfEntries") == 0) {
+@@ -8931,6 +9255,8 @@
+         dm_ctrl->property_append_tail(property, root, idx, "ReceiveSelf", static_cast<unsigned int> (ri->receive_self));
+         dm_ctrl->property_append_tail(property, root, idx, "ReceiveOther", static_cast<unsigned int> (ri->receive_other));
+         dm_ctrl->property_append_tail(property, root, idx, "ChipsetVendor", ri->chip_vendor);
++        dm_ctrl->property_append_tail(property, root, idx, "AssociatedSTATrafficStatsInclusionPolicy",
++            get_radio_sta_traffic_stats_policy(dm, ri));
+         dm_ctrl->property_append_tail(property, root, idx, "X_AIRTIES_Temperature", ri->radio_temp);
+         dm_ctrl->property_append_tail(property, root, idx, "CurrentOperatingClassProfileNumberOfEntries",
+             tr_181_t::get_curr_op_row_count(dm->get_id(), idx));
+--- a/src/ctrl/em_ctrl.cpp
++++ b/src/ctrl/em_ctrl.cpp
+@@ -939,10 +939,201 @@
+         em_printfout("DisassociationEvent published: bssid=%s sta=%s reason=%u", bssid_str, sta_str, reason_code);
+     } else {
+         em_printfout("DisassociationEvent publish failed");
++    }
++}
++
++void em_ctrl_t::handle_assoc_status_notif_msg(unsigned char *data, unsigned int len)
++{
++    char *errors[EM_MAX_TLV_MEMBERS] = {0};
++
++    if (em_msg_t(em_msg_type_assoc_status_notif, em_profile_type_3, data, len).validate(errors) == 0) {
++        em_printfout("Association Status Notification message validation failed");
++        return;
++    }
++
++    unsigned int hdr_size = static_cast<unsigned int>(sizeof(em_raw_hdr_t)) + static_cast<unsigned int>(sizeof(em_cmdu_t));
++    if (len <= hdr_size) {
++        em_printfout("Association Status Notification message too short");
++        return;
++    }
++    em_raw_hdr_t *hdr = reinterpret_cast<em_raw_hdr_t *>(data);
++    unsigned char *tmp = data + hdr_size;
++    unsigned int remaining = len - hdr_size;
++    bssid_t bssid = {0};
++    mac_address_t sta_mac = {0};
++    bool has_bssid = false, has_sta = false;
++
++    while (remaining >= sizeof(em_tlv_t)) {
++        em_tlv_t *tlv = reinterpret_cast<em_tlv_t *>(tmp);
++        unsigned short tlv_len = ntohs(tlv->len);
++
++        if (tlv->type == em_tlv_type_eom) {
++            break;
++        }
++        if (remaining < sizeof(em_tlv_t) + tlv_len) {
++            break;
++        }
++
++        switch (tlv->type) {
++            case em_tlv_type_assoc_sts_notif: {
++                em_assoc_sts_notif_t *notif = reinterpret_cast<em_assoc_sts_notif_t *>(tlv->value);
++                if ((tlv_len >= sizeof(em_assoc_sts_notif_t)) && (notif->num_bssid >= 1)) {
++                    memcpy(bssid, notif->bssid, sizeof(bssid_t));
++                    has_bssid = true;
++                }
++                break;
++            }
++            case em_tlv_type_sta_mac_addr:
++                if (tlv_len >= sizeof(mac_address_t)) {
++                    memcpy(sta_mac, tlv->value, sizeof(mac_address_t));
++                    has_sta = true;
++                }
++                break;
++            default:
++                break;
++        }
++
++        tmp += sizeof(em_tlv_t) + tlv_len;
++        remaining -= static_cast<unsigned int>(sizeof(em_tlv_t)) + tlv_len;
+     }
++
++    /* Without a STA MAC Address TLV the message only reports the association allowance of the BSS. */
++    if (!has_bssid || !has_sta) {
++        return;
++    }
++
++    /* The data model is read on the controller thread, like the Client Disassociation Stats message. */
++    em_bus_event_type_client_assoc_params_t params;
++    memset(&params, 0, sizeof(params));
++    memcpy(params.dev, hdr->src, sizeof(mac_address_t));
++    memcpy(params.assoc.cli_mac_address, sta_mac, sizeof(mac_address_t));
++    memcpy(params.assoc.bssid, bssid, sizeof(bssid_t));
++    params.assoc.assoc_event = 1;
++    io_process(em_bus_event_type_client_assoc, reinterpret_cast<unsigned char *> (&params), sizeof(params));
+ }
+ 
++void em_ctrl_t::handle_client_assoc_event(em_bus_event_t *evt)
++{
++    static const char *wifi6_caps[] = {
++        "HE160", "HE8080", "MCSNSS", "SUBeamformer", "SUBeamformee",
++        "MUBeamformer", "Beamformee80orLess", "BeamformeeAbove80", "ULMUMIMO",
++        "ULOFDMA", "DLOFDMA", "MaxDLMUMIMO", "MaxULMUMIMO", "MaxDLOFDMA",
++        "MaxULOFDMA", "RTS", "MURTS", "MultiBSSID", "MUEDCA", "TWTRequestor",
++        "TWTResponder", "SpatialReuse", "AnticipatedChannelUsage",
++    };
++    em_bus_event_type_client_assoc_params_t *params =
++        reinterpret_cast<em_bus_event_type_client_assoc_params_t *> (evt->u.raw_buff);
++    em_client_assoc_event_t *assoc = &params->assoc;
++    mac_addr_str_t sta_str, bssid_str;
++    dm_easy_mesh_t::macbytes_to_string(assoc->cli_mac_address, sta_str);
++    dm_easy_mesh_t::macbytes_to_string(assoc->bssid, bssid_str);
+ 
++    dm_easy_mesh_t *dm = get_data_model(GLOBAL_NET_ID, params->dev);
++    if (dm == NULL) {
++        em_printfout("Association Status Notification: no data model for agent %s", util::mac_to_string(params->dev).c_str());
++        return;
++    }
++
++    struct timespec ts;
++    clock_gettime(CLOCK_REALTIME, &ts);
++    struct tm tm_info;
++    gmtime_r(&ts.tv_sec, &tm_info);
++    char timestamp[MAX_TIMESTAMP_STRLEN];
++    snprintf(timestamp, sizeof(timestamp), "%04d-%02d-%02dT%02d:%02d:%02dZ",
++        tm_info.tm_year + 1900, tm_info.tm_mon + 1, tm_info.tm_mday,
++        tm_info.tm_hour, tm_info.tm_min, tm_info.tm_sec);
++
++    /* The operating channel of the radio of the BSS. */
++    mac_address_t radiomac = {0};
++    bool radio_found = false;
++    for (unsigned int i = 0; i < dm->get_num_radios(); i++) {
++        dm_bss_t *bss = dm->get_bss(dm->get_radio_info(i)->id.ruid, assoc->bssid);
++        if (bss != NULL) {
++            memcpy(radiomac, bss->m_bss_info.ruid.mac, sizeof(mac_address_t));
++            radio_found = true;
++            break;
++        }
++    }
++    if (!radio_found) {
++        radio_found = dm->resolve_ap_mld_to_fallback_ruid(assoc->bssid, radiomac);
++    }
++    unsigned int op_class = 0, channel = 0;
++    for (unsigned int i = 0; radio_found && (i < dm->get_num_op_class()); i++) {
++        em_op_class_info_t *oc = dm->get_op_class_info(i);
++        if ((oc->id.type == em_op_class_type_current) &&
++            (memcmp(oc->id.ruid, radiomac, sizeof(mac_address_t)) == 0)) {
++            op_class = oc->op_class;
++            channel = oc->channel;
++            break;
++        }
++    }
++
++    /* Capabilities come from the (Re)Association Request frame body of a Client Capability
++     * Report; they are empty for a client the controller has not queried yet. */
++    dm_sta_t *sta = dm->find_sta(assoc->cli_mac_address, assoc->bssid);
++    if (sta == NULL) {
++        sta = dm->get_first_sta(assoc->cli_mac_address);
++    }
++    em_sta_info_t *si = NULL;
++    char ht_caps[32] = {0};
++    char vht_caps[32] = {0};
++    char client_caps[EM_MAX_FRAME_BODY_LEN * 2 + 1] = {0};
++    if (sta != NULL) {
++        dm_sta_t::decode_sta_capability(sta);
++        si = sta->get_sta_info();
++        m_data_model.get_sta_ht_caps_str(si->ht_cap, ht_caps, sizeof(ht_caps));
++        m_data_model.get_sta_vht_caps_str(si->vht_cap, vht_caps, sizeof(vht_caps));
++        if (si->frame_body_len > 0) {
++            // Match the base64-encoded ClientCapabilities exposed by the TR-181 STA getters.
++            snprintf(client_caps, sizeof(client_caps), "%s", em_crypto_t::base64_encode(si->frame_body, si->frame_body_len).c_str());
++        }
++    }
++
++    if (get_bus_descriptor() == NULL) {
++        em_printfout("Bus descriptor is null");
++        return;
++    }
++
++    bus_data_prop_t *args = NULL;
++    tr_181_t::tr181_append_string_prop(&args, "TimeStamp", timestamp);
++    tr_181_t::tr181_append_string_prop(&args, "BSSID", bssid_str);
++    tr_181_t::tr181_append_string_prop(&args, "MACAddress", sta_str);
++    /* Only successful associations are reported; a failed one raises FailedConnectionEvent. */
++    tr_181_t::tr181_append_uint32_prop(&args, "StatusCode", 0);
++    tr_181_t::tr181_append_string_prop(&args, "HTCapabilities", ht_caps);
++    tr_181_t::tr181_append_string_prop(&args, "VHTCapabilities", vht_caps);
++    tr_181_t::tr181_append_string_prop(&args, "ClientCapabilities", client_caps);
++    tr_181_t::tr181_append_uint32_prop(&args, "OpClass", op_class);
++    tr_181_t::tr181_append_uint32_prop(&args, "Channel", channel);
++    for (unsigned int i = 0; i < sizeof(wifi6_caps) / sizeof(wifi6_caps[0]); i++) {
++        em_long_string_t name;
++        raw_data_t val;
++
++        /* Same values as STA.{i}.WiFi6Capabilities of the data model. */
++        memset(&val, 0, sizeof(val));
++        if (dm_easy_mesh_ctrl_t::stawf6_get_param(&m_data_model, wifi6_caps[i],
++                si ? &si->sta_wifi6 : NULL, &val) != bus_error_success) {
++            continue;
++        }
++        snprintf(name, sizeof(name), "WiFi6Capabilities.%s", wifi6_caps[i]);
++        if (val.data_type == bus_data_type_boolean) {
++            tr_181_t::tr181_append_bool_prop(&args, name, val.raw_data.b);
++        } else if (val.data_type == bus_data_type_uint32) {
++            tr_181_t::tr181_append_uint32_prop(&args, name, val.raw_data.u32);
++        } else if (val.data_type == bus_data_type_string) {
++            tr_181_t::tr181_append_string_prop(&args, name, static_cast<char *>(val.raw_data.bytes));
++            free(val.raw_data.bytes);
++        }
++    }
++
++    if (publish_event(DEVICE_WIFI_DATAELEMENTS_ASSOCIATION, args)) {
++        em_printfout("AssociationEvent published: bssid=%s sta=%s", bssid_str, sta_str);
++    } else {
++        em_printfout("AssociationEvent publish failed");
++    }
++}
++
++
+ void em_ctrl_t::handle_beacon_metrics_query(em_bus_event_t *evt)
+ {
+     em_cmd_t *pcmd[EM_MAX_CMD] = {NULL};
+@@ -1189,6 +1380,10 @@
+ 
+         case em_bus_event_type_client_disassoc_stats:
+             handle_client_disassoc_stats_event(evt);
++            break;
++
++        case em_bus_event_type_client_assoc:
++            handle_client_assoc_event(evt);
+             break;
+ 
+         case em_bus_event_type_mld_reconfig:
+@@ -1586,6 +1781,10 @@
+             break;
+         }
+ 
++        case em_msg_type_assoc_status_notif:
++            em = al_em;
++            break;
++
+         case em_msg_type_autoconf_resp:
+         case em_msg_type_topo_query:
+         case em_msg_type_autoconf_renew:
+@@ -1797,9 +1996,15 @@
+         { const_cast<char*>(DEVICE_WIFI_DATAELEMENTS_DISASSOCIATION), bus_element_type_event,
+             { NULL, NULL , NULL, NULL, NULL, NULL }, slow_speed, ZERO_TABLE,
+             { bus_data_type_property, false, 0, 0, 0, NULL } },
++        { const_cast<char*>(DEVICE_WIFI_DATAELEMENTS_ASSOCIATION), bus_element_type_event,
++            { NULL, NULL , NULL, NULL, NULL, NULL }, slow_speed, ZERO_TABLE,
++            { bus_data_type_property, false, 0, 0, 0, NULL } },
+         { const_cast<char*>(DEVICE_WIFI_DATAELEMENTS_NETWORK_SETSSID_CMD), bus_element_type_method,
+             { NULL, NULL , NULL, NULL, NULL, tr_181_t::setssid_handler}, slow_speed, ZERO_TABLE,
+             { bus_data_type_property, false, 0, 0, 0, NULL } },
++        { const_cast<char*>(DEVICE_WIFI_DATAELEMENTS_NETWORK_SETPREFBH_CMD), bus_element_type_method,
++            { NULL, NULL , NULL, NULL, NULL, tr_181_t::setpreferredbackhauls_handler}, slow_speed, ZERO_TABLE,
++            { bus_data_type_property, false, 0, 0, 0, NULL } },
+         { const_cast<char*>(DE_DEVICE_UNASSOCSTALMQ), bus_element_type_method,
+             { NULL, NULL , NULL, NULL, NULL, tr_181_t::unassocstalinkmetricsquery_handler}, slow_speed, ZERO_TABLE,
+             { bus_data_type_property, false, 0, 0, 0, NULL } },
+--- a/src/ctrl/em_network_topo.cpp
++++ b/src/ctrl/em_network_topo.cpp
+@@ -244,12 +244,13 @@
+ 	if (bss != NULL) {
+ 		/* bss->id.bssid = local bSTA MAC; bss->bssid.mac = upstream AP BSSID */
+ 		if (memcmp(bss->bssid.mac, ZERO_MAC_ADDR, sizeof(mac_address_t)) != 0) {
+-			memcpy(dm->m_device.m_device_info.backhaul_mac.mac, bss->bssid.mac, sizeof(mac_address_t));
+-			dm->m_device.m_device_info.backhaul_mac.media = em_media_type_ieee80211ac_5;
+ 			em_printfout("Find topology for dev_mac:%s by upstream AP BSSID: %s",
+ 				dev_mac_str.c_str(), util::mac_to_string(bss->bssid.mac).c_str());
+ 			topo = g_network_topology->find_topology_by_bss_mac(bss->bssid.mac);
+ 			if (topo != NULL) {
++				/* Commit backhaul_mac only when the BSSID resolves to a parent BSS */
++				memcpy(dm->m_device.m_device_info.backhaul_mac.mac, bss->bssid.mac, sizeof(mac_address_t));
++				dm->m_device.m_device_info.backhaul_mac.media = em_media_type_ieee80211ac_5;
+ 				memcpy(dm->m_device.m_device_info.backhaul_alid.mac,
+ 					topo->get_data_model()->m_device.m_device_info.intf.mac, sizeof(mac_address_t));
+ 				return topo;
+--- a/src/ctrl/tr_181/wfa_data_model/Data_Elements_JSON_Schema_v3.0.json
++++ b/src/ctrl/tr_181/wfa_data_model/Data_Elements_JSON_Schema_v3.0.json
+@@ -1473,8 +1473,58 @@
+                     "minimum": 0,
+                     "maximum": 65535
+                 },
++                "PreferredBackhaulsNumberOfEntries": {
++                    "type": "integer",
++                    "minimum": 0,
++                    "maximum": 4294967295
++                },
+                 "TimeStamp": {
+                     "$ref": "#/definitions/timestamp_t"
++                },
++                "MultiAPSteeringSummaryStats": {
++                    "type": "object",
++                    "properties": {
++                        "NoCandidateAPFailures": {
++                            "type": "integer",
++                            "minimum": 0,
++                            "maximum": 4294967295
++                        },
++                        "BlacklistAttempts": {
++                            "type": "integer",
++                            "minimum": 0,
++                            "maximum": 4294967295
++                        },
++                        "BlacklistSuccesses": {
++                            "type": "integer",
++                            "minimum": 0,
++                            "maximum": 4294967295
++                        },
++                        "BlacklistFailures": {
++                            "type": "integer",
++                            "minimum": 0,
++                            "maximum": 4294967295
++                        },
++                        "BTMAttempts": {
++                            "type": "integer",
++                            "minimum": 0,
++                            "maximum": 4294967295
++                        },
++                        "BTMSuccesses": {
++                            "type": "integer",
++                            "minimum": 0,
++                            "maximum": 4294967295
++                        },
++                        "BTMFailures": {
++                            "type": "integer",
++                            "minimum": 0,
++                            "maximum": 4294967295
++                        },
++                        "BTMQueryResponses": {
++                            "type": "integer",
++                            "minimum": 0,
++                            "maximum": 4294967295
++                        }
++                    }
+                 },
+                 "PreferredBackhauls": {
+                     "oneOf": [
+@@ -1876,6 +1926,77 @@
+                             "ControllerOperationMode": {
+                                 "$ref": "#/definitions/controlleroperationmode_t"
+                             },
++                            "MultiAPDevice": {
++                                "type": "object",
++                                "properties": {
++                                    "EasyMeshControllerOperationMode": {
++                                        "type": "string",
++                                        "enum": [
++                                            "NotSupported",
++                                            "SupportedNotEnabled",
++                                            "Running"
++                                        ]
++                                    },
++                                    "EasyMeshAgentOperationMode": {
++                                        "type": "string",
++                                        "enum": [
++                                            "NotSupported",
++                                            "SupportedNotEnabled",
++                                            "Running"
++                                        ]
++                                    },
++                                    "Backhaul": {
++                                        "type": "object",
++                                        "properties": {
++                                            "Stats": {
++                                                "type": "object",
++                                                "properties": {
++                                                    "BytesSent": {
++                                                        "type": "integer",
++                                                        "minimum": 0,
++                                                        "maximum": 4294967295
++                                                    },
++                                                    "BytesReceived": {
++                                                        "type": "integer",
++                                                        "minimum": 0,
++                                                        "maximum": 4294967295
++                                                    },
++                                                    "PacketsSent": {
++                                                        "type": "integer",
++                                                        "minimum": 0,
++                                                        "maximum": 4294967295
++                                                    },
++                                                    "PacketsReceived": {
++                                                        "type": "integer",
++                                                        "minimum": 0,
++                                                        "maximum": 4294967295
++                                                    },
++                                                    "SignalStrength": {
++                                                        "type": "integer",
++                                                        "minimum": 0,
++                                                        "maximum": 4294967295
++                                                    },
++                                                    "LinkUtilization": {
++                                                        "type": "integer",
++                                                        "minimum": 0,
++                                                        "maximum": 4294967295
++                                                    },
++                                                    "LastDataDownlinkRate": {
++                                                        "type": "integer",
++                                                        "minimum": 0,
++                                                        "maximum": 4294967295
++                                                    },
++                                                    "LastDataUplinkRate": {
++                                                        "type": "integer",
++                                                        "minimum": 0,
++                                                        "maximum": 4294967295
++                                                    }
++                                                }
++                                            }
++                                        }
++                                    }
++                                }
++                            },
+                             "BackhaulMACAddress": {
+                                 "oneOf": [
+                                     {
+--- a/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
++++ b/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
+@@ -72,6 +72,18 @@
+         ELEMENT(DE_NETWORK_DEVNOE,        CALLBACK_GETTER(network_get)),
+         ELEMENT(DE_NETWORK_SSIDNOE,       CALLBACK_GETTER(network_get)),
+         ELEMENT(DE_NETWORK_TIMESTAMP,     CALLBACK_GETTER(network_get)),
++        ELEMENT(DE_MAPSSS_NOCANDFAIL,     CALLBACK_GETTER(network_get)),
++        ELEMENT(DE_MAPSSS_BLATTEMPTS,     CALLBACK_GETTER(network_get)),
++        ELEMENT(DE_MAPSSS_BLSUCCESS,      CALLBACK_GETTER(network_get)),
++        ELEMENT(DE_MAPSSS_BLFAILURES,     CALLBACK_GETTER(network_get)),
++        ELEMENT(DE_MAPSSS_BTMATTEMPTS,    CALLBACK_GETTER(network_get)),
++        ELEMENT(DE_MAPSSS_BTMSUCCESS,     CALLBACK_GETTER(network_get)),
++        ELEMENT(DE_MAPSSS_BTMFAILURES,    CALLBACK_GETTER(network_get)),
++        ELEMENT(DE_MAPSSS_BTMQUERYRSP,    CALLBACK_GETTER(network_get)),
++        ELEMENT(DE_NETWORK_PREFBHNOE,     CALLBACK_GETTER(network_get)),
++        ELEMENT(DE_PREFBH_TABLE,          CALLBACK_TABLE_GETTER(prefbh_table_add_row_handler, prefbh_table_remove_row_handler)),
++        ELEMENT(DE_PREFBH_BHMACADDR,      CALLBACK_GETTER(prefbh_get)),
++        ELEMENT(DE_PREFBH_BSTAMACADDR,    CALLBACK_GETTER(prefbh_get)),
+         ELEMENT(DE_SSID_TABLE,            CALLBACK_TABLE_GETTER(ssid_table_add_row_handler, ssid_table_remove_row_handler)),
+         ELEMENT(DE_SSID_SSID,             CALLBACK_GETTER(ssid_get)),
+         ELEMENT(DE_SSID_BAND,             CALLBACK_GETTER(ssid_get)),
+@@ -132,6 +144,16 @@
+         ELEMENT(DE_DEVICE_XAIRTIES_CACHED,         CALLBACK_GETTER(device_get)),
+         ELEMENT(DE_DEVICE_XAIRTIES_CPUUSAGE,       CALLBACK_GETTER(device_get)),
+         ELEMENT(DE_DEVICE_XAIRTIES_CPUTEMPERATURE, CALLBACK_GETTER(device_get)),
++        ELEMENT(DE_MAPDEV_CTRLOPMODE,             CALLBACK_GETTER(device_get)),
++        ELEMENT(DE_MAPDEV_AGNTOPMODE,             CALLBACK_GETTER(device_get)),
++        ELEMENT(DE_MDBHSTATS_BYTESSNT,            CALLBACK_GETTER(device_get)),
++        ELEMENT(DE_MDBHSTATS_BYTESRCV,            CALLBACK_GETTER(device_get)),
++        ELEMENT(DE_MDBHSTATS_PCKTSSNT,            CALLBACK_GETTER(device_get)),
++        ELEMENT(DE_MDBHSTATS_PCKTSRCV,            CALLBACK_GETTER(device_get)),
++        ELEMENT(DE_MDBHSTATS_SIGNALSTR,           CALLBACK_GETTER(device_get)),
++        ELEMENT(DE_MDBHSTATS_LINKUTIL,            CALLBACK_GETTER(device_get)),
++        ELEMENT(DE_MDBHSTATS_LSTDTADLR,           CALLBACK_GETTER(device_get)),
++        ELEMENT(DE_MDBHSTATS_LSTDTAULR,           CALLBACK_GETTER(device_get)),
+         ELEMENT(DE_RADIO_TABLE,            CALLBACK_TABLE_GETTER(radio_table_add_row_handler, radio_table_remove_row_handler)),
+         ELEMENT(DE_RADIO_ID,               CALLBACK_GETTER(radio_get)),
+         ELEMENT(DE_RADIO_ENABLED,          CALLBACK_GETTER(radio_get)),
+@@ -141,6 +163,7 @@
+         ELEMENT(DE_RADIO_RECEIVESELF,      CALLBACK_GETTER(radio_get)),
+         ELEMENT(DE_RADIO_RECEIVEOTHER,     CALLBACK_GETTER(radio_get)),
+         ELEMENT(DE_RADIO_CHIPVENDOR,       CALLBACK_GETTER(radio_get)),
++        ELEMENT(DE_RADIO_ASTSINCPOL,       CALLBACK_GETTER(radio_get)),
+         ELEMENT(DE_RADIO_CURROPNOE,        CALLBACK_GETTER(radio_get)),
+         ELEMENT(DE_RADIO_BSSNOE,           CALLBACK_GETTER(radio_get)),
+         ELEMENT(DE_RADIO_SCANRESNOE,       CALLBACK_GETTER(radio_get)),
+@@ -792,6 +815,29 @@
+         num_of_vaps--;
+     }
+     em_printfout("%s:%d: rowName:%s num_of_vaps:%u\n", __FUNCTION__, __LINE__, rowName, num_of_vaps);
++    return bus_error_success;
++}
++
++bus_error_t tr_181_t::prefbh_table_add_row_handler(char const *tableName, char const *aliasName, uint32_t *instNum)
++{
++    (void)aliasName;
++    if (instNum == NULL || tableName == NULL) {
++        return bus_error_invalid_input;
++    }
++    *instNum = ++num_of_prefbh;
++    em_printfout("%s:%d: table_name:%s instNum:%u\n", __FUNCTION__, __LINE__, tableName, *instNum);
++    return bus_error_success;
++}
++
++bus_error_t tr_181_t::prefbh_table_remove_row_handler(char const *rowName)
++{
++    if (rowName == NULL) {
++        return bus_error_invalid_input;
++    }
++    if (num_of_prefbh > 0) {
++        num_of_prefbh--;
++    }
++    em_printfout("%s:%d: rowName:%s num_of_prefbh:%u\n", __FUNCTION__, __LINE__, rowName, num_of_prefbh);
+     return bus_error_success;
+ }
+ 
+@@ -1329,6 +1375,37 @@
+                     continue;
+                 }
+                 em_printfout("%s:%d: removed ssid row %s", __func__, __LINE__, row_path);
++            }
++        }
++    } else if (table_type == em_bus_table_type_preferred_backhaul) {
++        unsigned int pb_count = dm_ctrl->get_num_preferred_backhauls();
++
++        snprintf(table_path, sizeof(table_path), "%sPreferredBackhauls.", DATAELEMS_NETWORK);
++        if (pb_count == num_of_prefbh) {
++            em_printfout("%s:%d: prefbh count matches (%u), no sync needed", __func__, __LINE__, pb_count);
++        } else if (pb_count > num_of_prefbh) {
++            rows_to_add = pb_count - num_of_prefbh;
++            for (i = 0; i < rows_to_add; i++) {
++                inst_num = 0;
++                rc = desc->bus_add_table_row_fn(&m_bus_handle, table_path, NULL, &inst_num);
++                if (rc != bus_error_success) {
++                    em_printfout("%s:%d: prefbh bus_add_table_row_fn failed for %s (rc=%d)", __func__, __LINE__, table_path, rc);
++                    continue;
++                }
++                em_printfout("%s:%d: added prefbh row instNum:%u for %s", __func__, __LINE__, inst_num, table_path);
++            }
++        } else {
++            for (unsigned int inst = num_of_prefbh; inst > pb_count; inst--) {
++                snprintf(row_path, sizeof(row_path), "%sPreferredBackhauls.%u", DATAELEMS_NETWORK, inst);
++                rc = desc->bus_remove_table_row_fn(&m_bus_handle, row_path);
++                if (rc != bus_error_success) {
++                    em_printfout("%s:%d: prefbh bus_remove_table_row_fn failed for %s (rc=%d)", __func__, __LINE__, row_path, rc);
++                    if (rc == bus_error_element_does_not_exist) {
++                        num_of_prefbh = pb_count;
++                    }
++                    continue;
++                }
++                em_printfout("%s:%d: removed prefbh row %s", __func__, __LINE__, row_path);
+             }
+         }
+     } else if (table_type == em_bus_table_type_radio) {
+@@ -1716,6 +1793,17 @@
+     return bus_error_general;
+ }
+ 
++bus_error_t tr_181_t::prefbh_get(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data)
++{
++    em_ctrl_t *em_ctrl = em_ctrl_t::get_em_ctrl_instance();
++
++    if (em_ctrl != NULL) {
++        return em_ctrl->get_dm_ctrl()->prefbh_get(event_name, p_data);
++    }
++
++    return bus_error_general;
++}
++
+ bus_error_t tr_181_t::device_get(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data)
+ {
+     em_ctrl_t *em_ctrl = em_ctrl_t::get_em_ctrl_instance();
+@@ -2264,6 +2352,8 @@
+         *table_row_size = first_dm->get_num_bss();
+     } else if (strcmp(event_name, DE_CUROP_TABLE) == 0) {
+         *table_row_size = 1; //Only one current operating class profile is supported
++    } else if (strcmp(event_name, DE_PREFBH_TABLE) == 0) {
++        *table_row_size = dm_ctrl->get_num_preferred_backhauls();
+     }
+     em_printfout("%s:%d: event_name:%s table_row_size:%u", __func__, __LINE__, event_name, *table_row_size);
+ 
+--- a/src/ctrl/tr_181/wfa_data_model/tr_181_helper.cpp
++++ b/src/ctrl/tr_181/wfa_data_model/tr_181_helper.cpp
+@@ -267,6 +267,17 @@
+     tr181_prop_append(list, tr181_alloc_uint64_prop(name, value));
+ }
+ 
++void tr_181_t::tr181_append_bool_prop(bus_data_prop_t **list, const char *name, bool value)
++{
++    bus_data_prop_t *prop = tr181_alloc_prop(name);
++    if (!prop) return;
++
++    prop->value.data_type = bus_data_type_boolean;
++    prop->value.raw_data.b = value;
++    prop->value.raw_data_len = sizeof(bool);
++    tr181_prop_append(list, prop);
++}
++
+ // Build a "Status" output property with the given status string.
+ bus_data_prop_t *tr_181_t::tr181_set_status_output_prop(const char *status)
+ {
+--- a/src/ctrl/tr_181/wfa_data_model/tr_181_method.cpp
++++ b/src/ctrl/tr_181/wfa_data_model/tr_181_method.cpp
+@@ -56,6 +56,44 @@
+ 
+     const char *event = method_name ? method_name : DEVICE_WIFI_DATAELEMENTS_NETWORK_SETSSID_CMD;
+     bus_error_t rc = ctrl->cmd_setssid(event, input_props, output_data ? &output_props : NULL, async_handle);
++
++    if (output_data && output_props) {
++        *output_data = *output_props;
++        output_data->ref_count = 1;
++
++        for (bus_data_prop_t *p = output_data->next_data; p; p = p->next_data) {
++            p->ref_count = 1;
++        }
++
++        free(output_props);
++    }
++
++    return rc;
++}
++
++bus_error_t tr_181_t::setpreferredbackhauls_handler(const char *method_name, bus_data_prop_t *input_data,
++    bus_data_prop_t *output_data, void *async_handle)
++{
++    if (!input_data || (!input_data->is_data_set && input_data->next_data == NULL)) {
++        em_printfout("Invalid input_data or missing input_props");
++        if (output_data) {
++            tr_181_t::tr181_set_status_output(output_data, "Error_Invalid_Input");
++        }
++        return bus_error_invalid_input;
++    }
++
++    em_ctrl_t *ctrl = em_ctrl_t::get_em_ctrl_instance();
++    if (!ctrl) {
++        em_printfout("Controller unavailable");
++        if (output_data) {
++            tr_181_t::tr181_set_status_output(output_data, "Error_Other");
++        }
++        return bus_error_invalid_input;
++    }
++
++    bus_data_prop_t *output_props = NULL;
++    const char *event = method_name ? method_name : DEVICE_WIFI_DATAELEMENTS_NETWORK_SETPREFBH_CMD;
++    bus_error_t rc = ctrl->cmd_set_preferred_backhauls(event, input_data, output_data ? &output_props : NULL, async_handle);
+ 
+     if (output_data && output_props) {
+         *output_data = *output_props;
+--- a/src/em/capability/em_capability.cpp
++++ b/src/em/capability/em_capability.cpp
+@@ -696,16 +696,28 @@
+     len += (sizeof(em_tlv_t) + static_cast<size_t> (sz));
+ 
+     em_bss_info_t* bss_info = dm->get_backhaul_bss_info();
+-    if (bss_info != NULL)
++    em_bss_info_t* bsta_info = dm->get_bsta_bss_info();
++    mac_address_t zero_mac = {0};
++    unsigned char *cl_sta = NULL;
++    unsigned char *cl_bssid = NULL;
++
++    if ((bsta_info != NULL) && (memcmp(bsta_info->bssid.mac, zero_mac, sizeof(mac_address_t)) != 0)) {
++        /* bSTA associated: report the bSTA MAC and the upstream AP BSSID it is connected to */
++        cl_sta = bsta_info->id.bssid;
++        cl_bssid = bsta_info->bssid.mac;
++    } else if (bss_info != NULL) {
++        cl_sta = bss_info->sta_mac;
++        cl_bssid = bss_info->bssid.mac;
++    }
++    if (cl_sta != NULL)
+     {
+         // 17.2.18 Client Info TLV
+         tlv = reinterpret_cast<em_tlv_t *> (tmp);
+         tlv->type = em_tlv_type_client_info;
+-        //here BSSID = mesh backhaul's BSSID
+-        sz = create_client_info_tlv(tlv->value, bss_info->sta_mac, bss_info->bssid.mac);
+-        em_printfout("bss_info->sta_mac = %s and bss_info->bssid.mac = %s",
+-            util::mac_to_string(bss_info->sta_mac).c_str(),
+-            util::mac_to_string(bss_info->bssid.mac).c_str());
++        sz = create_client_info_tlv(tlv->value, cl_sta, cl_bssid);
++        em_printfout("client sta = %s and bssid = %s",
++            util::mac_to_string(cl_sta).c_str(),
++            util::mac_to_string(cl_bssid).c_str());
+         tlv->len = htons(static_cast<uint16_t> (sz));
+ 
+         tmp += (sizeof(em_tlv_t) + static_cast<size_t> (sz));
+@@ -1082,9 +1094,25 @@
+     }
+ 
+     if (dm->get_colocated() != true) {
+-        // bssid is the upstream AP BSSID the bSTA is associated to (Backhaul.MACAddress)
+-        memcpy(dm->m_device.m_device_info.backhaul_mac.mac, client_info->bssid, sizeof(mac_address_t));
+-        dm->set_db_cfg_param(db_cfg_type_device_list_update, "");
++        // bssid is the upstream AP BSSID the bSTA is associated to (Backhaul.MACAddress).
++        // Ignore zero or a BSSID hosted on the reporting device itself (its own AP VAPs).
++        mac_address_t zero_mac = {0};
++        bool own_bss = (memcmp(client_info->bssid, zero_mac, sizeof(mac_address_t)) == 0);
++
++        for (unsigned int i = 0; (own_bss == false) && (i < dm->get_num_bss()); i++) {
++            em_bss_info_t *bi = dm->get_bss_info(i);
++            if ((bi == NULL) || (bi->vap_mode == em_vap_mode_sta)) {
++                continue;
++            }
++            if ((memcmp(bi->bssid.mac, client_info->bssid, sizeof(mac_address_t)) == 0) ||
++                (memcmp(bi->id.bssid, client_info->bssid, sizeof(mac_address_t)) == 0)) {
++                own_bss = true;
++            }
++        }
++        if (own_bss == false) {
++            memcpy(dm->m_device.m_device_info.backhaul_mac.mac, client_info->bssid, sizeof(mac_address_t));
++            dm->set_db_cfg_param(db_cfg_type_device_list_update, "");
++        }
+     }
+ 
+     return 0;
+@@ -1430,6 +1458,10 @@
+             radio_info->unassociated_sta_link_mterics_nonopclass_inclusion_policy = ap_cap->unassociated_client_link_metrics_non_op_channels;
+             radio_info->unassociated_sta_link_mterics_opclass_inclusion_policy = ap_cap->unassociated_client_link_metrics_op_channels;
+             radio_info->support_rcpi_steering = ap_cap->rcpi_steering;
++
++            // Device.MultiAPCapabilities is the AP Capability TLV (17.2.6) value, base64-encoded
++            snprintf(dm->get_device_info()->multi_ap_cap, sizeof(dm->get_device_info()->multi_ap_cap), "%s",
++                em_crypto_t::base64_encode(tlv->value, ntohs(tlv->len)).c_str());
+         } else if (tlv->type == em_tlv_type_ap_radio_basic_cap){
+             em_printfout("Received AP Radio Basic Capability TLV");
+             handle_ap_radio_basic_cap(tlv->value, htons(tlv->len));
+@@ -1580,6 +1612,8 @@
+                     if (cap_info != NULL) {
+                         memcpy(&cap_info->metric_interval, clt,
+                             sizeof(em_metric_cltn_interval_t));
++                        // Device.CollectionInterval mirrors this TLV; the value is big endian on the wire
++                        dm->get_device_info()->coll_interval = ntohl(clt->metric_cltn_interval);
+                         em_printfout("Stored Metric Collection Interval TLV");
+                     }
+                 }
+--- a/src/em/config/em_configuration.cpp
++++ b/src/em/config/em_configuration.cpp
+@@ -440,7 +440,96 @@
+ 
+     return static_cast<int>(len);
+ }
++
++int em_configuration_t::send_assoc_status_notif_msg(const em_client_assoc_event_t *evt)
++{
++    unsigned short  msg_type = em_msg_type_assoc_status_notif;
++    char *errors[EM_MAX_TLV_MEMBERS] = {0};
++    unsigned int len = 0;
++    unsigned short sz;
++    em_cmdu_t *cmdu;
++    em_tlv_t *tlv;
++    unsigned char buff[MAX_EM_BUFF_SZ];
++    unsigned char *tmp = buff;
++    unsigned short type = htons(ETH_P_1905);
++    dm_easy_mesh_t *dm;
++    em_assoc_sts_notif_t *notif;
++
++    if (evt == NULL) {
++        em_printfout("Assoc status notif: NULL event");
++        return -1;
++    }
++    dm = get_data_model();
++
++    // Ethernet header: dst (controller AL MAC), src (agent AL MAC), EtherType
++    memcpy(tmp, dm->get_ctrl_al_interface_mac(), sizeof(mac_address_t));
++    tmp += sizeof(mac_address_t);
++    len += static_cast<unsigned int>(sizeof(mac_address_t));
+ 
++    memcpy(tmp, dm->get_agent_al_interface_mac(), sizeof(mac_address_t));
++    tmp += sizeof(mac_address_t);
++    len += static_cast<unsigned int>(sizeof(mac_address_t));
++
++    memcpy(tmp, reinterpret_cast<unsigned char *>(&type), sizeof(unsigned short));
++    tmp += sizeof(unsigned short);
++    len += static_cast<unsigned int>(sizeof(unsigned short));
++
++    // CMDU header
++    cmdu = reinterpret_cast<em_cmdu_t *>(tmp);
++    memset(tmp, 0, sizeof(em_cmdu_t));
++    cmdu->type = htons(msg_type);
++    cmdu->id = htons(get_mgr()->get_next_msg_id());
++    cmdu->last_frag_ind = 1;
++
++    tmp += sizeof(em_cmdu_t);
++    len += static_cast<unsigned int>(sizeof(em_cmdu_t));
++
++    // Association Status Notification TLV (17.2.53): the BSS the client joined
++    tlv = reinterpret_cast<em_tlv_t *>(tmp);
++    tlv->type = em_tlv_type_assoc_sts_notif;
++    notif = reinterpret_cast<em_assoc_sts_notif_t *>(tlv->value);
++    notif->num_bssid = 1;
++    memcpy(notif->bssid, evt->bssid, sizeof(bssid_t));
++    notif->assoc_allow_status = 0x01;
++    sz = static_cast<unsigned short>(sizeof(em_assoc_sts_notif_t));
++    tlv->len = htons(sz);
++
++    tmp += (sizeof(em_tlv_t) + sz);
++    len += static_cast<unsigned int>(sizeof(em_tlv_t) + sz);
++
++    // STA MAC Address Type TLV (17.2.23): the client that associated
++    tlv = reinterpret_cast<em_tlv_t *>(tmp);
++    tlv->type = em_tlv_type_sta_mac_addr;
++    memcpy(tlv->value, evt->cli_mac_address, sizeof(mac_address_t));
++    tlv->len = htons(sizeof(mac_address_t));
++
++    tmp += (sizeof(em_tlv_t) + sizeof(mac_address_t));
++    len += static_cast<unsigned int>(sizeof(em_tlv_t) + sizeof(mac_address_t));
++
++    // End of message TLV
++    tlv = reinterpret_cast<em_tlv_t *>(tmp);
++    tlv->type = em_tlv_type_eom;
++    tlv->len = 0;
++
++    tmp += sizeof(em_tlv_t);
++    len += static_cast<unsigned int>(sizeof(em_tlv_t));
++
++    if (em_msg_t(em_msg_type_assoc_status_notif, em_profile_type_3, buff, len).validate(errors) == 0) {
++        em_printfout("Assoc status notif msg validation failed");
++        return -1;
++    }
++
++    if (send_frame(buff, len) < 0) {
++        em_printfout("Assoc status notif send failed, err=%d", errno);
++        return -1;
++    }
++
++    em_printfout("Assoc status notif sent: sta=%s bssid=%s",
++        util::mac_to_string(evt->cli_mac_address).c_str(), util::mac_to_string(evt->bssid).c_str());
++
++    return static_cast<int>(len);
++}
++
+ int em_configuration_t::send_failed_connection_msg(mac_address_t sta, bssid_t bssid,
+                                                    unsigned short status_code,
+                                                    unsigned short reason_code)
+--- a/src/em/em.cpp
++++ b/src/em/em.cpp
+@@ -386,6 +386,7 @@
+ 
+         case em_msg_type_failed_conn:
+         case em_msg_type_client_disassoc_stats:
++        case em_msg_type_assoc_status_notif:
+             em_metrics_t::process_msg(data, len);
+             break;
+ 
+@@ -468,6 +469,18 @@
+             }
+             break;
+         }
++        case em_cmd_event_type_client_assoc:
++        {
++            em_client_assoc_event_t *assoc_evt =
++                static_cast<em_client_assoc_event_t *>(cevt->cmd_ptr);
++
++            if (assoc_evt != NULL) {
++                send_assoc_status_notif_msg(assoc_evt);
++                free(assoc_evt);
++                cevt->cmd_ptr = NULL;
++            }
++            break;
++        }
+         default:
+             em_printfout("unhandled cmd type %d", cevt->type);
+             break;
+@@ -1922,7 +1935,7 @@
+         return 0;
+     }
+ 
+-    memcpy(clt, &cap_info->metric_interval, sizeof(em_metric_cltn_interval_t));
++    clt->metric_cltn_interval = htonl(dm->get_device_info()->coll_interval);
+     len = sizeof(em_metric_cltn_interval_t);
+     return len;
+ }
+--- a/src/em/metrics/em_metrics.cpp
++++ b/src/em/metrics/em_metrics.cpp
+@@ -3905,6 +3905,7 @@
+ 
+         case em_msg_type_assoc_status_notif:
+             handle_assoc_status_notif(data, len);
++            get_mgr()->handle_assoc_status_notif_msg(data, len);
+             break;
+ 
+         default:
+--- a/src/em/steering/em_steering.cpp
++++ b/src/em/steering/em_steering.cpp
+@@ -259,6 +259,10 @@
+ 
+     m_client_assoc_ctrl_req_tx_cnt++;
+     m_client_assoc_ctrl_req_msg_id= ntohs(cmdu->id);
++    m_client_assoc_ctrl_req_block = (assoc_ctrl->assoc_control == ASSOC_CONTROL_BLOCK);
++    if (m_client_assoc_ctrl_req_block) {
++        dm->get_steering_summary_stats()->blacklist_attempts++;
++    }
+     em_printfout("Client Assoc Control Request (%d) Send Successful, msg_id:%u\n", m_client_assoc_ctrl_req_tx_cnt, m_client_assoc_ctrl_req_msg_id);
+ 
+     return static_cast<int> (len);
+@@ -363,6 +367,7 @@
+         // 17.2.57 Profile-2 Steering Request TLV
+         tlv->type = em_tlv_type_profile2_steering_request;
+         sz = create_profile2_btm_request_tlv(tlv->value);
++        dm->get_steering_summary_stats()->btm_attempts++;
+     } else {
+         // 17.2.29 Steering Request TLV
+         tlv->type = em_tlv_type_steering_request;
+@@ -995,16 +1000,36 @@
+     dm_easy_mesh_t::macbytes_to_string(btm_rprt->sta_mac_addr, mac_str);
+     dm_easy_mesh_t::macbytes_to_string(btm_rprt->target_bssid, target_str);
+ 
++    dm->get_steering_summary_stats()->btm_attempts++;
+     if (btm_rprt->btm_status_code == BTM_STATUS_ACCEPT) {
+         // STA accepted the BTM — steering succeeded on Controller side
+         em_printfout("BTM accepted by sta=%s, steering succeeded", mac_str);
++        dm->get_steering_summary_stats()->btm_success++;
+     } else {
+         // STA rejected the BTM — log the rejection reason and retry
+         em_printfout("BTM rejected by sta=%s (status=%d)", mac_str, btm_rprt->btm_status_code);
++        dm->get_steering_summary_stats()->btm_fail++;
+     }
+     send_1905_ack_message(zero_mac, ntohs(cmdu->id), 0, dm->get_controller_interface_mac(), dm->get_agent_al_interface_mac());
+ 
+     return 0;
++}
++
++static bool ack_has_error_code_tlv(unsigned char *buff, unsigned int len)
++{
++    size_t off = sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t);
++
++    while (off + sizeof(em_tlv_t) <= len) {
++        em_tlv_t *tlv = reinterpret_cast<em_tlv_t *>(buff + off);
++        if (tlv->type == em_tlv_type_eom) {
++            break;
++        }
++        if (tlv->type == em_tlv_type_error_code) {
++            return true;
++        }
++        off += sizeof(em_tlv_t) + ntohs(tlv->len);
++    }
++    return false;
+ }
+ 
+ int em_steering_t::handle_ack_msg(unsigned char *buff, unsigned int len)
+@@ -1035,6 +1060,13 @@
+         if ((em->get_state() == em_state_ctrl_client_assoc_ctrl_req_pending) &&
+             (response_msg_id == em->get_client_assoc_ctrl_req_msg_id())) {
+ 
++            if (em->is_client_assoc_ctrl_req_block() && (em->get_data_model() != NULL)) {
++                if (ack_has_error_code_tlv(buff, len)) {
++                    em->get_data_model()->get_steering_summary_stats()->blacklist_fail++;
++                } else {
++                    em->get_data_model()->get_steering_summary_stats()->blacklist_success++;
++                }
++            }
+             em->set_state(em_state_ctrl_configured);
+             em->clear_client_assoc_ctrl_req_msg_id();
+             em_printfout("CACR ACK handled for radio %s", util::mac_to_string(em->get_radio_interface_mac()).c_str());

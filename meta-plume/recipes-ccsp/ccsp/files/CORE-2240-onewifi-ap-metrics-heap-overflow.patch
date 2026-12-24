@@ -1,0 +1,143 @@
+From: Bulusu Somanath <bsomanath@plume.com>
+Date: Thu, 20 Aug 2026 12:20:00 +0000
+Subject: [PATCH] CORE-2240: Bound EasyMesh AP metrics heap writes
+
+ap_report_push_cb() sized sta_link_metrics / sta_traffic_stats from
+associated_devices_map (sta_cnt) but then walked client_stats_map with
+no bound. Stale cache entries overflowed the allocation, glibc aborted
+in free() with "corrupted size vs. prev_size" (OneWifi SIGABRT).
+
+Walk associated_devices_map and look up each MAC in client_stats_map
+so the encoder publishes currently associated STAs rather than the first
+sta_cnt cache entries. Log when the cache is larger than sta_cnt.
+
+Also zero the full arrays and fail cleanly on malloc failure.
+
+Upstream-Status: Pending
+
+Signed-off-by: Bulusu Somanath <bsomanath@plume.com>
+
+diff -ruN a/source/apps/em/wifi_em.c b/source/apps/em/wifi_em.c
+--- a/source/apps/em/wifi_em.c
++++ b/source/apps/em/wifi_em.c
+@@ -2271,7 +2271,8 @@
+     wifi_ctrl_t *ctrl = (wifi_ctrl_t *)get_wifictrl_obj();
+     em_vap_metrics_t *vap_report = NULL;
+     wifi_associated_dev3_timestamp_t *stats = NULL;
+-    mac_addr_str_t bss_str, bss_str1;
++    assoc_dev_data_t *assoc_dev = NULL;
++    mac_addr_str_t bss_str, bss_str1, mac_str;
+     em_ap_metrics_report_t *ap_metrics_report = NULL;
+     ap_metrics_t *ap_metrics = NULL;
+     radio_metrics_t *rad_met = NULL;
+@@ -2279,6 +2280,9 @@
+     wifi_vap_info_map_t *vap_map = NULL;
+     wifi_vap_info_t *vap_info = NULL;
+     wifi_mgr_t *wifi_mgr = get_wifimgr_obj();
++    hash_map_t *client_stats_map = NULL;
++    uint32_t cache_cnt = 0;
++    char key[64];
+     raw_data_t rdata;
+     unsigned int i = 0, j = 0, k = 0, cnt = 0;
+     int cache_vap_index = -1;
+@@ -2370,6 +2374,16 @@
+                 pthread_mutex_unlock(assoc_lock);
+             }
+             vap_report->sta_cnt = ap_metrics->num_of_assoc_stas;
++            client_stats_map =
++                em_ap_metrics_report_cache.radio_report[radio_index].ap_data[cache_vap_index].client_stats_map;
++            if (client_stats_map != NULL) {
++                cache_cnt = hash_map_count(client_stats_map);
++                if (cache_cnt > (uint32_t)vap_report->sta_cnt) {
++                    wifi_util_error_print(WIFI_EM,
++                        "%s:%d client_stats_map count %u > sta_cnt %d (vap_index=%d); stale cache entries\n",
++                        __func__, __LINE__, cache_cnt, vap_report->sta_cnt, vap_info->vap_index);
++                }
++            }
+             memcpy(ap_metrics->bssid, vap_info->u.bss_info.bssid, sizeof(bssid_t));
+             memcpy(&vap_report->vap_metrics, ap_metrics, sizeof(ap_metrics_t));
+             to_mac_str(vap_info->u.bss_info.bssid, bss_str);
+@@ -2402,15 +2416,21 @@
+                 }
+                 memset(vap_report->sta_link_metrics, 0,
+                     vap_report->sta_cnt * sizeof(per_sta_metrics_t));
+-                stats = hash_map_get_first(
+-                    em_ap_metrics_report_cache.radio_report[radio_index].ap_data[cache_vap_index].client_stats_map);
++                /* Walk associated_devices_map and key into client_stats_map so the
++                 * encoder publishes currently associated STAs rather than the first
++                 * sta_cnt (possibly stale) cache entries. */
+                 cnt = 0;
+-                while ((stats != NULL) && (cnt < vap_report->sta_cnt)) {
+-                    prepare_sta_lins_metrics_data(&vap_report->sta_link_metrics[cnt], stats,
+-                        vap_info->vap_index);
+-                    stats = hash_map_get_next(
+-                        em_ap_metrics_report_cache.radio_report[radio_index].ap_data[cache_vap_index].client_stats_map, stats);
+-                    cnt++;
++                assoc_dev = hash_map_get_first(rdk_vap_info->associated_devices_map);
++                while ((assoc_dev != NULL) && (cnt < vap_report->sta_cnt)) {
++                    to_mac_str(assoc_dev->dev_stats.cli_MACAddress, mac_str);
++                    snprintf(key, sizeof(key), "%s@%s", bss_str, mac_str);
++                    stats = (wifi_associated_dev3_timestamp_t *)hash_map_get(client_stats_map, key);
++                    if (stats != NULL) {
++                        prepare_sta_lins_metrics_data(&vap_report->sta_link_metrics[cnt], stats,
++                            vap_info->vap_index);
++                        cnt++;
++                    }
++                    assoc_dev = hash_map_get_next(rdk_vap_info->associated_devices_map, assoc_dev);
+                 }
+                 vap_report->sta_cnt = cnt;
+                 vap_report->vap_metrics.num_of_assoc_stas = cnt;
+@@ -2435,14 +2455,17 @@
+                 memset(vap_report->sta_traffic_stats, 0,
+                     vap_report->sta_cnt * sizeof(assoc_sta_traffic_stats_t));
+ 
+-                stats = hash_map_get_first(
+-                    em_ap_metrics_report_cache.radio_report[radio_index].ap_data[cache_vap_index].client_stats_map);
+                 cnt = 0;
+-                while ((stats != NULL) && (cnt < vap_report->sta_cnt)) {
+-                    prepare_sta_traffic_stats_data(&vap_report->sta_traffic_stats[cnt], stats);
+-                    stats = hash_map_get_next(
+-                        em_ap_metrics_report_cache.radio_report[radio_index].ap_data[cache_vap_index].client_stats_map, stats);
+-                    cnt++;
++                assoc_dev = hash_map_get_first(rdk_vap_info->associated_devices_map);
++                while ((assoc_dev != NULL) && (cnt < vap_report->sta_cnt)) {
++                    to_mac_str(assoc_dev->dev_stats.cli_MACAddress, mac_str);
++                    snprintf(key, sizeof(key), "%s@%s", bss_str, mac_str);
++                    stats = (wifi_associated_dev3_timestamp_t *)hash_map_get(client_stats_map, key);
++                    if (stats != NULL) {
++                        prepare_sta_traffic_stats_data(&vap_report->sta_traffic_stats[cnt], stats);
++                        cnt++;
++                    }
++                    assoc_dev = hash_map_get_next(rdk_vap_info->associated_devices_map, assoc_dev);
+                 }
+                 vap_report->sta_cnt = cnt;
+                 vap_report->vap_metrics.num_of_assoc_stas = cnt;
+@@ -2482,16 +2505,18 @@
+                 memset(vap_report->sta_traffic_stats, 0,
+                     vap_report->sta_cnt * sizeof(assoc_sta_traffic_stats_t));
+                 cnt = 0;
+-
+-                stats = hash_map_get_first(
+-                    em_ap_metrics_report_cache.radio_report[radio_index].ap_data[cache_vap_index].client_stats_map);
+-                while ((stats != NULL) && (cnt < vap_report->sta_cnt)) {
+-                    prepare_sta_traffic_stats_data(&vap_report->sta_traffic_stats[cnt], stats);
+-                    prepare_sta_lins_metrics_data(&vap_report->sta_link_metrics[cnt], stats,
+-                        vap_info->vap_index);
+-                    stats = hash_map_get_next(
+-                        em_ap_metrics_report_cache.radio_report[radio_index].ap_data[cache_vap_index].client_stats_map, stats);
+-                    cnt++;
++                assoc_dev = hash_map_get_first(rdk_vap_info->associated_devices_map);
++                while ((assoc_dev != NULL) && (cnt < vap_report->sta_cnt)) {
++                    to_mac_str(assoc_dev->dev_stats.cli_MACAddress, mac_str);
++                    snprintf(key, sizeof(key), "%s@%s", bss_str, mac_str);
++                    stats = (wifi_associated_dev3_timestamp_t *)hash_map_get(client_stats_map, key);
++                    if (stats != NULL) {
++                        prepare_sta_traffic_stats_data(&vap_report->sta_traffic_stats[cnt], stats);
++                        prepare_sta_lins_metrics_data(&vap_report->sta_link_metrics[cnt], stats,
++                            vap_info->vap_index);
++                        cnt++;
++                    }
++                    assoc_dev = hash_map_get_next(rdk_vap_info->associated_devices_map, assoc_dev);
+                 }
+                 vap_report->sta_cnt = cnt;
+                 vap_report->vap_metrics.num_of_assoc_stas = cnt;

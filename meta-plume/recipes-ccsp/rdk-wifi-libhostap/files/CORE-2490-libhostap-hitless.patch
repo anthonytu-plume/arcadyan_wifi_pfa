@@ -1,0 +1,95 @@
+From: CORE-2490 <core-2490@plume.com>
+Subject: [PATCH] CORE-2490: libhostap NULL-safe BSS list unlink (hitless)
+
+Hardening for Ext dual mesh STA: during "no match in scan" BSS flush,
+wpa_bss:remove / wpa_bss_update can hit already-empty list_id nodes.
+NULL-safe dl_list_del and guarded list vs list_id unlink prevent
+OneWifi SIGSEGV (si_addr=0x8) on nl_recv path.
+
+Upstream-Status: Pending
+Signed-off-by: CORE-2490 <core-2490@plume.com>
+
+diff --git a/src/utils/list.h b/src/utils/list.h
+index aa62c08..01980cc 100644
+--- a/src/utils/list.h
++++ b/src/utils/list.h
+@@ -40,6 +40,17 @@ static inline void dl_list_add_tail(struct dl_list *list, struct dl_list *item)
+ 
+ static inline void dl_list_del(struct dl_list *item)
+ {
++	/*
++	 * Already-unlinked / never-linked entries (next/prev NULL after a prior
++	 * dl_list_del, or from os_zalloc) must not be touched: writing through
++	 * a NULL next pointer SEGV's (si_addr=0x8). Seen on Ext OneWifi in
++	 * wpa_bss_remove(list_id) during "no match in scan" BSS flush.
++	 */
++	if (item->next == NULL || item->prev == NULL) {
++		item->next = NULL;
++		item->prev = NULL;
++		return;
++	}
+ 	item->next->prev = item->prev;
+ 	item->prev->next = item->next;
+ 	item->next = NULL;
+--- a/wpa_supplicant/bss.c
++++ b/wpa_supplicant/bss.c
+@@ -232,8 +232,18 @@
+ 	cwork = wpa_bss_check_pending_connect(wpa_s, bss);
+ 	if (cwork)
+ 		wpa_bss_update_pending_connect(cwork, NULL);
+-	dl_list_del(&bss->list);
+-	dl_list_del(&bss->list_id);
++	/* Guard empty list nodes (dl_list_del also NULL-safe); list vs list_id
++	 * can diverge after scan update / realloc races on mesh STA. */
++	if (bss->list.next)
++		dl_list_del(&bss->list);
++	if (bss->list_id.next)
++		dl_list_del(&bss->list_id);
++	else
++		wpa_dbg(wpa_s, MSG_INFO,
++			"BSS: list_id already empty when removing id %u BSSID "
++			MACSTR " SSID '%s' (%s)",
++			bss->id, MAC2STR(bss->bssid),
++			wpa_ssid_txt(bss->ssid, bss->ssid_len), reason);
+ 	wpa_s->num_bss--;
+ 	wpa_dbg(wpa_s, MSG_DEBUG, "BSS: Remove id %u BSSID " MACSTR
+ 		" SSID '%s' due to %s", bss->id, MAC2STR(bss->bssid),
+@@ -856,12 +866,13 @@
+ 		bss->beacon_ie_len = res->beacon_ie_len;
+ 	} else {
+ 		struct wpa_bss *nbss;
+-		struct dl_list *prev = bss->list_id.prev;
++		struct dl_list *prev = NULL;
+ 		struct wpa_connect_work *cwork;
+ 		unsigned int i, j;
+ 		bool update_current_bss = wpa_s->current_bss == bss;
+ 		bool update_ml_probe_bss = wpa_s->ml_connect_probe_bss == bss;
+ 		int update_link_bss = -1;
++		int list_id_linked = bss->list_id.next && bss->list_id.prev;
+ 
+ 		for (j = 0; j < MAX_NUM_MLD_LINKS; j++) {
+ 			if (wpa_s->links[j].bss == bss) {
+@@ -877,7 +888,10 @@
+ 				break;
+ 		}
+ 
+-		dl_list_del(&bss->list_id);
++		if (list_id_linked) {
++			prev = bss->list_id.prev;
++			dl_list_del(&bss->list_id);
++		}
+ 		nbss = os_realloc(bss, sizeof(*bss) + res->ie_len +
+ 				  res->beacon_ie_len);
+ 		if (nbss) {
+@@ -902,7 +916,10 @@
+ 			bss->ie_len = res->ie_len;
+ 			bss->beacon_ie_len = res->beacon_ie_len;
+ 		}
+-		dl_list_add(prev, &bss->list_id);
++		if (list_id_linked && prev)
++			dl_list_add(prev, &bss->list_id);
++		else
++			dl_list_add_tail(&wpa_s->bss_id, &bss->list_id);
+ 	}
+ 	if (changes & WPA_BSS_IES_CHANGED_FLAG) {
+ 		const u8 *ml_ie, *mld_addr;

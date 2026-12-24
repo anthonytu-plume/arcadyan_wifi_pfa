@@ -1,0 +1,212 @@
+CORE-2599 populate Device.WiFi.SSID.{i}.Stats from the HAL instead of hardcoded 0
+
+During multi-gigabyte TCP WAN<->LAN transfers, Device.WiFi.SSID.{i}.Stats
+(BytesSent, BytesReceived, PacketsSent, ...) stayed at exactly 0 the whole
+time, while Device.WiFi.AccessPoint.{i}.AssociatedDevice.{j}.Stats for the
+same client correctly tracked the traffic.
+
+Stats4_GetParamUlongValue() in the OneWifi TR-181 DML ignored hInsContext
+entirely and returned a literal 0 for every counter (BytesSent,
+BytesReceived, PacketsSent/Received, Errors*, Unicast/Multicast/Broadcast
+packet counts, retry/ACK-failure counters, ...), without ever calling the
+HAL. The lower layers already implement real per-SSID traffic counters:
+wifi_getSSIDTrafficStats2() (platform/banana-pi/platform.c) reads them from
+the kernel netdev for the VAP interface, and OneWifi's own
+source/stats/wifi_stats_vap.c already calls that same HAL function to
+derive the EasyMesh AP Extended Metrics. The TR-181 getter simply never
+used it.
+
+Fix Stats4_GetParamUlongValue() to cast hInsContext to the wifi_vap_info_t
+of the SSID instance being queried (mirroring the existing cast in
+SSID_GetParamUlongValue() a few hundred lines above), fetch the real
+counters once via wifi_getSSIDTrafficStats2(pVapInfo->vap_index, ...), and
+serve every parameter from that struct instead of a literal 0. Falls back
+to 0 (rather than failing the get) if hInsContext is unexpectedly NULL or
+the HAL call fails, preserving the previous "always returns TRUE" behavior
+for callers.
+
+diff -ruN a/source/dml/tr_181/ml/cosa_wifi_dml.c b/source/dml/tr_181/ml/cosa_wifi_dml.c
+--- a/source/dml/tr_181/ml/cosa_wifi_dml.c
++++ b/source/dml/tr_181/ml/cosa_wifi_dml.c
+@@ -6481,132 +6481,160 @@
+         ULONG*                      puLong
+     )
+ {
++    /*
++     * hInsContext is the wifi_vap_info_t of the SSID instance this Stats
++     * object hangs off (see SSID_GetParamUlongValue() above for the same
++     * cast). Every counter below previously ignored hInsContext entirely
++     * and returned a literal 0, even though the HAL already implements
++     * per-SSID traffic counters (wifi_getSSIDTrafficStats2(), also used by
++     * source/stats/wifi_stats_vap.c for the EasyMesh AP Extended Metrics).
++     * Fetch the real HAL counters once and serve every parameter from them.
++     */
++    wifi_vap_info_t *pVapInfo = (wifi_vap_info_t *)hInsContext;
++    wifi_ssidTrafficStats2_t halStats;
++
++    if (pVapInfo == NULL)
++    {
++        wifi_util_dbg_print(WIFI_DMCLI, "%s:%d NULL hInsContext\n", __FUNCTION__, __LINE__);
++        *puLong = 0;
++        return TRUE;
++    }
++
++    memset(&halStats, 0, sizeof(halStats));
++    if (wifi_getSSIDTrafficStats2(pVapInfo->vap_index, &halStats) != RETURN_OK)
++    {
++        wifi_util_dbg_print(WIFI_DMCLI,
++            "%s:%d wifi_getSSIDTrafficStats2 failed for vap_index %d\n",
++            __FUNCTION__, __LINE__, pVapInfo->vap_index);
++        *puLong = 0;
++        return TRUE;
++    }
+ 
+     /* check the parameter name and return the corresponding value */
+     if( AnscEqualString(ParamName, "BytesSent", TRUE))
+     {
+-        *puLong = 0;
++        *puLong = halStats.ssid_BytesSent;
+         return TRUE;
+     }
+ 
+     if( AnscEqualString(ParamName, "BytesReceived", TRUE))
+     {
+-        *puLong = 0;
++        *puLong = halStats.ssid_BytesReceived;
+         return TRUE;
+     }
+ 
+     if( AnscEqualString(ParamName, "PacketsSent", TRUE))
+     {
+-        *puLong = 0; 
++        *puLong = halStats.ssid_PacketsSent;
+         return TRUE;
+     }
+ 
+     if( AnscEqualString(ParamName, "PacketsReceived", TRUE))
+     {
+-        *puLong = 0;
++        *puLong = halStats.ssid_PacketsReceived;
+         return TRUE;
+     }
+ 
+     if( AnscEqualString(ParamName, "ErrorsSent", TRUE))
+     {
+-        *puLong = 0;
++        *puLong = halStats.ssid_ErrorsSent;
+         return TRUE;
+     }
+ 
+     if( AnscEqualString(ParamName, "ErrorsReceived", TRUE))
+     {
+-        *puLong = 0;
++        *puLong = halStats.ssid_ErrorsReceived;
+         return TRUE;
+     }
+ 
+     if( AnscEqualString(ParamName, "UnicastPacketsSent", TRUE))
+     {
+-        *puLong = 0;
++        *puLong = halStats.ssid_UnicastPacketsSent;
+         return TRUE;
+     }
+ 
+     if( AnscEqualString(ParamName, "UnicastPacketsReceived", TRUE))
+     {
+-        *puLong = 0;
++        *puLong = halStats.ssid_UnicastPacketsReceived;
+         return TRUE;
+     }
+ 
+     if( AnscEqualString(ParamName, "DiscardPacketsSent", TRUE))
+     {
+-        *puLong = 0;
++        *puLong = halStats.ssid_DiscardedPacketsSent;
+         return TRUE;
+     }
+ 
+     if( AnscEqualString(ParamName, "DiscardPacketsReceived", TRUE))
+     {
+-        *puLong = 0;
++        *puLong = halStats.ssid_DiscardedPacketsReceived;
+         return TRUE;
+     }
+ 
+     if( AnscEqualString(ParamName, "MulticastPacketsSent", TRUE))
+     {
+-        *puLong = 0;
++        *puLong = halStats.ssid_MulticastPacketsSent;
+         return TRUE;
+     }
+ 
+     if( AnscEqualString(ParamName, "MulticastPacketsReceived", TRUE))
+     {
+-        *puLong = 0;
++        *puLong = halStats.ssid_MulticastPacketsReceived;
+         return TRUE;
+     }
+ 
+     if( AnscEqualString(ParamName, "BroadcastPacketsSent", TRUE))
+     {
+-        *puLong = 0;
++        *puLong = halStats.ssid_BroadcastPacketsSent;
+         return TRUE;
+     }
+ 
+     if( AnscEqualString(ParamName, "BroadcastPacketsReceived", TRUE))
+     {
+-        *puLong = 0;
++        *puLong = halStats.ssid_BroadcastPacketsRecevied;
+         return TRUE;
+     }
+ 
+     if( AnscEqualString(ParamName, "UnknownProtoPacketsReceived", TRUE))
+     {
+-        *puLong = 0;
++        *puLong = halStats.ssid_UnknownPacketsReceived;
+         return TRUE;
+     }
+ 
+     if( AnscEqualString(ParamName, "RetransCount", TRUE))
+     {
+-        *puLong = 0;
++        *puLong = halStats.ssid_RetransCount;
+         return TRUE;
+     }
+ 
+     if( AnscEqualString(ParamName, "FailedRetransCount", TRUE))
+     {
+-        *puLong = 0;
++        *puLong = halStats.ssid_FailedRetransCount;
+         return TRUE;
+     }
+ 
+     if( AnscEqualString(ParamName, "RetryCount", TRUE))
+     {
+-        *puLong = 0;
++        *puLong = halStats.ssid_RetryCount;
+         return TRUE;
+     }
+ 
+     if( AnscEqualString(ParamName, "MultipleRetryCount", TRUE))
+     {
+-        *puLong = 0;
++        *puLong = halStats.ssid_MultipleRetryCount;
+         return TRUE;
+     }
+     
+ 
+     if( AnscEqualString(ParamName, "ACKFailureCount", TRUE))
+     {
+-        *puLong = 0;
++        *puLong = halStats.ssid_ACKFailureCount;
+         return TRUE;
+     }
+ 
+     if( AnscEqualString(ParamName, "AggregatedPacketCount", TRUE))
+     {
+-        *puLong = 0;
++        *puLong = halStats.ssid_AggregatedPacketCount;
+         return TRUE;
+     }
+ 	/* CcspTraceWarning(("Unsupported parameter '%s'\n", ParamName)); */

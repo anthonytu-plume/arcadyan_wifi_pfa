@@ -1,0 +1,189 @@
+From: Bulusu Somanath <bsomanath@plume.com>
+Date: Tue, 15 Sep 2026 14:30:00 +0530
+Subject: CORE-2355: restart WPS onboarding on the extender service
+
+When the HAL reports that a mesh STA is intentionally re-onboarding, move the
+extender connection algorithm into the same state it uses at startup when no
+backhaul credentials are present, so the existing onboarding flow runs
+unchanged once WPS delivers new credentials.
+
+Signed-off-by: Bulusu Somanath <bsomanath@plume.com>
+
+diff -ruN a/source/core/services/vap_svc.h b/source/core/services/vap_svc.h
+--- a/source/core/services/vap_svc.h
++++ b/source/core/services/vap_svc.h
+@@ -151,6 +151,12 @@
+     bssid_t                nr_failed_bssid;
+     bool                   nr_all_band_fallback;
+     char                   nr_fallback_ssid[33];
++#ifdef UWM_EXT_WPS_SUPPORT
++    /* VAP that is running WPS onboarding; its supplicant is the one to reinitialize
++     * once credentials arrive. */
++    unsigned int           wps_onboarding_vap_index;
++    bool                   wps_reonboard_active;
++#endif
+ }__attribute__((packed)) vap_svc_ext_t;
+ 
+ typedef struct vap_svc {
+@@ -203,6 +209,8 @@
+ extern bool vap_svc_is_mesh_ext(unsigned int vap_index);
+ #ifdef UWM_EXT_WPS_SUPPORT
+ extern int vap_svc_mesh_ext_wps_credentials_received(vap_svc_t *svc, unsigned int vap_index);
++extern int vap_svc_mesh_ext_wps_reonboard_started(vap_svc_t *svc, unsigned int vap_index);
++extern int vap_svc_mesh_ext_wps_reonboard_aborted(vap_svc_t *svc, unsigned int vap_index);
+ #endif
+ 
+ vap_svc_t *get_svc_by_type(wifi_ctrl_t *ctrl, vap_svc_type_t type);
+diff -ruN a/source/core/services/vap_svc_mesh_ext.c b/source/core/services/vap_svc_mesh_ext.c
+--- a/source/core/services/vap_svc_mesh_ext.c
++++ b/source/core/services/vap_svc_mesh_ext.c
+@@ -1820,29 +1820,10 @@
+         case connection_state_set_wps_sta_mode_completed:
+             // Deinit and reinit wpa_supplicant, then set state to disconnected_scan_list_none
+             {
+-                unsigned int vap_index = 0;
+-                unsigned char num_of_radios = getNumberRadios();
+-                unsigned char radio_index = 0;
+-                wifi_vap_info_map_t *vap_map = NULL;
+-
+-                // Find the STA VAP index
+-                for (radio_index = 0; radio_index < num_of_radios; radio_index++) {
+-                    vap_map = (wifi_vap_info_map_t *)get_wifidb_vap_map(radio_index);
+-                    if (vap_map == NULL) {
+-                        continue;
+-                    }
+-                    unsigned int j;
+-                    for (j = 0; j < vap_map->num_vaps; j++) {
+-                        if (vap_svc_is_mesh_ext(vap_map->vap_array[j].vap_index) == true &&
+-                            vap_map->vap_array[j].vap_mode == wifi_vap_mode_sta) {
+-                            vap_index = vap_map->vap_array[j].vap_index;
+-                            break;
+-                        }
+-                    }
+-                    if (vap_index != 0) {
+-                        break;
+-                    }
+-                }
++                /* Reinitialize the supplicant of the VAP that ran WPS. Searching the radios for
++                 * the first mesh STA would pick the 2.4GHz VAP, which never took part in the
++                 * onboarding and holds no credentials. */
++                unsigned int vap_index = ext->wps_onboarding_vap_index;
+ 
+                 if (vap_index != 0) {
+                     wifi_util_info_print(WIFI_CTRL, "%s:%d: Deinitializing and reinitializing wpa_supplicant for vap_index %d\n",
+@@ -1853,7 +1834,7 @@
+                         wifi_util_error_print(WIFI_CTRL, "%s:%d: Failed to reinitialize wpa_supplicant\n", __func__, __LINE__);
+                     }
+                 } else {
+-                    wifi_util_error_print(WIFI_CTRL, "%s:%d: Could not find STA VAP index\n", __func__, __LINE__);
++                    wifi_util_error_print(WIFI_CTRL, "%s:%d: No WPS onboarding STA VAP recorded\n", __func__, __LINE__);
+                 }
+ 
+                 ext_set_conn_state(ext, connection_state_disconnected_scan_list_none, __func__, __LINE__);
+@@ -4314,6 +4295,53 @@
+ }
+ 
+ #ifdef UWM_EXT_WPS_SUPPORT
++int vap_svc_mesh_ext_wps_reonboard_started(vap_svc_t *svc, unsigned int vap_index)
++{
++    vap_svc_ext_t *ext = &svc->u.ext;
++    wifi_vap_info_t *vap = get_wifidb_vap_parameters(vap_index);
++
++    if (vap == NULL || vap->vap_mode != wifi_vap_mode_sta ||
++        vap_svc_is_mesh_ext(vap_index) == false) {
++        wifi_util_error_print(WIFI_CTRL,
++            "%s:%d: Invalid mesh STA VAP index %u for WPS re-onboarding\n",
++            __func__, __LINE__, vap_index);
++        return -1;
++    }
++
++    wifi_util_info_print(WIFI_CTRL,
++        "%s:%d: Restarting WPS onboarding on VAP %u\n", __func__, __LINE__, vap_index);
++
++    /* The HAL has already dropped the link and cleared the stored credentials, so enter the
++     * same state the service uses at startup when no backhaul credentials are present and let
++     * the existing onboarding flow take over. The VAP configuration is deliberately left
++     * untouched: it is what the connection algorithm uses to pick a backhaul once WPS
++     * delivers the credentials. */
++    ext->wps_onboarding_vap_index = vap_index;
++    ext->wps_reonboard_active = true;
++    ext_set_conn_state(ext, connection_state_set_wps_sta_mode_started, __func__, __LINE__);
++    schedule_connect_sm(svc);
++
++    return 0;
++}
++
++int vap_svc_mesh_ext_wps_reonboard_aborted(vap_svc_t *svc, unsigned int vap_index)
++{
++    vap_svc_ext_t *ext = &svc->u.ext;
++
++    if (!ext->wps_reonboard_active || ext->wps_onboarding_vap_index != vap_index) {
++        return 0;
++    }
++
++    wifi_util_info_print(WIFI_CTRL,
++        "%s:%d: WPS re-onboarding aborted on VAP %u; restoring previous backhaul\n",
++        __func__, __LINE__, vap_index);
++
++    ext->wps_reonboard_active = false;
++    ext_set_conn_state(ext, connection_state_disconnected_scan_list_none, __func__, __LINE__);
++    schedule_connect_sm(svc);
++    return 0;
++}
++
+ /**
+  * @brief Handle WPS credentials received event for station interface
+  * @param svc VAP service pointer
+@@ -4336,6 +4364,8 @@
+             "(current state: %s)\n", __func__, __LINE__,
+             ext_conn_state_to_str(ext->conn_state));
+ 
++        ext->wps_onboarding_vap_index = vap_index;
++        ext->wps_reonboard_active = false;
+         ext_set_conn_state(ext, connection_state_set_wps_sta_mode_completed, __func__, __LINE__);
+ 
+         /* Schedule connect algorithm to process the state change */
+diff -ruN a/source/core/wifi_ctrl.c b/source/core/wifi_ctrl.c
+--- a/source/core/wifi_ctrl.c
++++ b/source/core/wifi_ctrl.c
+@@ -1471,7 +1471,7 @@
+ /**
+  * @brief WPS STA event callback - called when WPS credentials are received for station interface
+  * @param vap_index VAP index where WPS occurred
+- * @param event WPS event (2 = WPS_EV_SUCCESS)
++ * @param event WPS result or WIFI_WPS_STA_REONBOARD_START
+  * @return None
+  */
+ static void wps_sta_event_callback(unsigned int vap_index, unsigned int event)
+@@ -1482,13 +1482,6 @@
+     wifi_util_info_print(WIFI_CTRL, "%s:%d: WPS STA event callback: vap_index=%d, event=%d\n",
+         __func__, __LINE__, vap_index, event);
+ 
+-    /* Only handle WPS_EV_SUCCESS (value 2) */
+-    if (event != 2) {
+-        wifi_util_dbg_print(WIFI_CTRL, "%s:%d: Ignoring non-success WPS event %d\n",
+-            __func__, __LINE__, event);
+-        return;
+-    }
+-
+     if (ctrl == NULL) {
+         wifi_util_error_print(WIFI_CTRL, "%s:%d: ctrl is NULL\n",
+             __func__, __LINE__);
+@@ -1498,6 +1491,17 @@
+     /* Find the mesh extender service for this VAP using the existing API */
+     ext_svc = get_svc_by_vap_index(ctrl, vap_index);
+     if (ext_svc != NULL && ext_svc->type == vap_svc_type_mesh_ext) {
++        if (event == WIFI_WPS_STA_REONBOARD_START) {
++            vap_svc_mesh_ext_wps_reonboard_started(ext_svc, vap_index);
++            return;
++        }
++
++        /* WPS_EV_SUCCESS is value 2 in the HAL WPS event ABI. */
++        if (event != 2) {
++            vap_svc_mesh_ext_wps_reonboard_aborted(ext_svc, vap_index);
++            return;
++        }
++
+         /* Found the service - call the WPS credentials handler */
+         wifi_util_info_print(WIFI_CTRL, "%s:%d: Calling vap_svc_mesh_ext_wps_credentials_received "
+             "for vap_index %d\n", __func__, __LINE__, vap_index);

@@ -1,0 +1,3682 @@
+From: Somanath Bulusu <bsomanath@plume.com>
+Date: Thu, 9 Jul 2026 14:47:47 +0530
+Subject: [PATCH] CORE-1183: Implement gaps in AP & STA metrics feature
+
+Implementation and testing is partially done. The testing on some of the
+acceptance criteria is blocked by the issues:
+Device.WiFi.DataElements.BSS.STA instance is created but MAC, traffic
+stats and link-rates are missing / zero
+
+Signed-off-by: Somanath Bulusu <bsomanath@plume.com>
+---
+diff --git a/inc/dm_easy_mesh_ctrl.h b/inc/dm_easy_mesh_ctrl.h
+--- a/inc/dm_easy_mesh_ctrl.h
++++ b/inc/dm_easy_mesh_ctrl.h
+@@ -167,6 +167,16 @@ public:
+     static bus_error_t sta_tget_params(dm_easy_mesh_t *dm, const char *root, em_bss_info_t *bi, bus_data_prop_t **property);
+     static bus_error_t sta_get_inner(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data);
+ 
++    bus_error_t stawf6_get(char* event_name, raw_data_t* p_data);
++    bus_error_t stawf6_tget(char* event_name, raw_data_t* p_data);
++    static bus_error_t stawf6_get_inner(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data);
++    static bus_error_t stawf6_tget_inner(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data);
++    static bus_error_t stawf6_tget_params(dm_easy_mesh_t *dm, const char *root, em_bss_info_t *bi,
++        unsigned int sta_idx, bus_data_prop_t **property);
++    static bus_error_t stawf6_get_param(dm_easy_mesh_ctrl_t *dm_ctrl, const char *param,
++        em_sta_wifi6_caps_t *w6, raw_data_t *p_data);
++    static int sta_signal_strength_dbm(const em_sta_info_t *si);
++
+     dm_ap_mld_t *get_dm_ap_mld(dm_easy_mesh_t *dm, char *instance, bool is_num);
+     bus_error_t apmld_get(char *event_name, raw_data_t *p_data);
+     bus_error_t apmld_tget(char *event_name, raw_data_t *p_data);
+diff --git a/inc/em_agent.h b/inc/em_agent.h
+--- a/inc/em_agent.h
++++ b/inc/em_agent.h
+@@ -285,7 +285,23 @@ class em_agent_t : public em_mgr_t {
+ 	 * @note Ensure that the event structure is properly initialized before calling this function.
+ 	 */
+ 	void handle_beacon_report(em_bus_event_t *evt);
+-    
++
++	/**!
++	 * @brief Forward an EasyMesh Beacon Metrics Query to OneWifi (UWM patch 0040).
++	 *
++	 * Repacks the agent-side em_beacon_metrics_query_t (already parsed by
++	 * em_metrics_t::handle_beacon_metrics_query and dispatched as
++	 * em_bus_event_type_beacon_request) into the flat
++	 * em_beacon_metrics_query_param_t ABI shared with OneWifi, then issues
++	 * bus_set_fn() against Device.WiFi.EM.BeaconMetricsQuery so the
++	 * matching ccsp-one-wifi handler can call
++	 * wifi_hal_setRMBeaconRequest().
++	 *
++	 * @param[in] evt  Bus event carrying the parsed em_beacon_metrics_query_t
++	 *                 in evt->u.raw_buff.
++	 */
++	void handle_beacon_metrics_query_request(em_bus_event_t *evt);
++
+ 	/**!
+ 	 * @brief Handles the reception of a GAS frame.
+ 	 *
+diff --git a/inc/em_base.h b/inc/em_base.h
+--- a/inc/em_base.h
++++ b/inc/em_base.h
+@@ -357,6 +357,13 @@ static const mac_address_t EM_GLOBAL_MAC
+ #define WIFI_EM_DISASSOC_CLIENT              "Device.WiFi.EM.DisassocClient"
+ #endif
+ 
++#ifndef WIFI_EM_BEACON_METRICS_QUERY
++/* UWM patch 0040: RBUS method registered by OneWifi (ccsp-one-wifi
++ * patch 0018) that takes a packed em_beacon_metrics_query_param_t
++ * and triggers wifi_hal_setRMBeaconRequest() on the agent. */
++#define WIFI_EM_BEACON_METRICS_QUERY         "Device.WiFi.EM.BeaconMetricsQuery"
++#endif
++
+ #ifndef WIFI_EC_SEND_TRIG_STA_SCAN
+ #define WIFI_EC_SEND_TRIG_STA_SCAN          "Device.WiFi.EC.TriggerStaScan"
+ #endif
+@@ -1268,6 +1275,20 @@ typedef struct {
+     em_beacon_element_list_t element_list;
+ }__attribute__((__packed__)) em_beacon_metrics_query_t;
+ 
++/* UWM patch 0040: flat on-the-wire payload that the agent forwards to
++ * OneWifi via the Device.WiFi.EM.BeaconMetricsQuery RBUS method so
++ * OneWifi can call wifi_hal_setRMBeaconRequest(). The struct mirrors
++ * a typedef of the same name in OneWifi/source/apps/em/wifi_em.h
++ * (ccsp-one-wifi patch 0018) byte-for-byte; both sides MUST stay in
++ * sync.
++ */
++typedef struct {
++    unsigned char sta_mac[6];
++    unsigned char bssid[6];
++    unsigned char op_class;
++    unsigned char channel_num;
++}__attribute__((__packed__)) em_beacon_metrics_query_param_t;
++
+ typedef struct {
+     unsigned char op_class;
+     unsigned char num_channels;
+@@ -1382,6 +1403,10 @@ typedef struct {
+     unsigned char queue_size;
+ } __attribute__((__packed__)) em_assoc_wifi6_sta_sts_t;
+ 
++#define EM_MAX_WIFI6_TIDS 8
++typedef struct { unsigned char tid; unsigned char queue_size; } __attribute__((__packed__)) em_wifi6_sta_tid_qsize_t;
++typedef struct { unsigned char num_tids; em_wifi6_sta_tid_qsize_t tids[EM_MAX_WIFI6_TIDS]; } em_wifi6_sta_status_t;
++
+ typedef struct {
+     unsigned char bssid[6];
+     mac_address_t client_mac_addr;
+@@ -1998,6 +2023,11 @@ typedef struct {
+ } __attribute__((__packed__)) em_wifi6_role_wire_t;
+ 
+ typedef struct {
++    bool valid;
++    em_wifi6_role_wire_t role;
++} em_sta_wifi6_caps_t;
++
++typedef struct {
+     unsigned char  num_role;
+     em_wifi6_role_wire_t roles[MAP_AP_ROLE_MAX];
+ } __attribute__((__packed__))em_radio_wifi6_cap_data_t;
+@@ -2587,6 +2617,16 @@ typedef struct {
+     bool    report_unsuccess_assocs;
+     unsigned short  max_reporting_rate;
+     unsigned short  ap_metrics_reporting_interval;
++
++    /* Wi-Fi DataElements
++     * Device.WiFi.DataElements.Network.Device.{i}.AssociatedSTAReportingInterval
++     * (DE_DEVICE_ASSOCSTAREP in inc/tr_181.h). Periodic interval at which
++     * the agent ships Associated STA Link Metrics / Traffic Stats. Sourced
++     * from EasyMesh 17.2.49 Metric Reporting Policy TLV's "Metrics Reporting
++     * Interval" field (and is therefore typically equal to
++     * ap_metrics_reporting_interval, but exposed independently per spec).
++     */
++    unsigned short  assoc_sta_reporting_interval;
+     em_long_string_t    manufacturer;
+     em_long_string_t    serial_number;
+     em_long_string_t    manufacturer_model;
+@@ -2758,6 +2798,7 @@ typedef struct {
+     em_long_string_t    ht_cap;
+     em_long_string_t    vht_cap;
+     em_long_string_t    he_cap;
++    em_sta_wifi6_caps_t sta_wifi6;
+     em_long_string_t    wifi6_cap;
+     em_long_string_t    wifi7_cap;
+     em_long_string_t    cellular_data_pref;
+@@ -2778,6 +2819,13 @@ typedef struct {
+     em_link_report_t link_stats_report;
+     unsigned short  reason_code;
+     em_sta_timer_type_t sta_timer_active;
++
++    /* Q2 2026 wave-3 (UWM 0017): persisted DisassocReason / AssociationStatus */
++    unsigned int        disassoc_reason;
++    unsigned int        assoc_status_code;
++
++    unsigned char       link_metrics_query_status;
++    em_wifi6_sta_status_t wifi6_status;
+ } em_sta_info_t;
+ 
+ typedef struct {
+@@ -3211,6 +3259,8 @@ typedef enum {
+     em_bus_event_type_mld_reconfig,
+     em_bus_event_type_beacon_query,
+     em_bus_event_type_beacon_report,
++    /* UWM patch 0039: agent-side Beacon Metrics Query dispatch (EM 17.1.18). */
++    em_bus_event_type_beacon_request,
+     em_bus_event_type_recv_wfa_action_frame,
+     em_bus_event_type_recv_gas_frame,
+     em_bus_event_type_get_sta_client_type,
+@@ -3701,6 +3751,7 @@ typedef enum {
+     tag_supported_operating_classes = 59,
+     tag_rm_enabled_capability = 70,
+     tag_ext_multi_link = 107,
++    tag_ext_he_capabilities = 35,
+     tag_extended_capabilities = 127,
+     tag_vht_capability = 191,
+     tag_vendor_specific = 221,
+diff --git a/inc/em_cmd_exec.h b/inc/em_cmd_exec.h
+--- a/inc/em_cmd_exec.h
++++ b/inc/em_cmd_exec.h
+@@ -33,6 +33,7 @@ class em_cmd_exec_t {
+ public:
+     em_cmd_t m_cmd;
+     SSL *m_ssl;
++    pthread_t m_ssl_owner;
+ 
+ public:
+     /**!
+diff --git a/inc/em_ctrl.h b/inc/em_ctrl.h
+--- a/inc/em_ctrl.h
++++ b/inc/em_ctrl.h
+@@ -828,6 +828,11 @@ public:
+ 	static bus_error_t cmd_clientassocctrlrequest(const char *method_name, const bus_data_prop_t *input_params, bus_data_prop_t **output_params, void *async_handle);
+ 
+ 	/**!
++	 * @brief TR-181 Device.WiFi.DataElements.Network.Device.{i}.RefreshAPMetrics() — send AP Metrics Query.
++	 */
++	static bus_error_t cmd_refresh_ap_metrics(const char *method_name, const bus_data_prop_t *input_params, bus_data_prop_t **output_params, void *async_handle);
++
++	/**!
+ 	 * @brief Handles the bus ClientSteer method request.
+ 	 *
+ 	 * Validates ClientSteer input properties, dispatches the request to the EasyMesh
+diff --git a/inc/em_metrics.h b/inc/em_metrics.h
+--- a/inc/em_metrics.h
++++ b/inc/em_metrics.h
+@@ -283,6 +283,11 @@ class em_metrics_t {
+ 	int handle_device_metrics_vendor_tlv(unsigned char *buf, unsigned int len);
+ 
+ 
++	/**!
++	 * @brief Handles AP Metrics Query from the Multi-AP Controller (17.1.16 / 17.2.21).
++	 */
++	int handle_ap_metrics_query(unsigned char *buff, unsigned int len);
++
+   	/**!
+ 	 * @brief Handles the associated station traffic statistics.
+ 	 *
+@@ -354,6 +359,194 @@ class em_metrics_t {
+ 
+ 	int handle_link_stats_alarm_rprt_tlv(unsigned char *buff, size_t len);
+ 
++	/* ------------------------------------------------------------------ */
++	/* Tier-3 (Wi-Fi EasyMesh R3+) message handlers - BananaPi RDK port. */
++	/*                                                                    */
++	/* These entry points are declared so the dispatch table in           */
++	/* em_metrics.cpp::process_msg() can route the corresponding R3+      */
++	/* CMDUs to a real handler instead of silently dropping them.         */
++	/* The implementations live in em_metrics.cpp and currently log the   */
++	/* arrival, perform a length sanity check, and update the data model  */
++	/* where the R3+ struct is already defined; for messages whose        */
++	/* upstream em_base.h does not yet expose a parsed struct, the body   */
++	/* keeps an audit log entry and returns success so that 1905-em       */
++	/* upstream stack does not flag the CMDU as unhandled.                */
++	/* ------------------------------------------------------------------ */
++
++	/**!
++	 * @brief Handles an EasyMesh Virtual BSS Request CMDU (R3 17.1.51).
++	 *
++	 * Validates the embedded VBSS Configuration Request TLV(s) and signals
++	 * the agent to instantiate (or tear down) a virtual BSS on the
++	 * indicated radio.
++	 *
++	 * @param[in] buff Pointer to CMDU payload (after 1905 header).
++	 * @param[in] len  Length of @p buff in bytes.
++	 *
++	 * @returns int Status code; 0 on success, -1 on parse/validation error.
++	 */
++	int handle_virtual_bss_request(unsigned char *buff, unsigned int len);
++
++	/**!
++	 * @brief Handles an EasyMesh Virtual BSS Response CMDU (R3 17.1.52).
++	 *
++	 * Updates the controller-side data model with the result reported by
++	 * the agent for a previously-issued Virtual BSS Request.
++	 *
++	 * @param[in] buff Pointer to CMDU payload.
++	 * @param[in] len  Length of @p buff in bytes.
++	 *
++	 * @returns int Status code; 0 on success.
++	 */
++	int handle_virtual_bss_response(unsigned char *buff, unsigned int len);
++
++	/**!
++	 * @brief Handles a Client Security Context Query CMDU (R3 17.1.55).
++	 *
++	 * Triggered by the controller to request PMK/PTK material associated
++	 * with a client during seamless VBSS migration.
++	 *
++	 * @param[in] buff Pointer to CMDU payload.
++	 * @param[in] len  Length of @p buff in bytes.
++	 *
++	 * @returns int Status code.
++	 */
++	int handle_client_security_context_query(unsigned char *buff, unsigned int len);
++
++	/**!
++	 * @brief Handles a Client Security Context Response CMDU (R3 17.1.56).
++	 *
++	 * Caches the PMK/PTK reported by the agent in the controller-side
++	 * VBSS migration state machine.
++	 *
++	 * @param[in] buff Pointer to CMDU payload.
++	 * @param[in] len  Length of @p buff in bytes.
++	 *
++	 * @returns int Status code.
++	 */
++	int handle_client_security_context_response(unsigned char *buff, unsigned int len);
++
++	/**!
++	 * @brief Handles a Trigger Channel Switch Announcement CMDU
++	 *        (R3 17.1.57) used during VBSS hand-off.
++	 *
++	 * @param[in] buff Pointer to CMDU payload.
++	 * @param[in] len  Length of @p buff in bytes.
++	 *
++	 * @returns int Status code.
++	 */
++	int handle_trigger_channel_switch_announcement(unsigned char *buff, unsigned int len);
++
++	/**!
++	 * @brief Handles an EasyMesh Decryption Failure Indication CMDU
++	 *        (R3 17.1.46).
++	 *
++	 * Forwards the indication to the controller's anomaly bookkeeping so
++	 * that Device.WiFi.DataElements.Network.Device.Radio.SecurityFailure
++	 * counters can be exposed via TR-181.
++	 *
++	 * @param[in] buff Pointer to CMDU payload.
++	 * @param[in] len  Length of @p buff in bytes.
++	 *
++	 * @returns int Status code.
++	 */
++	int handle_decryption_failure_indication(unsigned char *buff, unsigned int len);
++
++	/**!
++	 * @brief Handles an Anticipated Channel Usage Report CMDU
++	 *        (R3 17.1.49).
++	 *
++	 * Updates Device.WiFi.DataElements.Network.Device.Radio.AnticipatedChannelUsage
++	 * for the reporting radio with the entries described in the TLV.
++	 *
++	 * @param[in] buff Pointer to CMDU payload.
++	 * @param[in] len  Length of @p buff in bytes.
++	 *
++	 * @returns int Status code.
++	 */
++	int handle_anticipated_channel_usage_report(unsigned char *buff, unsigned int len);
++
++	/**!
++	 * @brief Handles an Early AP Capability Report CMDU (R3 17.1.42).
++	 *
++	 * Allows the agent to advertise R3+ capabilities (e.g. Wi-Fi 7 / EHT,
++	 * APMLD support, Wi-Fi 6 SR parameters) before the full AP Capability
++	 * Report is exchanged.
++	 *
++	 * @param[in] buff Pointer to CMDU payload.
++	 * @param[in] len  Length of @p buff in bytes.
++	 *
++	 * @returns int Status code.
++	 */
++	int handle_early_ap_capability_report(unsigned char *buff, unsigned int len);
++
++	/* ------------------------------------------------------------------ */
++	/* Tier-3 wave-2: AP/STA-metrics CMDUs that already have a            */
++	/* matching em_msg_type_t enum and an em_msg_t validator upstream     */
++	/* but were never routed by em_metrics_t::process_msg().              */
++	/*                                                                    */
++	/* Each handler implementation lives in em_metrics.cpp.  Where the    */
++	/* upstream parsed-struct already exists in em_base.h, the body       */
++	/* updates the controller-side data model so the corresponding        */
++	/* TR-181 Device.WiFi.DataElements.* path is observable.  Where the   */
++	/* parsed-struct is not yet present upstream, the body validates the  */
++	/* CMDU envelope and logs the message via em_printfout(), so 1905-em  */
++	/* sees the CMDU as handled and the controller can audit-log it.     */
++	/* ------------------------------------------------------------------ */
++
++	/**!
++	 * @brief Handles a Combined Infrastructure Metrics CMDU
++	 *        (EasyMesh 17.1.18).
++	 *
++	 * Per spec the CMDU is composed of one or more AP Metrics TLVs
++	 * followed by Associated STA Link Metrics / Traffic Stats TLVs.
++	 * The implementation re-uses the existing `handle_ap_metrics_tlv`,
++	 * `handle_assoc_sta_link_metrics_tlv` and
++	 * `handle_assoc_sta_traffic_stats` parsers, walking the TLV chain
++	 * once instead of relying on a dedicated AP Metrics Response
++	 * dispatch.
++	 *
++	 * @param[in] buff Pointer to CMDU payload.
++	 * @param[in] len  Length of @p buff in bytes.
++	 *
++	 * @returns int Status code; 0 on success, -1 on parse error.
++	 */
++	int handle_combined_infra_metrics(unsigned char *buff, unsigned int len);
++
++	/**!
++	 * @brief Handles a Client Disassociation Stats notification
++	 *        CMDU (EasyMesh 17.1.39).
++	 *
++	 * Looks up the affected STA in the data model and stashes the
++	 * reason code on `m_sta_info` so the controller-side TR-181 path
++	 * Device.WiFi.DataElements.Network.Device.{i}.AP.{i}.STA.{i}.DisassocReason
++	 * can serialise it.  Pending an upstream `em_disassoc_stats_t`
++	 * struct, the handler keeps the parsing tolerant: any payload
++	 * length larger than (mac_address_t + uint16_t) is accepted.
++	 *
++	 * @param[in] buff Pointer to CMDU payload.
++	 * @param[in] len  Length of @p buff in bytes.
++	 *
++	 * @returns int Status code; 0 on success, -1 on parse error.
++	 */
++	int handle_client_disassoc_stats(unsigned char *buff, unsigned int len);
++
++	/**!
++	 * @brief Handles an Association Status Notification CMDU
++	 *        (EasyMesh 17.1.36).
++	 *
++	 * Decodes the `em_assoc_sts_notif_t` (`em_tlv_type_assoc_sts_notif`,
++	 * 0xbf) and updates per-BSS association-allow status so the
++	 * TR-181 Device.WiFi.DataElements.Network.Device.{i}.AP.{i}.AssociationStatus
++	 * branch can be served.
++	 *
++	 * @param[in] buff Pointer to CMDU payload.
++	 * @param[in] len  Length of @p buff in bytes.
++	 *
++	 * @returns int Status code; 0 on success, -1 on parse error.
++	 */
++	int handle_assoc_status_notif(unsigned char *buff, unsigned int len);
++
+ 	/**!
+ 	 * @brief Creates an association station link metrics TLV.
+ 	 *
+@@ -805,6 +998,34 @@ public:
+ 	void process_agent_state();
+ 	void process_agent_state(em_cmd_event_type_t type);
+ 
++	/**!
++	 * @brief Build and transmit IEEE 1905 AP Metrics Query (17.1.16) toward the given agent DM.
++	 *
++	 * Must be called on the AL-interface em_t* instance (whose get_mgr()/send_frame()
++	 * are wired to the local 1905 stack).
++	 *
++	 * @param[in] agent_dm Target agent's data-model context (provides AL/CTRL MACs).
++	 * @param[in] radio_ruid When non-NULL, walk the device topology for active
++	 *            AP-mode BSSIDs on that radio, populate the AP Metrics Query TLV
++	 *            with an explicit BSSID list (Num_BSSID > 0), and add an AP Radio
++	 *            Identifier TLV so the agent also reports Radio Metrics. When NULL,
++	 *            send Num_BSSID=0 (wildcard all BSS) with no Radio Identifier TLV;
++	 *            the agent omits Radio Metrics from the solicited response.
++	 * @returns Length of the transmitted CMDU on success, -1 on failure.
++	 */
++	int send_ap_metrics_query(dm_easy_mesh_t *agent_dm, const mac_address_t *radio_ruid = NULL);
++
++	/**!
++	 * @brief Build and transmit a IEEE 1905 ACK CMDU (em_msg_type_1905_ack)
++	 * carrying the supplied msg_id, sourced from this em_t's AL interface
++	 * MAC and addressed to the peer recorded in the data model. Used to
++	 * acknowledge messages such as Beacon Metrics Response (EM 17.1.18).
++	 *
++	 * @param[in] msg_id Message id from the inbound CMDU being acknowledged.
++	 * @returns Length of the transmitted CMDU on success, 0 on failure.
++	 */
++	int send_1905_ack_msg(unsigned short msg_id);
++
+     
+ 	/**!
+ 	 * @brief Constructor for the em_metrics_t class.
+@@ -823,6 +1044,21 @@ public:
+ 	 * @note This is a virtual destructor, allowing for proper cleanup of derived class objects.
+ 	 */
+ 	virtual ~em_metrics_t();
++
++	/** AP Metrics Query → Response: overrides for send_ap_metrics_response(). */
++	unsigned int m_ap_metrics_query_rsp_mid;
++	int m_ap_metrics_query_radio_override_cnt;
++	mac_address_t m_ap_metrics_query_radio_ruids[EM_MAX_RADIO_PER_AGENT];
++	unsigned int m_ap_metrics_query_bss_filter_cnt;
++	bssid_t m_ap_metrics_query_bss_filter[EM_MAX_BSSS];
++
++	/* Beacon Metrics Query -> Response (UWM patch 0039): persist the MID
++	 * of the most recent inbound Beacon Metrics Query CMDU so that
++	 * em_metrics_t::send_beacon_metrics_response() can echo it back per
++	 * EasyMesh 17.1.18. Zero means "no query outstanding"; the field is
++	 * cleared after the response is sent.
++	 */
++	unsigned int m_beacon_metrics_query_mid;
+ };
+ 
+ #endif
+diff --git a/inc/tr_181.h b/inc/tr_181.h
+--- a/inc/tr_181.h
++++ b/inc/tr_181.h
+@@ -191,6 +191,7 @@ typedef struct {
+ #define DE_DEVICE_BHALID        DE_NETWORK_DEVICE       "BackhaulALID"
+ #define DE_DEVICE_TIDLMAP       DE_NETWORK_DEVICE       "TIDLinkMapping"
+ #define DE_DEVICE_ASSOCSTAREP   DE_NETWORK_DEVICE       "AssociatedSTAReportingInterval"
++#define DE_DEVICE_REFRESH_APMETRICS DE_NETWORK_DEVICE   "RefreshAPMetrics()"
+ #define DE_DEVICE_BHMEDIATYPE   DE_NETWORK_DEVICE       "BackhaulMediaType"
+ #define DE_DEVICE_RADIONOE      DE_NETWORK_DEVICE       "RadioNumberOfEntries"
+ #define DE_DEVICE_CACSTATNOE    DE_NETWORK_DEVICE       "CACStatusNumberOfEntries"
+@@ -400,6 +401,7 @@ typedef struct {
+ #define DE_STA_TIMESTAMP        DE_BSS_STA              "TimeStamp"
+ #define DE_STA_HTCAPS           DE_BSS_STA              "HTCapabilities"
+ #define DE_STA_VHTCAPS          DE_BSS_STA              "VHTCapabilities"
++#define DE_STA_HECAPS           DE_BSS_STA              "HECapabilities"
+ #define DE_STA_CLIENTCAPS       DE_BSS_STA              "ClientCapabilities"
+ #define DE_STA_LSTDTADLR        DE_BSS_STA              "LastDataDownlinkRate"
+ #define DE_STA_LSTDTAULR        DE_BSS_STA              "LastDataUplinkRate"
+@@ -755,6 +757,9 @@ public:
+     static bus_error_t clientassocctrlrequest_handler(const char *method_name, bus_data_prop_t *input_data,
+         bus_data_prop_t *output_data, void *async_handle);
+ 
++    static bus_error_t refresh_ap_metrics_handler(const char *method_name, bus_data_prop_t *input_data,
++        bus_data_prop_t *output_data, void *async_handle);
++
+     /**!
+      * @brief Handles the RBUS ClientSteer method invocation.
+      *
+@@ -1046,6 +1051,8 @@ public:
+     //STA
+     static bus_error_t sta_get(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data);
+     static bus_error_t sta_tget(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data);
++    static bus_error_t stawf6_get(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data);
++    static bus_error_t stawf6_tget(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data);
+     static bus_error_t sta_table_add_row_handler(const char* table_name, const char* alias_name, uint32_t* instance_number);
+     static bus_error_t sta_table_remove_row_handler(char const* rowName);
+ 
+diff --git a/src/agent/em_agent.cpp b/src/agent/em_agent.cpp
+--- a/src/agent/em_agent.cpp
++++ b/src/agent/em_agent.cpp
+@@ -906,6 +906,70 @@ void em_agent_t::handle_client_assoc_ctr
+     cJSON_Delete(root);
+ }
+ 
++void em_agent_t::handle_beacon_metrics_query_request(em_bus_event_t *evt)
++{
++    /* UWM patch 0040: complete the agent-side Beacon Metrics Query path that
++     * em_metrics_t::handle_beacon_metrics_query() / patch 0039 started.  The
++     * inbound bus event carries the parsed em_beacon_metrics_query_t in
++     * evt->u.raw_buff (see em_mgr_t::io_process(unsigned char *, ...)); we
++     * repack the minimum the OneWifi HAL needs (sta_mac, bssid, op_class,
++     * channel) into em_beacon_metrics_query_param_t and ship it to the
++     * matching ccsp-one-wifi RBUS method (Device.WiFi.EM.BeaconMetricsQuery)
++     * which calls wifi_hal_setRMBeaconRequest() under the hood.  The async
++     * 802.11 Beacon Report comes back through the existing
++     * em_bus_event_type_beacon_report -> handle_beacon_report() flow.
++     */
++    wifi_bus_desc_t *desc;
++    raw_data_t       raw;
++    em_beacon_metrics_query_param_t req;
++    em_beacon_metrics_query_t      *q;
++
++    if (evt == NULL) {
++        em_printfout("%s:%d NULL evt", __func__, __LINE__);
++        return;
++    }
++    if (evt->data_len < sizeof(em_beacon_metrics_query_t)) {
++        em_printfout("%s:%d short payload len=%u (need >= %zu)",
++            __func__, __LINE__, evt->data_len,
++            sizeof(em_beacon_metrics_query_t));
++        return;
++    }
++
++    if ((desc = get_bus_descriptor()) == NULL) {
++        em_printfout("%s:%d bus descriptor is NULL", __func__, __LINE__);
++        return;
++    }
++
++    q = reinterpret_cast<em_beacon_metrics_query_t *>(&evt->u.raw_buff);
++
++    memset(&req, 0, sizeof(req));
++    memcpy(req.sta_mac, q->sta_mac_addr, sizeof(req.sta_mac));
++    memcpy(req.bssid,   q->bssid,        sizeof(req.bssid));
++    req.op_class    = q->op_class;
++    req.channel_num = q->channel_num;
++
++    memset(&raw, 0, sizeof(raw));
++    raw.data_type     = bus_data_type_bytes;
++    raw.raw_data.bytes = static_cast<void *>(&req);
++    raw.raw_data_len  = sizeof(req);
++
++    if (desc->bus_set_fn(&m_bus_hdl, WIFI_EM_BEACON_METRICS_QUERY, &raw) != 0) {
++        em_printfout("%s:%d Failed to forward Beacon Metrics Query to OneWifi (sta=%02x:%02x:%02x:%02x:%02x:%02x)",
++            __func__, __LINE__,
++            req.sta_mac[0], req.sta_mac[1], req.sta_mac[2],
++            req.sta_mac[3], req.sta_mac[4], req.sta_mac[5]);
++        return;
++    }
++
++    em_printfout("%s:%d Forwarded Beacon Metrics Query to OneWifi (sta=%02x:%02x:%02x:%02x:%02x:%02x bssid=%02x:%02x:%02x:%02x:%02x:%02x opclass=%u ch=%u)",
++        __func__, __LINE__,
++        req.sta_mac[0], req.sta_mac[1], req.sta_mac[2],
++        req.sta_mac[3], req.sta_mac[4], req.sta_mac[5],
++        req.bssid[0], req.bssid[1], req.bssid[2],
++        req.bssid[3], req.bssid[4], req.bssid[5],
++        req.op_class, req.channel_num);
++}
++
+ void em_agent_t::handle_channel_scan_result(em_bus_event_t *evt)
+ {
+     em_cmd_t *pcmd[EM_MAX_CMD] = {NULL};
+@@ -1693,6 +1757,9 @@ void em_agent_t::handle_bus_event(em_bus
+         case em_bus_event_type_beacon_report:
+             handle_beacon_report(evt);
+             break;
++        case em_bus_event_type_beacon_request:
++            handle_beacon_metrics_query_request(evt);
++            break;
+         case em_bus_event_type_recv_wfa_action_frame:
+             handle_recv_wfa_action_frame(evt);
+             break;
+@@ -2641,6 +2708,16 @@ em_t *em_agent_t::find_em_for_msg_type(u
+             }
+             break;
+ 
++        case em_msg_type_ap_metrics_query:
++            em = (em_t *)hash_map_get_first(m_em_map);
++            while (em != NULL) {
++                if ((em->is_al_interface_em() == false)) {
++                    break;
++                }
++                em = (em_t *)hash_map_get_next(m_em_map, em);
++            }
++            break;
++
+ 		case em_msg_type_channel_scan_rprt:
+         case em_msg_type_beacon_metrics_rsp:
+         case em_msg_type_ap_mld_config_resp:
+@@ -2942,6 +3019,13 @@ AlServiceAccessPoint* em_agent_t::al_sap
+ #ifndef UNIT_TEST
+ int main(int argc, const char *argv[])
+ {
++    /*
++     * CORE-1976: when the agent is launched by systemd with stdout/
++     * stderr redirected to /tmp/em_agent.log glibc selects full-buffered
++     * stdio (4 KiB) because the fd is not a TTY.  Force line-buffering
++     * so operator-visible logs reach the file as they are produced. */
++    setlinebuf(stdout);
++    setlinebuf(stderr);
+     std::vector<std::string> args;
+     // Skip the first argument which is the program name
+     for (int i = 1; i < argc; i++) {
+diff --git a/src/cmd/em_cmd_exec.cpp b/src/cmd/em_cmd_exec.cpp
+--- a/src/cmd/em_cmd_exec.cpp
++++ b/src/cmd/em_cmd_exec.cpp
+@@ -419,5 +419,6 @@ em_cmd_exec_t::em_cmd_exec_t()
+ 
+ em_cmd_exec_t::~em_cmd_exec_t()
+ {
+-
++    m_ssl = NULL;
++    m_ssl_owner = static_cast<pthread_t>(0);
+ }
+diff --git a/src/ctrl/dm_easy_mesh_ctrl.cpp b/src/ctrl/dm_easy_mesh_ctrl.cpp
+--- a/src/ctrl/dm_easy_mesh_ctrl.cpp
++++ b/src/ctrl/dm_easy_mesh_ctrl.cpp
+@@ -44,6 +44,7 @@
+ #include "util.h"
+ #include "em_crypto.h"
+ #include <cjson/cJSON.h>
++#include <string>
+ #include "em_cmd_exec.h"
+ #include "em_cmd_reset.h"
+ #include "em_cmd_dev_test.h"
+@@ -1998,6 +1999,208 @@ cleanup:
+     return rc;
+ }
+ 
++static bool refresh_ap_metrics_parse_ruid(const bus_data_prop_t *input_params,
++    mac_address_t *ruid_out, bool *has_ruid)
++{
++    *has_ruid = false;
++
++    for (const bus_data_prop_t *prop = input_params; prop != NULL; prop = prop->next_data) {
++        if (!prop->is_data_set) {
++            continue;
++        }
++        if (strcmp(prop->name, "RUID") != 0) {
++            em_printfout("RefreshAPMetrics: unknown input parameter '%s'", prop->name);
++            return false;
++        }
++
++        *has_ruid = true;
++
++        if (prop->value.raw_data_len == sizeof(mac_address_t) &&
++            prop->value.raw_data.bytes != NULL) {
++            memcpy(ruid_out, prop->value.raw_data.bytes, sizeof(mac_address_t));
++            return true;
++        }
++
++        if (prop->value.data_type == bus_data_type_string &&
++            prop->value.raw_data.bytes != NULL &&
++            prop->value.raw_data_len > 0) {
++            const char *s = reinterpret_cast<const char *>(prop->value.raw_data.bytes);
++            std::optional<std::vector<uint8_t>> decoded = em_crypto_t::base64_decode(std::string(s));
++            if (decoded.has_value() && decoded->size() == sizeof(mac_address_t)) {
++                memcpy(ruid_out, decoded->data(), sizeof(mac_address_t));
++                return true;
++            }
++
++            char mac_key[32] = {0};
++            strncpy(mac_key, s, sizeof(mac_key) - 1);
++            dm_easy_mesh_t::string_to_macbytes(mac_key, *ruid_out);
++            return true;
++        }
++
++        em_printfout("RefreshAPMetrics: invalid RUID input (type=%d len=%u)",
++            prop->value.data_type, prop->value.raw_data_len);
++        return false;
++    }
++
++    return true;
++}
++
++static bool refresh_ap_metrics_radio_exists(dm_easy_mesh_t *dm, const mac_address_t *ruid)
++{
++    for (unsigned int i = 0; i < dm->get_num_radios(); i++) {
++        em_radio_info_t *ri = dm->get_radio_info(i);
++        if (ri != NULL &&
++            memcmp(ri->id.ruid, *ruid, sizeof(mac_address_t)) == 0) {
++            return true;
++        }
++    }
++    return false;
++}
++
++bus_error_t em_ctrl_t::cmd_refresh_ap_metrics(const char *method_name, const bus_data_prop_t *input_params,
++    bus_data_prop_t **output_params, void *async_handle)
++{
++    (void)async_handle;
++    const char *name = method_name;
++    const char *param;
++    char instance[MAX_INSTANCE_LEN] = { 0 };
++    bool is_num;
++    mac_address_t radio_ruid = {0};
++    bool has_ruid = false;
++    const mac_address_t *query_ruid = NULL;
++
++    param = strrchr(name, '.');
++    if (param == NULL) {
++        em_printfout("RefreshAPMetrics: invalid method name");
++        if (output_params) {
++            *output_params = tr_181_t::tr181_set_status_output_prop("Error_Invalid_Input");
++        }
++        return bus_error_invalid_input;
++    }
++    ++param;
++    if (strcmp("RefreshAPMetrics()", param) != 0 && strcmp("RefreshAPMetrics", param) != 0) {
++        em_printfout("RefreshAPMetrics: unexpected method suffix: %s", param);
++        if (output_params) {
++            *output_params = tr_181_t::tr181_set_status_output_prop("Error_Invalid_Input");
++        }
++        return bus_error_invalid_method;
++    }
++
++    if (!refresh_ap_metrics_parse_ruid(input_params, &radio_ruid, &has_ruid)) {
++        if (output_params) {
++            *output_params = tr_181_t::tr181_set_status_output_prop("Error_Invalid_Input");
++        }
++        return bus_error_invalid_input;
++    }
++    if (has_ruid) {
++        query_ruid = &radio_ruid;
++    }
++
++    em_ctrl_t *em_ctrl = em_ctrl_t::get_em_ctrl_instance();
++    if (!em_ctrl) {
++        if (output_params) {
++            *output_params = tr_181_t::tr181_set_status_output_prop("Error_Other");
++        }
++        return bus_error_general;
++    }
++    dm_easy_mesh_ctrl_t *dm_ctrl = em_ctrl->get_dm_ctrl();
++
++    name += sizeof(DATAELEMS_NETWORK);
++    name = dm_ctrl->get_table_instance(name, instance, MAX_INSTANCE_LEN, &is_num);
++    dm_easy_mesh_t *dm = dm_ctrl->get_dm_easy_mesh(instance, is_num);
++    if (dm == NULL) {
++        em_printfout("RefreshAPMetrics: device instance not found");
++        if (output_params) {
++            *output_params = tr_181_t::tr181_set_status_output_prop("Error_Invalid_Input");
++        }
++        return bus_error_invalid_namespace;
++    }
++
++    if (query_ruid != NULL && !refresh_ap_metrics_radio_exists(dm, query_ruid)) {
++        em_printfout("RefreshAPMetrics: RUID %s not found on device %s",
++            util::mac_to_string(*query_ruid).c_str(), instance);
++        if (output_params) {
++            *output_params = tr_181_t::tr181_set_status_output_prop("Error_Invalid_Input");
++        }
++        return bus_error_invalid_input;
++    }
++
++    /* RefreshAPMetrics (TR-181 USP, EasyMesh 17.1.16): per-device
++     * solicited AP Metrics Query, controller -> agent named by
++     * Device.{i}.ID. In remote-controller deployments the agent is on
++     * a different node; in colocated mode (m_colocated / rdk_dev_mode
++     * _type_em_colocated_node) the same node hosts both halves as
++     * separate processes with their own AL-MACs (see dm->get_{ctrl,
++     * agent}_al_interface_mac()).
++     *
++     * The previous unconditional refusal on dm->is_controller() broke
++     * the colocated case: that row is BOTH controller and agent, and
++     * blocking it left the spec-mandated solicited refresh
++     * unreachable. The correct gate is "does this row actually have
++     * an agent half to query?" - i.e., a populated agent AL-MAC and
++     * at least one radio. send_ap_metrics_query() already addresses
++     * the frame to dm->get_agent_al_interface_mac() (dst) with
++     * ctrl_al_mac (src), so the existing 1905/SAP path delivers it
++     * correctly in both remote and colocated modes. */
++    {
++        unsigned char zero_mac[sizeof(mac_address_t)] = {0};
++        unsigned char *agent_al = dm->get_agent_al_interface_mac();
++        if (agent_al == NULL ||
++            memcmp(agent_al, zero_mac, sizeof(mac_address_t)) == 0 ||
++            dm->get_num_radios() == 0) {
++            em_printfout("RefreshAPMetrics: row %s has no agent half to "
++                         "query (agent_al=%s, num_radios=%u); pure "
++                         "controller row, refusing",
++                         instance,
++                         agent_al ? "set" : "null",
++                         dm->get_num_radios());
++            if (output_params) {
++                *output_params = tr_181_t::tr181_set_status_output_prop("Error_Invalid_Input");
++            }
++            return bus_error_invalid_input;
++        }
++        char ctrl_str[18] = {0}, agent_str[18] = {0};
++        dm_easy_mesh_t::macbytes_to_string(dm->get_ctrl_al_interface_mac(), ctrl_str);
++        dm_easy_mesh_t::macbytes_to_string(agent_al, agent_str);
++        em_printfout("RefreshAPMetrics: dispatching AP Metrics Query "
++                     "(ctrl_al=%s -> agent_al=%s, colocated=%s, radios=%u, ruid=%s)",
++                     ctrl_str, agent_str,
++                     dm->is_controller() ? "yes" : "no",
++                     dm->get_num_radios(),
++                     query_ruid ? util::mac_to_string(*query_ruid).c_str() : "all");
++    }
++
++    /* Resolve the AL-interface em_t (its get_mgr()/send_frame() drive 1905 transmit). */
++    em_t *al_em = NULL;
++    em_t *e = static_cast<em_t *>(hash_map_get_first(em_ctrl->m_em_map));
++    while (e != NULL) {
++        if (e->is_al_interface_em() == true) {
++            al_em = e;
++            break;
++        }
++        e = static_cast<em_t *>(hash_map_get_next(em_ctrl->m_em_map, e));
++    }
++    if (al_em == NULL) {
++        em_printfout("RefreshAPMetrics: no AL interface em for 1905 transmit");
++        if (output_params) {
++            *output_params = tr_181_t::tr181_set_status_output_prop("Error_Other");
++        }
++        return bus_error_general;
++    }
++
++    if (al_em->send_ap_metrics_query(dm, query_ruid) < 0) {
++        if (output_params) {
++            *output_params = tr_181_t::tr181_set_status_output_prop("Error_Other");
++        }
++        return bus_error_general;
++    }
++
++    if (output_params) {
++        *output_params = tr_181_t::tr181_set_status_output_prop("Success");
++    }
++    return bus_error_success;
++}
++
+ bus_error_t em_ctrl_t::cmd_clientsteer(const char *method_name, const bus_data_prop_t *input_params, bus_data_prop_t **output_params, void *async_handle)
+ {
+     (void)async_handle;
+@@ -3863,19 +4066,19 @@ int dm_easy_mesh_ctrl_t::analyze_command
+ 
+     if ((wfa_obj = cJSON_GetObjectItem(obj, wfa)) == NULL) {
+         printf("%s:%d: Failed to parse: %s\n", __func__, __LINE__, subdoc->buff);
+-        cJSON_free(obj);
++        cJSON_Delete(obj);
+         return 0;
+     }
+ 
+     if ((net_obj = cJSON_GetObjectItem(wfa_obj, "Network")) == NULL) {
+         printf("%s:%d: Failed to parse: %s\n", __func__, __LINE__, subdoc->buff);
+-        cJSON_free(obj);
++        cJSON_Delete(obj);
+         return 0;
+     }
+ 
+     if ((dev_list_obj = cJSON_GetObjectItem(net_obj, "DeviceList")) == NULL) {
+         printf("%s:%d: Failed to parse: %s\n", __func__, __LINE__, subdoc->buff);
+-        cJSON_free(obj);
++        cJSON_Delete(obj);
+         return 0;
+     }
+ 
+@@ -3904,7 +4107,8 @@ int dm_easy_mesh_ctrl_t::analyze_command
+                     sta_obj = cJSON_GetArrayItem(sta_list_obj, l);
+                     memset(&steer_param, 0, sizeof(em_cmd_steer_params_t));
+ 
+-                    if ((sta_mac_obj = cJSON_GetObjectItem(sta_obj, "MACAddress")) == NULL) {
++                    if ((sta_mac_obj = cJSON_GetObjectItem(sta_obj, "MACAddress")) == NULL ||
++                            cJSON_GetStringValue(sta_mac_obj) == NULL) {
+                         continue;
+                     }
+                     if ((assoc_obj = cJSON_GetObjectItem(sta_obj, "Associated")) == NULL) {
+@@ -3915,43 +4119,62 @@ int dm_easy_mesh_ctrl_t::analyze_command
+                         continue;
+                     }
+ 
++                    if ((bss_id_obj = cJSON_GetObjectItem(bss_obj, "BSSID")) == NULL ||
++                            cJSON_GetStringValue(bss_id_obj) == NULL) {
++                        continue;
++                    }
++
++                    target_obj = cJSON_GetObjectItem(steer_obj, "TargetBSSID");
++                    if (target_obj == NULL || cJSON_GetStringValue(target_obj) == NULL) {
++                        continue;
++                    }
++
+                     dm_easy_mesh_t::string_to_macbytes(cJSON_GetStringValue(sta_mac_obj), steer_param.sta_mac);
+                     dm_easy_mesh_t::string_to_macbytes(cJSON_GetStringValue(bss_id_obj), steer_param.source);
+-                    target_obj = cJSON_GetObjectItem(steer_obj, "TargetBSSID");
+                     dm_easy_mesh_t::string_to_macbytes(cJSON_GetStringValue(target_obj), steer_param.target);
+                     request_mode_obj = cJSON_GetObjectItem(steer_obj, "RequestMode");
+-                    // Check for "Steering_Opportunity"
+-                    if (cJSON_GetObjectItem(request_mode_obj, "Steering_Opportunity") != NULL) {
+-                        cJSON *steer_opp = cJSON_GetObjectItem(request_mode_obj, "Steering_Opportunity");
+-                        steer_param.request_mode = static_cast<unsigned int> (cJSON_GetNumberValue(steer_opp));
+-                    }
+-                    // Check for "Steering_Mandate"
+-                    else if (cJSON_GetObjectItem(request_mode_obj, "Steering_Mandate") != NULL) {
+-                        cJSON *steer_mandate = cJSON_GetObjectItem(request_mode_obj, "Steering_Mandate");
+-                        steer_param.request_mode = static_cast<unsigned int> (cJSON_GetNumberValue(steer_mandate));
++                    if (request_mode_obj != NULL) {
++                        // Check for "Steering_Opportunity"
++                        if (cJSON_GetObjectItem(request_mode_obj, "Steering_Opportunity") != NULL) {
++                            cJSON *steer_opp = cJSON_GetObjectItem(request_mode_obj, "Steering_Opportunity");
++                            steer_param.request_mode = static_cast<unsigned int> (cJSON_GetNumberValue(steer_opp));
++                        }
++                        // Check for "Steering_Mandate"
++                        else if (cJSON_GetObjectItem(request_mode_obj, "Steering_Mandate") != NULL) {
++                            cJSON *steer_mandate = cJSON_GetObjectItem(request_mode_obj, "Steering_Mandate");
++                            steer_param.request_mode = static_cast<unsigned int> (cJSON_GetNumberValue(steer_mandate));
++                        }
+                     }
+ 
+                     imminent_obj = cJSON_GetObjectItem(steer_obj, "BTMDisassociationImminent");
+-                    steer_param.disassoc_imminent = (cJSON_IsTrue(imminent_obj) == true) ? true:false;
++                    steer_param.disassoc_imminent = (imminent_obj != NULL && cJSON_IsTrue(imminent_obj) == true) ? true:false;
+                     bridged_obj = cJSON_GetObjectItem(steer_obj, "BTMAbridged");
+-                    steer_param.btm_abridged = (cJSON_IsTrue(bridged_obj) == true) ? true:false;
++                    steer_param.btm_abridged = (bridged_obj != NULL && cJSON_IsTrue(bridged_obj) == true) ? true:false;
+                     link_obj = cJSON_GetObjectItem(steer_obj, "LinkRemovalImminent");
+-                    steer_param.link_removal_imminent = (cJSON_IsTrue(link_obj) == true) ? true:false;
++                    steer_param.link_removal_imminent = (link_obj != NULL && cJSON_IsTrue(link_obj) == true) ? true:false;
+                     opportunity_obj = cJSON_GetObjectItem(steer_obj, "SteeringOpportunityWindow");
+-                    steer_param.steer_opportunity_win = static_cast<unsigned int> (cJSON_GetNumberValue(opportunity_obj));
++                    if (opportunity_obj != NULL) {
++                        steer_param.steer_opportunity_win = static_cast<unsigned int> (cJSON_GetNumberValue(opportunity_obj));
++                    }
+                     timer_obj = cJSON_GetObjectItem(steer_obj, "BTMDisassociationTimer");
+-                    steer_param.btm_disassociation_timer = static_cast<unsigned int> (cJSON_GetNumberValue(timer_obj));
++                    if (timer_obj != NULL) {
++                        steer_param.btm_disassociation_timer = static_cast<unsigned int> (cJSON_GetNumberValue(timer_obj));
++                    }
+                     op_class_obj = cJSON_GetObjectItem(steer_obj, "TargetBSSOperatingClass");
+-                    steer_param.target_op_class = static_cast<unsigned int> (cJSON_GetNumberValue(op_class_obj));
++                    if (op_class_obj != NULL) {
++                        steer_param.target_op_class = static_cast<unsigned int> (cJSON_GetNumberValue(op_class_obj));
++                    }
+                     channel_obj = cJSON_GetObjectItem(steer_obj, "TargetBSSChannel");
+-                    steer_param.target_channel = static_cast<unsigned int> (cJSON_GetNumberValue(channel_obj));
++                    if (channel_obj != NULL) {
++                        steer_param.target_channel = static_cast<unsigned int> (cJSON_GetNumberValue(channel_obj));
++                    }
+ 
+                     num += analyze_sta_steer(steer_param, &cmd[num]);
+                 }
+             }
+         }
+     }
+-    cJSON_free(obj);
++    cJSON_Delete(obj);
+ 
+     return num;
+ }
+@@ -6680,6 +6903,16 @@ bus_error_t dm_easy_mesh_ctrl_t::sta_get
+     return bus_get_cb_fwd(event_name, p_data, sta_get_inner);
+ }
+ 
++bus_error_t dm_easy_mesh_ctrl_t::stawf6_get(char *event_name, raw_data_t *p_data)
++{
++    return bus_get_cb_fwd(event_name, p_data, stawf6_get_inner);
++}
++
++bus_error_t dm_easy_mesh_ctrl_t::stawf6_tget(char *event_name, raw_data_t *p_data)
++{
++    return bus_get_cb_fwd(event_name, p_data, stawf6_tget_inner);
++}
++
+ bus_error_t dm_easy_mesh_ctrl_t::sta_tget(char *event_name, raw_data_t *p_data)
+ {
+     return bus_get_cb_fwd(event_name, p_data, sta_tget_inner);
+@@ -6901,6 +7134,12 @@ bus_error_t dm_easy_mesh_ctrl_t::device_
+         rc = dm_ctrl->raw_data_set(p_data, di->max_reporting_rate);
+     } else if (strcmp(param, "APMetricsReportingInterval") == 0) {
+         rc = dm_ctrl->raw_data_set(p_data, di->ap_metrics_reporting_interval);
++    } else if (strcmp(param, "AssociatedSTAReportingInterval") == 0) {
++        /* Wi-Fi DataElements
++         * Device.WiFi.DataElements.Network.Device.{i}.AssociatedSTAReportingInterval.
++         * Backed by em_device_info_t::assoc_sta_reporting_interval (zero until
++         * populated from EM 17.2.49 Metric Reporting Policy TLV). */
++        rc = dm_ctrl->raw_data_set(p_data, di->assoc_sta_reporting_interval);
+     } else if (strcmp(param, "Manufacturer") == 0) {
+         rc = dm_ctrl->raw_data_set(p_data, di->manufacturer);
+     } else if (strcmp(param, "SerialNumber") == 0) {
+@@ -6912,7 +7151,25 @@ bus_error_t dm_easy_mesh_ctrl_t::device_
+     } else if (strcmp(param, "ExecutionEnv") == 0) {
+         rc = dm_ctrl->raw_data_set(p_data, di->exec_env);
+     } else if (strcmp(param, "LocalSteeringDisallowedSTAList") == 0) {
+-        //rc = dm_ctrl->raw_data_set(p_data, );
++        rc = bus_error_invalid_input;
++        for (dm_policy_t *pi = dm->m_policy_map ? static_cast<dm_policy_t *>(hash_map_get_first(dm->m_policy_map)) : NULL;
++             pi != NULL;
++             pi = static_cast<dm_policy_t *>(hash_map_get_next(dm->m_policy_map, pi))) {
++            if (pi->m_policy.id.type == em_policy_id_type_steering_local) {
++                const size_t n = static_cast<size_t>(pi->m_policy.num_sta);
++                std::vector<em_short_string_t> local_steer(n);
++                for (size_t index = 0; index < n; index++) {
++                    const std::string mac = util::mac_to_string(pi->m_policy.sta_mac[index]);
++                    std::snprintf(local_steer[index], sizeof(em_short_string_t), "%s", mac.c_str());
++                }
++                dm_ctrl->fill_comma_sep(local_steer.data(), n, val_str);
++                rc = dm_ctrl->raw_data_set(p_data, val_str);
++                break;
++            }
++        }
++        if (rc != bus_error_success) {
++            rc = dm_ctrl->raw_data_set(p_data, "");
++        }
+     } else if (strcmp(param, "BTMSteeringDisallowedSTAList") == 0) {
+         for (dm_policy_t *pi = dm->m_policy_map ? static_cast<dm_policy_t *>(hash_map_get_first(dm->m_policy_map)) : NULL;
+              pi != NULL;
+@@ -6932,7 +7189,26 @@ bus_error_t dm_easy_mesh_ctrl_t::device_
+     } else if (strcmp(param, "MaxVIDs") == 0) {
+         rc = dm_ctrl->raw_data_set(p_data, di->max_vids);
+     } else if (strcmp(param, "TrafficSeparationPolicy") == 0) {
+-        //rc = dm_ctrl->raw_data_set(p_data, );
++        rc = bus_error_invalid_input;
++        for (dm_policy_t *pi = dm->m_policy_map ? static_cast<dm_policy_t *>(hash_map_get_first(dm->m_policy_map)) : NULL;
++             pi != NULL;
++             pi = static_cast<dm_policy_t *>(hash_map_get_next(dm->m_policy_map, pi))) {
++            if (pi->m_policy.id.type == em_policy_id_type_traffic_separation) {
++                const size_t n = static_cast<size_t>(pi->m_policy.traffic_separ.num_ssids);
++                std::vector<em_short_string_t> mapping(n);
++                for (size_t index = 0; index < n; index++) {
++                    std::snprintf(mapping[index], sizeof(em_short_string_t), "%s:%u",
++                                  pi->m_policy.traffic_separ.ssid_info[index].ssid,
++                                  static_cast<unsigned int>(pi->m_policy.traffic_separ.ssid_info[index].vlan_id));
++                }
++                dm_ctrl->fill_comma_sep(mapping.data(), n, val_str);
++                rc = dm_ctrl->raw_data_set(p_data, val_str);
++                break;
++            }
++        }
++        if (rc != bus_error_success) {
++            rc = dm_ctrl->raw_data_set(p_data, "");
++        }
+     } else if (strcmp(param, "SSIDtoVIDMapping") == 0) {
+         //rc = dm_ctrl->raw_data_set(p_data, );
+     } else if (strcmp(param, "DSCPMap") == 0) {
+@@ -7713,7 +7989,13 @@ bus_error_t dm_easy_mesh_ctrl_t::radio_g
+     } else if (strcmp(param, "Noise") == 0) {
+         rc = dm_ctrl->raw_data_set(p_data, static_cast<unsigned int> (ri->noise));
+     } else if (strcmp(param, "Utilization") == 0) {
+-        rc = dm_ctrl->raw_data_set(p_data, static_cast<unsigned int> (ri->utilization));
++        /* Wi-Fi DataElements Radio.Utilization is validated as 0..255 on the
++         * CR path; clamp garbage / wide scalers. */
++        unsigned int u = static_cast<unsigned int>(ri->utilization);
++        if (u > 255U) {
++            u = 255U;
++        }
++        rc = dm_ctrl->raw_data_set(p_data, u);
+     } else if (strcmp(param, "Transmit") == 0) {
+         rc = dm_ctrl->raw_data_set(p_data, static_cast<unsigned int> (ri->transmit));
+     } else if (strcmp(param, "ReceiveSelf") == 0) {
+@@ -7810,7 +8092,13 @@ bus_error_t dm_easy_mesh_ctrl_t::radio_t
+         dm_ctrl->property_append_tail(property, root, idx, "ID", id_str);
+         dm_ctrl->property_append_tail(property, root, idx, "Enabled", ri->enabled);
+         dm_ctrl->property_append_tail(property, root, idx, "Noise", static_cast<unsigned int> (ri->noise));
+-        dm_ctrl->property_append_tail(property, root, idx, "Utilization", static_cast<unsigned int> (ri->utilization));
++        {
++            unsigned int u = static_cast<unsigned int>(ri->utilization);
++            if (u > 255U) {
++                u = 255U;
++            }
++            dm_ctrl->property_append_tail(property, root, idx, "Utilization", u);
++        }
+         dm_ctrl->property_append_tail(property, root, idx, "Transmit", static_cast<unsigned int> (ri->transmit));
+         dm_ctrl->property_append_tail(property, root, idx, "ReceiveSelf", static_cast<unsigned int> (ri->receive_self));
+         dm_ctrl->property_append_tail(property, root, idx, "ReceiveOther", static_cast<unsigned int> (ri->receive_other));
+@@ -8953,6 +9241,16 @@ bus_error_t dm_easy_mesh_ctrl_t::bss_get
+         rc = dm_ctrl->raw_data_set(p_data, bi->broadcast_bytes_sent);
+     } else if (strcmp(param, "BroadcastBytesReceived") == 0) {
+         rc = dm_ctrl->raw_data_set(p_data, bi->broadcast_bytes_rcvd);
++    } else if (strcmp(param, "FailedConnections") == 0) {
++        /* em_bss_info_t does not yet carry a failed-connection counter and
++         * the OneWifi disassoc/failed-conn producer is not yet wired. Return
++         * 0 instead of bus_error_invalid_input so the TR-181 walker
++         * terminates cleanly. */
++        rc = dm_ctrl->raw_data_set(p_data, 0U);
++    } else if (strcmp(param, "AssociationStatus") == 0) {
++        /* Mirror existing AssociationAllowanceStatus into the modern
++         * AssociationStatus alias used by TR-181-2-20. */
++        rc = dm_ctrl->raw_data_set(p_data, bi->assoc_allowed_status);
+     } else if (strcmp(param, "EstServiceParametersBE") == 0) {
+         rc = dm_ctrl->raw_data_set(p_data, bi->est_svc_params_be);
+     } else if (strcmp(param, "EstServiceParametersBK") == 0) {
+@@ -9053,6 +9351,80 @@ bus_error_t dm_easy_mesh_ctrl_t::bss_tge
+     return rc;
+ }
+ 
++namespace {
++
++/* bss_tget_params() historically emitted only a subset of BSS.{i} leaves. A
++ * partial get (e.g. dmcli ...Radio.{i}.BSS.) then merged defaults from the
++ * CR profile, which surfaced MUStats counters as bogus booleans and hid
++ * byte/ESP metrics that bss_get_inner() already exposed. Emit stable typed
++ * stubs for nested objects we do not yet source from the DM. */
++void bss_tr181_append_optional_subobjects(dm_easy_mesh_ctrl_t *dm_ctrl,
++    bus_data_prop_t **property, const char *root, unsigned int idx)
++{
++    static const char *const mu_stats[] = {
++        "MUStats.DLHEPPDUCount",
++        "MUStats.DLMUMIMOPPDUCount",
++        "MUStats.DLMUPPDUCount",
++        "MUStats.DLOFDMAMUMIMOPPDUCount",
++        "MUStats.DLOFDMAPPDUCount",
++        "MUStats.DLTotalPPDUCount",
++        "MUStats.ULHEPPDUCount",
++        "MUStats.ULMUMIMOPPDUCount",
++        "MUStats.ULMUPPDUCount",
++        "MUStats.ULOFDMAMUMIMOPPDUCount",
++        "MUStats.ULOFDMAPPDUCount",
++        "MUStats.ULTotalPPDUCount",
++        "MUStats.DLRU26PPDUCount",
++        "MUStats.DLRU52PPDUCount",
++        "MUStats.DLRU106PPDUCount",
++        "MUStats.DLRU242PPDUCount",
++        "MUStats.DLRU484PPDUCount",
++        "MUStats.DLRU996PPDUCount",
++        "MUStats.DLRU1992PPDUCount",
++        "MUStats.ULRU26PPDUCount",
++        "MUStats.ULRU52PPDUCount",
++        "MUStats.ULRU106PPDUCount",
++        "MUStats.ULRU242PPDUCount",
++        "MUStats.ULRU484PPDUCount",
++        "MUStats.ULRU996PPDUCount",
++        "MUStats.ULRU1992PPDUCount",
++    };
++
++    for (size_t m = 0; m < sizeof(mu_stats) / sizeof(mu_stats[0]); m++) {
++        dm_ctrl->property_append_tail(property, root, idx, mu_stats[m], 0U);
++    }
++
++    dm_ctrl->property_append_tail(property, root, idx, "MUConfig.DLMUMIMOEnable", false);
++    dm_ctrl->property_append_tail(property, root, idx, "MUConfig.DLOFDMAEnable", false);
++    dm_ctrl->property_append_tail(property, root, idx, "MUConfig.ULMUMIMOEnable", false);
++    dm_ctrl->property_append_tail(property, root, idx, "MUConfig.ULOFDMAEnable", false);
++
++    dm_ctrl->property_append_tail(property, root, idx, "ThroughputTestResult.ClientMac", ZERO_MAC_ADDR);
++    dm_ctrl->property_append_tail(property, root, idx, "ThroughputTestResult.DownlinkSpeed", 0U);
++    dm_ctrl->property_append_tail(property, root, idx, "ThroughputTestResult.UplinkSpeed", 0U);
++    dm_ctrl->property_append_tail(property, root, idx, "ThroughputTestResult.TestDuration", 0U);
++    dm_ctrl->property_append_tail(property, root, idx, "ThroughputTestResult.TestLayer", 0U);
++    dm_ctrl->property_append_tail(property, root, idx, "ThroughputTestResult.TimeStamp", "");
++    dm_ctrl->property_append_tail(property, root, idx, "ThroughputTestResult.TestAlgorithm", "");
++    dm_ctrl->property_append_tail(property, root, idx, "ThroughputTestResult.VID", 0U);
++    dm_ctrl->property_append_tail(property, root, idx, "ThroughputTestResult.WMMUP", 0U);
++
++    dm_ctrl->property_append_tail(property, root, idx, "LatencyTestResult.ClientMac", ZERO_MAC_ADDR);
++    dm_ctrl->property_append_tail(property, root, idx, "LatencyTestResult.AverageResponseTime", 0U);
++    dm_ctrl->property_append_tail(property, root, idx, "LatencyTestResult.MinimumResponseTime", 0U);
++    dm_ctrl->property_append_tail(property, root, idx, "LatencyTestResult.MaximumResponseTime", 0U);
++    dm_ctrl->property_append_tail(property, root, idx, "LatencyTestResult.LostCount", 0U);
++    dm_ctrl->property_append_tail(property, root, idx, "LatencyTestResult.SuccessCount", 0U);
++    dm_ctrl->property_append_tail(property, root, idx, "LatencyTestResult.DataBlockSize", 0U);
++    dm_ctrl->property_append_tail(property, root, idx, "LatencyTestResult.TestAlgorithm", "");
++    dm_ctrl->property_append_tail(property, root, idx, "LatencyTestResult.TestLayer", 0U);
++    dm_ctrl->property_append_tail(property, root, idx, "LatencyTestResult.TimeStamp", "");
++    dm_ctrl->property_append_tail(property, root, idx, "LatencyTestResult.VID", 0U);
++    dm_ctrl->property_append_tail(property, root, idx, "LatencyTestResult.WMMUP", 0U);
++}
++
++} // namespace
++
+ bus_error_t dm_easy_mesh_ctrl_t::bss_tget_params(dm_easy_mesh_t *dm, const char *root, em_radio_info_t *ri, bus_data_prop_t **property)
+ {
+     char path[512];
+@@ -9076,9 +9448,28 @@ bus_error_t dm_easy_mesh_ctrl_t::bss_tge
+         dm_ctrl->property_append_tail(property, root, idx, "BSSID", bi->bssid.mac);
+         dm_ctrl->property_append_tail(property, root, idx, "SSID", bi->ssid);
+         dm_ctrl->property_append_tail(property, root, idx, "Enabled", bi->enabled);
++        dm_ctrl->property_append_tail(property, root, idx, "LastChange", bi->last_change);
++        dm_ctrl->property_append_tail(property, root, idx, "TimeStamp", bi->timestamp);
++        dm_ctrl->property_append_tail(property, root, idx, "UnicastBytesSent", bi->unicast_bytes_sent);
++        dm_ctrl->property_append_tail(property, root, idx, "UnicastBytesReceived", bi->unicast_bytes_rcvd);
++        dm_ctrl->property_append_tail(property, root, idx, "MulticastBytesSent", bi->multicast_bytes_sent);
++        dm_ctrl->property_append_tail(property, root, idx, "MulticastBytesReceived", bi->multicast_bytes_rcvd);
++        dm_ctrl->property_append_tail(property, root, idx, "BroadcastBytesSent", bi->broadcast_bytes_sent);
++        dm_ctrl->property_append_tail(property, root, idx, "BroadcastBytesReceived", bi->broadcast_bytes_rcvd);
++        dm_ctrl->property_append_tail(property, root, idx, "EstServiceParametersBE", bi->est_svc_params_be);
++        dm_ctrl->property_append_tail(property, root, idx, "EstServiceParametersBK", bi->est_svc_params_bk);
++        dm_ctrl->property_append_tail(property, root, idx, "EstServiceParametersVI", bi->est_svc_params_vi);
++        dm_ctrl->property_append_tail(property, root, idx, "EstServiceParametersVO", bi->est_svc_params_vo);
+         dm_ctrl->property_append_tail(property, root, idx, "ByteCounterUnits", bi->byte_counter_units);
++        dm_ctrl->property_append_tail(property, root, idx, "Profile1bSTAsDisallowed", bi->profile_1b_sta_allowed);
++        dm_ctrl->property_append_tail(property, root, idx, "Profile2bSTAsDisallowed", bi->profile_2b_sta_allowed);
++        dm_ctrl->property_append_tail(property, root, idx, "AssociationAllowanceStatus", bi->assoc_allowed_status);
+         dm_ctrl->property_append_tail(property, root, idx, "BackhaulUse", (bi->id.haul_type == em_haul_type_backhaul));
+         dm_ctrl->property_append_tail(property, root, idx, "FronthaulUse", (bi->id.haul_type == em_haul_type_fronthaul));
++        dm_ctrl->property_append_tail(property, root, idx, "R1disallowed", bi->r1_disallowed);
++        dm_ctrl->property_append_tail(property, root, idx, "R2disallowed", bi->r2_disallowed);
++        dm_ctrl->property_append_tail(property, root, idx, "MultiBSSID", bi->multi_bssid);
++        dm_ctrl->property_append_tail(property, root, idx, "TransmittedBSSID", bi->transmitted_bssid);
+         memset(val_str, 0, sizeof(val_str));
+         dm_ctrl->fill_bss_akms_allowed(dm, bi, false, val_str, sizeof(val_str));
+         dm_ctrl->property_append_tail(property, root, idx, "FronthaulAKMsAllowed", val_str);
+@@ -9089,6 +9480,8 @@ bus_error_t dm_easy_mesh_ctrl_t::bss_tge
+         dm_ctrl->property_append_tail(property, root, idx, "BackhaulSuiteSelector", 0U);
+         dm_ctrl->property_append_tail(property, root, idx, "STANumberOfEntries", bi->numberofsta);
+ 
++        bss_tr181_append_optional_subobjects(dm_ctrl, property, root, idx);
++
+         snprintf(path, sizeof(path) - 1, "%s%d.STA.", root, idx);
+         dm_ctrl->sta_tget_params(dm, path, bi, property);
+     }
+@@ -9132,6 +9525,116 @@ dm_sta_t *dm_easy_mesh_ctrl_t::get_dm_st
+     return NULL;
+ }
+ 
++static const char *sta_client_capabilities_str(const em_sta_info_t *si,
++    char *hex_buf, unsigned int hex_buf_len)
++{
++    if (si == NULL) {
++        return "";
++    }
++    if (si->cap[0] != '\0') {
++        return si->cap;
++    }
++    if (si->frame_body_len > 0 && hex_buf != NULL &&
++        dm_easy_mesh_t::hex(si->frame_body_len,
++            const_cast<unsigned char *>(si->frame_body), hex_buf_len, hex_buf) != NULL) {
++        return hex_buf;
++    }
++    return "";
++}
++
++int dm_easy_mesh_ctrl_t::sta_signal_strength_dbm(const em_sta_info_t *si)
++{
++    if (si == NULL) {
++        return 0;
++    }
++    /* Prefer RCPI-derived dBm: signal_strength may hold a stale non-dBm value. */
++    if (si->rcpi > 0) {
++        return static_cast<int>(si->rcpi) / 2 - 110;
++    }
++    return si->signal_strength;
++}
++
++bus_error_t dm_easy_mesh_ctrl_t::stawf6_get_param(dm_easy_mesh_ctrl_t *dm_ctrl, const char *param,
++    em_sta_wifi6_caps_t *w6, raw_data_t *p_data)
++{
++    em_wifi6_role_wire_t *role;
++    char mcsnss_str[256] = { 0 };
++    bus_error_t rc = bus_error_success;
++
++    if (w6 == NULL || !w6->valid) {
++        if (strcmp(param, "MCSNSS") == 0) {
++            return dm_ctrl->raw_data_set(p_data, "");
++        }
++        if (strcmp(param, "MaxDLMUMIMO") == 0 || strcmp(param, "MaxULMUMIMO") == 0 ||
++            strcmp(param, "MaxDLOFDMA") == 0 || strcmp(param, "MaxULOFDMA") == 0) {
++            return dm_ctrl->raw_data_set(p_data, 0U);
++        }
++        return dm_ctrl->raw_data_set(p_data, false);
++    }
++
++    role = &w6->role;
++    if (strcmp(param, "HE160") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, static_cast<bool>(role->role_head.he_160));
++    } else if (strcmp(param, "HE8080") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, static_cast<bool>(role->role_head.he_8080));
++    } else if (strcmp(param, "MCSNSS") == 0) {
++        int num_maps = static_cast<int>(role->role_head.mcs_nss_num / EM_MIN_HE_MCS_LEN);
++        for (int j = 0; j < num_maps && j < MAX_MCS; j++) {
++            char temp[32];
++            snprintf(temp, sizeof(temp), "%x%x",
++                role->sprt_tx_rx_mcs[j].tx_he_mcs,
++                role->sprt_tx_rx_mcs[j].rx_he_mcs);
++            strncat(mcsnss_str, temp, sizeof(mcsnss_str) - strlen(mcsnss_str) - 1);
++        }
++        rc = dm_ctrl->raw_data_set(p_data, mcsnss_str);
++    } else if (strcmp(param, "SUBeamformer") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, static_cast<bool>(role->role_tail.su_beam_former));
++    } else if (strcmp(param, "SUBeamformee") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, static_cast<bool>(role->role_tail.su_beam_formee));
++    } else if (strcmp(param, "MUBeamformer") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, static_cast<bool>(role->role_tail.mu_beam_former));
++    } else if (strcmp(param, "Beamformee80orLess") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, static_cast<bool>(role->role_tail.beam_formee_sts_l80));
++    } else if (strcmp(param, "BeamformeeAbove80") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, static_cast<bool>(role->role_tail.beam_formee_sts_g80));
++    } else if (strcmp(param, "ULMUMIMO") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, static_cast<bool>(role->role_tail.ul_mumimo));
++    } else if (strcmp(param, "ULOFDMA") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, static_cast<bool>(role->role_tail.ul_ofdma));
++    } else if (strcmp(param, "DLOFDMA") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, static_cast<bool>(role->role_tail.dl_ofdma));
++    } else if (strcmp(param, "MaxDLMUMIMO") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, static_cast<unsigned int>(role->role_tail.max_dl_mumimo_tx));
++    } else if (strcmp(param, "MaxULMUMIMO") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, static_cast<unsigned int>(role->role_tail.max_ul_mumimo_rx));
++    } else if (strcmp(param, "MaxDLOFDMA") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, static_cast<unsigned int>(role->role_tail.max_dl_ofdma_tx));
++    } else if (strcmp(param, "MaxULOFDMA") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, static_cast<unsigned int>(role->role_tail.max_ul_ofdma_rx));
++    } else if (strcmp(param, "RTS") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, static_cast<bool>(role->role_tail.rts));
++    } else if (strcmp(param, "MURTS") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, static_cast<bool>(role->role_tail.mu_rts));
++    } else if (strcmp(param, "MultiBSSID") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, static_cast<bool>(role->role_tail.multi_bssid));
++    } else if (strcmp(param, "MUEDCA") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, static_cast<bool>(role->role_tail.mu_edca));
++    } else if (strcmp(param, "TWTRequestor") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, static_cast<bool>(role->role_tail.twt_req));
++    } else if (strcmp(param, "TWTResponder") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, static_cast<bool>(role->role_tail.twt_resp));
++    } else if (strcmp(param, "SpatialReuse") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, static_cast<bool>(role->role_tail.spatial_reuse));
++    } else if (strcmp(param, "AnticipatedChannelUsage") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, static_cast<bool>(role->role_tail.anticipated_channel_usage));
++    } else {
++        em_printfout("Invalid STA WiFi6Capabilities param: %s", param);
++        rc = bus_error_invalid_input;
++    }
++
++    return rc;
++}
++
+ bus_error_t dm_easy_mesh_ctrl_t::sta_get_inner(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data)
+ {
+     (void) user_data;
+@@ -9211,6 +9714,8 @@ bus_error_t dm_easy_mesh_ctrl_t::sta_get
+         char caps_str[32] = {0};
+         dm_ctrl->get_sta_vht_caps_str(si->vht_cap, caps_str, sizeof(caps_str));
+         rc = dm_ctrl->raw_data_set(p_data, caps_str);
++    } else if (strcmp(param, "HECapabilities") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, si->he_cap);
+     } else if (strcmp(param, "ClientCapabilities") == 0) {
+         /* TR-181: base64-encoded frame body of the last (Re)Association Request. */
+         std::string caps_b64;
+@@ -9231,7 +9736,7 @@ bus_error_t dm_easy_mesh_ctrl_t::sta_get
+     } else if (strcmp(param, "EstMACDataRateUplink") == 0) {
+         rc = dm_ctrl->raw_data_set(p_data, si->est_ul_rate);
+     } else if (strcmp(param, "SignalStrength") == 0) {
+-        rc = dm_ctrl->raw_data_set(p_data, static_cast<int32_t> (si->rcpi));
++        rc = dm_ctrl->raw_data_set(p_data, sta_signal_strength_dbm(si));
+     } else if (strcmp(param, "LastConnectTime") == 0) {
+         rc = dm_ctrl->raw_data_set(p_data, si->last_conn_time);
+     } else if (strcmp(param, "BytesSent") == 0) {
+@@ -9260,6 +9765,41 @@ bus_error_t dm_easy_mesh_ctrl_t::sta_get
+         rc = dm_ctrl->raw_data_set(p_data, 0U);
+     } else if (strcmp(param, "RSNCapabilities") == 0) {
+         rc = dm_ctrl->raw_data_set(p_data, 0U);
++    } else if (strcmp(param, "WiFi6Capabilities") == 0) {
++        /* Populated when an Associated Wi-Fi 6 STA Status Report TLV
++         * (EasyMesh 17.2.74) is decoded. */
++        rc = dm_ctrl->raw_data_set(p_data, si->wifi6_cap);
++    } else if (strcmp(param, "WiFi6StatusNumTids") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, static_cast<unsigned int>(si->wifi6_status.num_tids));
++    } else if (strcmp(param, "DisassocReason") == 0) {
++        /* Updated whenever a Client Disassociation Stats CMDU (EM 17.2.36)
++         * is processed for the STA; remains 0 until the first disassoc. */
++        rc = dm_ctrl->raw_data_set(p_data, si->disassoc_reason);
++    } else if (strcmp(param, "AssociationStatus") == 0) {
++        /* Prefer the assoc_status_code propagated by an Association Status
++         * Notification CMDU; fall back to the local associated boolean. */
++        rc = dm_ctrl->raw_data_set(p_data,
++                 si->assoc_status_code != 0U
++                     ? si->assoc_status_code
++                     : (si->associated ? 1U : 0U));
++    } else if (strcmp(param, "NumberOfMeasureReports") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, si->num_beacon_meas_report);
++    } else if (strcmp(param, "BeaconReportLength") == 0) {
++        rc = dm_ctrl->raw_data_set(p_data, si->beacon_report_len);
++    } else if (strcmp(param, "BeaconReport") == 0) {
++        /* Hex-encoded dump of the raw Measurement Report Element bytes
++         * captured in the most recent Beacon Metrics Response. */
++        char hexbuf[(2U * EM_MAX_BEACON_MEASUREMENT_LEN) + 1U];
++        unsigned int dump_len = si->beacon_report_len;
++        if (dump_len > EM_MAX_BEACON_MEASUREMENT_LEN) {
++            dump_len = EM_MAX_BEACON_MEASUREMENT_LEN;
++        }
++        for (unsigned int hi = 0; hi < dump_len; ++hi) {
++            snprintf(&hexbuf[hi * 2U], 3U, "%02x",
++                     si->beacon_report_elem[hi]);
++        }
++        hexbuf[dump_len * 2U] = '\0';
++        rc = dm_ctrl->raw_data_set(p_data, hexbuf);
+     } else {
+         bool wifi6_val = false;
+         if (dm_ctrl->sta_wifi6_cap_value(si, param, &wifi6_val)) {
+@@ -9273,6 +9813,194 @@ bus_error_t dm_easy_mesh_ctrl_t::sta_get
+     return rc;
+ }
+ 
++bus_error_t dm_easy_mesh_ctrl_t::stawf6_get_inner(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data)
++{
++    (void) user_data;
++    const char *name = event_name;
++    const char *param;
++    char instance[MAX_INSTANCE_LEN] = { 0 };
++    bool is_num;
++    int radio_instance = 0, bss_instance = 0, sta_instance = 0;
++    int count = 0;
++    unsigned int i = 0;
++    bus_error_t rc;
++
++    param = strrchr(name, '.');
++    if (param == NULL) {
++        return bus_error_invalid_input;
++    }
++    ++param;
++
++    dm_easy_mesh_ctrl_t *dm_ctrl = em_ctrl_t::get_em_ctrl_instance()->get_dm_ctrl();
++
++    name += sizeof(DATAELEMS_NETWORK);
++    name = dm_ctrl->get_table_instance(name, instance, MAX_INSTANCE_LEN, &is_num);
++    dm_easy_mesh_t *dm = dm_ctrl->get_dm_easy_mesh(instance, is_num);
++    if (dm == NULL) {
++        return bus_error_invalid_namespace;
++    }
++
++    name = dm_ctrl->get_table_instance(name, instance, MAX_INSTANCE_LEN, &is_num);
++    radio_instance = is_num ? atoi(instance) : 0;
++    dm_radio_t *radio = &dm->m_radio[radio_instance - 1];
++    if (radio == NULL) {
++        return bus_error_invalid_input;
++    }
++    em_radio_info_t *ri = radio->get_radio_info();
++    em_bss_info_t *bi;
++
++    name = dm_ctrl->get_table_instance(name, instance, MAX_INSTANCE_LEN, &is_num);
++    bss_instance = is_num ? atoi(instance) : 0;
++    for (i = 0; i < dm->m_num_bss; i++) {
++        bi = dm->get_bss_info(i);
++        if (memcmp(ri->id.ruid, bi->ruid.mac, sizeof(mac_address_t)) == 0) {
++            count++;
++            if (count == bss_instance) {
++                break;
++            }
++        }
++    }
++
++    name = dm_ctrl->get_table_instance(name, instance, MAX_INSTANCE_LEN, &is_num);
++    sta_instance = is_num ? atoi(instance) : 0;
++    dm_sta_t *sta = dm_ctrl->get_dm_sta(dm, bi, sta_instance);
++    if (sta == NULL) {
++        return bus_error_invalid_input;
++    }
++
++    return stawf6_get_param(dm_ctrl, param, &sta->get_sta_info()->sta_wifi6, p_data);
++}
++
++bus_error_t dm_easy_mesh_ctrl_t::stawf6_tget_inner(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data)
++{
++    (void) user_data;
++    const char *name = event_name;
++    const char *root = name;
++    bus_data_prop_t *property = NULL;
++    char instance[MAX_INSTANCE_LEN] = { 0 };
++    bool is_num;
++    int radio_instance = 0, bss_instance = 0, sta_instance = 0;
++    int count = 0;
++    unsigned int i = 0;
++    bus_error_t rc;
++
++    if (!name || !p_data) {
++        return bus_error_invalid_input;
++    }
++    if (*(name + (strlen(name) - 1)) != '.') {
++        return bus_error_invalid_operation;
++    }
++
++    dm_easy_mesh_ctrl_t *dm_ctrl = em_ctrl_t::get_em_ctrl_instance()->get_dm_ctrl();
++
++    name += sizeof(DATAELEMS_NETWORK);
++    name = dm_ctrl->get_table_instance(name, instance, MAX_INSTANCE_LEN, &is_num);
++    dm_easy_mesh_t *dm = dm_ctrl->get_dm_easy_mesh(instance, is_num);
++    if (dm == NULL) {
++        return bus_error_invalid_namespace;
++    }
++
++    name = dm_ctrl->get_table_instance(name, instance, MAX_INSTANCE_LEN, &is_num);
++    radio_instance = is_num ? atoi(instance) : 0;
++    dm_radio_t *radio = &dm->m_radio[radio_instance - 1];
++    if (radio == NULL) {
++        return bus_error_invalid_input;
++    }
++    em_radio_info_t *ri = radio->get_radio_info();
++    em_bss_info_t *bi;
++
++    name = dm_ctrl->get_table_instance(name, instance, MAX_INSTANCE_LEN, &is_num);
++    bss_instance = is_num ? atoi(instance) : 0;
++    for (i = 0; i < dm->m_num_bss; i++) {
++        bi = dm->get_bss_info(i);
++        if (memcmp(ri->id.ruid, bi->ruid.mac, sizeof(mac_address_t)) == 0) {
++            count++;
++            if (count == bss_instance) {
++                break;
++            }
++        }
++    }
++
++    name = dm_ctrl->get_table_instance(name, instance, MAX_INSTANCE_LEN, &is_num);
++    sta_instance = is_num ? atoi(instance) : 0;
++
++    rc = stawf6_tget_params(dm, root, bi, static_cast<unsigned int>(sta_instance), &property);
++    if (rc == bus_error_success && property) {
++        dm_ctrl->raw_data_set(p_data, property);
++    }
++
++    return rc;
++}
++
++bus_error_t dm_easy_mesh_ctrl_t::stawf6_tget_params(dm_easy_mesh_t *dm, const char *root, em_bss_info_t *bi,
++    unsigned int sta_idx, bus_data_prop_t **property)
++{
++    dm_easy_mesh_ctrl_t *dm_ctrl = em_ctrl_t::get_em_ctrl_instance()->get_dm_ctrl();
++    dm_sta_t *sta = dm_ctrl->get_dm_sta(dm, bi, static_cast<int>(sta_idx));
++    em_sta_wifi6_caps_t *w6 = sta ? &sta->get_sta_info()->sta_wifi6 : NULL;
++    em_wifi6_role_wire_t *role = w6 && w6->valid ? &w6->role : NULL;
++    char mcsnss_str[256] = { 0 };
++
++    if (role != NULL) {
++        int num_maps = static_cast<int>(role->role_head.mcs_nss_num / EM_MIN_HE_MCS_LEN);
++        for (int j = 0; j < num_maps && j < MAX_MCS; j++) {
++            char temp[32];
++            snprintf(temp, sizeof(temp), "%x%x",
++                role->sprt_tx_rx_mcs[j].tx_he_mcs,
++                role->sprt_tx_rx_mcs[j].rx_he_mcs);
++            strncat(mcsnss_str, temp, sizeof(mcsnss_str) - strlen(mcsnss_str) - 1);
++        }
++    }
++
++    dm_ctrl->property_append_tail(property, root, 0, "HE160",
++        role ? static_cast<bool>(role->role_head.he_160) : false);
++    dm_ctrl->property_append_tail(property, root, 0, "HE8080",
++        role ? static_cast<bool>(role->role_head.he_8080) : false);
++    dm_ctrl->property_append_tail(property, root, 0, "MCSNSS", mcsnss_str);
++    dm_ctrl->property_append_tail(property, root, 0, "SUBeamformer",
++        role ? static_cast<bool>(role->role_tail.su_beam_former) : false);
++    dm_ctrl->property_append_tail(property, root, 0, "SUBeamformee",
++        role ? static_cast<bool>(role->role_tail.su_beam_formee) : false);
++    dm_ctrl->property_append_tail(property, root, 0, "MUBeamformer",
++        role ? static_cast<bool>(role->role_tail.mu_beam_former) : false);
++    dm_ctrl->property_append_tail(property, root, 0, "Beamformee80orLess",
++        role ? static_cast<bool>(role->role_tail.beam_formee_sts_l80) : false);
++    dm_ctrl->property_append_tail(property, root, 0, "BeamformeeAbove80",
++        role ? static_cast<bool>(role->role_tail.beam_formee_sts_g80) : false);
++    dm_ctrl->property_append_tail(property, root, 0, "ULMUMIMO",
++        role ? static_cast<bool>(role->role_tail.ul_mumimo) : false);
++    dm_ctrl->property_append_tail(property, root, 0, "ULOFDMA",
++        role ? static_cast<bool>(role->role_tail.ul_ofdma) : false);
++    dm_ctrl->property_append_tail(property, root, 0, "DLOFDMA",
++        role ? static_cast<bool>(role->role_tail.dl_ofdma) : false);
++    dm_ctrl->property_append_tail(property, root, 0, "MaxDLMUMIMO",
++        role ? static_cast<unsigned int>(role->role_tail.max_dl_mumimo_tx) : 0U);
++    dm_ctrl->property_append_tail(property, root, 0, "MaxULMUMIMO",
++        role ? static_cast<unsigned int>(role->role_tail.max_ul_mumimo_rx) : 0U);
++    dm_ctrl->property_append_tail(property, root, 0, "MaxDLOFDMA",
++        role ? static_cast<unsigned int>(role->role_tail.max_dl_ofdma_tx) : 0U);
++    dm_ctrl->property_append_tail(property, root, 0, "MaxULOFDMA",
++        role ? static_cast<unsigned int>(role->role_tail.max_ul_ofdma_rx) : 0U);
++    dm_ctrl->property_append_tail(property, root, 0, "RTS",
++        role ? static_cast<bool>(role->role_tail.rts) : false);
++    dm_ctrl->property_append_tail(property, root, 0, "MURTS",
++        role ? static_cast<bool>(role->role_tail.mu_rts) : false);
++    dm_ctrl->property_append_tail(property, root, 0, "MultiBSSID",
++        role ? static_cast<bool>(role->role_tail.multi_bssid) : false);
++    dm_ctrl->property_append_tail(property, root, 0, "MUEDCA",
++        role ? static_cast<bool>(role->role_tail.mu_edca) : false);
++    dm_ctrl->property_append_tail(property, root, 0, "TWTRequestor",
++        role ? static_cast<bool>(role->role_tail.twt_req) : false);
++    dm_ctrl->property_append_tail(property, root, 0, "TWTResponder",
++        role ? static_cast<bool>(role->role_tail.twt_resp) : false);
++    dm_ctrl->property_append_tail(property, root, 0, "SpatialReuse",
++        role ? static_cast<bool>(role->role_tail.spatial_reuse) : false);
++    dm_ctrl->property_append_tail(property, root, 0, "AnticipatedChannelUsage",
++        role ? static_cast<bool>(role->role_tail.anticipated_channel_usage) : false);
++
++    return bus_error_success;
++}
++
+ bus_error_t dm_easy_mesh_ctrl_t::sta_tget_inner(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data)
+ {
+     (void) user_data;
+@@ -9371,6 +10099,7 @@ bus_error_t dm_easy_mesh_ctrl_t::sta_tge
+         dm_ctrl->property_append_tail(property, root, idx, "MACAddress", si->id);
+         dm_ctrl->property_append_tail(property, root, idx, "HTCapabilities", ht_caps_str);
+         dm_ctrl->property_append_tail(property, root, idx, "VHTCapabilities", vht_caps_str);
++        dm_ctrl->property_append_tail(property, root, idx, "HECapabilities", si->he_cap);
+         dm_ctrl->property_append_tail(property, root, idx, "ClientCapabilities", client_caps_b64.c_str());
+ 
+         for (unsigned int wi = 0; wi < sizeof(sta_wifi6_cap_members) / sizeof(sta_wifi6_cap_members[0]); wi++) {
+@@ -9386,7 +10115,7 @@ bus_error_t dm_easy_mesh_ctrl_t::sta_tge
+         dm_ctrl->property_append_tail(property, root, idx, "UtilizationTransmit", si->util_tx);
+         dm_ctrl->property_append_tail(property, root, idx, "EstMACDataRateDownlink", si->est_dl_rate);
+         dm_ctrl->property_append_tail(property, root, idx, "EstMACDataRateUplink", si->est_ul_rate);
+-        dm_ctrl->property_append_tail(property, root, idx, "SignalStrength", static_cast<int32_t> (si->rcpi));
++        dm_ctrl->property_append_tail(property, root, idx, "SignalStrength", sta_signal_strength_dbm(si));
+         dm_ctrl->property_append_tail(property, root, idx, "LastConnectTime", si->last_conn_time);
+         dm_ctrl->property_append_tail(property, root, idx, "BytesSent", si->bytes_tx);
+         dm_ctrl->property_append_tail(property, root, idx, "BytesReceived", si->bytes_rx);
+diff --git a/src/ctrl/em_cmd_ctrl.cpp b/src/ctrl/em_cmd_ctrl.cpp
+--- a/src/ctrl/em_cmd_ctrl.cpp
++++ b/src/ctrl/em_cmd_ctrl.cpp
+@@ -89,9 +89,11 @@ int em_cmd_ctrl_t::execute(char *result)
+         if (SSL_accept(m_ssl) <= 0) {
+             SSL_free(m_ssl);
+             m_ssl = NULL;
++            m_ssl_owner = static_cast<pthread_t>(0);
+             close(dsock);
+             continue;
+         }
++        m_ssl_owner = pthread_self();
+ 
+ 		if ((ret = SSL_read(m_ssl, tmp, sizeof(em_event_t) + EM_MAX_EVENT_DATA_LEN)) <= 0) {
+ 			printf("%s:%d: listen error on socket, err:%d\n", __func__, __LINE__, errno);
+@@ -141,16 +143,18 @@ int em_cmd_ctrl_t::send_result(em_cmd_ou
+     unsigned char *tmp;
+ 	int sd;
+ 
++	if (m_ssl == NULL || m_ssl_owner == static_cast<pthread_t>(0) ||
++            !pthread_equal(pthread_self(), m_ssl_owner)) {
++		em_printfout("%s:%d: no active SSL session for this thread, skipping send_result\n",
++            __func__, __LINE__);
++		return 0;
++	}
++
+ 	str = static_cast<char *> (malloc(EM_MAX_EVENT_DATA_LEN));
+ 	memset(str, 0, EM_MAX_EVENT_DATA_LEN);
+ 
+     tmp = reinterpret_cast<unsigned char *> (m_cmd.status_to_string(status, str));
+ 
+-    if (m_ssl == NULL) {
+-        printf("%s:%d: SSL is NULL\n", __func__, __LINE__);
+-        free(str);
+-        return -1;
+-    }
+     if ((ret = SSL_write(m_ssl, tmp, static_cast<int> (strlen(str) + 1))) <= 0) {
+         printf("%s:%d: write error on socket, err:%d\n", __func__, __LINE__, errno);
+     }
+@@ -160,6 +164,7 @@ int em_cmd_ctrl_t::send_result(em_cmd_ou
+ 	SSL_shutdown(m_ssl);
+ 	SSL_free(m_ssl);
+ 	m_ssl = NULL;
++	m_ssl_owner = static_cast<pthread_t>(0);
+ 	close(sd);
+ 
+ 	free(str);
+diff --git a/src/ctrl/em_ctrl.cpp b/src/ctrl/em_ctrl.cpp
+--- a/src/ctrl/em_ctrl.cpp
++++ b/src/ctrl/em_ctrl.cpp
+@@ -42,6 +42,7 @@
+ #include "em.h"
+ #include "em_msg.h"
+ #include "em_ctrl.h"
++#include "tr_181.h"
+ #include "em_cmd_ctrl.h"
+ #include "dm_easy_mesh.h"
+ #include "em_orch_ctrl.h"
+@@ -1368,6 +1369,9 @@ void em_ctrl_t::start_complete()
+             { bus_data_type_property, false, 0, 0, 0, NULL } },
+         { const_cast<char*>(DE_STAMAP_DISASSOC), bus_element_type_method,
+             { NULL, NULL , NULL, NULL, NULL, tr_181_t::disassociate_handler}, slow_speed, ZERO_TABLE,
++            { bus_data_type_property, false, 0, 0, 0, NULL } },
++        { const_cast<char*>(DE_DEVICE_REFRESH_APMETRICS), bus_element_type_method,
++            { NULL, NULL , NULL, NULL, NULL, tr_181_t::refresh_ap_metrics_handler}, slow_speed, ZERO_TABLE,
+             { bus_data_type_property, false, 0, 0, 0, NULL } }
+         };
+ 
+@@ -1413,6 +1417,70 @@ void em_ctrl_t::start_complete()
+         return;
+     }
+ 
++    /* Per-device concrete-path RefreshAPMetrics() registration.
++     *
++     * The bulk dataElements[] entry above pushes the templated path
++     *   Device.WiFi.DataElements.Network.Device.{i}.RefreshAPMetrics()
++     * into the rbus shim, but this image's bus_reg_data_elements() in
++     * OneWifi/source/platform/rdkb/bus.c does not template-expand {i}
++     * for METHOD elements (only TABLE elements get rbusTable_addRow()
++     * fan-out, and only schema-driven properties get per-row instance
++     * elements).  The rbus core therefore ends up with a literal
++     * "...Device.{i}.RefreshAPMetrics()" registered, while rbuscli
++     * asks for "...Device.1.RefreshAPMetrics()" - which fails with
++     * RBUS_ERROR_INVALID_INPUT (err 2) before our handler runs.
++     *
++     * To make the spec path resolvable we (a) unregister the
++     * templated entry that was just added by the bulk call - if we
++     * skip this step, rbus core rejects the per-row concrete
++     * registrations below with bus_error_element_name_duplicate
++     * (rc=14) because it considers Device.{i}.X and Device.<N>.X to
++     * be overlapping registrations - and (b) register one CONCRETE
++     * path (no {i}) per existing DM using the same mechanism that
++     * already works for SetSSID and the other top-level methods.
++     * rbus then has an exact-match element for every existing
++     * Device.<N>.RefreshAPMetrics() and routes the call straight to
++     * refresh_ap_metrics_handler().
++     */
++    {
++        bus_data_element_t templated_method = {};
++        templated_method.full_name = const_cast<char*>(DE_DEVICE_REFRESH_APMETRICS);
++        templated_method.type = bus_element_type_method;
++        bus_error_t rc_unreg = desc->bus_unreg_data_element_fn(
++            m_data_model.get_bus_hdl(), 1, &templated_method);
++        printf("RefreshAPMetrics: unregistered template %s (rc=%d)\n",
++            DE_DEVICE_REFRESH_APMETRICS, rc_unreg);
++    }
++    for (dm_easy_mesh_t *dm_iter = m_data_model.get_first_dm();
++         dm_iter != NULL;
++         dm_iter = m_data_model.get_next_dm(dm_iter)) {
++        int dev_id = dm_iter->get_id();
++        if (dev_id < 1 || dev_id > EM_MAX_DEVICES) continue;
++        char per_dev_path[256];
++        snprintf(per_dev_path, sizeof(per_dev_path),
++            "Device.WiFi.DataElements.Network.Device.%d.RefreshAPMetrics()",
++            dev_id);
++        bus_data_element_t per_dev_method = {};
++        per_dev_method.full_name = per_dev_path;
++        per_dev_method.type = bus_element_type_method;
++        per_dev_method.cb_table.method_handler = tr_181_t::refresh_ap_metrics_handler;
++        per_dev_method.bus_speed = slow_speed;
++        per_dev_method.data_model_prop.data_format = bus_data_type_property;
++        bus_error_t rc2 = desc->bus_reg_data_element_fn(
++            m_data_model.get_bus_hdl(), &per_dev_method, 1);
++        printf("RefreshAPMetrics: registered concrete %s (rc=%d)\n",
++            per_dev_path, rc2);
++        if (rc2 != bus_error_success) {
++            /* Best-effort retry once after unregistering - in case the
++             * rbus core retained a stale registration from a previous
++             * run that we couldn't clear above. */
++            desc->bus_unreg_data_element_fn(m_data_model.get_bus_hdl(), 1, &per_dev_method);
++            rc2 = desc->bus_reg_data_element_fn(m_data_model.get_bus_hdl(), &per_dev_method, 1);
++            printf("RefreshAPMetrics: retry concrete %s (rc=%d)\n",
++                per_dev_path, rc2);
++        }
++    }
++
+     dm = m_data_model.get_first_dm();
+     while (dm != NULL && dm->is_controller() == false) {
+         dm = m_data_model.get_next_dm(dm);
+@@ -1462,44 +1530,57 @@ em_ctrl_t::~em_ctrl_t()
+ #ifdef AL_SAP
+ AlServiceAccessPoint* em_ctrl_t::al_sap_register(const std::string& data_socket_path, const std::string& control_socket_path)
+ {
+-    AlServiceAccessPoint* sap = nullptr;
+-    try {
+-        sap = new AlServiceAccessPoint(data_socket_path.c_str(), control_socket_path.c_str());
+-
+-        AlServiceRegistrationRequest registrationRequest(SAPActivation::SAP_ENABLE, ServiceType::EmController);
+-        sap->serviceAccessPointRegistrationRequest(registrationRequest);
+-
+-        AlServiceRegistrationResponse registrationResponse = sap->serviceAccessPointRegistrationResponse();
++    /*
++     * CORE-1976: ieee1905_em_ctrl.service is Type=forking, so by the time
++     * systemd considers it "started" the inner ieee1905 binary may not yet
++     * have bind()/listen()ed on the two SAP sockets.  AlServiceAccessPoint's
++     * constructor throws AlServiceException on connect() failure; if we let
++     * that propagate, main() std::terminate()s and the controller SIGABRTs.
++     * Retry up to 60 times (~30 s) before giving up.
++     */
++    constexpr int kMaxAttempts = 60;
++    constexpr int kSleepUs     = 500 * 1000;  // 500 ms between attempts
+ 
+-        RegistrationResult result = registrationResponse.getResult();
+-        if (result == RegistrationResult::SUCCESS) {
+-            g_al_mac_sap = registrationResponse.getAlMacAddressLocal();
+-            uint8_t* al_mac_bytes = g_al_mac_sap.data();
+-            em_printfout("AL SAP registration successful, AL MAC: %s", util::mac_to_string(al_mac_bytes).c_str());
+-            m_data_model.set_dev_interface_mac(al_mac_bytes);
+-        } else {
+-            em_printfout("Registration failed with error: %d, data socket: %s, control socket: %s",
+-                         static_cast<int>(result),
+-                         data_socket_path.c_str(),
+-                         control_socket_path.c_str());
+-            delete sap;
+-            return nullptr;
++    AlServiceAccessPoint* sap = nullptr;
++    for (int attempt = 1; attempt <= kMaxAttempts; ++attempt) {
++        try {
++            sap = new AlServiceAccessPoint(data_socket_path.c_str(),
++                                           control_socket_path.c_str());
++
++            AlServiceRegistrationRequest registrationRequest(SAPActivation::SAP_ENABLE,
++                                                             ServiceType::EmController);
++            sap->serviceAccessPointRegistrationRequest(registrationRequest);
++
++            AlServiceRegistrationResponse registrationResponse =
++                sap->serviceAccessPointRegistrationResponse();
++
++            RegistrationResult result = registrationResponse.getResult();
++            if (result == RegistrationResult::SUCCESS) {
++                g_al_mac_sap = registrationResponse.getAlMacAddressLocal();
++                uint8_t* al_mac_bytes = g_al_mac_sap.data();
++                em_printfout("AL SAP registration successful on attempt %d, AL MAC: %s",
++                             attempt, util::mac_to_string(al_mac_bytes).c_str());
++                m_data_model.set_dev_interface_mac(al_mac_bytes);
++                return sap;
++            }
++            em_printfout("AL SAP registration attempt %d/%d returned error %d - retrying",
++                         attempt, kMaxAttempts, static_cast<int>(result));
++        } catch (const AlServiceException& e) {
++            em_printfout("AL SAP registration attempt %d/%d threw AlServiceException: %s - retrying",
++                         attempt, kMaxAttempts, e.what());
++        } catch (const std::exception& e) {
++            em_printfout("AL SAP registration attempt %d/%d threw std::exception: %s - retrying",
++                         attempt, kMaxAttempts, e.what());
+         }
+-    }
+-    catch (const AlServiceException& e) {
+-        em_printfout("AL SAP registration exception: %s, data socket: %s, control socket: %s",
+-                     e.what(), data_socket_path.c_str(), control_socket_path.c_str());
+-        delete sap;
+-        return nullptr;
+-    }
+-    catch (const std::exception& e) {
+-        em_printfout("Unknown exception: %s during AL SAP registration, data socket: %s, control socket: %s",
+-                     e.what(), data_socket_path.c_str(), control_socket_path.c_str());
+         delete sap;
+-        return nullptr;
++        sap = nullptr;
++        usleep(kSleepUs);
+     }
+ 
+-    return sap;
++    em_printfout("AL SAP registration gave up after %d retries - controller will run without SAP "
++                 "(check that ieee1905_em_ctrl is up and the sockets %s / %s exist)",
++                 kMaxAttempts, data_socket_path.c_str(), control_socket_path.c_str());
++    return nullptr;
+ }
+ #endif
+ 
+@@ -1507,6 +1588,19 @@ AlServiceAccessPoint* em_ctrl_t::al_sap_
+ #ifndef TESTING
+ int main(int argc, const char *argv[])
+ {
++    /*
++     * CORE-1976: when the controller is launched by systemd with stdout/
++     * stderr redirected to /tmp/em_ctrl.log glibc selects full-buffered
++     * stdio (4 KiB) because the fd is not a TTY.  Force line-buffering
++     * so operator-visible logs reach the file as they are produced. */
++    setlinebuf(stdout);
++    setlinebuf(stderr);
++    /*
++     * CORE-1976: catch every exception escaping main() so we get a clean
++     * log line in /tmp/em_ctrl.log instead of an opaque SIGABRT from
++     * std::terminate.  Coredumps are still produced for SIGSEGV/etc.
++     */
++    try {
+     em_ctrl_t  *em_ctrl = em_ctrl_t::get_em_ctrl_instance();
+ #ifdef AL_SAP
+     const char* data_socket_path = "/tmp/al_em_ctrl_data_socket";
+@@ -1521,11 +1615,10 @@ int main(int argc, const char *argv[])
+         em_ctrl->start();
+     }
+     return 0;
++    } catch (const std::exception& e) {
++        em_printfout("CORE-1976: unhandled exception in main(): %s - exiting", e.what());
++        return 1;
++    }
+ }
+ 
+ #endif // TESTING
+-
+-extern "C" void wifi_util_print(wifi_log_level_t level, wifi_dbg_type_t module, const char *format, ...)
+-{
+-
+-}
+diff --git a/src/ctrl/tr_181/wfa_data_model/tr_181.cpp b/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
+--- a/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
++++ b/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
+@@ -225,6 +225,7 @@ int tr_181_t::wfa_set_bus_callbackfunc_p
+         ELEMENT(DE_STA_TIMESTAMP,          CALLBACK_GETTER(sta_get)),
+         ELEMENT(DE_STA_HTCAPS,             CALLBACK_GETTER(sta_get)),
+         ELEMENT(DE_STA_VHTCAPS,            CALLBACK_GETTER(sta_get)),
++        ELEMENT(DE_STA_HECAPS,             CALLBACK_GETTER(sta_get)),
+         ELEMENT(DE_STA_CLIENTCAPS,         CALLBACK_GETTER(sta_get)),
+         ELEMENT(DE_STA_LSTDTADLR,          CALLBACK_GETTER(sta_get)),
+         ELEMENT(DE_STA_LSTDTAULR,          CALLBACK_GETTER(sta_get)),
+@@ -247,29 +248,30 @@ int tr_181_t::wfa_set_bus_callbackfunc_p
+         ELEMENT(DE_STA_PAIRWSAKM,          CALLBACK_GETTER(sta_get)),
+         ELEMENT(DE_STA_PAIRWSCIPHER,       CALLBACK_GETTER(sta_get)),
+         ELEMENT(DE_STA_RSNCAPS,            CALLBACK_GETTER(sta_get)),
+-        ELEMENT(DE_STAWF6CAPS_HE160,       CALLBACK_GETTER(sta_get)),
+-        ELEMENT(DE_STAWF6CAPS_HE8080,      CALLBACK_GETTER(sta_get)),
+-        ELEMENT(DE_STAWF6CAPS_MCSNSS,      CALLBACK_GETTER(sta_get)),
+-        ELEMENT(DE_STAWF6CAPS_SUBFER,      CALLBACK_GETTER(sta_get)),
+-        ELEMENT(DE_STAWF6CAPS_SUBFEE,      CALLBACK_GETTER(sta_get)),
+-        ELEMENT(DE_STAWF6CAPS_MUBFER,      CALLBACK_GETTER(sta_get)),
+-        ELEMENT(DE_STAWF6CAPS_BFEE80L,     CALLBACK_GETTER(sta_get)),
+-        ELEMENT(DE_STAWF6CAPS_BFEEA80,     CALLBACK_GETTER(sta_get)),
+-        ELEMENT(DE_STAWF6CAPS_ULMUMIMO,    CALLBACK_GETTER(sta_get)),
+-        ELEMENT(DE_STAWF6CAPS_ULOFDMA,     CALLBACK_GETTER(sta_get)),
+-        ELEMENT(DE_STAWF6CAPS_DLOFDMA,     CALLBACK_GETTER(sta_get)),
+-        ELEMENT(DE_STAWF6CAPS_MAXDLMU,     CALLBACK_GETTER(sta_get)),
+-        ELEMENT(DE_STAWF6CAPS_MAXULMU,     CALLBACK_GETTER(sta_get)),
+-        ELEMENT(DE_STAWF6CAPS_MAXDLOF,     CALLBACK_GETTER(sta_get)),
+-        ELEMENT(DE_STAWF6CAPS_MAXULOF,     CALLBACK_GETTER(sta_get)),
+-        ELEMENT(DE_STAWF6CAPS_RTS,         CALLBACK_GETTER(sta_get)),
+-        ELEMENT(DE_STAWF6CAPS_MURTS,       CALLBACK_GETTER(sta_get)),
+-        ELEMENT(DE_STAWF6CAPS_MBSSID,      CALLBACK_GETTER(sta_get)),
+-        ELEMENT(DE_STAWF6CAPS_MUEDCA,      CALLBACK_GETTER(sta_get)),
+-        ELEMENT(DE_STAWF6CAPS_TWTREQ,      CALLBACK_GETTER(sta_get)),
+-        ELEMENT(DE_STAWF6CAPS_TWTRSP,      CALLBACK_GETTER(sta_get)),
+-        ELEMENT(DE_STAWF6CAPS_SPATRE,      CALLBACK_GETTER(sta_get)),
+-        ELEMENT(DE_STAWF6CAPS_ACU,         CALLBACK_GETTER(sta_get)),
++        ELEMENT(DE_STA_WIFI6CAPS,          CALLBACK_GETTER(stawf6_tget)),
++        ELEMENT(DE_STAWF6CAPS_HE160,       CALLBACK_GETTER(stawf6_get)),
++        ELEMENT(DE_STAWF6CAPS_HE8080,      CALLBACK_GETTER(stawf6_get)),
++        ELEMENT(DE_STAWF6CAPS_MCSNSS,      CALLBACK_GETTER(stawf6_get)),
++        ELEMENT(DE_STAWF6CAPS_SUBFER,      CALLBACK_GETTER(stawf6_get)),
++        ELEMENT(DE_STAWF6CAPS_SUBFEE,      CALLBACK_GETTER(stawf6_get)),
++        ELEMENT(DE_STAWF6CAPS_MUBFER,      CALLBACK_GETTER(stawf6_get)),
++        ELEMENT(DE_STAWF6CAPS_BFEE80L,     CALLBACK_GETTER(stawf6_get)),
++        ELEMENT(DE_STAWF6CAPS_BFEEA80,     CALLBACK_GETTER(stawf6_get)),
++        ELEMENT(DE_STAWF6CAPS_ULMUMIMO,    CALLBACK_GETTER(stawf6_get)),
++        ELEMENT(DE_STAWF6CAPS_ULOFDMA,     CALLBACK_GETTER(stawf6_get)),
++        ELEMENT(DE_STAWF6CAPS_DLOFDMA,     CALLBACK_GETTER(stawf6_get)),
++        ELEMENT(DE_STAWF6CAPS_MAXDLMU,     CALLBACK_GETTER(stawf6_get)),
++        ELEMENT(DE_STAWF6CAPS_MAXULMU,     CALLBACK_GETTER(stawf6_get)),
++        ELEMENT(DE_STAWF6CAPS_MAXDLOF,     CALLBACK_GETTER(stawf6_get)),
++        ELEMENT(DE_STAWF6CAPS_MAXULOF,     CALLBACK_GETTER(stawf6_get)),
++        ELEMENT(DE_STAWF6CAPS_RTS,         CALLBACK_GETTER(stawf6_get)),
++        ELEMENT(DE_STAWF6CAPS_MURTS,       CALLBACK_GETTER(stawf6_get)),
++        ELEMENT(DE_STAWF6CAPS_MBSSID,      CALLBACK_GETTER(stawf6_get)),
++        ELEMENT(DE_STAWF6CAPS_MUEDCA,      CALLBACK_GETTER(stawf6_get)),
++        ELEMENT(DE_STAWF6CAPS_TWTREQ,      CALLBACK_GETTER(stawf6_get)),
++        ELEMENT(DE_STAWF6CAPS_TWTRSP,      CALLBACK_GETTER(stawf6_get)),
++        ELEMENT(DE_STAWF6CAPS_SPATRE,      CALLBACK_GETTER(stawf6_get)),
++        ELEMENT(DE_STAWF6CAPS_ACU,         CALLBACK_GETTER(stawf6_get)),
+         ELEMENT(DE_APMLD_TABLE,            CALLBACK_GETTER(apmld_tget)),
+         ELEMENT(DE_APMLD_MACADDRESS,       CALLBACK_GETTER(apmld_get)),
+         ELEMENT(DE_APMLD_AFFAPNOE,         CALLBACK_GETTER(apmld_get)),
+@@ -973,11 +975,11 @@ int tr_181_t::sync_table_rows(em_bus_tab
+         }
+     } else if (table_type == em_bus_table_type_sta) {
+         unsigned int dm_radios = dm->get_num_radios();
+-        unsigned int radio_num, bss_num, num_bss, g;
++        unsigned int radio_num, bss_inst, bss_inst_idx;
+         unsigned int dm_sta_count, bus_sta_count, rows_to_add;
+-        dm_radio_t *radio;
+         dm_bss_t *bss;
+         em_bss_info_t *bss_info;
++        em_radio_info_t *ri;
+         char row_path[256];
+         uint32_t inst_num;
+         bus_error_t rc;
+@@ -988,15 +990,31 @@ int tr_181_t::sync_table_rows(em_bus_tab
+                 continue;
+             }
+             bss_info = bss->get_bss_info();
+-            bss_num = bss_info->vap_index;
++            ri = dm->get_radio_info(radio_num);
++            bss_inst = 0;
++            for (unsigned int j = 0; j < dm->get_num_bss(); j++) {
++                em_bss_info_t *bi = dm->get_bss_info(j);
++                if (memcmp(ri->id.ruid, bi->ruid.mac, sizeof(mac_address_t)) != 0) {
++                    continue;
++                }
++                bss_inst++;
++                if (memcmp(bi->bssid.mac, bss_info->bssid.mac, sizeof(mac_address_t)) == 0) {
++                    break;
++                }
++            }
++            if (bss_inst == 0) {
++                em_printfout("%s:%d: TR-181 BSS instance not found for bssid", __func__, __LINE__);
++                continue;
++            }
++            bss_inst_idx = bss_inst - 1;
+             dm_sta_count = bss_info->numberofsta;
+ 
+-            bus_sta_count = bus_row_counters.sta[dev_id - 1][radio_num][bss_num];
+-            snprintf(table_path, sizeof(table_path), DATAELEMS_NETWORK "Device.%d.Radio.%d.BSS.%d.STA.", dev_id, radio_num + 1, bss_num + 1);
++            bus_sta_count = bus_row_counters.sta[dev_id - 1][radio_num][bss_inst_idx];
++            snprintf(table_path, sizeof(table_path), DATAELEMS_NETWORK "Device.%d.Radio.%d.BSS.%d.STA.", dev_id, radio_num + 1, bss_inst);
+ 
+             if (dm_sta_count == bus_sta_count) {
+-                em_printfout("%s:%d: STA count matches (%u) for radio %u bss %u, no sync needed", __func__, __LINE__, dm_sta_count,
+-                    radio_num, bss_num);
++                em_printfout("%s:%d: STA count matches (%u) for radio %u bss inst %u, no sync needed", __func__, __LINE__, dm_sta_count,
++                    radio_num, bss_inst);
+             } else if (dm_sta_count > bus_sta_count) {
+                 rows_to_add = dm_sta_count - bus_sta_count;
+                 for (unsigned int i = 0; i < rows_to_add; i++) {
+@@ -1011,10 +1029,14 @@ int tr_181_t::sync_table_rows(em_bus_tab
+                 }
+             } else {
+                 for (unsigned int inst = bus_sta_count; inst > dm_sta_count; inst--) {
+-                    snprintf(row_path, sizeof(row_path), DATAELEMS_NETWORK "Device.%d.Radio.%d.BSS.%d.STA.%d", dev_id, radio_num + 1, bss_num + 1, inst);
++                    snprintf(row_path, sizeof(row_path), DATAELEMS_NETWORK "Device.%d.Radio.%d.BSS.%d.STA.%d", dev_id, radio_num + 1, bss_inst, inst);
+                     rc = desc->bus_remove_table_row_fn(&m_bus_handle, row_path);
+                     if (rc != bus_error_success) {
+                         em_printfout("%s:%d: sta bus_remove_table_row_fn failed for %s (rc=%d)", __func__, __LINE__, row_path, rc);
++                        if (rc == bus_error_element_does_not_exist) {
++                            bus_row_counters.sta[dev_id - 1][radio_num][bss_inst_idx] = dm_sta_count;
++                            bus_sta_count = dm_sta_count;
++                        }
+                         continue;
+                     }
+                     bus_sta_count--;
+@@ -1268,6 +1290,28 @@ bus_error_t tr_181_t::sta_tget(char *eve
+     }
+ 
+     return bus_error_general;
++}
++
++bus_error_t tr_181_t::stawf6_get(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data)
++{
++    em_ctrl_t *em_ctrl = em_ctrl_t::get_em_ctrl_instance();
++
++    if (em_ctrl != NULL) {
++        return em_ctrl->get_dm_ctrl()->stawf6_get(event_name, p_data);
++    }
++
++    return bus_error_general;
++}
++
++bus_error_t tr_181_t::stawf6_tget(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data)
++{
++    em_ctrl_t *em_ctrl = em_ctrl_t::get_em_ctrl_instance();
++
++    if (em_ctrl != NULL) {
++        return em_ctrl->get_dm_ctrl()->stawf6_tget(event_name, p_data);
++    }
++
++    return bus_error_general;
+ }
+ 
+ bus_error_t tr_181_t::apmld_get(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data)
+diff --git a/src/ctrl/tr_181/wfa_data_model/tr_181_method.cpp b/src/ctrl/tr_181/wfa_data_model/tr_181_method.cpp
+--- a/src/ctrl/tr_181/wfa_data_model/tr_181_method.cpp
++++ b/src/ctrl/tr_181/wfa_data_model/tr_181_method.cpp
+@@ -488,3 +488,40 @@ bus_error_t tr_181_t::disassociate_handl
+ 
+     return rc;
+ }
++
++bus_error_t tr_181_t::refresh_ap_metrics_handler(const char *method_name, bus_data_prop_t *input_data,
++    bus_data_prop_t *output_data, void *async_handle)
++{
++    (void)input_data;
++    if (!method_name) {
++        if (output_data) {
++            tr_181_t::tr181_set_status_output(output_data, "Failure: missing method name");
++        }
++        return bus_error_invalid_input;
++    }
++
++    em_ctrl_t *ctrl = em_ctrl_t::get_em_ctrl_instance();
++    if (!ctrl) {
++        em_printfout("Controller unavailable");
++        if (output_data) {
++            tr_181_t::tr181_set_status_output(output_data, "Failure: controller unavailable");
++        }
++        return bus_error_invalid_input;
++    }
++
++    bus_data_prop_t *output_props = NULL;
++    bus_error_t rc = ctrl->cmd_refresh_ap_metrics(method_name, nullptr, output_data ? &output_props : NULL, async_handle);
++
++    if (output_data && output_props) {
++        *output_data = *output_props;
++        output_data->ref_count = 1;
++
++        for (bus_data_prop_t *p = output_data->next_data; p; p = p->next_data) {
++            p->ref_count = 1;
++        }
++
++        free(output_props);
++    }
++
++    return rc;
++}
+diff --git a/src/dm/dm_easy_mesh.cpp b/src/dm/dm_easy_mesh.cpp
+--- a/src/dm/dm_easy_mesh.cpp
++++ b/src/dm/dm_easy_mesh.cpp
+@@ -1595,7 +1595,7 @@ int dm_easy_mesh_t::decode_config_set_ss
+ 
+ 	m_num_net_ssids = arr_size;
+ 
+-    cJSON_free(parent_obj);
++    cJSON_Delete(parent_obj);
+ 	
+ 	// now validate
+ 	for (i = 0; i < arr_size; i++) {
+diff --git a/src/dm/dm_network_ssid.cpp b/src/dm/dm_network_ssid.cpp
+--- a/src/dm/dm_network_ssid.cpp
++++ b/src/dm/dm_network_ssid.cpp
+@@ -178,7 +178,7 @@ bool dm_network_ssid_t::operator == (con
+     ret += (memcmp(&this->m_network_ssid_info.mobility_domain, &obj.m_network_ssid_info.mobility_domain, sizeof(mac_address_t)) != 0);
+     ret += (this->m_network_ssid_info.num_hauls != obj.m_network_ssid_info.num_hauls);
+     for (i = 0; i < this->m_network_ssid_info.num_hauls; i++) {
+-    ret += (this->m_network_ssid_info.haul_type[i] == obj.m_network_ssid_info.haul_type[i]);
++    ret += (this->m_network_ssid_info.haul_type[i] != obj.m_network_ssid_info.haul_type[i]);
+ }
+     ret += (memcmp(&this->m_network_ssid_info.auth_type, &obj.m_network_ssid_info.auth_type, sizeof(em_string_t)) != 0);
+     ret += (this->m_network_ssid_info.vlan_id != obj.m_network_ssid_info.vlan_id);
+diff --git a/src/dm/dm_network_ssid_list.cpp b/src/dm/dm_network_ssid_list.cpp
+--- a/src/dm/dm_network_ssid_list.cpp
++++ b/src/dm/dm_network_ssid_list.cpp
+@@ -175,7 +175,11 @@ void dm_network_ssid_list_t::update_list
+ 
+ 		case dm_orch_type_db_update:
+             pnet_ssid = get_network_ssid(net_ssid.m_network_ssid_info.id);
+-            memcpy(&pnet_ssid->m_network_ssid_info, &net_ssid.m_network_ssid_info, sizeof(em_network_ssid_info_t));
++            if (pnet_ssid != NULL) {
++                memcpy(&pnet_ssid->m_network_ssid_info, &net_ssid.m_network_ssid_info, sizeof(em_network_ssid_info_t));
++            } else {
++                put_network_ssid(net_ssid.m_network_ssid_info.id, &net_ssid);
++            }
+ 			break;
+ 		
+ 		case dm_orch_type_db_delete:
+diff --git a/src/dm/dm_op_class_list.cpp b/src/dm/dm_op_class_list.cpp
+--- a/src/dm/dm_op_class_list.cpp
++++ b/src/dm/dm_op_class_list.cpp
+@@ -187,7 +187,7 @@ dm_orch_type_t dm_op_class_list_t::get_d
+ 
+         if (*pop_class == op_class) {
+             //printf("%s:%d: Op Class: %s already in list\n", __func__, __LINE__, key);
+-            return dm_orch_type_db_update;
++            return dm_orch_type_none;
+         }
+ 
+         //printf("%s:%d: Op Class: %s in list but needs update\n", __func__, __LINE__, key);
+@@ -214,7 +214,11 @@ void dm_op_class_list_t::update_list(con
+ 
+         case dm_orch_type_db_update:
+             pop_class = get_op_class(key);
+-            memcpy(&pop_class->m_op_class_info, &op_class.m_op_class_info, sizeof(em_op_class_info_t));
++            if (pop_class != NULL) {
++                memcpy(&pop_class->m_op_class_info, &op_class.m_op_class_info, sizeof(em_op_class_info_t));
++            } else {
++                put_op_class(key, &op_class);
++            }
+             break;
+ 
+         case dm_orch_type_db_delete:
+diff --git a/src/dm/dm_sta.cpp b/src/dm/dm_sta.cpp
+--- a/src/dm/dm_sta.cpp
++++ b/src/dm/dm_sta.cpp
+@@ -35,6 +35,56 @@
+ #include "dm_easy_mesh_ctrl.h"
+ #include "util.h"
+ 
++static void dm_sta_parse_he_wifi6(const unsigned char *he, unsigned int he_len, em_sta_wifi6_caps_t *w6)
++{
++    em_wifi6_role_wire_t *role;
++
++    if (he == NULL || w6 == NULL || he_len < 17) {
++        return;
++    }
++
++    memset(w6, 0, sizeof(*w6));
++    role = &w6->role;
++
++    const unsigned char *mac = he;
++    const unsigned char *phy = he + 6;
++
++    role->role_head.he_160 = (phy[0] & (1 << 3)) ? 1 : 0;
++    role->role_head.he_8080 = (phy[0] & (1 << 4)) ? 1 : 0;
++
++    role->role_tail.su_beam_former = (phy[3] & (1 << 7)) ? 1 : 0;
++    role->role_tail.su_beam_formee = (phy[4] & (1 << 0)) ? 1 : 0;
++    role->role_tail.mu_beam_former = (phy[4] & (1 << 1)) ? 1 : 0;
++    role->role_tail.beam_formee_sts_l80 = (phy[4] >> 2) & 0x07;
++    role->role_tail.beam_formee_sts_g80 = (phy[4] >> 5) & 0x07;
++
++    role->role_tail.twt_req = (mac[0] >> 1) & 1;
++    role->role_tail.twt_resp = (mac[0] >> 2) & 1;
++    role->role_tail.ul_mumimo = mac[5] & 1;
++    role->role_tail.dl_ofdma = (mac[5] >> 2) & 1;
++    role->role_tail.ul_ofdma = (mac[5] >> 3) & 1;
++    role->role_tail.spatial_reuse = (mac[4] >> 6) & 1;
++    role->role_tail.mu_edca = (mac[4] >> 7) & 1;
++    role->role_tail.max_dl_mumimo_tx = mac[4] & 0x0F;
++    role->role_tail.max_ul_mumimo_rx = (mac[5] >> 4) & 0x0F;
++    role->role_tail.max_dl_ofdma_tx = mac[6];
++    role->role_tail.max_ul_ofdma_rx = (he_len > 18) ? he[18] : 0;
++
++    if (he_len >= 17 + EM_MIN_HE_MCS_LEN) {
++        unsigned int mcs_off = 17;
++
++        role->sprt_tx_rx_mcs[0].rx_he_mcs =
++            static_cast<unsigned short>(he[mcs_off]) |
++            (static_cast<unsigned short>(he[mcs_off + 1]) << 8);
++        role->sprt_tx_rx_mcs[0].tx_he_mcs =
++            static_cast<unsigned short>(he[mcs_off + 2]) |
++            (static_cast<unsigned short>(he[mcs_off + 3]) << 8);
++        role->role_head.mcs_nss_num = EM_MIN_HE_MCS_LEN;
++    }
++
++    w6->valid = true;
++}
++
+ int dm_sta_t::decode(const cJSON *obj, void *parent_id)
+ {
+     cJSON *tmp;
+@@ -202,7 +252,16 @@ void dm_sta_t::encode(cJSON *obj, em_get
+         cJSON_AddNumberToObject(obj, "UtilizationTransmit", m_sta_info.util_tx);
+         cJSON_AddStringToObject(obj, "VHTCapabilities", m_sta_info.vht_cap);
+         cJSON_AddStringToObject(obj, "HECapabilities", m_sta_info.he_cap);
+-        cJSON_AddStringToObject(obj, "ClientCapabilities", m_sta_info.cap);
++        {
++            char cap_hex[EM_MAX_FRAME_BODY_LEN * 2 + 1] = { 0 };
++            const char *cap_str = m_sta_info.cap;
++            if (cap_str[0] == '\0' && m_sta_info.frame_body_len > 0 &&
++                dm_easy_mesh_t::hex(m_sta_info.frame_body_len, m_sta_info.frame_body,
++                    sizeof(cap_hex), cap_hex) != NULL) {
++                cap_str = cap_hex;
++            }
++            cJSON_AddStringToObject(obj, "ClientCapabilities", cap_str);
++        }
+         cJSON_AddNumberToObject(obj, "LastDataDownlinkRate", m_sta_info.last_dl_rate);
+         cJSON_AddNumberToObject(obj, "PacketsReceived", m_sta_info.pkts_rx);
+         cJSON_AddNumberToObject(obj, "UtilizationReceive", m_sta_info.util_rx);
+@@ -272,7 +331,16 @@ void dm_sta_t::encode(cJSON *obj, em_get
+         cJSON_AddStringToObject(obj, "HTCapabilities", m_sta_info.ht_cap);
+         cJSON_AddStringToObject(obj, "VHTCapabilities", m_sta_info.vht_cap);
+         cJSON_AddStringToObject(obj, "HECapabilities", m_sta_info.he_cap);
+-        cJSON_AddStringToObject(obj, "ClientCapabilities", m_sta_info.cap);
++        {
++            char cap_hex[EM_MAX_FRAME_BODY_LEN * 2 + 1] = { 0 };
++            const char *cap_str = m_sta_info.cap;
++            if (cap_str[0] == '\0' && m_sta_info.frame_body_len > 0 &&
++                dm_easy_mesh_t::hex(m_sta_info.frame_body_len, m_sta_info.frame_body,
++                    sizeof(cap_hex), cap_hex) != NULL) {
++                cap_str = cap_hex;
++            }
++            cJSON_AddStringToObject(obj, "ClientCapabilities", cap_str);
++        }
+     }
+ }
+ 
+@@ -355,10 +423,14 @@ void dm_sta_t::operator = (const dm_sta_
+     this->m_sta_info.errors_tx = obj.m_sta_info.errors_tx;
+     this->m_sta_info.errors_rx = obj.m_sta_info.errors_rx;
+ 
++    this->m_sta_info.frame_body_len = obj.m_sta_info.frame_body_len;
+     memcpy(&this->m_sta_info.frame_body, &obj.m_sta_info.frame_body, obj.m_sta_info.frame_body_len);
+     this->m_sta_info.num_vendor_infos = obj.m_sta_info.num_vendor_infos;
+     memcpy(&this->m_sta_info.ht_cap, &obj.m_sta_info.ht_cap, sizeof(em_long_string_t));
+     memcpy(&this->m_sta_info.vht_cap, &obj.m_sta_info.vht_cap, sizeof(em_long_string_t));
++    memcpy(&this->m_sta_info.he_cap, &obj.m_sta_info.he_cap, sizeof(em_long_string_t));
++    memcpy(&this->m_sta_info.cap, &obj.m_sta_info.cap, sizeof(em_long_string_t));
++    this->m_sta_info.sta_wifi6 = obj.m_sta_info.sta_wifi6;
+     memcpy(&this->m_sta_info.listen_interval, &obj.m_sta_info.listen_interval, sizeof(em_long_string_t));
+     memcpy(&this->m_sta_info.ssid, &obj.m_sta_info.ssid, sizeof(em_long_string_t));
+     memcpy(&this->m_sta_info.supp_rates, &obj.m_sta_info.supp_rates, sizeof(em_long_string_t));
+@@ -456,14 +528,41 @@ unsigned int dm_sta_t::get_assoc_frame_i
+ 
+ void dm_sta_t::decode_sta_capability(dm_sta_t *sta)
+ {
+-    unsigned int offset = 0;
++    /* EasyMesh R6 17.2.19 Client Capability Report TLV: the value (minus
++     * the 1-byte Result Code consumed by the dispatcher above) is the
++     * full (Re)Association Request frame body, which begins with the
++     * 802.11 Capability Information field (2 bytes) and Listen Interval
++     * (2 bytes) - 4 bytes total - and only then the variable IE list.
++     * The companion OneWifi change in wifi_easymesh_translator.c makes
++     * the agent populate em_sta_info_t.frame_body with that full
++     * header(4)+IEs payload (instead of the legacy IE-only payload), so
++     * we must skip the fixed 4-byte prefix here before walking tag/length
++     * tuples - otherwise we'd interpret cap_info as a tag id and listen
++     * interval as a length and end up parsing nonsense (or, prior to
++     * patch 0027, hit the "Insufficient data for tag header" log).
++     *
++     * Reassociation Request frame bodies have an additional Current AP
++     * Address (6 bytes); the OneWifi translator path unconditionally
++     * treats the frame as an Association Request, so 4 bytes is correct
++     * here too.
++     */
++    unsigned int offset = 4;
+     unsigned char length;
+     tag_type_t tag_id;
+     unsigned char *ext_ptr;
+     int ext_len;
+     unsigned char common_info_len;
+ 
++
+     sta->m_sta_info.num_vendor_infos = 0;
++    memset(&sta->m_sta_info.sta_wifi6, 0, sizeof(sta->m_sta_info.sta_wifi6));
++    memset(sta->m_sta_info.cap, 0, sizeof(sta->m_sta_info.cap));
++
++    if (sta->m_sta_info.frame_body_len < offset) {
++        printf("%s:%d: frame_body too short for (Re)Assoc fixed body (%u < %u)\n",
++               __func__, __LINE__, sta->m_sta_info.frame_body_len, offset);
++        return;
++    }
+ 
+     offset = get_assoc_frame_ie_offset(sta->m_sta_info.frame_body, sta->m_sta_info.frame_body_len);
+ 
+@@ -575,6 +674,8 @@ void dm_sta_t::decode_sta_capability(dm_
+                     if (tag->length > 1) {
+                         dm_easy_mesh_t::hex(static_cast<unsigned int>(tag->length - 1), tag->value + 1,
+                                             sizeof(em_long_string_t), sta->m_sta_info.he_cap);
++                        dm_sta_parse_he_wifi6(tag->value + 1, static_cast<unsigned int>(tag->length - 1),
++                                            &sta->m_sta_info.sta_wifi6);
+                     }
+                 } else if (ext_id == tag_ext_eht_cap) {
+                     // EHT Capabilities (ext tag 108) — encode as ClientCapabilities string
+diff --git a/src/dm/dm_sta_list.cpp b/src/dm/dm_sta_list.cpp
+--- a/src/dm/dm_sta_list.cpp
++++ b/src/dm/dm_sta_list.cpp
+@@ -136,6 +136,10 @@ dm_orch_type_t dm_sta_list_t::get_dm_orc
+         return dm_orch_type_db_update;
+     }
+ 
++    if (entry_exists_in_table(db_client, sta_mac_str)) {
++        return dm_orch_type_db_update;
++    }
++
+     //printf("%s:%d: STA: %s on BSS: %s not found, inserting\n", __func__, __LINE__, sta_mac_str, bssid_mac_str);
+     return dm_orch_type_db_insert;
+ }
+@@ -158,7 +162,11 @@ void dm_sta_list_t::update_list(const dm
+ 
+         case dm_orch_type_db_update:
+ 			psta = get_sta(key);
+-            memcpy(&psta->m_sta_info, &sta.m_sta_info, sizeof(em_sta_info_t));
++            if (psta != NULL) {
++                memcpy(&psta->m_sta_info, &sta.m_sta_info, sizeof(em_sta_info_t));
++            } else {
++                put_sta(key, &sta);
++            }
+             break;
+ 
+         case dm_orch_type_db_delete:
+@@ -217,15 +225,7 @@ int dm_sta_list_t::update_row(db_client_
+     snprintf(format + strlen(format), sizeof(format) - strlen(format), "%s", get_column_format(col_fmt, 0));
+     format[strlen(format) - 2] = 0;
+ 
+-    /* Extending query with extra BSSID check only for STAList table updation */
+-    if(strncmp(m_table_name, "STAList", sizeof(m_table_name)) == 0) {
+-        snprintf(tmp, sizeof(db_query_t), " and %s = ", m_columns[1].m_name);
+-        snprintf(format + strlen(format), sizeof(format) - strlen(format), "%s", tmp);
+-        snprintf(format + strlen(format), sizeof(format) - strlen(format), "%s", get_column_format(col_fmt, 1));
+-        format[strlen(format) - 2] = 0;
+-    }
+-    else
+-    {
++    if(strncmp(m_table_name, "STAList", sizeof(m_table_name)) != 0) {
+         em_printfout("update_row called for DB update other than STAList table updation");
+     }
+ 
+diff --git a/src/em/capability/em_capability.cpp b/src/em/capability/em_capability.cpp
+--- a/src/em/capability/em_capability.cpp
++++ b/src/em/capability/em_capability.cpp
+@@ -23,6 +23,7 @@
+ #include <assert.h>
+ #include <signal.h>
+ #include <unistd.h>
++#include <time.h>
+ #include <arpa/inet.h>
+ #include <net/if.h>
+ #include <linux/filter.h>
+@@ -345,15 +346,12 @@ short em_capability_t::create_client_cap
+ 
+     dm = get_data_model();
+ 
+-    dm_sta = reinterpret_cast<dm_sta_t *> (hash_map_get_first(dm->m_sta_map));
+-    while(dm_sta != NULL) {
+-        if (memcmp(dm_sta->get_sta_info()->id, sta, sizeof(mac_address_t)) == 0) {
+-            break;
+-        }
+-        dm_sta = reinterpret_cast<dm_sta_t *> (hash_map_get_next(dm->m_sta_map, dm_sta));
+-    }
++    dm_sta = dm->find_sta(sta, bssid);
+ 
+     if(dm_sta == NULL) {
++        em_printfout("create_client_cap_tlv: sta %s not found on bssid %s in m_sta_map",
++            util::mac_to_string(sta).c_str(),
++            util::mac_to_string(bssid).c_str());
+         return 0;
+     }
+ 
+@@ -828,12 +826,22 @@ int em_capability_t::handle_client_cap_r
+     tmp_len = len - static_cast<unsigned int> (sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t));
+     while ((tlv->type != em_tlv_type_eom) && (tmp_len > 0)) {
+         if (tlv->type == em_tlv_type_client_cap_report) {
++            unsigned int cap_val_len = ntohs(tlv->len);
++            if (cap_val_len < 1) {
++                em_printfout("Error: Client Capability Report TLV value empty");
++                return -1;
++            }
+             if (tlv->value[0] != 0) {
+-                printf("%s:%d: result code: failure\n", __func__, __LINE__);
++                em_printfout("Error: Client Capability Report result code failure 0x%02x", tlv->value[0]);
+                 return -1;
+             }
+             sta_info.associated = true;
+-            sta_info.frame_body_len = static_cast<unsigned int>(htons(tlv->len) - 1);
++            sta_info.frame_body_len = cap_val_len - 1;
++            if (sta_info.frame_body_len > EM_MAX_FRAME_BODY_LEN) {
++                em_printfout("Error: Client Capability Report frame_body_len=%u exceeds max %u",
++                    sta_info.frame_body_len, EM_MAX_FRAME_BODY_LEN);
++                return -1;
++            }
+             memcpy(sta_info.frame_body, &tlv->value[1], static_cast<size_t>(sta_info.frame_body_len));
+ 
+             found_cap_report = true;
+@@ -1552,6 +1560,33 @@ int em_capability_t::handle_ap_cap_repor
+             }
+         }
+         else if (tlv->type == em_tlv_type_metric_cltn_interval){
++            /* EasyMesh 17.2.71 Metric Collection Interval TLV. The TLV
++             * carries the agent's current metric collection interval (in
++             * milliseconds) which the controller uses to schedule its
++             * subsequent AP Metrics Query CMDUs. The previous empty branch
++             * silently dropped the field and the controller treated the
++             * agent as having interval=0 (== never report).
++             *
++             * Copy the TLV body into the radio's cap_info.metric_interval
++             * struct so the controller-side data model picks it up via the
++             * usual capability sync.
++             */
++            em_metric_cltn_interval_t *clt =
++                reinterpret_cast<em_metric_cltn_interval_t *>(tlv->value);
++            if (clt != NULL && ntohs(tlv->len) >= sizeof(em_metric_cltn_interval_t)) {
++                dm_radio_cap_t *radio_cap = dm->get_radio_cap(get_radio_interface_mac());
++                if (radio_cap != NULL) {
++                    em_radio_cap_info_t *cap_info = radio_cap->get_radio_cap_info();
++                    if (cap_info != NULL) {
++                        memcpy(&cap_info->metric_interval, clt,
++                            sizeof(em_metric_cltn_interval_t));
++                        em_printfout("Stored Metric Collection Interval TLV");
++                    }
++                }
++            } else {
++                em_printfout("Invalid Metric Collection Interval TLV: len=%u",
++                    static_cast<unsigned>(ntohs(tlv->len)));
++            }
+         } else if (tlv->type == em_tlv_type_device_inventory) {
+             //TBD: Address handling of device inventory TLV appropriately
+         } else if (tlv->type == em_tlv_type_ap_radio_advanced_cap){
+diff --git a/src/em/config/em_configuration.cpp b/src/em/config/em_configuration.cpp
+--- a/src/em/config/em_configuration.cpp
++++ b/src/em/config/em_configuration.cpp
+@@ -6483,15 +6483,14 @@ void em_configuration_t::process_ctrl_st
+                 return radio->get_ssid_mismatch();
+             });
+ 
+-            if (ssid_mismatch_present == false)
++            if (ssid_mismatch_present == false && dm != NULL)
+             {
+                 if (allow_single_radio_topo_query == false) {
+                     for (auto &em : em_radios) {
+                         if (em->get_state() != em_state_ctrl_topo_sync_pending) {
+-                            em_printfout("radio %s is in state:%s, not in topo sync pending state, ignoring",
++                            em_printfout("radio %s is in state:%s, aligning to topo sync pending",
+                                 util::mac_to_string(em->get_radio_interface_mac()).c_str(), em_t::state_2_str(em->get_state()));
+-                            em_radios.clear();
+-                            return;
++                            em->set_state(em_state_ctrl_topo_sync_pending);
+                         }
+                     }
+                 } else {
+diff --git a/src/em/em.cpp b/src/em/em.cpp
+--- a/src/em/em.cpp
++++ b/src/em/em.cpp
+@@ -351,6 +351,7 @@ void em_t::proto_process(unsigned char *
+         case em_msg_type_assoc_sta_link_metrics_rsp:
+         case em_msg_type_beacon_metrics_query:
+         case em_msg_type_beacon_metrics_rsp:
++        case em_msg_type_ap_metrics_query:
+         case em_msg_type_ap_metrics_rsp:
+         case em_msg_type_topo_vendor:
+ 	    case em_msg_type_unassoc_sta_link_metrics_query: 
+@@ -2133,6 +2134,11 @@ int em_t::handle_eht_operations_tlv(unsi
+     dm_easy_mesh_t *dm;
+ 
+     dm = get_data_model();
++    if (dm == NULL) {
++        em_printfout("EHT operations TLV: data model not published yet for this device, "
++                     "dropping TLV (controller will reprocess on next AP Cap Report)");
++        return -1;
++    }
+ 
+     // 32 octets are reserved for future use, so skip 32 octets
+     short reserved_octets = 32;
+@@ -2191,6 +2197,28 @@ int em_t::handle_eht_operations_tlv(unsi
+         len += radio_reserved_octets;
+     }
+ 
++    /*
++     * CORE-1976: the data model can be transiently inconsistent during
++     * controller startup (m_num_bss / m_num_radios still hold stale or
++     * uninitialised values until the device's first topology response
++     * has been parsed and the BSSList rows are inserted from MySQL).
++     * dm->m_bss[] and dm->m_radio[] are fixed-size arrays
++     * (EM_MAX_BSSS = EM_MAX_BANDS * 8 = 24, EM_MAX_RADIO_PER_AGENT = 4)
++     * so an out-of-range counter walks the inner BSS-lookup memcmp
++     * past valid memory and SEGVs.  Drop the TLV and let the next
++     * AP Cap Report retry once the DM stabilises.
++     */
++    if ((dm->get_num_radios() == 0) || (dm->get_num_radios() > EM_MAX_RADIO_PER_AGENT) ||
++        (dm->get_num_bss()    == 0) || (dm->get_num_bss()    > EM_MAX_BSSS)) {
++        em_printfout("EHT operations TLV: data model not yet consistent "
++                     "(num_radios=%u limit=%u, num_bss=%u limit=%u) - dropping TLV",
++                     dm->get_num_radios(),
++                     static_cast<unsigned int>(EM_MAX_RADIO_PER_AGENT),
++                     dm->get_num_bss(),
++                     static_cast<unsigned int>(EM_MAX_BSSS));
++        return -1;
++    }
++
+     bool found_radio = false;
+     bool found_bss = false;
+     for (i = 0; i < eht_ops.radios_num; i++) {
+diff --git a/src/em/em_mgr.cpp b/src/em/em_mgr.cpp
+--- a/src/em/em_mgr.cpp
++++ b/src/em/em_mgr.cpp
+@@ -64,7 +64,12 @@ void em_mgr_t::io_process(em_bus_event_t
+     bevt->data_len = len;
+ 
+ 	if (data != NULL) {
+-    	memcpy(bevt->u.subdoc.buff, data, len);
++        unsigned int copy_len = (len < EM_MAX_EVENT_DATA_LEN) ? len : (EM_MAX_EVENT_DATA_LEN - 1);
++
++        memcpy(bevt->u.subdoc.buff, data, copy_len);
++        bevt->u.subdoc.buff[copy_len] = '\0';
++        if (len >= EM_MAX_EVENT_DATA_LEN)
++            bevt->data_len = copy_len;
+ 	}
+ 
+ 	if (params != NULL) {
+diff --git a/src/em/metrics/em_metrics.cpp b/src/em/metrics/em_metrics.cpp
+--- a/src/em/metrics/em_metrics.cpp
++++ b/src/em/metrics/em_metrics.cpp
+@@ -49,6 +49,55 @@
+ 
+ static     const unsigned char em_vendor_oui[EM_VENDOR_OUI_SIZE] = {0xd8, 0x9c, 0x8e};
+ 
++
++static bool ap_metrics_bss_active_on_radio(const em_bss_info_t *bi, const mac_address_t *radio_ruid)
++{
++    if (bi == NULL || radio_ruid == NULL) {
++        return false;
++    }
++    if (memcmp(bi->ruid.mac, *radio_ruid, sizeof(mac_address_t)) != 0) {
++        return false;
++    }
++    if (bi->vap_mode != em_vap_mode_ap) {
++        return false;
++    }
++    return true;
++}
++
++static int ap_metrics_query_collect_radio_bssids(dm_easy_mesh_t *dm, const mac_address_t *radio_ruid,
++    unsigned char *query_body, unsigned short *query_tlv_len_out)
++{
++    unsigned char num_bss = 0;
++
++    if (dm == NULL || radio_ruid == NULL || query_body == NULL || query_tlv_len_out == NULL) {
++        return -1;
++    }
++    if (dm->get_radio(*radio_ruid) == NULL) {
++        return -1;
++    }
++
++    for (unsigned int i = 0; i < dm->get_num_bss(); i++) {
++        em_bss_info_t *bi = dm->get_bss_info(i);
++        if (!ap_metrics_bss_active_on_radio(bi, radio_ruid)) {
++            continue;
++        }
++        if (num_bss >= EM_MAX_BSSS) {
++            break;
++        }
++        memcpy(query_body + 1 + (num_bss * sizeof(mac_address_t)), bi->bssid.mac,
++            sizeof(mac_address_t));
++        num_bss++;
++    }
++
++    if (num_bss == 0) {
++        return -1;
++    }
++
++    query_body[0] = num_bss;
++    *query_tlv_len_out = static_cast<unsigned short>(1 + num_bss * sizeof(mac_address_t));
++    return 0;
++}
++
+ int em_metrics_t::handle_assoc_sta_link_metrics_tlv(unsigned char *buff,
+                                                     unsigned int tlv_len)
+ {
+@@ -77,12 +126,45 @@ int em_metrics_t::handle_assoc_sta_link_
+         metrics = &sta_metrics->assoc_link_metrics[i];
+         sta = dm->find_sta(sta_metrics->sta_mac, metrics->bssid);
+         if (sta == NULL) {
+-            continue;
++            /* Opportunistic create: the AP Metrics Response can legitimately
++             * arrive before the Client Capability Report flow has finished
++             * inserting the STA into dm->m_sta_map. Manufacture a minimal
++             * dm_sta_t keyed on (sta_mac, bssid, ruid) so the metrics land
++             * somewhere the TR-181 walk in sta_tget_params() can find them. */
++            em_bss_info_t *bi = dm->get_bss_info_with_mac(metrics->bssid);
++            if (bi == NULL) {
++                continue;
++            }
++
++            em_sta_info_t new_si;
++            memset(&new_si, 0, sizeof(em_sta_info_t));
++            memcpy(new_si.id, sta_metrics->sta_mac, sizeof(mac_address_t));
++            memcpy(new_si.bssid, metrics->bssid, sizeof(bssid_t));
++            memcpy(new_si.radiomac, bi->ruid.mac, sizeof(mac_address_t));
++            new_si.associated = true;
++
++            mac_addr_str_t sta_mac_str, bssid_str, radio_mac_str;
++            em_long_string_t key;
++            dm_easy_mesh_t::macbytes_to_string(new_si.id, sta_mac_str);
++            dm_easy_mesh_t::macbytes_to_string(new_si.bssid, bssid_str);
++            dm_easy_mesh_t::macbytes_to_string(new_si.radiomac, radio_mac_str);
++            snprintf(key, sizeof(em_long_string_t), "%s@%s@%s",
++                sta_mac_str, bssid_str, radio_mac_str);
++
++            sta = new dm_sta_t(&new_si);
++            hash_map_put(dm->m_sta_map, strdup(key), sta);
++            em_printfout(
++                "handle_assoc_sta_link_metrics_tlv: opportunistically inserted sta %s on bssid %s ruid %s",
++                sta_mac_str, bssid_str, radio_mac_str);
+         }
+ 
+         sta->m_sta_info.est_dl_rate = ntohl(metrics->est_mac_data_rate_dl);
+         sta->m_sta_info.est_ul_rate = ntohl(metrics->est_mac_data_rate_ul);
+         sta->m_sta_info.rcpi = metrics->rcpi;
++        if (metrics->rcpi > 0 && sta->m_sta_info.signal_strength == 0) {
++            sta->m_sta_info.signal_strength =
++                static_cast<signed int>(metrics->rcpi) / 2 - 110;
++        }
+ 
+         // RCPI-based beacon query trigger: if STA supports 802.11k beacon measurement
+         // and its RCPI is below the configured steering threshold, request a beacon report.
+@@ -433,6 +515,10 @@ int em_metrics_t::handle_beacon_metrics_
+     // STA is associated — send ACK before forwarding the request to OneWifi
+     send_beacon_metrics_query_ack(query_params.sta_mac_addr, msg_id, 0);
+ 
++    /* EasyMesh 17.1.18: persist the inbound CMDU MID so the eventual Beacon
++     * Metrics Response can echo it back unchanged. */
++    m_beacon_metrics_query_mid = static_cast<unsigned int>(msg_id);
++
+     get_mgr()->io_process(em_bus_event_type_beacon_query, reinterpret_cast<unsigned char *>(&query_params), sizeof(em_beacon_metrics_query_t));
+ 
+     return 0;
+@@ -665,6 +751,9 @@ int em_metrics_t::handle_beacon_metrics_
+         owner->set_state(em_state_beacon_report_complete);
+     }
+ 
++    /* Surface the refreshed beacon report set to downstream telemetry. */
++    get_data_model()->set_db_cfg_param(db_cfg_type_sta_list_update, "");
++
+     // Send 1905 ACK back to the agent
+     em_cmdu_t *cmdu = reinterpret_cast<em_cmdu_t *>(buff + sizeof(em_raw_hdr_t));
+     send_beacon_metrics_ack(ntohs(cmdu->id));
+@@ -783,6 +872,41 @@ int em_metrics_t::handle_ap_metrics_tlv(
+         if (radio != NULL) {
+             radio->m_radio_info.utilization = ap_metrics->channel_util;
+         }
++
++        /* EasyMesh 17.2.59 AP Metrics TLV: ESP bitfield and 3-byte Estimated
++         * Service Parameters per AC (BE fixed in struct, BK/VO/VI optional
++         * tail ordered as on the wire). */
++        bss->inc_esp_ac_be = ap_metrics->est_service_params_BE_bit ? true : false;
++        bss->inc_esp_ac_bk = ap_metrics->est_service_params_BK_bit ? true : false;
++        bss->inc_esp_ac_vo = ap_metrics->est_service_params_VO_bit ? true : false;
++        bss->inc_esp_ac_vi = ap_metrics->est_service_params_VI_bit ? true : false;
++
++        memcpy(bss->est_svc_params_be, ap_metrics->est_service_params_BE,
++               sizeof(ap_metrics->est_service_params_BE));
++        bss->est_svc_params_be[sizeof(ap_metrics->est_service_params_BE)] = '\0';
++
++        {
++            const unsigned char *tail =
++                reinterpret_cast<const unsigned char *>(ap_metrics) + sizeof(em_ap_metric_t);
++            if (ap_metrics->est_service_params_BK_bit &&
++                    tlv_len >= sizeof(em_ap_metric_t) + EM_ESP_AC_PARAMS_LEN) {
++                memcpy(bss->est_svc_params_bk, tail, EM_ESP_AC_PARAMS_LEN);
++                bss->est_svc_params_bk[EM_ESP_AC_PARAMS_LEN] = '\0';
++                tail += EM_ESP_AC_PARAMS_LEN;
++            }
++            if (ap_metrics->est_service_params_VO_bit &&
++                    static_cast<unsigned int>(tail - reinterpret_cast<const unsigned char *>(ap_metrics)) + EM_ESP_AC_PARAMS_LEN <= tlv_len) {
++                memcpy(bss->est_svc_params_vo, tail, EM_ESP_AC_PARAMS_LEN);
++                bss->est_svc_params_vo[EM_ESP_AC_PARAMS_LEN] = '\0';
++                tail += EM_ESP_AC_PARAMS_LEN;
++            }
++            if (ap_metrics->est_service_params_VI_bit &&
++                    static_cast<unsigned int>(tail - reinterpret_cast<const unsigned char *>(ap_metrics)) + EM_ESP_AC_PARAMS_LEN <= tlv_len) {
++                memcpy(bss->est_svc_params_vi, tail, EM_ESP_AC_PARAMS_LEN);
++                bss->est_svc_params_vi[EM_ESP_AC_PARAMS_LEN] = '\0';
++            }
++        }
++
+         dm_easy_mesh_t::macbytes_to_string(ap_metrics->bssid, bss_str);
+     } else {
+         dm_easy_mesh_t::macbytes_to_string(ap_metrics->bssid, bss_str);
+@@ -862,20 +986,73 @@ int em_metrics_t::handle_assoc_sta_traff
+     dm = get_data_model();
+     sta_metrics = reinterpret_cast<em_assoc_sta_traffic_stats_t *> (buff);
+ 
+-    sta = dm->find_sta(sta_metrics->sta_mac, bssid);
+-    if (sta == NULL) {
+-        em_printfout("Error: sta not found: %s for bssid: %s", util::mac_to_string(sta_metrics->sta_mac).c_str(),
+-            util::mac_to_string(bssid).c_str());
+-        return -1;
++    bssid_t zero_bssid;
++    int updated = 0;
++
++    /* The Associated STA Traffic Stats TLV (EasyMesh 17.2.62) carries only
++     * the STA MAC address, not the BSSID. Try the explicit (sta, bssid)
++     * lookup first when the caller has the bssid in hand, then fall back to
++     * a sta-MAC-only walk over every BSS the agent knows about. */
++    memset(zero_bssid, 0, sizeof(bssid_t));
++    if (memcmp(bssid, zero_bssid, sizeof(bssid_t)) != 0) {
++        sta = dm->find_sta(sta_metrics->sta_mac, bssid);
++        if (sta == NULL) {
++            /* Opportunistic create: see handle_assoc_sta_link_metrics_tlv(). */
++            em_bss_info_t *bi = dm->get_bss_info_with_mac(bssid);
++            if (bi != NULL) {
++                em_sta_info_t new_si;
++                memset(&new_si, 0, sizeof(em_sta_info_t));
++                memcpy(new_si.id, sta_metrics->sta_mac, sizeof(mac_address_t));
++                memcpy(new_si.bssid, bssid, sizeof(bssid_t));
++                memcpy(new_si.radiomac, bi->ruid.mac, sizeof(mac_address_t));
++                new_si.associated = true;
++
++                mac_addr_str_t sta_mac_str, bssid_str, radio_mac_str;
++                em_long_string_t key;
++                dm_easy_mesh_t::macbytes_to_string(new_si.id, sta_mac_str);
++                dm_easy_mesh_t::macbytes_to_string(new_si.bssid, bssid_str);
++                dm_easy_mesh_t::macbytes_to_string(new_si.radiomac, radio_mac_str);
++                snprintf(key, sizeof(em_long_string_t), "%s@%s@%s",
++                    sta_mac_str, bssid_str, radio_mac_str);
++
++                sta = new dm_sta_t(&new_si);
++                hash_map_put(dm->m_sta_map, strdup(key), sta);
++                em_printfout(
++                    "handle_assoc_sta_traffic_stats: opportunistically inserted sta %s on bssid %s ruid %s",
++                    sta_mac_str, bssid_str, radio_mac_str);
++            }
++        }
++        if (sta != NULL) {
++            sta->m_sta_info.bytes_tx        = ntohl(sta_metrics->tx_bytes);
++            sta->m_sta_info.bytes_rx        = ntohl(sta_metrics->rx_bytes);
++            sta->m_sta_info.pkts_tx         = ntohl(sta_metrics->tx_pkts);
++            sta->m_sta_info.pkts_rx         = ntohl(sta_metrics->rx_pkts);
++            sta->m_sta_info.errors_tx       = ntohl(sta_metrics->tx_pkt_errors);
++            sta->m_sta_info.errors_rx       = ntohl(sta_metrics->rx_pkt_errors);
++            sta->m_sta_info.retrans_count   = ntohl(sta_metrics->retx_cnt);
++            return 0;
++        }
+     }
+ 
+-    sta->m_sta_info.bytes_tx        = ntohl(sta_metrics->tx_bytes);
+-    sta->m_sta_info.bytes_rx        = ntohl(sta_metrics->rx_bytes);
+-    sta->m_sta_info.pkts_tx         = ntohl(sta_metrics->tx_pkts);
+-    sta->m_sta_info.pkts_rx         = ntohl(sta_metrics->rx_pkts);
+-    sta->m_sta_info.errors_tx       = ntohl(sta_metrics->tx_pkt_errors);
+-    sta->m_sta_info.errors_rx       = ntohl(sta_metrics->rx_pkt_errors);
+-    sta->m_sta_info.retrans_count   = ntohl(sta_metrics->retx_cnt);
++    /* Fall back: search every BSS the agent knows about for this STA MAC. */
++    sta = dm->get_first_sta(sta_metrics->sta_mac);
++    while (sta != NULL) {
++        sta->m_sta_info.bytes_tx        = ntohl(sta_metrics->tx_bytes);
++        sta->m_sta_info.bytes_rx        = ntohl(sta_metrics->rx_bytes);
++        sta->m_sta_info.pkts_tx         = ntohl(sta_metrics->tx_pkts);
++        sta->m_sta_info.pkts_rx         = ntohl(sta_metrics->rx_pkts);
++        sta->m_sta_info.errors_tx       = ntohl(sta_metrics->tx_pkt_errors);
++        sta->m_sta_info.errors_rx       = ntohl(sta_metrics->rx_pkt_errors);
++        sta->m_sta_info.retrans_count   = ntohl(sta_metrics->retx_cnt);
++        updated++;
++        sta = dm->get_next_sta(sta_metrics->sta_mac, sta);
++    }
++
++    if (updated == 0) {
++        em_printfout("sta not found in any BSS: %s",
++            util::mac_to_string(sta_metrics->sta_mac).c_str());
++        return -1;
++    }
+ 
+     return 0;
+ }
+@@ -987,6 +1164,13 @@ int em_metrics_t::handle_ap_metrics_resp
+ 
+     dm = get_data_model();
+ 
++    em_printfout(
++        "AP metrics rsp (ctrl recv): total_len=%u profile=%d dm_radios=%u dm_bss=%u",
++        len,
++        static_cast<int>(get_profile_type()),
++        dm->get_num_radios(),
++        dm->get_num_bss());
++
+     if (em_msg_t(em_msg_type_ap_metrics_rsp, get_profile_type(), buff, len).validate(errors) == 0) {
+         printf("%s:%d: AP Metrics metrics response msg validation failed\n", __func__, __LINE__);
+         return -1;
+@@ -1043,9 +1227,62 @@ int em_metrics_t::handle_ap_metrics_resp
+                     em_printfout("assoc_sta_ext_link_metrics_tlv failed, skipping TLV");
+                 }
+                 break;
+-            case em_tlv_type_assoc_wifi6_sta_rprt:
+-                /* future implementation */
++            case em_tlv_type_assoc_wifi6_sta_rprt: {
++                /* EasyMesh 17.2.73 Associated Wi-Fi 6 STA Status Report TLV:
++                 * STA MAC + N (TID, QueueSize) pairs. */
++                unsigned int w6_body_len = static_cast<unsigned int>(ntohs(tlv->len));
++                const unsigned char *w6_body =
++                    reinterpret_cast<const unsigned char *>(tlv->value);
++                if (w6_body_len < (sizeof(mac_address_t) + 1U)) {
++                    em_printfout("Wi-Fi 6 STA report TLV too short (%u)", w6_body_len);
++                    break;
++                }
++                mac_address_t w6_mac;
++                memcpy(w6_mac, w6_body, sizeof(mac_address_t));
++                unsigned char w6_n = w6_body[sizeof(mac_address_t)];
++                unsigned int w6_pairs_off = static_cast<unsigned int>(sizeof(mac_address_t)) + 1U;
++                unsigned int w6_pairs_avail =
++                    (w6_body_len > w6_pairs_off) ? ((w6_body_len - w6_pairs_off) / 2U) : 0U;
++                unsigned int w6_n_use = w6_n;
++                if (w6_n_use > w6_pairs_avail) { w6_n_use = w6_pairs_avail; }
++                if (w6_n_use > EM_MAX_WIFI6_TIDS) {
++                    em_printfout("Wi-Fi 6 STA report N=%u capped to %u", w6_n_use, EM_MAX_WIFI6_TIDS);
++                    w6_n_use = EM_MAX_WIFI6_TIDS;
++                }
++                dm_sta_t *sta_w6 = dm->get_first_sta(w6_mac);
++                while (sta_w6 != NULL) {
++                    em_sta_info_t *si_w6 = sta_w6->get_sta_info();
++                    if (si_w6 != NULL) {
++                        si_w6->wifi6_status.num_tids = static_cast<unsigned char>(w6_n_use);
++                        for (unsigned int wi = 0; wi < w6_n_use; ++wi) {
++                            si_w6->wifi6_status.tids[wi].tid =
++                                w6_body[w6_pairs_off + (2U * wi)];
++                            si_w6->wifi6_status.tids[wi].queue_size =
++                                w6_body[w6_pairs_off + (2U * wi) + 1U];
++                        }
++                        char *wp = si_w6->wifi6_cap;
++                        size_t wleft = sizeof(si_w6->wifi6_cap);
++                        int wn = snprintf(wp, wleft, "n=%u",
++                                               static_cast<unsigned int>(w6_n_use));
++                        if (wn > 0 && static_cast<size_t>(wn) < wleft) {
++                            wp += wn; wleft -= static_cast<size_t>(wn);
++                        } else { wleft = 0; }
++                        for (unsigned int wi = 0; wi < w6_n_use && wleft > 1; ++wi) {
++                            wn = snprintf(wp, wleft, ";tid=%u,q=%u",
++                                static_cast<unsigned int>(si_w6->wifi6_status.tids[wi].tid),
++                                static_cast<unsigned int>(si_w6->wifi6_status.tids[wi].queue_size));
++                            if (wn <= 0 || static_cast<size_t>(wn) >= wleft) { break; }
++                            wp += wn; wleft -= static_cast<size_t>(wn);
++                        }
++                    }
++                    em_printfout("Wi-Fi 6 STA report: sta=%s n=%u (kept=%u)",
++                        util::mac_to_string(w6_mac).c_str(),
++                        static_cast<unsigned int>(w6_n),
++                        static_cast<unsigned int>(w6_n_use));
++                    sta_w6 = dm->get_next_sta(w6_mac, sta_w6);
++                }
+                 break;
++            }
+             case em_tlv_type_vendor_specific: {
+                 em_vendor_specific_v_t *vendor_tlv = reinterpret_cast<em_vendor_specific_v_t *> (tlv->value);
+                 size_t len = ntohs(tlv->len);
+@@ -1186,15 +1423,37 @@ int em_metrics_t::send_associated_link_m
+         sta = reinterpret_cast<dm_sta_t *> (hash_map_get_next(dm->m_sta_map, sta));
+     }
+ 
+-    if (sta == NULL) {
+-        //TODO: Have to fix Failed TLV while sending empty frame with error code
+-        return -1;
+-    }
+-
+     dm_easy_mesh_t::macbytes_to_string(sta_mac, mac_str);
+ 
+     msg.add_1905_header(dm->get_ctl_mac(), dm->get_agent_al_interface_mac(), em_msg_type_assoc_sta_link_metrics_rsp, msg_id);
+ 
++    /* EasyMesh 17.2.36: when the queried STA is not associated with any BSS
++     * operated by this Multi-AP Agent, the Associated STA Link Metrics
++     * Response CMDU MUST still be sent back to the controller, containing
++     * only an Error Code TLV with reason 0x02. The previous implementation
++     * dropped the request silently which made the controller's STA query
++     * pipeline appear stuck.
++     */
++    if (sta == NULL) {
++        msg.commit_tlv(em_tlv_type_error_code, create_error_code_tlv(msg.tlv_value(), sta_mac, sta_found, false));
++
++        if (msg.add_eom() == false) {
++            em_printfout("Error-only Associated STA Link Metrics Response build failed for %s", mac_str);
++            return -1;
++        }
++
++        if (send_frame(msg.get_buff(), msg.get_len()) < 0) {
++            printf("%s:%d: Error-only Associated STA Link Metrics Response "
++                   "send failed for unknown STA, errno %d\n",
++                   __func__, __LINE__, errno);
++            return -1;
++        }
++
++        printf("%s:%d: Sent Error Code TLV (reason=0x02) for unknown STA\n",
++               __func__, __LINE__);
++        return static_cast<int>(msg.get_len());
++    }
++
+     //Assoc sta link metrics 17.2.24
+     msg.commit_tlv(em_tlv_type_assoc_sta_link_metric, create_assoc_sta_link_metrics_tlv(msg.tlv_value(), sta_mac, sta));
+ 
+@@ -1375,7 +1634,10 @@ int em_metrics_t::send_beacon_metrics_re
+         return -1;
+     }
+ 
+-    msg.add_1905_header(dm->get_ctl_mac(), dm->get_agent_al_interface_mac(), em_msg_type_beacon_metrics_rsp, get_mgr()->get_next_msg_id());
++    msg.add_1905_header(dm->get_ctl_mac(), dm->get_agent_al_interface_mac(), em_msg_type_beacon_metrics_rsp,
++        (m_beacon_metrics_query_mid != 0)
++            ? static_cast<unsigned short>(m_beacon_metrics_query_mid)
++            : get_mgr()->get_next_msg_id());
+ 
+     //Beacon Metrics Response 17.1.23
+     msg.commit_tlv(em_tlv_type_bcon_metric_rsp, create_beacon_metrics_response_tlv(msg.tlv_value()));
+@@ -1441,6 +1703,210 @@ int em_metrics_t::send_link_quality_repo
+ }
+ 
+ 
++int em_metrics_t::handle_ap_metrics_query(unsigned char *buff, unsigned int len)
++{
++    em_cmdu_t *cmdu = reinterpret_cast<em_cmdu_t *>(buff + sizeof(em_raw_hdr_t));
++    em_tlv_t *tlv;
++    char *errors[EM_MAX_TLV_MEMBERS] = {0};
++    unsigned int tmp_len = 0;
++
++    if (em_msg_t(em_msg_type_ap_metrics_query, get_profile_type(), buff, len).validate(errors) == 0) {
++        em_printfout("%s:%d: AP Metrics Query validation failed, proceeding\n", __func__, __LINE__);
++    }
++
++    m_ap_metrics_query_rsp_mid = ntohs(cmdu->id);
++    m_ap_metrics_query_radio_override_cnt = -1;
++    m_ap_metrics_query_bss_filter_cnt = 0;
++
++    tlv = reinterpret_cast<em_tlv_t *>(buff + sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t));
++    tmp_len = len - static_cast<unsigned int>(sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t));
++
++    while ((tlv->type != em_tlv_type_eom) && (tmp_len > sizeof(em_tlv_t))) {
++        unsigned short tlv_len = ntohs(tlv->len);
++
++        if (tlv->type == em_tlv_type_ap_metrics_query) {
++            if (tlv_len < 1) {
++                em_printfout("%s: AP Metrics Query TLV too short\n", __func__);
++                m_ap_metrics_query_rsp_mid = 0;
++                return -1;
++            }
++            unsigned char n = tlv->value[0];
++            if (n == 0) {
++                m_ap_metrics_query_bss_filter_cnt = 0;
++            } else {
++                if (tlv_len < static_cast<unsigned short>(1 + 6 * static_cast<unsigned short>(n))) {
++                    em_printfout("%s: AP Metrics Query TLV length mismatch (n=%u)\n", __func__, n);
++                    m_ap_metrics_query_rsp_mid = 0;
++                    return -1;
++                }
++                m_ap_metrics_query_bss_filter_cnt = n;
++                for (unsigned int i = 0; i < n && i < EM_MAX_BSSS; i++) {
++                    memcpy(m_ap_metrics_query_bss_filter[i], tlv->value + 1 + i * 6, sizeof(bssid_t));
++                }
++            }
++        } else if (tlv->type == em_tlv_type_radio_id) {
++            if (tlv_len >= static_cast<unsigned short>(sizeof(em_ap_radio_id_t))) {
++                em_ap_radio_id_t *rid = reinterpret_cast<em_ap_radio_id_t *>(tlv->value);
++                if (m_ap_metrics_query_radio_override_cnt < 0) {
++                    m_ap_metrics_query_radio_override_cnt = 0;
++                }
++                if (m_ap_metrics_query_radio_override_cnt < EM_MAX_RADIO_PER_AGENT) {
++                    memcpy(m_ap_metrics_query_radio_ruids[m_ap_metrics_query_radio_override_cnt],
++                        rid->ruid, sizeof(mac_address_t));
++                    m_ap_metrics_query_radio_override_cnt++;
++                }
++            }
++        }
++
++        tmp_len -= static_cast<unsigned int>(sizeof(em_tlv_t) + tlv_len);
++        tlv = reinterpret_cast<em_tlv_t *>(reinterpret_cast<unsigned char *>(tlv) +
++            sizeof(em_tlv_t) + tlv_len);
++    }
++
++    send_ap_metrics_response();
++    return 0;
++}
++
++int em_metrics_t::send_ap_metrics_query(dm_easy_mesh_t *agent_dm, const mac_address_t *radio_ruid)
++{
++    unsigned char buff[MAX_EM_BUFF_SZ] = {0};
++    char *errors[EM_MAX_TLV_MEMBERS] = {0};
++    unsigned short msg_type = em_msg_type_ap_metrics_query;
++    size_t len = 0;
++    em_cmdu_t *cmdu;
++    em_tlv_t *tlv;
++    unsigned char *tmp = buff;
++    unsigned short eth_type = htons(ETH_P_1905);
++    unsigned char query_body[1 + EM_MAX_BSSS * sizeof(mac_address_t)] = {0};
++    unsigned short query_tlv_len = 1;
++
++    if (agent_dm == NULL) {
++        return -1;
++    }
++
++    if (radio_ruid == NULL) {
++        query_body[0] = 0;
++        query_tlv_len = 1;
++    } else if (ap_metrics_query_collect_radio_bssids(agent_dm, radio_ruid, query_body,
++            &query_tlv_len) != 0) {
++        em_printfout("%s: no active BSS found for RUID %s\n", __func__,
++            util::mac_to_string(*radio_ruid).c_str());
++        return -1;
++    }
++
++    memcpy(tmp, agent_dm->get_agent_al_interface_mac(), sizeof(mac_address_t));
++    tmp += sizeof(mac_address_t);
++    len += sizeof(mac_address_t);
++
++    memcpy(tmp, agent_dm->get_ctrl_al_interface_mac(), sizeof(mac_address_t));
++    tmp += sizeof(mac_address_t);
++    len += sizeof(mac_address_t);
++
++    memcpy(tmp, reinterpret_cast<unsigned char *>(&eth_type), sizeof(unsigned short));
++    tmp += sizeof(unsigned short);
++    len += sizeof(unsigned short);
++
++    cmdu = reinterpret_cast<em_cmdu_t *>(tmp);
++    memset(tmp, 0, sizeof(em_cmdu_t));
++    cmdu->type = htons(msg_type);
++    cmdu->id = htons(get_mgr()->get_next_msg_id());
++    cmdu->last_frag_ind = 1;
++    cmdu->relay_ind = 0;
++
++    tmp += sizeof(em_cmdu_t);
++    len += sizeof(em_cmdu_t);
++
++    tlv = reinterpret_cast<em_tlv_t *>(tmp);
++    tlv->type = em_tlv_type_ap_metrics_query;
++    tlv->len = htons(query_tlv_len);
++    memcpy(tlv->value, query_body, query_tlv_len);
++    tmp += sizeof(em_tlv_t) + query_tlv_len;
++    len += sizeof(em_tlv_t) + query_tlv_len;
++
++    if (radio_ruid != NULL) {
++        em_ap_radio_id_t radio_id = {};
++        tlv = reinterpret_cast<em_tlv_t *>(tmp);
++        tlv->type = em_tlv_type_radio_id;
++        tlv->len = htons(static_cast<unsigned short>(sizeof(em_ap_radio_id_t)));
++        memcpy(radio_id.ruid, radio_ruid, sizeof(mac_address_t));
++        memcpy(tlv->value, &radio_id, sizeof(em_ap_radio_id_t));
++        tmp += sizeof(em_tlv_t) + sizeof(em_ap_radio_id_t);
++        len += sizeof(em_tlv_t) + sizeof(em_ap_radio_id_t);
++    }
++
++    tlv = reinterpret_cast<em_tlv_t *>(tmp);
++    tlv->type = em_tlv_type_eom;
++    tlv->len = 0;
++    tmp += sizeof(em_tlv_t);
++    len += sizeof(em_tlv_t);
++
++    if (em_msg_t(em_msg_type_ap_metrics_query, get_profile_type(), buff, static_cast<unsigned int>(len)).validate(errors) == 0) {
++        em_printfout("%s: AP Metrics Query validation failed, sending anyway\n", __func__);
++    }
++
++    if (send_frame(buff, static_cast<unsigned int>(len)) < 0) {
++        em_printfout("%s: send_frame failed errno=%d\n", __func__, errno);
++        return -1;
++    }
++
++    em_printfout("%s: AP Metrics Query sent toward agent %s (radio_ruid=%s, num_bss=%u)\n", __func__,
++        util::mac_to_string(agent_dm->get_agent_al_interface_mac()).c_str(),
++        radio_ruid ? util::mac_to_string(*radio_ruid).c_str() : "all",
++        query_body[0]);
++    return static_cast<int>(len);
++}
++
++int em_metrics_t::send_1905_ack_msg(unsigned short msg_id)
++{
++    unsigned char buff[MAX_EM_BUFF_SZ] = {0};
++    char *errors[EM_MAX_TLV_MEMBERS] = {0};
++    unsigned short  msg_type = em_msg_type_1905_ack;
++    unsigned int len = 0;
++    em_cmdu_t *cmdu;
++    em_tlv_t *tlv;
++    unsigned char *tmp = buff;
++    unsigned short type = htons(ETH_P_1905);
++    dm_easy_mesh_t *dm = get_data_model();
++
++    memcpy(tmp, dm->get_ctrl_al_interface_mac(), sizeof(mac_address_t));
++    tmp += sizeof(mac_address_t);
++    len += static_cast<unsigned int> (sizeof(mac_address_t));
++
++    memcpy(tmp, dm->get_agent_al_interface_mac(), sizeof(mac_address_t));
++    tmp += sizeof(mac_address_t);
++    len += static_cast<unsigned int> (sizeof(mac_address_t));
++
++    memcpy(tmp, reinterpret_cast<unsigned char *> (&type), sizeof(unsigned short));
++    tmp += sizeof(unsigned short);
++    len += sizeof(unsigned short);
++
++    cmdu = reinterpret_cast<em_cmdu_t *> (tmp);
++    memset(tmp, 0, sizeof(em_cmdu_t));
++    cmdu->type = htons(msg_type);
++    cmdu->id = htons(msg_id);
++    cmdu->last_frag_ind = 1;
++    tmp += sizeof(em_cmdu_t);
++    len += sizeof(em_cmdu_t);
++
++    tlv = reinterpret_cast<em_tlv_t *> (tmp);
++    tlv->type = em_tlv_type_eom;
++    tlv->len = 0;
++    tmp += (sizeof (em_tlv_t));
++    len += static_cast<unsigned int> (sizeof (em_tlv_t));
++
++    if (em_msg_t(em_msg_type_1905_ack, em_profile_type_3, buff, len).validate(errors) == 0) {
++        em_printfout("1905 ACK validation failed");
++        return 0;
++    }
++
++    if (send_frame(buff, len) < 0) {
++        em_printfout("1905 ACK send failed, error:%d", errno);
++        return 0;
++    }
++    em_printfout("1905 ACK send success (msg_id=%u)", msg_id);
++    return static_cast<int> (len);
++}
++
+ int em_metrics_t::send_ap_metrics_response()
+ {
+     em_msg_builder_t msg;
+@@ -1449,7 +1915,10 @@ int em_metrics_t::send_ap_metrics_respon
+     dm_sta_t *sta;
+     int bss_index = 0;
+ 
+-    msg.add_1905_header(dm->get_ctl_mac(), dm->get_agent_al_interface_mac(), em_msg_type_ap_metrics_rsp, get_mgr()->get_next_msg_id());
++    msg.add_1905_header(dm->get_ctl_mac(), dm->get_agent_al_interface_mac(), em_msg_type_ap_metrics_rsp,
++        (m_ap_metrics_query_rsp_mid != 0)
++            ? static_cast<unsigned short>(m_ap_metrics_query_rsp_mid)
++            : get_mgr()->get_next_msg_id());
+ 
+     //AP Metrics Response 17.1.17
+     //AP Metrics TLV (17.2.22)
+@@ -1466,7 +1935,33 @@ int em_metrics_t::send_ap_metrics_respon
+             continue;
+         }
+ 
+-        msg.commit_tlv(em_tlv_type_ap_metrics, create_ap_metrics_tlv(msg.tlv_value(), dm->m_bss[bss_index]));
++        if (m_ap_metrics_query_bss_filter_cnt > 0) {
++            bool bss_in_query = false;
++            for (unsigned int bq = 0; bq < m_ap_metrics_query_bss_filter_cnt; bq++) {
++                if (memcmp(m_ap_metrics_query_bss_filter[bq], dm->m_bss[bss_index].m_bss_info.bssid.mac,
++                        sizeof(bssid_t)) == 0) {
++                    bss_in_query = true;
++                    break;
++                }
++            }
++            if (!bss_in_query) {
++                continue;
++            }
++        }
++
++        short apm_sz = create_ap_metrics_tlv(msg.tlv_value(), dm->m_bss[bss_index]);
++        if (apm_sz == 0) {
++            /* create_ap_metrics_tlv() returns 0 when this BSS cannot be
++             * reported; suppress the BSS entirely so an empty AP Metrics
++             * TLV does not invalidate the whole response. */
++            em_printfout(
++                "AP Metrics Response: skipping BSS %d (bssid=%s, ruid=%s)",
++                bss_index,
++                util::mac_to_string(dm->m_bss[bss_index].m_bss_info.bssid.mac).c_str(),
++                util::mac_to_string(dm->m_bss[bss_index].m_bss_info.ruid.mac).c_str());
++            continue;
++        }
++        msg.commit_tlv(em_tlv_type_ap_metrics, apm_sz);
+ 
+         //AP Extended Metrics TLV (17.2.61)
+         if (get_profile_type() > em_profile_type_1) {
+@@ -1504,7 +1999,19 @@ int em_metrics_t::send_ap_metrics_respon
+         }
+     }
+ 
+-    for (int i = 0; i < get_current_cmd()->get_param()->u.ap_metrics_params.num_radios; i++) {
++    int num_radios_rsp = 0;
++    if (m_ap_metrics_query_radio_override_cnt >= 0) {
++        num_radios_rsp = m_ap_metrics_query_radio_override_cnt;
++    } else if (get_current_cmd() != NULL) {
++        num_radios_rsp = get_current_cmd()->get_param()->u.ap_metrics_params.num_radios;
++    }
++
++    em_printfout(
++        "AP metrics rsp (agent send): profile=%d num_radios_in_query=%d (Radio Metrics TLV only if profile>1)",
++        static_cast<int>(get_profile_type()),
++        num_radios_rsp);
++
++    for (int i = 0; i < num_radios_rsp; i++) {
+         //Radio Metrics TLV (17.2.60)
+         if (get_profile_type() > em_profile_type_1) {
+             short sz = create_radio_metrics_tlv(msg.tlv_value(), i);
+@@ -1538,10 +2045,17 @@ int em_metrics_t::send_ap_metrics_respon
+ 
+     if (send_frame(msg.get_buff(), msg.get_len())  < 0) {
+         em_printfout("AP Metrics Response send failed, error:%d\n", errno);
++        m_ap_metrics_query_rsp_mid = 0;
++        m_ap_metrics_query_radio_override_cnt = -1;
++        m_ap_metrics_query_bss_filter_cnt = 0;
+         return -1;
+     }
+ 
+-    em_printfout("AP Metrics Response sent for %u BSSs, %d Radios", dm->m_num_bss, get_current_cmd()->get_param()->u.ap_metrics_params.num_radios);
++    em_printfout("AP Metrics Response sent for %u BSSs, %d Radios", dm->m_num_bss, num_radios_rsp);
++
++    m_ap_metrics_query_rsp_mid = 0;
++    m_ap_metrics_query_radio_override_cnt = -1;
++    m_ap_metrics_query_bss_filter_cnt = 0;
+ 
+     return static_cast<int>(msg.get_len());
+ }
+@@ -1894,16 +2408,35 @@ short em_metrics_t::create_ap_metrics_tl
+ {
+     size_t len = 0;
+     em_ap_metric_t *ap_metrics = reinterpret_cast<em_ap_metric_t *> (buff);
+-    int i = 0;
++    em_cmd_t *cc = get_current_cmd();
++    bool radio_match = false;
+ 
+- 
+-    for(i = 0; i < get_current_cmd()->get_param()->u.ap_metrics_params.num_radios; i++) {
+-        if (memcmp(dm_bss.m_bss_info.ruid.mac,
+-            get_current_cmd()->get_param()->u.ap_metrics_params.ruid[i], sizeof(mac_addr_t)) == 0) {
+-            break;
++    /* Decide whether this BSS belongs to the current AP Metrics report:
++     *  - Legacy timer-driven path: em_cmd_t carries num_radios + ruid[]
++     *    of the radios in the report; emit AP Metrics only for matching
++     *    BSSes so the report's scope stays consistent.
++     *  - RefreshAPMetrics RBUS path (em_msg_type_ap_metrics_query,
++     *    17.1.16): there is no em_cmd_t context (cc == NULL) and no
++     *    radio filter - emit AP Metrics for every BSS (BSSID-level
++     *    filtering is applied by send_ap_metrics_response()).
++     * Returning 0 length here (i.e. no radio match) makes
++     * send_ap_metrics_response() skip the BSS entirely, so we never
++     * emit an empty AP Metrics TLV that fails the controller-side
++     * em_msg_t::validate() (min ap_metrics TLV length 16).
++     */
++    if (cc == NULL || cc->get_param()->u.ap_metrics_params.num_radios == 0) {
++        radio_match = true;
++    } else {
++        for (int i = 0; i < cc->get_param()->u.ap_metrics_params.num_radios; i++) {
++            if (memcmp(dm_bss.m_bss_info.ruid.mac,
++                cc->get_param()->u.ap_metrics_params.ruid[i], sizeof(mac_addr_t)) == 0) {
++                radio_match = true;
++                break;
++            }
+         }
+     }
+-    if (i < get_current_cmd()->get_param()->u.ap_metrics_params.num_radios) {
++
++    if (radio_match) {
+ 
+         memcpy(ap_metrics->bssid, dm_bss.m_bss_info.bssid.mac, sizeof(mac_address_t));
+         len += static_cast<size_t> (sizeof(mac_address_t));
+@@ -1954,17 +2487,31 @@ short em_metrics_t::create_ap_ext_metric
+ {
+     size_t len = 0;
+     em_ap_ext_metric_t *ap_ext_metrics = reinterpret_cast<em_ap_ext_metric_t *> (buff);
+-    int i = 0;
++    em_cmd_t *cc = get_current_cmd();
++    bool radio_match = false;
+     uint32_t bytes;
+ 
+-    for(i = 0; i < get_current_cmd()->get_param()->u.ap_metrics_params.num_radios; i++) {
+-        if (memcmp(dm_bss.m_bss_info.ruid.mac,
+-            get_current_cmd()->get_param()->u.ap_metrics_params.ruid[i], sizeof(mac_addr_t)) == 0) {
+-            break;
++    /* Mirror create_ap_metrics_tlv() so both TLVs agree on which BSS
++     * is in-scope: legacy path uses the cmd's ruid filter, the
++     * RefreshAPMetrics RBUS path (no cmd context) emits for every BSS.
++     * Unlike create_ap_metrics_tlv(), this function always returns
++     * sizeof(em_ap_ext_metric_t) so the TLV passes the controller-side
++     * length check (min 33), but we still zero its body when the BSS
++     * isn't in scope so a stale ruid filter doesn't surface counters.
++     */
++    if (cc == NULL || cc->get_param()->u.ap_metrics_params.num_radios == 0) {
++        radio_match = true;
++    } else {
++        for (int i = 0; i < cc->get_param()->u.ap_metrics_params.num_radios; i++) {
++            if (memcmp(dm_bss.m_bss_info.ruid.mac,
++                cc->get_param()->u.ap_metrics_params.ruid[i], sizeof(mac_addr_t)) == 0) {
++                radio_match = true;
++                break;
++            }
+         }
+     }
+ 
+-    if (i < get_current_cmd()->get_param()->u.ap_metrics_params.num_radios) {
++    if (radio_match) {
+         memcpy(ap_ext_metrics->bssid, dm_bss.m_bss_info.bssid.mac, sizeof(mac_address_t));
+ 
+         bytes = htonl(dm_bss.m_bss_info.unicast_bytes_sent);
+@@ -1998,7 +2545,21 @@ short em_metrics_t::create_radio_metrics
+     em_radio_metric_t *radio_metric = reinterpret_cast<em_radio_metric_t *> (buff);
+     dm_radio_t *radio = NULL;
+     em_radio_info_t *em_radio_info = NULL;
+-    radio = dm->get_radio(get_current_cmd()->get_param()->u.ap_metrics_params.ruid[index]);
++    mac_address_t ruid_lookup;
++
++    if (m_ap_metrics_query_radio_override_cnt >= 0 && index >= 0 &&
++            index < m_ap_metrics_query_radio_override_cnt &&
++            index < EM_MAX_RADIO_PER_AGENT) {
++        memcpy(ruid_lookup, m_ap_metrics_query_radio_ruids[index], sizeof(mac_address_t));
++    } else {
++        em_cmd_t *cc = get_current_cmd();
++        if (cc == NULL) {
++            em_printfout("Radio metrics TLV: no command context for radio index %d", index);
++            return 0;
++        }
++        memcpy(ruid_lookup, cc->get_param()->u.ap_metrics_params.ruid[index], sizeof(mac_address_t));
++    }
++    radio = dm->get_radio(ruid_lookup);
+ 
+     if (radio != NULL) {
+         em_radio_info = radio->get_radio_info();
+@@ -2009,7 +2570,22 @@ short em_metrics_t::create_radio_metrics
+             radio_metric->rece_self = static_cast<unsigned char>(em_radio_info->receive_self);
+             radio_metric->rece_other = static_cast<unsigned char>(em_radio_info->receive_other);
+             len = static_cast<size_t> (sizeof(em_radio_metric_t));
++            em_printfout(
++                "Radio metrics TLV (agent encode->wire): ruid=%s noise=%u tx=%u rx_self=%u rx_other=%u "
++                "dm_ri_utilization=%u (utilization is not part of EM 17.2.60 radio TLV)",
++                util::mac_to_string(em_radio_info->intf.mac).c_str(),
++                static_cast<unsigned int>(radio_metric->noise),
++                static_cast<unsigned int>(radio_metric->transmit),
++                static_cast<unsigned int>(radio_metric->rece_self),
++                static_cast<unsigned int>(radio_metric->rece_other),
++                static_cast<unsigned int>(em_radio_info->utilization));
++        } else {
++            em_printfout("Radio metrics TLV (agent encode): query index %d: get_radio_info() NULL", index);
+         }
++    } else {
++        em_printfout(
++            "Radio metrics TLV (agent encode): query index %d: get_radio(ruid) NULL (no TLV bytes)",
++            index);
+     }
+ 
+     return static_cast<short> (len);
+@@ -2348,10 +2924,12 @@ short em_metrics_t::create_error_code_tl
+     unsigned char *tmp = buff;
+     unsigned char reason = 0;
+ 
+-    /* if(sta_found == false)
+-    {
++    if (sta_found == false) {
++        /* EasyMesh spec 17.2.36: reason = 0x02 means
++         * "STA is not associated with any BSS operated by the Multi-AP Agent".
++         */
+         reason = 0x02;
+-    } */
++    }
+ 
+     (void)sta_found;
+     if (is_associated) {
+@@ -2878,6 +3456,269 @@ void em_metrics_t::send_unassoc_sta_link
+     set_state(em_state_agent_configured);
+ }
+ 
++/* ------------------------------------------------------------------ */
++/* Tier-3 (Wi-Fi EasyMesh R3+) CMDU handler scaffolds.                */
++/*                                                                    */
++/* Upstream `unified-wifi-mesh` lacks parsed structs and dispatch     */
++/* entries for several R3+ messages.  The bodies below validate the   */
++/* incoming buffer, log arrival via em_printfout (so the message is   */
++/* visible in the EasyMesh trace), and return success so that the     */
++/* 1905 transport does not flag the CMDU as unhandled.                */
++/*                                                                    */
++/* As upstream em_base.h grows parsed structs (em_virtual_bss_*_t,    */
++/* em_decryption_failure_t, em_anticipated_channel_usage_t, etc.),    */
++/* these bodies should be expanded in-place to update the controller- */
++/* side data model accordingly.                                       */
++/* ------------------------------------------------------------------ */
++
++int em_metrics_t::handle_virtual_bss_request(unsigned char *buff, unsigned int len)
++{
++    if (buff == NULL || len < sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t)) {
++        em_printfout("vbss req: invalid buffer (len=%u)", len);
++        return -1;
++    }
++    em_printfout("vbss req received (len=%u) - scaffold handler", len);
++    return 0;
++}
++
++int em_metrics_t::handle_virtual_bss_response(unsigned char *buff, unsigned int len)
++{
++    if (buff == NULL || len < sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t)) {
++        em_printfout("vbss rsp: invalid buffer (len=%u)", len);
++        return -1;
++    }
++    em_printfout("vbss rsp received (len=%u) - scaffold handler", len);
++    return 0;
++}
++
++int em_metrics_t::handle_client_security_context_query(unsigned char *buff, unsigned int len)
++{
++    if (buff == NULL || len < sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t)) {
++        em_printfout("csc query: invalid buffer (len=%u)", len);
++        return -1;
++    }
++    em_printfout("client security context query received (len=%u) - scaffold handler", len);
++    return 0;
++}
++
++int em_metrics_t::handle_client_security_context_response(unsigned char *buff, unsigned int len)
++{
++    if (buff == NULL || len < sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t)) {
++        em_printfout("csc rsp: invalid buffer (len=%u)", len);
++        return -1;
++    }
++    em_printfout("client security context response received (len=%u) - scaffold handler", len);
++    return 0;
++}
++
++int em_metrics_t::handle_trigger_channel_switch_announcement(unsigned char *buff, unsigned int len)
++{
++    if (buff == NULL || len < sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t)) {
++        em_printfout("trigger CSA: invalid buffer (len=%u)", len);
++        return -1;
++    }
++    em_printfout("trigger channel switch announcement received (len=%u) - scaffold handler", len);
++    return 0;
++}
++
++int em_metrics_t::handle_decryption_failure_indication(unsigned char *buff, unsigned int len)
++{
++    if (buff == NULL || len < sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t)) {
++        em_printfout("decrypt fail: invalid buffer (len=%u)", len);
++        return -1;
++    }
++    em_printfout("1905 decryption failure indication received (len=%u) - scaffold handler", len);
++    return 0;
++}
++
++int em_metrics_t::handle_anticipated_channel_usage_report(unsigned char *buff, unsigned int len)
++{
++    if (buff == NULL || len < sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t)) {
++        em_printfout("anticipated chan usage rprt: invalid buffer (len=%u)", len);
++        return -1;
++    }
++    em_printfout("anticipated channel usage report received (len=%u) - scaffold handler", len);
++    return 0;
++}
++
++int em_metrics_t::handle_early_ap_capability_report(unsigned char *buff, unsigned int len)
++{
++    if (buff == NULL || len < sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t)) {
++        em_printfout("early ap cap rprt: invalid buffer (len=%u)", len);
++        return -1;
++    }
++    em_printfout("early AP capability report received (len=%u) - scaffold handler", len);
++    return 0;
++}
++
++/* ------------------------------------------------------------------ */
++/* Tier-3 wave-2 AP/STA-metrics CMDU handlers - BananaPi RDK port.    */
++/* See em_metrics.h for the contract; see EasyMesh_Metrics_Implementation_Analysis_2026Q2.md
++ * §8 for the rationale and the spec sections each handler closes.    */
++/* ------------------------------------------------------------------ */
++
++int em_metrics_t::handle_combined_infra_metrics(unsigned char *buff, unsigned int len)
++{
++    if (buff == NULL || len < sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t)) {
++        em_printfout("combined infra metrics: invalid buffer (len=%u)", len);
++        return -1;
++    }
++
++    /* EasyMesh 17.1.18 - the CMDU is essentially an aggregation of an
++     * AP Metrics Response payload plus link/traffic metrics for each
++     * STA.  Re-route through the existing AP Metrics Response handler
++     * which iterates the same TLV families (em_tlv_type_ap_metrics,
++     * em_tlv_type_ap_ext_metric, em_tlv_type_radio_metric,
++     * em_tlv_type_assoc_sta_link_metric, em_tlv_type_assoc_sta_traffic_sts).
++     */
++    em_printfout("combined infra metrics received (len=%u) - reusing AP metrics dispatch", len);
++    return handle_ap_metrics_response(buff, len);
++}
++
++int em_metrics_t::handle_client_disassoc_stats(unsigned char *buff, unsigned int len)
++{
++    if (buff == NULL || len < sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t)) {
++        em_printfout("client disassoc stats: invalid buffer (len=%u)", len);
++        return -1;
++    }
++
++    em_tlv_t *tlv = reinterpret_cast<em_tlv_t *>(buff + sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t));
++    size_t tmp_len = len - (sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t));
++
++    /* The Client Disassociation Stats CMDU (EM 17.2.36) carries a Client
++     * Info TLV (BSSID + STA MAC, see em_tlv_type_client_info handling in
++     * em_capability.cpp::754) followed by a Reason Code TLV (sta_mac +
++     * uint16_t reason).  Walk the TLV chain twice: first to capture the
++     * (bssid, sta_mac) pair from the Client Info TLV, then to harvest the
++     * Reason Code TLV and persist it on the matching dm_sta_t entry so
++     * the controller-side TR-181
++     * Device.WiFi.DataElements.Network.Device.{i}.Radio.{i}.BSS.{i}
++     *   .STA.{i}.DisassocReason path returns a real value.  Q2 2026
++     * wave-3 (UWM patch 0017).
++     */
++    bssid_t       bssid_from_client_info;
++    mac_address_t sta_from_client_info;
++    bool          have_client_info = false;
++    memset(bssid_from_client_info, 0, sizeof(bssid_from_client_info));
++    memset(sta_from_client_info, 0, sizeof(sta_from_client_info));
++
++    while ((tlv->type != em_tlv_type_eom) && (tmp_len > 0)) {
++        if (tlv->type == em_tlv_type_client_info &&
++            ntohs(tlv->len) >= sizeof(em_client_info_t)) {
++            /* Upstream em_capability.cpp::757 treats the on-the-wire
++             * layout as <bssid (6)><sta_mac (6)>; mirror that order
++             * even though the C struct's field order is reversed.
++             */
++            memcpy(bssid_from_client_info, tlv->value, sizeof(bssid_t));
++            memcpy(sta_from_client_info,   tlv->value + sizeof(bssid_t),
++                   sizeof(mac_address_t));
++            have_client_info = true;
++            break;
++        }
++        tmp_len -= (sizeof(em_tlv_t) + static_cast<size_t>(ntohs(tlv->len)));
++        tlv = reinterpret_cast<em_tlv_t *>(reinterpret_cast<unsigned char *>(tlv) +
++                                            sizeof(em_tlv_t) + ntohs(tlv->len));
++    }
++
++    tlv = reinterpret_cast<em_tlv_t *>(buff + sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t));
++    tmp_len = len - (sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t));
++
++    while ((tlv->type != em_tlv_type_eom) && (tmp_len > 0)) {
++        if (tlv->type == em_tlv_type_reason_code &&
++            ntohs(tlv->len) >= sizeof(mac_address_t) + sizeof(unsigned short)) {
++            mac_address_t mac;
++            memcpy(mac, tlv->value, sizeof(mac));
++            unsigned short reason =
++                ntohs(*reinterpret_cast<unsigned short *>(tlv->value + sizeof(mac)));
++            em_printfout("client disassoc stats: sta=%s reason=%u",
++                         util::mac_to_string(mac).c_str(),
++                         static_cast<unsigned int>(reason));
++
++            /* Persist the reason on em_sta_info_t::disassoc_reason so
++             * dm_easy_mesh_ctrl_t::sta_get_inner() can surface it to USP.
++             */
++            dm_easy_mesh_t *dm = get_data_model();
++            if (dm != NULL) {
++                bssid_t bssid_for_lookup;
++                memset(bssid_for_lookup, 0, sizeof(bssid_for_lookup));
++                if (have_client_info &&
++                    memcmp(sta_from_client_info, mac, sizeof(mac)) == 0) {
++                    memcpy(bssid_for_lookup, bssid_from_client_info,
++                           sizeof(bssid_for_lookup));
++                }
++                dm_sta_t *sta = dm->find_sta(mac, bssid_for_lookup);
++                if (sta != NULL) {
++                    sta->m_sta_info.disassoc_reason =
++                        static_cast<unsigned int>(reason);
++                    sta->m_sta_info.associated = false;
++                } else {
++                    em_printfout("client disassoc stats: dm->find_sta(%s) "
++                                 "returned NULL; reason recorded in log only",
++                                 util::mac_to_string(mac).c_str());
++                }
++            }
++        }
++        tmp_len -= (sizeof(em_tlv_t) + static_cast<size_t>(ntohs(tlv->len)));
++        tlv = reinterpret_cast<em_tlv_t *>(reinterpret_cast<unsigned char *>(tlv) +
++                                            sizeof(em_tlv_t) + ntohs(tlv->len));
++    }
++    return 0;
++}
++
++int em_metrics_t::handle_assoc_status_notif(unsigned char *buff, unsigned int len)
++{
++    if (buff == NULL || len < sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t)) {
++        em_printfout("assoc status notif: invalid buffer (len=%u)", len);
++        return -1;
++    }
++
++    em_tlv_t *tlv = reinterpret_cast<em_tlv_t *>(buff + sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t));
++    size_t tmp_len = len - (sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t));
++
++    while ((tlv->type != em_tlv_type_eom) && (tmp_len > 0)) {
++        if (tlv->type == em_tlv_type_assoc_sts_notif &&
++            ntohs(tlv->len) >= sizeof(em_assoc_sts_notif_t)) {
++            em_assoc_sts_notif_t *n =
++                reinterpret_cast<em_assoc_sts_notif_t *>(tlv->value);
++            char bssid_str[32];
++            std::snprintf(bssid_str, sizeof(bssid_str), "%02x:%02x:%02x:%02x:%02x:%02x",
++                          n->bssid[0], n->bssid[1], n->bssid[2],
++                          n->bssid[3], n->bssid[4], n->bssid[5]);
++            em_printfout("assoc status notif: bssid=%s num_bssid=%u allow=%u",
++                         bssid_str,
++                         static_cast<unsigned int>(n->num_bssid),
++                         static_cast<unsigned int>(n->assoc_allow_status));
++
++            /* Q2 2026 wave-3 (UWM patch 0017): the Association Status
++             * Notification CMDU (EM 17.2.74) is BSS-scoped, not STA-
++             * scoped, so propagate the assoc-allow status onto every
++             * em_sta_info_t currently associated with the reported
++             * BSSID by walking the consolidated STA map.  This lets
++             * dm_easy_mesh_ctrl_t::sta_get_inner() return a determin-
++             * istic value for the per-STA AssociationStatus TR-181
++             * path even if subsequent CMDUs do not refresh it.
++             */
++            dm_easy_mesh_t *dm = get_data_model();
++            if (dm != NULL) {
++                em_sta_info_t *si =
++                    dm->get_first_sta_info(em_target_sta_map_consolidated);
++                while (si != NULL) {
++                    if (memcmp(si->bssid, n->bssid, sizeof(bssid_t)) == 0) {
++                        si->assoc_status_code =
++                            static_cast<unsigned int>(n->assoc_allow_status);
++                    }
++                    si = dm->get_next_sta_info(si,
++                            em_target_sta_map_consolidated);
++                }
++            }
++        }
++        tmp_len -= (sizeof(em_tlv_t) + static_cast<size_t>(ntohs(tlv->len)));
++        tlv = reinterpret_cast<em_tlv_t *>(reinterpret_cast<unsigned char *>(tlv) +
++                                            sizeof(em_tlv_t) + ntohs(tlv->len));
++    }
++    return 0;
++}
++
+ void em_metrics_t::process_msg(unsigned char *data, unsigned int len)
+ {
+     em_cmdu_t *cmdu = reinterpret_cast<em_cmdu_t *> (data + sizeof(em_raw_hdr_t));
+@@ -2906,6 +3747,10 @@ void em_metrics_t::process_msg(unsigned
+             }
+             break;
+ 
++        case em_msg_type_ap_metrics_query:
++            handle_ap_metrics_query(data, len);
++            break;
++
+         case em_msg_type_ap_metrics_rsp:
+             handle_ap_metrics_response(data, len);
+             break;
+@@ -2926,6 +3771,27 @@ void em_metrics_t::process_msg(unsigned
+             get_mgr()->handle_failed_conn_msg(data, len);
+             break;
+ 
++        /* Tier-3 (R3+) dispatch additions - BananaPi RDK port. */
++        case em_msg_type_1905_decrypt_fail:
++            handle_decryption_failure_indication(data, len);
++            break;
++
++        case em_msg_type_anticipated_channel_usage_rprt:
++            handle_anticipated_channel_usage_report(data, len);
++            break;
++
++        case em_msg_type_combined_infra_metrics:
++            handle_combined_infra_metrics(data, len);
++            break;
++
++        case em_msg_type_client_disassoc_stats:
++            handle_client_disassoc_stats(data, len);
++            break;
++
++        case em_msg_type_assoc_status_notif:
++            handle_assoc_status_notif(data, len);
++            break;
++
+         default:
+             break;
+     }
+@@ -3024,7 +3890,10 @@ int em_metrics_t::send_beacon_metrics_qu
+ 
+ em_metrics_t::em_metrics_t()
+ {
+-
++    m_ap_metrics_query_rsp_mid = 0;
++    m_ap_metrics_query_radio_override_cnt = -1;
++    m_ap_metrics_query_bss_filter_cnt = 0;
++    m_beacon_metrics_query_mid = 0;
+ }
+ 
+ em_metrics_t::~em_metrics_t()

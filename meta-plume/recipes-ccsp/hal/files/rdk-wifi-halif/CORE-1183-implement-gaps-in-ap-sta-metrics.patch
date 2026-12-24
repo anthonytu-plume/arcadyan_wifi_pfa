@@ -1,0 +1,39 @@
+From: Bulusu Somanath <bsomanath@plume.com>
+Date: Mon, 1 Jun 2026 00:00:00 +0000
+Subject: [PATCH] wifi_hal_generic: extend wifi_associated_dev3_t with
+ cli_UtilizationTxMs / cli_UtilizationRxMs
+
+The Associated STA Extended Link Metrics TLV (EasyMesh 17.2.62) emitted
+by the EasyMesh agent ships UtilizationTransmit / UtilizationReceive as
+0 for every associated client
+
+Extend wifi_associated_dev3_t with two new ULLONG fields,
+cli_UtilizationTxMs and cli_UtilizationRxMs, that carry the per-STA
+cumulative TX / RX airtime in milliseconds
+
+  * HAL interface (extend wifi_associated_dev3_t):
+    - files/rdk-wifi-halif/CORE-1183-implement-gaps-in-ap-sta-metrics
+      .patch is rewritten to add cli_UtilizationTxMs / RxMs so the
+      per-STA airtime counters can flow from HAL -> OneWifi -> EM
+      without a hard-coded 0 on the way.
+
+Signed-off-by: Bulusu Somanath <bsomanath@plume.com>
+---
+ include/wifi_hal_generic.h | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/include/wifi_hal_generic.h b/include/wifi_hal_generic.h
+index 124f6dd..371fc9e 100644
+--- a/include/wifi_hal_generic.h
++++ b/include/wifi_hal_generic.h
+@@ -1305,6 +1305,8 @@ typedef struct _wifi_associated_dev3
+     BOOL cli_PowerSaveMode;  /* Indicates the station is in Power save mode or not. */
+     ULONG cli_sleepTime;  /* Indicates the station's sleep time. */
+     UINT cli_capableNumSpatialStreams; /**< The maximum number of spatial streams supported/capable by the client device in the session. */
++    ULLONG cli_UtilizationTxMs; /**<Cumulative milliseconds the AP spent transmitting unicast frames to this STA */
++    ULLONG cli_UtilizationRxMs; /**< Cumulative milliseconds the AP spent receiving unicast frames from this STA */
+ } wifi_associated_dev3_t;
+ 
+ /** @} */  //END OF GROUP WIFI_HAL_TYPES
+-- 
+

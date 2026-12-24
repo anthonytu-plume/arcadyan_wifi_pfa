@@ -1,0 +1,448 @@
+From: Bulusu Somanath <bsomanath@plume.com>
+Date: Mon, 17 Aug 2026 00:00:00 +0000
+Subject: [PATCH] CORE-2489: HAL Multi-AP bSTA disallow (setMultiApClientDisallow, NR candidates, assoc-reject status 82)
+
+Signed-off-by: Bulusu Somanath <bsomanath@plume.com>
+---
+diff -ruN a/src/wifi_hal_hostapd.c b/src/wifi_hal_hostapd.c
+--- a/src/wifi_hal_hostapd.c	2026-08-17 07:10:14.237552283 +0000
++++ b/src/wifi_hal_hostapd.c	2026-08-17 07:10:14.362549756 +0000
+@@ -23,6 +23,7 @@
+ 
+ 
+ #include <stdio.h>
++#include <stdlib.h>
+ #include <string.h>
+ #include <stdbool.h>
+ #include <unistd.h>
+@@ -1185,8 +1186,17 @@
+         conf->wds_sta = 1;
+         strncpy(conf->wds_bridge, interface->bridge, sizeof(conf->wds_bridge));
+ 
+-        wifi_hal_info_print("%s:%d: Enabled multi_ap:%d for interface:%s, wds_bridge:%s\n",
+-            __func__, __LINE__, conf->multi_ap, interface->name, conf->wds_bridge);
++        conf->multi_ap_client_disallow = 0;
++        if (vap->u.bss_info.r1_bsta_disallowed) {
++            conf->multi_ap_client_disallow |= PROFILE1_CLIENT_ASSOC_DISALLOW;
++        }
++        if (vap->u.bss_info.r2_bsta_disallowed) {
++            conf->multi_ap_client_disallow |= PROFILE2_CLIENT_ASSOC_DISALLOW;
++        }
++
++        wifi_hal_info_print("%s:%d: Enabled multi_ap:%d disallow:0x%x for interface:%s, wds_bridge:%s\n",
++            __func__, __LINE__, conf->multi_ap, conf->multi_ap_client_disallow,
++            interface->name, conf->wds_bridge);
+     }
+ #endif // EASY_MESH_NODE
+ 
+@@ -3429,3 +3439,242 @@
+     }
+     pthread_mutex_unlock(&g_wifi_hal.hapd_lock);
+ }
++
++INT wifi_hal_setMultiApClientDisallow(UINT apIndex, UINT disallow_flags)
++{
++    wifi_interface_info_t *interface;
++    struct hostapd_data *hapd;
++
++    if (disallow_flags > 3) {
++        wifi_hal_error_print("%s:%d: invalid disallow_flags:0x%x for vap:%u\n",
++            __func__, __LINE__, disallow_flags, apIndex);
++        return RETURN_ERR;
++    }
++
++    interface = get_interface_by_vap_index(apIndex);
++    if (interface == NULL) {
++        wifi_hal_error_print("%s:%d: interface not found for vap:%u\n",
++            __func__, __LINE__, apIndex);
++        return RETURN_ERR;
++    }
++
++    if (interface->vap_info.vap_mode != wifi_vap_mode_ap) {
++        wifi_hal_error_print("%s:%d: vap:%u is not AP mode\n", __func__, __LINE__, apIndex);
++        return RETURN_ERR;
++    }
++
++    interface->vap_info.u.bss_info.r1_bsta_disallowed =
++        (disallow_flags & PROFILE1_CLIENT_ASSOC_DISALLOW) ? TRUE : FALSE;
++    interface->vap_info.u.bss_info.r2_bsta_disallowed =
++        (disallow_flags & PROFILE2_CLIENT_ASSOC_DISALLOW) ? TRUE : FALSE;
++
++    pthread_mutex_lock(&g_wifi_hal.hapd_lock);
++    hapd = &interface->u.ap.hapd;
++    if (hapd->conf == NULL) {
++        pthread_mutex_unlock(&g_wifi_hal.hapd_lock);
++        wifi_hal_error_print("%s:%d: hostapd conf not ready for vap:%u\n",
++            __func__, __LINE__, apIndex);
++        return RETURN_ERR;
++    }
++
++    hapd->conf->multi_ap_client_disallow = disallow_flags;
++    if (interface->beacon_set) {
++        ieee802_11_set_beacon(hapd);
++    }
++    pthread_mutex_unlock(&g_wifi_hal.hapd_lock);
++
++    wifi_hal_info_print("%s:%d: vap:%u multi_ap_client_disallow=0x%x\n",
++        __func__, __LINE__, apIndex, disallow_flags);
++    return RETURN_OK;
++}
++
++
++static int wifi_hal_bh_disallow_band_pref(wifi_freq_bands_t band)
++{
++    /*
++     * Prefer 5G over 6G: Ext STAs may not see the 6G BH BSS in scan even
++     * when the VAP is up (MBSSID/non-PSC visibility). 5G BH remains a solid
++     * NR target. Keep 2.4G last.
++     */
++    if (band & (WIFI_FREQUENCY_5_BAND | WIFI_FREQUENCY_5L_BAND | WIFI_FREQUENCY_5H_BAND))
++        return 3;
++    if (band & WIFI_FREQUENCY_6_BAND)
++        return 2;
++    if (band & WIFI_FREQUENCY_2_4_BAND)
++        return 1;
++    return 0;
++}
++
++static u8 wifi_hal_bh_disallow_phytype(struct hostapd_data *hapd)
++{
++    if (hapd->iconf->hw_mode == HOSTAPD_MODE_IEEE80211AD)
++        return 8; /* dmg */
++    if (hapd->iconf->ieee80211ac)
++        return 9; /* vht */
++    if (hapd->iconf->ieee80211n)
++        return 7; /* ht */
++    if (hapd->iconf->hw_mode == HOSTAPD_MODE_IEEE80211A)
++        return 4; /* ofdm */
++    if (hapd->iconf->hw_mode == HOSTAPD_MODE_IEEE80211G)
++        return 6; /* erp */
++    return 5; /* hrdsss */
++}
++
++/*
++ * CORE-732: NR BSSID = what STAs scan/connect for this BH BSS.
++ * Prefer vap bss_info.bssid (same as dmcli/OneWifi SSID.BSSID), else iface MAC.
++ * Caller holds hapd_lock. No synthetic MBSSID derivation.
++ */
++static void wifi_hal_bh_disallow_advertised_bssid(wifi_radio_info_t *radio,
++                                                 wifi_interface_info_t *interface,
++                                                 u8 *out_bssid)
++{
++    const u8 *vap_bssid;
++    int i;
++    int vap_nonzero = 0;
++
++    (void)radio;
++
++    vap_bssid = interface->vap_info.u.bss_info.bssid;
++    for (i = 0; i < ETH_ALEN; i++) {
++        if (vap_bssid[i] != 0) {
++            vap_nonzero = 1;
++            break;
++        }
++    }
++
++    if (vap_nonzero) {
++        os_memcpy(out_bssid, vap_bssid, ETH_ALEN);
++    } else {
++        os_memcpy(out_bssid, interface->mac, ETH_ALEN);
++    }
++}
++
++typedef struct {
++    wifi_hal_bh_disallow_neighbor_t nr;
++    int band_pref;
++    u8 iface_bssid[ETH_ALEN];
++} wifi_hal_bh_disallow_cand_t;
++
++static int wifi_hal_bh_disallow_sort_cmp(const void *a, const void *b)
++{
++    const wifi_hal_bh_disallow_cand_t *ca = a;
++    const wifi_hal_bh_disallow_cand_t *cb = b;
++
++    if (ca->band_pref != cb->band_pref)
++        return cb->band_pref - ca->band_pref;
++    return 0;
++}
++
++INT wifi_hal_get_bh_disallow_neighbors(const UCHAR *self_bssid,
++                                       UINT sta_profile,
++                                       wifi_hal_bh_disallow_neighbor_t *out,
++                                       UINT max_out,
++                                       UINT *out_count)
++{
++    unsigned int r;
++    unsigned int count = 0;
++    wifi_hal_bh_disallow_cand_t cands[WIFI_HAL_BH_DISALLOW_NR_MAX];
++    UINT disallow_mask;
++
++    if (out_count)
++        *out_count = 0;
++
++    if (out == NULL || max_out == 0 || out_count == NULL) {
++        wifi_hal_error_print("%s:%d: invalid args\n", __func__, __LINE__);
++        return RETURN_ERR;
++    }
++
++    if (sta_profile == MULTI_AP_PROFILE_1)
++        disallow_mask = PROFILE1_CLIENT_ASSOC_DISALLOW;
++    else if (sta_profile >= MULTI_AP_PROFILE_2)
++        disallow_mask = PROFILE2_CLIENT_ASSOC_DISALLOW;
++    else {
++        wifi_hal_error_print("%s:%d: unsupported sta_profile=%u\n",
++            __func__, __LINE__, sta_profile);
++        return RETURN_ERR;
++    }
++
++    if (max_out > WIFI_HAL_BH_DISALLOW_NR_MAX)
++        max_out = WIFI_HAL_BH_DISALLOW_NR_MAX;
++
++    memset(cands, 0, sizeof(cands));
++
++    pthread_mutex_lock(&g_wifi_hal.hapd_lock);
++    for (r = 0; r < g_wifi_hal.num_radios && count < max_out; r++) {
++        wifi_radio_info_t *radio = &g_wifi_hal.radio_info[r];
++        wifi_interface_info_t *interface;
++
++        if (radio->interface_map == NULL)
++            continue;
++
++        interface = hash_map_get_first(radio->interface_map);
++        while (interface != NULL && count < max_out) {
++            struct hostapd_data *hapd;
++            u8 op_class, channel, phytype;
++            u8 adv_bssid[ETH_ALEN];
++            u32 info = 0;
++            unsigned int disallow;
++
++            if (is_backhaul_interface(interface) &&
++                interface->vap_info.vap_mode == wifi_vap_mode_ap) {
++                hapd = &interface->u.ap.hapd;
++                if (hapd->conf != NULL && hapd->iconf != NULL &&
++                    (hapd->conf->multi_ap & BACKHAUL_BSS) &&
++                    !(self_bssid &&
++                      os_memcmp(hapd->own_addr, self_bssid, ETH_ALEN) == 0)) {
++                    disallow = hapd->conf->multi_ap_client_disallow;
++                    if (!(disallow & disallow_mask)) {
++                        op_class = hapd->iconf->op_class;
++                        channel = hapd->iconf->channel;
++                        if (op_class == 0) {
++                            int oc = get_op_class_from_radio_params(
++                                &radio->oper_param);
++                            if (oc > 0)
++                                op_class = (u8)oc;
++                            if (channel == 0)
++                                channel = radio->oper_param.channel;
++                        }
++                        phytype = wifi_hal_bh_disallow_phytype(hapd);
++
++                        wifi_hal_bh_disallow_advertised_bssid(radio, interface,
++                                                              adv_bssid);
++                        os_memcpy(cands[count].iface_bssid, hapd->own_addr,
++                                  ETH_ALEN);
++                        os_memcpy(cands[count].nr.bssid, adv_bssid, ETH_ALEN);
++                        cands[count].nr.bssid_info = info;
++                        cands[count].nr.op_class = op_class;
++                        cands[count].nr.channel = channel;
++                        cands[count].nr.phy_type = phytype;
++                        cands[count].band_pref =
++                            wifi_hal_bh_disallow_band_pref(
++                                radio->oper_param.band);
++                        count++;
++                    }
++                }
++            }
++            interface = hash_map_get_next(radio->interface_map, interface);
++        }
++    }
++    pthread_mutex_unlock(&g_wifi_hal.hapd_lock);
++
++    if (count > 1)
++        qsort(cands, count, sizeof(cands[0]), wifi_hal_bh_disallow_sort_cmp);
++
++    for (r = 0; r < count; r++) {
++        out[r] = cands[r].nr;
++        wifi_hal_info_print("%s:%d: NR candidate[%u] " MACF
++            " (iface=" MACF ") op_class=%u chan=%u phy=%u band_pref=%d\n",
++            __func__, __LINE__, r,
++            MAC_TO_MACF(out[r].bssid),
++            MAC_TO_MACF(cands[r].iface_bssid),
++            out[r].op_class, out[r].channel, out[r].phy_type,
++            cands[r].band_pref);
++    }
++
++    *out_count = count;
++    wifi_hal_info_print("%s:%d: sta_profile=%u nr_count=%u (exclude self=%s)\n",
++        __func__, __LINE__, sta_profile, count,
++        self_bssid ? "yes" : "no");
++    return RETURN_OK;
++}
+diff -ruN a/src/wifi_hal_nl80211_events.c b/src/wifi_hal_nl80211_events.c
+--- a/src/wifi_hal_nl80211_events.c	2026-08-17 07:10:14.240552223 +0000
++++ b/src/wifi_hal_nl80211_events.c	2026-08-17 07:10:14.363549736 +0000
+@@ -221,6 +221,11 @@
+ }
+ #endif
+ 
++void send_sta_connection_status_to_cb_ex(unsigned char *mac, unsigned int vap_index,
++                                         wifi_connection_status_t conn_status,
++                                         unsigned int assoc_status_code,
++                                         const u8 *resp_ies, size_t resp_ies_len);
++
+ #if defined(CONFIG_WIFI_EMULATOR) || defined(BANANA_PI_PORT)
+ static void nl80211_associate_event(wifi_interface_info_t *interface, struct nlattr **tb)
+ {
+@@ -237,6 +242,9 @@
+         mgmt = (const struct ieee80211_mgmt *) nla_data(tb[NL80211_ATTR_FRAME]);
+         status = le_to_host16(mgmt->u.assoc_resp.status_code);
+         if (status != WLAN_STATUS_SUCCESS) {
++            const u8 *resp_ies = NULL;
++            size_t resp_ies_len = 0;
++
+             os_memset(&event, 0, sizeof(event));
+             event.assoc_reject.bssid = mgmt->bssid;
+             if (len > 24 + sizeof(mgmt->u.assoc_resp)) {
+@@ -244,6 +252,8 @@
+                     (u8 *) mgmt->u.assoc_resp.variable;
+                 event.assoc_reject.resp_ies_len =
+                     len - 24 - sizeof(mgmt->u.assoc_resp);
++                resp_ies = event.assoc_reject.resp_ies;
++                resp_ies_len = event.assoc_reject.resp_ies_len;
+             }
+             event.assoc_reject.status_code = status;
+ #if defined(BANANA_PI_PORT) && (HOSTAPD_VERSION >= 211)
+@@ -251,6 +261,9 @@
+ #else
+             wpa_supplicant_event_wpa(&interface->wpa_s, EVENT_ASSOC_REJECT, &event);
+ #endif // BANANA_PI_PORT
++            /* CORE-732: surface status + first NR to OneWifi (wpa_s path has no RDK CB). */
++            send_sta_connection_status_to_cb_ex(mgmt->bssid, interface->vap_info.vap_index,
++                wifi_connection_status_ap_not_found, status, resp_ies, resp_ies_len);
+             return;
+         }
+         memset(&event, 0, sizeof(event));
+@@ -705,18 +718,75 @@
+     pthread_mutex_unlock(&interface->scan_state_mutex);
+ }
+ 
+-void send_sta_connection_status_to_cb(unsigned char *mac, unsigned int vap_index, wifi_connection_status_t conn_status)
++/* CORE-732: parse first Neighbor Report IE (EID 52) from Assoc Resp IEs. */
++static void wifi_hal_parse_first_neighbor_report(const u8 *ies, size_t ies_len,
++                                                 wifi_station_stats_t *sta)
++{
++    const u8 *pos = ies;
++    const u8 *end;
++
++    if (sta == NULL || ies == NULL || ies_len < 2)
++        return;
++
++    end = ies + ies_len;
++    while (pos + 2 <= end) {
++        u8 eid = pos[0];
++        u8 elen = pos[1];
++
++        if (pos + 2 + elen > end)
++            break;
++
++        /* Neighbor Report: BSSID(6) + BSSID Info(4) + op_class + channel + phy_type */
++        if (eid == WLAN_EID_NEIGHBOR_REPORT && elen >= 13) {
++            memcpy(sta->suggested_bssid, pos + 2, ETH_ALEN);
++            sta->suggested_op_class = pos[2 + 6 + 4];
++            sta->suggested_channel = pos[2 + 6 + 4 + 1];
++            sta->has_suggested_bss = 1;
++            return;
++        }
++        pos += 2 + elen;
++    }
++}
++
++void send_sta_connection_status_to_cb(unsigned char *mac, unsigned int vap_index,
++                                      wifi_connection_status_t conn_status)
++{
++    send_sta_connection_status_to_cb_ex(mac, vap_index, conn_status, 0, NULL, 0);
++}
++
++void send_sta_connection_status_to_cb_ex(unsigned char *mac, unsigned int vap_index,
++                                         wifi_connection_status_t conn_status,
++                                         unsigned int assoc_status_code,
++                                         const u8 *resp_ies, size_t resp_ies_len)
+ {
+     wifi_bss_info_t bss;
+     wifi_station_stats_t sta;
+     wifi_device_callbacks_t *callbacks;
++    mac_addr_str_t sug_str;
++
+     callbacks = get_hal_device_callbacks();
+ 
+     if ((callbacks != NULL) && (callbacks->sta_conn_status_callback)) {
+-        memcpy(bss.bssid, mac, sizeof(bssid_t));
++        memset(&bss, 0, sizeof(bss));
++        memset(&sta, 0, sizeof(sta));
++        if (mac != NULL)
++            memcpy(bss.bssid, mac, sizeof(bssid_t));
+ 
+         sta.vap_index = vap_index;
+         sta.connect_status = conn_status;
++        sta.assoc_status_code = assoc_status_code;
++        if (assoc_status_code != 0 && resp_ies != NULL && resp_ies_len > 0)
++            wifi_hal_parse_first_neighbor_report(resp_ies, resp_ies_len, &sta);
++
++        if (assoc_status_code != 0) {
++            if (sta.has_suggested_bss)
++                to_mac_str(sta.suggested_bssid, sug_str);
++            else
++                snprintf(sug_str, sizeof(sug_str), "00:00:00:00:00:00");
++            wifi_hal_info_print("Assoc reject status=%u suggested_bss=%s ch=%u\n",
++                assoc_status_code, sug_str,
++                sta.has_suggested_bss ? sta.suggested_channel : 0);
++        }
+ 
+         wifi_hal_purgeScanResult(vap_index, mac);
+         callbacks->sta_conn_status_callback(vap_index, &bss, &sta);
+@@ -756,8 +826,16 @@
+     }
+ 
+     if (status != WLAN_STATUS_SUCCESS) {
++        const u8 *resp_ies = NULL;
++        size_t resp_ies_len = 0;
++
+         wifi_hal_error_print("%s:%d: status code %d unsuccessful, returning\n", __func__, __LINE__, status);
+-        send_sta_connection_status_to_cb(backhaul->bssid, interface->vap_info.vap_index, wifi_connection_status_ap_not_found);
++        if (tb[NL80211_ATTR_RESP_IE] != NULL) {
++            resp_ies = nla_data(tb[NL80211_ATTR_RESP_IE]);
++            resp_ies_len = nla_len(tb[NL80211_ATTR_RESP_IE]);
++        }
++        send_sta_connection_status_to_cb_ex(backhaul->bssid, interface->vap_info.vap_index,
++            wifi_connection_status_ap_not_found, status, resp_ies, resp_ies_len);
+         return;    
+     }
+ 
+diff -ruN a/src/wifi_hal_priv.h b/src/wifi_hal_priv.h
+--- a/src/wifi_hal_priv.h	2026-08-17 07:10:14.240552223 +0000
++++ b/src/wifi_hal_priv.h	2026-08-17 07:10:14.361549777 +0000
+@@ -895,6 +895,24 @@
+ INT wifi_hal_cancelRMBeaconRequest(UINT apIndex, UCHAR dialogToken);
+ INT wifi_hal_configNeighborReports(UINT apIndex, bool enable, bool auto_resp);
+ INT wifi_hal_setNeighborReports(UINT apIndex, UINT numNeighborReports, wifi_NeighborReport_t *neighborReports);
++INT wifi_hal_setMultiApClientDisallow(UINT apIndex, UINT disallow_flags);
++
++#ifndef WIFI_HAL_BH_DISALLOW_NR_MAX
++#define WIFI_HAL_BH_DISALLOW_NR_MAX 8
++typedef struct {
++    u8 bssid[6];
++    u32 bssid_info;
++    u8 op_class;
++    u8 channel;
++    u8 phy_type;
++} wifi_hal_bh_disallow_neighbor_t;
++#endif
++
++INT wifi_hal_get_bh_disallow_neighbors(const UCHAR *self_bssid,
++                                       UINT sta_profile,
++                                       wifi_hal_bh_disallow_neighbor_t *out,
++                                       UINT max_out,
++                                       UINT *out_count);
+ void wifi_hal_newApAssociatedDevice_callback_register(wifi_newApAssociatedDevice_callback func);
+ void wifi_hal_apDisassociatedDevice_callback_register(wifi_device_disassociated_callback func);
+ void wifi_hal_stamode_callback_register(wifi_stamode_callback func);

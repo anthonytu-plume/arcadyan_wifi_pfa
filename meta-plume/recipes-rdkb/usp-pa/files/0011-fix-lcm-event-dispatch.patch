@@ -1,0 +1,208 @@
+From: Mitja Horvat <mitja@plume.com>
+Subject: [PATCH] usp-pa: fix completion events with timingila
+
+This patch targets the prplLCM/timingila configuration only. It is not
+upstreamable as-is: it fixes our prplLCM integration and relies on timingila's
+completion-event format, not the default RDK-B/DSM backend.
+
+Table subscriptions also receive ordinary Ambiorix notifications. These have
+no rowName. LCM_Handle_Table_Changes() searched for rowName without advancing
+to the next property, so such a notification left the rbus dispatch thread
+spinning forever. Later DUStateChange! events were published by timingila but
+never reached the agent. A failed install before any table changes could work,
+while successful installs stopped later event delivery.
+
+Ignore notifications other than row creation/deletion in this callback and
+look up rowName directly, validating its type before using it.
+
+Also restrict operation completion to the data payload of DUStateChange!.
+Generic instance-added notifications contain the same UUID while the unit is
+still Installing; matching every nested object could report success too early.
+Use the event's fault code even when CurrentState is empty, and do not accept
+an incomplete payload as success.
+
+Success events are emitted by timingila. Wait for that result, with a bounded
+5-minute timeout that reports failure rather than assuming silence means
+success. No extra event subscription is needed: the existing enumeration
+already subscribes to DUStateChange! successfully.
+
+Signed-off-by: Mitja Horvat <mitja@plume.com>
+
+diff --git a/src/vendor/lcm_rbus_datamodel.c b/src/vendor/lcm_rbus_datamodel.c
+--- a/src/vendor/lcm_rbus_datamodel.c
++++ b/src/vendor/lcm_rbus_datamodel.c
+@@ -46,7 +46,7 @@
+ 
+ #define LCM_UUID_LEN           40      // rfc4122 text form plus terminator
+ #define LCM_FAULT_STR_LEN     256
+-#define LCM_FAULT_GRACE_SEC    20      // how long to listen for a failure report
++#define LCM_COMPLETION_TIMEOUT_SEC 300 // fail if no outcome arrives within 5 minutes
+ 
+ rbusHandle_t rbus_handle = NULL;
+ 
+@@ -69,7 +69,7 @@
+ 
+ /*
+  * Operations the provider reports on are not finished when the call returns.
+- * The call only says the request was accepted; a failure is announced later in
++ * The call only says the request was accepted; its outcome arrives later in
+  * a DUStateChange! event. Each worker links an entry into this list before it
+  * calls the provider and waits for the event handler to fill in the result, so
+  * that USP reports what really happened.
+@@ -155,16 +155,22 @@
+     v = rbusObject_GetValue(data,"CurrentState");
+     state = (v != NULL) ? rbusValue_GetString(v,NULL) : NULL;
+ 
+-    /* Anything other than a clean install/update/uninstall is a failure. The
+-     * provider spells out why in Fault.FaultCode and Fault.FaultString. */
+-    if ((state != NULL) && (strcmp(state,"Failed") == 0))
+-    {
+-        uint32_t code = 0;
+-
++    /* CurrentState can be empty even in a completion event. Use the explicit
++     * fault code as well, so an empty state cannot hide a provider failure. */
++    uint32_t code = 0;
++    v = rbusObject_GetValue(data,"Fault.FaultCode");
++    if (v != NULL && rbusValue_GetType(v) == RBUS_UINT32)
++    {
++        code = rbusValue_GetUInt32(v);
++    }
++    else if (state == NULL || strcmp(state,"Failed") != 0)
++    {
++        return; // no reliable outcome in this payload
++    }
++
++    if (code != 0 || (state != NULL && strcmp(state,"Failed") == 0))
++    {
+         err = USP_ERR_COMMAND_FAILURE;
+-
+-        v = rbusObject_GetValue(data,"Fault.FaultCode");
+-        if (v != NULL) { code = rbusValue_GetUInt32(v); }
+ 
+         v = rbusObject_GetValue(data,"Fault.FaultString");
+         fault_str = (v != NULL) ? rbusValue_GetString(v,NULL) : NULL;
+@@ -299,8 +305,6 @@
+                 ptr = num_str;
+                 break;
+             }
+-            case RBUS_BYTES:
+-            case RBUS_PROPERTY:
+             case RBUS_OBJECT:
+             {
+                 /*
+@@ -312,7 +316,14 @@
+                 rbusObject_t inner = rbusValue_GetObject(val);
+                 rbusProperty_t ip;
+ 
+-                LCM_Report_DU_Outcome(inner);
++                /* Generic instance-added/changed notifications can also carry
++                 * a UUID, but do not mean that the operation has finished. */
++                if (event->name != NULL &&
++                    strcmp(event->name, DEV_SM_ROOT "DUStateChange!") == 0 &&
++                    strcmp(prop_name, "data") == 0)
++                {
++                    LCM_Report_DU_Outcome(inner);
++                }
+ 
+                 for (ip = (inner != NULL) ? rbusObject_GetProperties(inner) : NULL;
+                      ip != NULL; ip = rbusProperty_GetNext(ip))
+@@ -336,6 +347,8 @@
+                 }
+                 break;
+             }
++            case RBUS_BYTES:
++            case RBUS_PROPERTY:
+             case RBUS_NONE:
+             default: {
+                 fprintf(stderr,"the event handler cannot handle the type:%i for event arg: %s\n",type,prop_name);
+@@ -426,20 +439,21 @@
+ //if a table change happens in rbus USP needs to know about it
+ static void LCM_Handle_Table_Changes(__attribute((unused)) rbusHandle_t handle, rbusEvent_t const* event,__attribute((unused)) rbusEventSubscription_t* subscription)
+ {
+-    rbusProperty_t prop = rbusObject_GetProperties(event->data);
+-    const char * rowName = NULL;
+-    while (prop != NULL) 
+-    {
+-        const char * prop_name = rbusProperty_GetName(prop);
+-        rbusValue_t val = rbusProperty_GetValue(prop);
+-        if (strcmp("rowName",prop_name) == 0)
+-        {
+-            rowName = rbusValue_GetString(val,NULL);
+-            break;
+-        }
+-    }
+-
+-    if (rowName == NULL) { return; }    //exit early if this is null as the required string was not found
++    /* Ambiorix also sends general notifications through table subscriptions.
++     * They have no rowName. Do not search them as row lifecycle events. */
++    if (event == NULL || event->data == NULL ||
++        (event->type != RBUS_EVENT_OBJECT_CREATED &&
++         event->type != RBUS_EVENT_OBJECT_DELETED))
++    {
++        return;
++    }
++
++    /* Lookup by name works regardless of property order and cannot get stuck
++     * on the first property when rowName is absent. */
++    rbusValue_t val = rbusObject_GetValue(event->data, "rowName");
++    if (val == NULL || rbusValue_GetType(val) != RBUS_STRING) { return; }
++    const char *rowName = rbusValue_GetString(val, NULL);
++    if (rowName == NULL || rowName[0] == '\0') { return; }
+ 
+     if (event->type == RBUS_EVENT_OBJECT_CREATED)
+     {
+@@ -1007,33 +1021,20 @@
+     }
+     else if (tracking)
+     {
+-        /*
+-         * The call returning only means the provider accepted the request; the
+-         * work happens afterwards and can still fail, so a failed install would
+-         * otherwise be reported to the controller as a success.
+-         *
+-         * A failure is announced in a DUStateChange! event naming the UUID, and
+-         * promptly: the rejections seen in practice, bad arguments, an
+-         * execution environment mismatch, or a download that cannot be fetched,
+-         * all arrive within about a second. Wait briefly for one.
+-         *
+-         * It cannot be waited on for longer, because the provider only manages
+-         * to build the event when something went wrong. On success it gives up
+-         * partway, logging "Cannot get CurrentState/Status", and emits nothing
+-         * usable, so a longer wait would stall every successful operation and
+-         * then report a failure that did not happen. Staying quiet is therefore
+-         * taken to mean the operation is proceeding.
+-         */
++        /* The method reply acknowledges the request. DUStateChange! reports
++         * the result, for both success and failure. A table callback used to
++         * block the event thread, preventing those results from reaching here.
++         * Wait for the real result; silence must not be reported as success. */
+         struct timespec deadline;
+ 
+         clock_gettime(CLOCK_REALTIME, &deadline);
+-        deadline.tv_sec += LCM_FAULT_GRACE_SEC;
++        deadline.tv_sec += LCM_COMPLETION_TIMEOUT_SEC;
+ 
+         pthread_mutex_lock(&lcm_pending_lock);
+-        while ((entry.done == false) &&
+-               (pthread_cond_timedwait(&lcm_pending_cond, &lcm_pending_lock, &deadline) != ETIMEDOUT))
+-        {
+-            /* woken for some operation, loop until it is ours or time runs out */
++        int wait_rc = 0;
++        while (!entry.done && wait_rc == 0)
++        {
++            wait_rc = pthread_cond_timedwait(&lcm_pending_cond, &lcm_pending_lock, &deadline);
+         }
+ 
+         if (entry.done)
+@@ -1041,6 +1042,11 @@
+             /* copy it out under the lock, the entry is gone once unlinked */
+             err = entry.err;
+             USP_STRNCPY(err_msg,entry.err_msg,sizeof(err_msg));
++        }
++        else
++        {
++            err = USP_ERR_COMMAND_FAILURE;
++            USP_STRNCPY(err_msg, "No deployment-unit completion event received", sizeof(err_msg));
+         }
+         pthread_mutex_unlock(&lcm_pending_lock);
+     }

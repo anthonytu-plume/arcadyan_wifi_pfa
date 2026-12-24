@@ -1,0 +1,1567 @@
+From: Bulusu Somanath <bsomanath@plume.com>
+Date: Mon, 17 Aug 2026 00:00:00 +0000
+Subject: [PATCH] CORE-2489: Multi-AP Backhaul BSS disallow policy (OneWifi)
+
+Rebase note (OneWifi 882cddf69f): upstream now carries the Backhaul BSS
+Configuration Policy as an array (num_backhaul_bss_config +
+backhaul_bss_config_policy[EM_MAX_BACKHAUL_BSS_POLICY]) and already
+decodes/encodes/translates it per BSSID, so the earlier singular
+decoder/encoder/translator hunks were dropped. The hostapd apply path in
+wifi_em.c now clears every mesh_backhaul VAP and then applies each policy
+entry to its own VAP (zero-BSSID entries still apply to all BH VAPs).
+
+Signed-off-by: Bulusu Somanath <bsomanath@plume.com>
+---
+
+ source/apps/em/wifi_em.c                    |  137 +++
+ source/core/services/vap_svc.h              |    6 
+ source/core/services/vap_svc_mesh_ext.c     | 1131 ++++++++++++++++++++++++++-
+ source/core/wifi_ctrl_queue_handlers.c      |   24 -
+ source/webconfig/wifi_easymesh_translator.c |    4 
+ 5 files changed, 1237 insertions(+), 65 deletions(-)
+
+diff -ruN a/source/apps/em/wifi_em.c b/source/apps/em/wifi_em.c
+--- a/source/apps/em/wifi_em.c
++++ b/source/apps/em/wifi_em.c
+@@ -2968,41 +2968,118 @@
+                 em_policy_req_type_link_metrics, current_policy_cfg);
+         }
+     }
+-#if 0
+-    current_policy_cfg->em_config.ap_metric_policy = new_policy_cfg->ap_metric_policy;
+-    current_policy_cfg->em_config.backhaul_bss_config_policy =
+-        new_policy_cfg->backhaul_bss_config_policy;
+-
+-    temp_count = new_policy_cfg->btm_steering_dslw_policy.sta_count;
+-    current_policy_cfg->em_config.btm_steering_dslw_policy.sta_count = temp_count;
+-
+-    if (temp_count != 0) {
+-        memcpy(current_policy_cfg->em_config.btm_steering_dslw_policy.disallowed_sta,
+-            new_policy_cfg->btm_steering_dslw_policy.disallowed_sta,
+-            temp_count * sizeof(mac_addr_t));
+-    }
++    /* Apply Backhaul BSS Config Policy (Profile-1/2 bSTA disallow) to hostapd.
++     * CORE-732: Always clear all mesh_backhaul VAPs first. Singular/collapsed
++     * policy previously left other BH VAPs stuck at prior disallow flags
++     * (e.g. toggle apply-all 0x3, then per-BSS 5G-only never cleared 2.4/6G),
++     * so Ext had no allowed BH to land on after NR advance.
++     * OneWifi carries one backhaul_bss_config_policy_t per BSSID
++     * (num_backhaul_bss_config entries), so apply each entry to its own VAP. */
++    current_policy_cfg->num_backhaul_bss_config = new_policy_cfg->num_backhaul_bss_config;
++    memcpy(current_policy_cfg->backhaul_bss_config_policy,
++        new_policy_cfg->backhaul_bss_config_policy,
++        sizeof(current_policy_cfg->backhaul_bss_config_policy));
++    {
++        int vap_index = -1;
++        int num_bh_policy = new_policy_cfg->num_backhaul_bss_config;
++        unsigned int applied = 0;
++        mac_addr_t zero_bssid = {0};
++        wifi_mgr_t *wifi_mgr = get_wifimgr_obj();
++        wifi_platform_property_t *wifi_prop = &wifi_mgr->hal_cap.wifi_prop;
++        unsigned int num_of_radios = getNumberRadios();
+ 
+-    current_policy_cfg->em_config.channel_scan_reporting_policy =
+-        new_policy_cfg->channel_scan_reporting_policy;
++        if (num_bh_policy > EM_MAX_BACKHAUL_BSS_POLICY) {
++            num_bh_policy = EM_MAX_BACKHAUL_BSS_POLICY;
++        }
+ 
+-    temp_count = new_policy_cfg->local_steering_dslw_policy.sta_count;
+-    current_policy_cfg->em_config.local_steering_dslw_policy.sta_count = temp_count;
+-    if (temp_count != 0) {
+-        memcpy(current_policy_cfg->em_config.local_steering_dslw_policy.disallowed_sta,
+-            new_policy_cfg->local_steering_dslw_policy.disallowed_sta,
+-            temp_count * sizeof(mac_addr_t));
+-    }
++        for (unsigned int ri = 0; ri < num_of_radios; ri++) {
++            wifi_vap_info_map_t *vap_map = (wifi_vap_info_map_t *)get_wifidb_vap_map(ri);
++            if (vap_map == NULL) {
++                continue;
++            }
++            for (unsigned int vi = 0; vi < (unsigned int)vap_map->num_vaps; vi++) {
++                wifi_vap_info_t *vap = &vap_map->vap_array[vi];
++                if ((vap->vap_mode != wifi_vap_mode_ap) ||
++                        (is_vap_mesh_backhaul(wifi_prop, vap->vap_index) != TRUE)) {
++                    continue;
++                }
++                if (wifi_hal_setMultiApClientDisallow((UINT)vap->vap_index, 0) != RETURN_OK) {
++                    wifi_util_error_print(WIFI_EM,
++                        "%s:%d clear MultiApClientDisallow failed vap=%d\n",
++                        __func__, __LINE__, vap->vap_index);
++                }
++            }
++        }
+ 
+-    temp_count = new_policy_cfg->radio_metrics_policies.radio_count;
+-    current_policy_cfg->em_config.radio_metrics_policies.radio_count = temp_count;
+-    if (temp_count != 0) {
+-        memcpy(current_policy_cfg->em_config.radio_metrics_policies.radio_metrics_policy,
+-            new_policy_cfg->radio_metrics_policies.radio_metrics_policy,
+-            temp_count * sizeof(radio_metrics_policy_t));
++        for (int pi = 0; pi < num_bh_policy; pi++) {
++            backhaul_bss_config_policy_t *bh_policy =
++                &new_policy_cfg->backhaul_bss_config_policy[pi];
++            unsigned int disallow_flags = 0;
++
++            if (bh_policy->profile_1_bsta_disallowed) {
++                disallow_flags |= 0x1; /* PROFILE1_CLIENT_ASSOC_DISALLOW */
++            }
++            if (bh_policy->profile_2_bsta_disallowed) {
++                disallow_flags |= 0x2; /* PROFILE2_CLIENT_ASSOC_DISALLOW */
++            }
++
++            if (memcmp(bh_policy->bssid, zero_bssid, sizeof(mac_addr_t)) != 0) {
++                vap_index = em_get_vap_index_from_bssid(bh_policy->bssid);
++                if (vap_index < 0) {
++                    wifi_util_error_print(WIFI_EM,
++                        "%s:%d no VAP for BH BSS policy entry %d bssid "
++                        "%02x:%02x:%02x:%02x:%02x:%02x\n", __func__, __LINE__, pi,
++                        bh_policy->bssid[0], bh_policy->bssid[1], bh_policy->bssid[2],
++                        bh_policy->bssid[3], bh_policy->bssid[4], bh_policy->bssid[5]);
++                    continue;
++                }
++                if (wifi_hal_setMultiApClientDisallow((UINT)vap_index, disallow_flags) !=
++                        RETURN_OK) {
++                    wifi_util_error_print(WIFI_EM,
++                        "%s:%d wifi_hal_setMultiApClientDisallow failed vap=%d flags=0x%x\n",
++                        __func__, __LINE__, vap_index, disallow_flags);
++                } else {
++                    wifi_util_info_print(WIFI_EM,
++                        "%s:%d Applied BH BSS disallow flags=0x%x on vap=%d (others cleared)\n",
++                        __func__, __LINE__, disallow_flags, vap_index);
++                    applied++;
++                }
++            } else if (disallow_flags != 0) {
++                /* No BSSID + non-zero flags: apply to all mesh_backhaul AP VAPs. */
++                for (unsigned int ri = 0; ri < num_of_radios; ri++) {
++                    wifi_vap_info_map_t *vap_map = (wifi_vap_info_map_t *)get_wifidb_vap_map(ri);
++                    if (vap_map == NULL) {
++                        continue;
++                    }
++                    for (unsigned int vi = 0; vi < (unsigned int)vap_map->num_vaps; vi++) {
++                        wifi_vap_info_t *vap = &vap_map->vap_array[vi];
++                        if ((vap->vap_mode != wifi_vap_mode_ap) ||
++                                (is_vap_mesh_backhaul(wifi_prop, vap->vap_index) != TRUE)) {
++                            continue;
++                        }
++                        if (wifi_hal_setMultiApClientDisallow((UINT)vap->vap_index,
++                                disallow_flags) != RETURN_OK) {
++                            wifi_util_error_print(WIFI_EM,
++                                "%s:%d wifi_hal_setMultiApClientDisallow failed vap=%d\n",
++                                __func__, __LINE__, vap->vap_index);
++                        } else {
++                            wifi_util_info_print(WIFI_EM,
++                                "%s:%d Applied BH BSS disallow flags=0x%x on vap=%d\n",
++                                __func__, __LINE__, disallow_flags, vap->vap_index);
++                            applied++;
++                        }
++                    }
++                }
++            }
++        }
++
++        if (applied == 0) {
++            wifi_util_info_print(WIFI_EM,
++                "%s:%d Cleared BH BSS disallow on all mesh_backhaul VAPs\n",
++                __func__, __LINE__);
++        }
+     }
+ 
+-    push_em_config_event_to_monitor_queue(app, mon_stats_request_state_start);
+-#endif
+     return RETURN_OK;
+ }
+ 
+diff -ruN a/source/core/services/vap_svc.h b/source/core/services/vap_svc.h
+--- a/source/core/services/vap_svc.h
++++ b/source/core/services/vap_svc.h
+@@ -145,6 +145,12 @@
+     bool                   is_started;
+     int                    ranked_count;
+     bool                   is_vap_started[MAX_NUM_RADIOS];
++    /* CORE-732: after NR target (e.g. 6G) times out, skip rejected BSS and
++     * try next same-SSID BH; all-band scan when prefer-5G would hide 2.4. */
++    bssid_t                nr_exclude_bssid;
++    bssid_t                nr_failed_bssid;
++    bool                   nr_all_band_fallback;
++    char                   nr_fallback_ssid[33];
+ }__attribute__((packed)) vap_svc_ext_t;
+ 
+ typedef struct vap_svc {
+diff -ruN a/source/core/services/vap_svc_mesh_ext.c b/source/core/services/vap_svc_mesh_ext.c
+--- a/source/core/services/vap_svc_mesh_ext.c
++++ b/source/core/services/vap_svc_mesh_ext.c
+@@ -76,6 +76,27 @@
+     } while(0)
+ 
+ static const char *wifi_health_log = "/rdklogs/logs/wifihealth.txt";
++
++/* CORE-732: wait for target-radio scan (5G/6G) before falling back. */
++#ifndef EXT_NR_SCAN_RESULT_WAIT_TIMEOUT
++#define EXT_NR_SCAN_RESULT_WAIT_TIMEOUT        18000
++#endif
++#ifndef EXT_NR_NEW_BSS_SCAN_RETRY_MAX
++#define EXT_NR_NEW_BSS_SCAN_RETRY_MAX          5
++#endif
++
++static bss_candidate_t *ext_find_nr_target_in_scan(vap_svc_ext_t *ext,
++    const bssid_t bssid, const char *ssid, int freq, wifi_freq_bands_t band);
++static bool ext_nr_candidate_has_usable_ies(const bss_candidate_t *cand);
++static bool ext_nr_band_is_5g(wifi_freq_bands_t band);
++static bool ext_nr_band_is_24g(wifi_freq_bands_t band);
++static int ext_nr_retarget_candidate_to_scanned(vap_svc_t *svc, bss_candidate_t *dst,
++    const bss_candidate_t *scanned);
++static bool ext_nr_new_bss_pending(vap_svc_ext_t *ext);
++static bool ext_nr_target_band_present_in_scan(vap_svc_ext_t *ext);
++static bool ext_nr_bssid_excluded(vap_svc_ext_t *ext, const bssid_t bssid);
++static bss_candidate_t *ext_nr_find_next_bh_in_scan(vap_svc_ext_t *ext, const char *ssid);
++static bool ext_nr_advance_to_next_bh(vap_svc_t *svc);
+ /**
+  * @brief Temporary structure for sorting with computed scores
+  */
+@@ -534,7 +555,20 @@
+     if (ext->conn_retry >= STA_MAX_CONNECT_ATTEMPT) {
+         wifi_util_error_print(WIFI_CTRL, "%s:%d not received connection event\n", __func__,
+             __LINE__);
+-        ext_set_conn_state(ext, connection_state_disconnected_scan_list_none, __func__, __LINE__);
++        if (ext->conn_state == connection_state_connection_to_nb_in_progress &&
++            ext_nr_new_bss_pending(ext)) {
++            /* CORE-732: do not rescan the same dead NR/6G target in a loop. */
++            wifi_util_info_print(WIFI_CTRL,
++                "%s:%d: [CORE-732] NR/new_bss connect event timeout exhausted "
++                "(%u); advance to next BH\n",
++                __func__, __LINE__, ext->conn_retry);
++            if (!ext_nr_advance_to_next_bh(svc)) {
++                /* advance installed all-band fallback + disconnected state */
++            }
++        } else {
++            ext_set_conn_state(ext, connection_state_disconnected_scan_list_none, __func__,
++                __LINE__);
++        }
+         schedule_connect_sm(svc);
+         ext->conn_retry = 0;
+         return 0;
+@@ -839,6 +873,7 @@
+         ext->candidates_list.scan_list = NULL;
+     }
+     ext->scanned_radios = 0;
++    ext->wait_scan_result = 0;
+ #ifndef FEATURE_SINGLE_PHY
+     for (radio_index = 0; radio_index < getNumberRadios(); radio_index++) {
+         radio_oper_param = get_wifidb_radio_map(radio_index);
+@@ -855,6 +890,59 @@
+     }
+ #endif
+     int dwell_time = get_dwell_time();
++    int nr_target_radio = -1;
++    static unsigned int s_ext_boot_5g_scan_rounds = 0;
++
++    /* CORE-732: concurrent radio0+radio1 startScan hits EBUSY (-16) on this platform;
++     * for NR 5G/6G only scan the target radio so results are delivered. */
++    if (ext_nr_new_bss_pending(ext) && !ext_nr_band_is_24g(ext->new_bss.radio_freq_band)) {
++        if (convert_freq_band_to_radio_index(ext->new_bss.radio_freq_band, &nr_target_radio) != RETURN_OK) {
++            if (ext_nr_band_is_5g(ext->new_bss.radio_freq_band)) {
++                if (convert_freq_band_to_radio_index(WIFI_FREQUENCY_5_BAND, &nr_target_radio) != RETURN_OK &&
++                    convert_freq_band_to_radio_index(WIFI_FREQUENCY_5L_BAND, &nr_target_radio) != RETURN_OK &&
++                    convert_freq_band_to_radio_index(WIFI_FREQUENCY_5H_BAND, &nr_target_radio) != RETURN_OK) {
++                    nr_target_radio = -1;
++                }
++            }
++        }
++        wifi_util_info_print(WIFI_CTRL,
++            "%s:%d [CORE-732] NR pending: scan only target radio %d (band=%d freq=%d)\n",
++            __func__, __LINE__, nr_target_radio, (int)ext->new_bss.radio_freq_band,
++            (int)ext->new_bss.external_ap.freq);
++    } else if (!ext_nr_new_bss_pending(ext) && ext->nr_all_band_fallback) {
++        /* CORE-732: after 6G (or other NR) timeout, scan all bands so 2.4 next-BH
++         * is visible (prefer-5G-only would hide it). */
++        wifi_util_info_print(WIFI_CTRL,
++            "%s:%d [CORE-732] NR next-BH fallback: all-band scan (ssid=%s)\n",
++            __func__, __LINE__,
++            ext->nr_fallback_ssid[0] ? ext->nr_fallback_ssid : "(any)");
++        nr_target_radio = -1;
++    } else if (!ext_nr_new_bss_pending(ext) &&
++        (is_bssid_valid(ext->nr_exclude_bssid) || is_bssid_valid(ext->nr_failed_bssid))) {
++        wifi_util_info_print(WIFI_CTRL,
++            "%s:%d [CORE-732] exclude/failed BH pending: all-band scan\n",
++            __func__, __LINE__);
++        nr_target_radio = -1;
++        s_ext_boot_5g_scan_rounds = 0;
++    } else if (!ext_nr_new_bss_pending(ext) && s_ext_boot_5g_scan_rounds < 2) {
++        /* CORE-732: cold boot / normal reconnect — prefer 5G first (original
++         * mesh_sta_5g-only behavior). Avoid concurrent 2.4+5 startScan EBUSY
++         * that often leaves only 2.4G candidates. Fall back to all radios after
++         * two empty/failed 5G-prefer rounds. */
++        if (convert_freq_band_to_radio_index(WIFI_FREQUENCY_5_BAND, &nr_target_radio) != RETURN_OK &&
++            convert_freq_band_to_radio_index(WIFI_FREQUENCY_5L_BAND, &nr_target_radio) != RETURN_OK &&
++            convert_freq_band_to_radio_index(WIFI_FREQUENCY_5H_BAND, &nr_target_radio) != RETURN_OK) {
++            nr_target_radio = -1;
++        } else {
++            s_ext_boot_5g_scan_rounds++;
++            wifi_util_info_print(WIFI_CTRL,
++                "%s:%d [CORE-732] boot/reconnect: prefer 5G-only scan radio %d (round %u)\n",
++                __func__, __LINE__, nr_target_radio, s_ext_boot_5g_scan_rounds);
++        }
++    } else if (!ext_nr_new_bss_pending(ext)) {
++        s_ext_boot_5g_scan_rounds = 0;
++    }
++
+     for (radio_index = 0; radio_index < getNumberRadios(); radio_index++) {
+         if (ext->is_radio_ignored == true && radio_index == ext->ignored_radio_index) {
+             wifi_util_info_print(WIFI_CTRL, "%s:%d ignore radio index %u\n", __func__, __LINE__,
+@@ -865,6 +953,14 @@
+             continue;
+         }
+ 
++        if (nr_target_radio >= 0 && (int)radio_index != nr_target_radio) {
++            wifi_util_info_print(WIFI_CTRL,
++                "%s:%d [CORE-732] skip radio %u (NR target-only scan); count as scanned\n",
++                __func__, __LINE__, radio_index);
++            ext->scanned_radios++;
++            continue;
++        }
++
+         if (ext->is_on_channel) {
+             mode = WIFI_RADIO_SCAN_MODE_ONCHAN;
+         }
+@@ -872,33 +968,106 @@
+         radio_oper_param = get_wifidb_radio_map(radio_index);
+ 
+         if (radio_oper_param->band == WIFI_FREQUENCY_6_BAND) {
+-            wifi_util_dbg_print(WIFI_CTRL,
+-                "%s:%d [RNR] defer 6G radio %u\n", __func__, __LINE__, radio_index);
+-            continue;
++            /* CORE-732: NR/new_bss 6G target must scan 6G (or use prior RNR results). */
++            if (ext->new_bss.radio_freq_band != WIFI_FREQUENCY_6_BAND ||
++                (ext->new_bss.external_ap.ssid[0] == '\0' &&
++                 !is_bssid_valid(ext->new_bss.external_ap.bssid))) {
++                /* Count deferred radio so wait logic does not stall / timeout on radio-0 only. */
++                wifi_util_info_print(WIFI_CTRL,
++                    "%s:%d [CORE-732] defer 6G radio %u (count as scanned)\n",
++                    __func__, __LINE__, radio_index);
++                ext->scanned_radios++;
++                continue;
++            }
++            wifi_util_info_print(WIFI_CTRL,
++                "%s:%d [CORE-732] scan 6G radio %u for NR/new_bss target\n",
++                __func__, __LINE__, radio_index);
+         }
+ 
+         if (get_allowed_channels(radio_oper_param->band, &mgr->hal_cap.wifi_prop.radiocap[radio_index],
+                 channels_list, &num_channels,
+                 radio_oper_param->DfsEnabled) != RETURN_OK) {
++            wifi_util_info_print(WIFI_CTRL,
++                "%s:%d [CORE-732] skip radio %u (no allowed channels); count as scanned\n",
++                __func__, __LINE__, radio_index);
++            ext->scanned_radios++;
+             continue;
+         }
+         (void)memcpy(channels.channels_list, channels_list,
+                sizeof(*channels_list) * num_channels);
+         channels.num_channels = num_channels;
+ 
++        /* CORE-732: targeted scan on NR suggested channel when known.
++         * Force OFFCHAN so HAL uses chan_list (ONCHAN would scan radio's
++         * current channel, e.g. Ext 6G ch37, instead of NR ch1 @ 5955). */
++        if (ext_nr_new_bss_pending(ext) && ext->new_bss.external_ap.freq > 0 &&
++            nr_target_radio >= 0 && (int)radio_index == nr_target_radio) {
++            unsigned char nr_chan = 0;
++            convert_freq_to_channel(ext->new_bss.external_ap.freq, &nr_chan);
++            if (nr_chan != 0) {
++                channels.channels_list[0] = nr_chan;
++                channels.num_channels = 1;
++                mode = WIFI_RADIO_SCAN_MODE_OFFCHAN;
++                wifi_util_info_print(WIFI_CTRL,
++                    "%s:%d [CORE-732] targeted NR scan radio %u chan=%u freq=%d\n",
++                    __func__, __LINE__, radio_index, nr_chan,
++                    (int)ext->new_bss.external_ap.freq);
++            }
++        }
++
+         if (get_sta_ssid_from_radio_config_by_radio_index(radio_index, ssid)) {
+             // Didn't find a STA for this radio index
++            wifi_util_info_print(WIFI_CTRL,
++                "%s:%d [CORE-732] skip radio %u (no STA); count as scanned\n",
++                __func__, __LINE__, radio_index);
++            ext->scanned_radios++;
+             continue;
+         }
+         if (strlen(ssid) == 0) {
+             // SSID is wildcard SSID
++            wifi_util_info_print(WIFI_CTRL,
++                "%s:%d [CORE-732] skip radio %u (wildcard SSID); count as scanned\n",
++                __func__, __LINE__, radio_index);
++            ext->scanned_radios++;
+             continue;
+         }
+ 
+-        wifi_util_dbg_print(WIFI_CTRL, "%s:%d start Scan on radio index %u\n", __func__, __LINE__,
+-            radio_index);
+-        wifi_hal_startScan(radio_index, mode, dwell_time, channels.num_channels,
+-            channels.channels_list);
++        if (ext_nr_new_bss_pending(ext)) {
++            char nr_bss[32] = {0};
++            uint8_mac_to_string_mac(ext->new_bss.external_ap.bssid, nr_bss);
++            wifi_util_info_print(WIFI_CTRL,
++                "%s:%d [CORE-732] start scan radio %u (NR pending bssid=%s band=%d freq=%d)\n",
++                __func__, __LINE__, radio_index, nr_bss,
++                (int)ext->new_bss.radio_freq_band, (int)ext->new_bss.external_ap.freq);
++        } else {
++            wifi_util_dbg_print(WIFI_CTRL, "%s:%d start Scan on radio index %u\n", __func__, __LINE__,
++                radio_index);
++        }
++        if (wifi_hal_startScan(radio_index, mode, dwell_time, channels.num_channels,
++                channels.channels_list) != RETURN_OK) {
++            wifi_util_error_print(WIFI_CTRL,
++                "%s:%d [CORE-732] startScan failed radio %u (NR=%d freq=%d)\n",
++                __func__, __LINE__, radio_index, ext_nr_new_bss_pending(ext) ? 1 : 0,
++                (int)ext->new_bss.external_ap.freq);
++            if (ext_nr_new_bss_pending(ext) &&
++                nr_target_radio >= 0 && (int)radio_index == nr_target_radio) {
++                if (ext->new_bss_scan_retry < EXT_NR_NEW_BSS_SCAN_RETRY_MAX) {
++                    ext->new_bss_scan_retry++;
++                    wifi_util_info_print(WIFI_CTRL,
++                        "%s:%d [CORE-732] NR target scan fail; retry %u/%d\n",
++                        __func__, __LINE__, ext->new_bss_scan_retry,
++                        EXT_NR_NEW_BSS_SCAN_RETRY_MAX);
++                } else {
++                    wifi_util_info_print(WIFI_CTRL,
++                        "%s:%d [CORE-732] NR target scan failed %d times; "
++                        "advance to next BH\n",
++                        __func__, __LINE__, EXT_NR_NEW_BSS_SCAN_RETRY_MAX);
++                    (void)ext_nr_advance_to_next_bh(svc);
++                    schedule_connect_sm(svc);
++                    return;
++                }
++            }
++        }
+     }
+     ext->is_on_channel = false;
+     scheduler_add_timer_task(ctrl->sched, FALSE, &ext->ext_scan_result_timeout_handler_id,
+@@ -1097,7 +1266,106 @@
+     ext = &svc->u.ext;
+ 
+     if (ext->conn_state == connection_state_connection_to_nb_in_progress) {
++        bss_candidate_t *resolved;
++
+         candidate = &ext->new_bss;
++        /* CORE-732: prefer scanned BSS IEs; allow known NR BSSID+freq after target-band wait. */
++        resolved = ext_find_nr_target_in_scan(ext, candidate->external_ap.bssid,
++            candidate->external_ap.ssid, (int)candidate->external_ap.freq,
++            candidate->radio_freq_band);
++        /* CORE-732: do NOT remap missing 6G/NR band to same-SSID 5G — that
++         * reconnects the disallowed BH. Keep suggested band; after retries
++         * advance to next BH (prefer 2.4). */
++        if (resolved != NULL) {
++            char nr_str[32] = {0};
++            uint8_mac_to_string_mac(candidate->external_ap.bssid, nr_str);
++            if (ext->new_bss_scan_retry >= EXT_NR_NEW_BSS_SCAN_RETRY_MAX) {
++                wifi_util_info_print(WIFI_CTRL,
++                    "%s:%d: [CORE-732] NR found-in-scan connect exhausted "
++                    "(%d); advance to next BH\n",
++                    __func__, __LINE__, EXT_NR_NEW_BSS_SCAN_RETRY_MAX);
++                (void)ext_nr_advance_to_next_bh(svc);
++                schedule_connect_sm(svc);
++                return;
++            }
++            if (ext_nr_retarget_candidate_to_scanned(svc, candidate, resolved) != RETURN_OK) {
++                wifi_util_error_print(WIFI_CTRL,
++                    "%s:%d: NR retarget to scanned BSS failed\n", __func__, __LINE__);
++                return;
++            }
++            ext->new_bss_scan_retry++;
++            wifi_util_info_print(WIFI_CTRL,
++                "%s:%d: [CORE-732] NR BSSID found in scan (was %s) ssid=%s rssi=%d "
++                "freq=%d ie_len=%zu usable_ies=%d attempt=%u/%d\n",
++                __func__, __LINE__, nr_str, candidate->external_ap.ssid,
++                candidate->external_ap.rssi, (int)candidate->external_ap.freq,
++                candidate->external_ap.ie_len,
++                ext_nr_candidate_has_usable_ies(candidate) ? 1 : 0,
++                ext->new_bss_scan_retry, EXT_NR_NEW_BSS_SCAN_RETRY_MAX);
++        } else if (!ext_nr_candidate_has_usable_ies(candidate)) {
++            if (is_bssid_valid(candidate->external_ap.bssid) &&
++                candidate->external_ap.freq > 0 &&
++                candidate->external_ap.ssid[0] != '\0') {
++                /* Known NR BSSID/SSID/freq — try nl80211_connect, but still
++                 * bound retries so a dead 6G target advances to next BH. */
++                if (ext->new_bss_scan_retry >= EXT_NR_NEW_BSS_SCAN_RETRY_MAX) {
++                    wifi_util_info_print(WIFI_CTRL,
++                        "%s:%d: [CORE-732] NR known-freq connect exhausted "
++                        "(%d); advance to next BH\n",
++                        __func__, __LINE__, EXT_NR_NEW_BSS_SCAN_RETRY_MAX);
++                    (void)ext_nr_advance_to_next_bh(svc);
++                    schedule_connect_sm(svc);
++                    return;
++                }
++                ext->new_bss_scan_retry++;
++                wifi_util_info_print(WIFI_CTRL,
++                    "%s:%d: [CORE-732] NR BSSID+freq known; nl80211_connect without "
++                    "full scan IEs (ssid=%s freq=%d ie_len=%zu attempt=%u/%d)\n",
++                    __func__, __LINE__, candidate->external_ap.ssid,
++                    (int)candidate->external_ap.freq, candidate->external_ap.ie_len,
++                    ext->new_bss_scan_retry, EXT_NR_NEW_BSS_SCAN_RETRY_MAX);
++            } else if (ext->new_bss_scan_retry < EXT_NR_NEW_BSS_SCAN_RETRY_MAX) {
++                ext->new_bss_scan_retry++;
++                wifi_util_info_print(WIFI_CTRL,
++                    "%s:%d: [CORE-732] NR target not in scan yet; rescan target band "
++                    "(attempt %d/%d) bssid pending freq=%d\n",
++                    __func__, __LINE__, ext->new_bss_scan_retry,
++                    EXT_NR_NEW_BSS_SCAN_RETRY_MAX, (int)candidate->external_ap.freq);
++                ext_set_conn_state(ext, connection_state_disconnected_scan_list_none,
++                    __func__, __LINE__);
++                schedule_connect_sm(svc);
++                return;
++            } else {
++                wifi_util_info_print(WIFI_CTRL,
++                    "%s:%d: [CORE-732] NR/new_bss still missing after %d retries; "
++                    "advance to next BH if available\n",
++                    __func__, __LINE__, EXT_NR_NEW_BSS_SCAN_RETRY_MAX);
++                if (ext_nr_advance_to_next_bh(svc)) {
++                    schedule_connect_sm(svc);
++                } else {
++                    schedule_connect_sm(svc);
++                }
++                return;
++            }
++        } else {
++            /* Cached usable IEs but NR not in this scan — still bound retries. */
++            if (ext->new_bss_scan_retry >= EXT_NR_NEW_BSS_SCAN_RETRY_MAX) {
++                wifi_util_info_print(WIFI_CTRL,
++                    "%s:%d: [CORE-732] NR cached-IE connect exhausted "
++                    "(%d); advance to next BH\n",
++                    __func__, __LINE__, EXT_NR_NEW_BSS_SCAN_RETRY_MAX);
++                (void)ext_nr_advance_to_next_bh(svc);
++                schedule_connect_sm(svc);
++                return;
++            }
++            ext->new_bss_scan_retry++;
++            wifi_util_info_print(WIFI_CTRL,
++                "%s:%d: [CORE-732] NR cached IEs; nl80211_connect "
++                "(ssid=%s freq=%d ie_len=%zu attempt=%u/%d)\n",
++                __func__, __LINE__, candidate->external_ap.ssid,
++                (int)candidate->external_ap.freq, candidate->external_ap.ie_len,
++                ext->new_bss_scan_retry, EXT_NR_NEW_BSS_SCAN_RETRY_MAX);
++        }
+         candidate->conn_retry_attempt++;
+         found_at_least_one_candidate = true;
+     } else if (ext->conn_state == connection_state_connection_to_lcb_in_progress) {
+@@ -1115,15 +1383,49 @@
+         }
+ 
+         for (i = 0; i < ext->candidates_list.scan_count; i++) {
+-            if (temp == NULL && (candidate->conn_attempt == connection_attempt_wait) &&
++            if ((candidate->conn_attempt == connection_attempt_wait) &&
+                 (candidate->conn_retry_attempt < STA_MAX_CONNECT_ATTEMPT)) {
+-                temp = candidate;
++                /* CORE-732: prefer 5G BH over 2.4G (original single mesh_sta_5g boot).
++                 * During NR all-band fallback, prefer 2.4 and skip excluded BSSIDs. */
++                if (ext_nr_bssid_excluded(ext, candidate->external_ap.bssid)) {
++                    candidate++;
++                    continue;
++                }
++                if (temp == NULL) {
++                    temp = candidate;
++                } else if (ext->nr_all_band_fallback) {
++                    if (ext_nr_band_is_24g(candidate->radio_freq_band) &&
++                        !ext_nr_band_is_24g(temp->radio_freq_band)) {
++                        wifi_util_info_print(WIFI_CTRL,
++                            "%s:%d [CORE-732] NR fallback: prefer 2.4G next BH over other band\n",
++                            __func__, __LINE__);
++                        temp = candidate;
++                    }
++                } else if (ext_nr_band_is_24g(temp->radio_freq_band) &&
++                    ext_nr_band_is_5g(candidate->radio_freq_band)) {
++                    wifi_util_info_print(WIFI_CTRL,
++                        "%s:%d [CORE-732] prefer 5G candidate over 2.4G for initial BH\n",
++                        __func__, __LINE__);
++                    temp = candidate;
++                }
+             }
+             if (new_bss == NULL &&
+                 !memcmp(candidate->external_ap.bssid, ext->new_bss.external_ap.bssid,
+                     sizeof(candidate->external_ap.bssid))) {
+                 new_bss = candidate;
+                 break;
++            }
++            /* CORE-732: MBSSID NR BSSID may not match scan; resolve by SSID+freq/band. */
++            if (new_bss == NULL && ext->new_bss.external_ap.ssid[0] != '\0' &&
++                strncmp(candidate->external_ap.ssid, ext->new_bss.external_ap.ssid,
++                    sizeof(ssid_t)) == 0 &&
++                ((ext->new_bss.external_ap.freq > 0 &&
++                  candidate->external_ap.freq == ext->new_bss.external_ap.freq) ||
++                 (ext->new_bss.external_ap.freq == 0 &&
++                  (candidate->radio_freq_band == ext->new_bss.radio_freq_band ||
++                   candidate->external_ap.oper_freq_band == ext->new_bss.radio_freq_band)))) {
++                new_bss = candidate;
++                break;
+             } else if (last_connected_bss == NULL &&
+                 !memcmp(candidate->external_ap.bssid, ext->last_connected_bss.external_ap.bssid,
+                     sizeof(candidate->external_ap.bssid))) {
+@@ -1133,23 +1435,54 @@
+             candidate++;
+         }
+ 
++        /* CORE-732: while NR new_bss pending, do not fall back to 2.4G temp. */
++        if (new_bss_is_set && new_bss == NULL && temp != NULL &&
++            ext_nr_band_is_24g(temp->radio_freq_band)) {
++            temp = NULL;
++        }
++
++        /* After exact/band miss: try next same-SSID BH (prefer 2.4), never remap
++         * to the disallowed 5G that triggered status 82. */
++        if (new_bss_is_set && new_bss == NULL &&
++            ext->new_bss.external_ap.ssid[0] != '\0') {
++            bss_candidate_t *fb = ext_nr_find_next_bh_in_scan(ext,
++                ext->new_bss.external_ap.ssid);
++            if (fb != NULL) {
++                new_bss = fb;
++                wifi_util_info_print(WIFI_CTRL,
++                    "%s:%d: [CORE-732] NR suggested band missing; using next BH "
++                    "ssid=%s band=%d\n",
++                    __func__, __LINE__, fb->external_ap.ssid,
++                    (int)fb->radio_freq_band);
++            }
++        }
++
+         // If new_bss is set but not found in candidate list, trigger scanning (max 2 times)
+-        if (new_bss_is_set && new_bss == NULL && ext->new_bss_scan_retry < 2) {
++        if (new_bss_is_set && new_bss == NULL &&
++            ext->new_bss_scan_retry < EXT_NR_NEW_BSS_SCAN_RETRY_MAX) {
+             ext->new_bss_scan_retry++;
+-            wifi_util_info_print(WIFI_CTRL, "%s:%d: new_bss BSSID not found in candidate list, "
+-                "triggering scan (attempt %d/2)\n", __func__, __LINE__, ext->new_bss_scan_retry);
++            wifi_util_info_print(WIFI_CTRL,
++                "%s:%d: [CORE-732] new_bss BSSID not found in candidate list "
++                "(scan_count=%u), triggering scan (attempt %d/%d)\n",
++                __func__, __LINE__, ext->candidates_list.scan_count,
++                ext->new_bss_scan_retry, EXT_NR_NEW_BSS_SCAN_RETRY_MAX);
+             ext_set_conn_state(ext, connection_state_disconnected_scan_list_none, __func__, __LINE__);
+             schedule_connect_sm(svc);
+             return;
+         }
+ 
+-        // If max retries reached and new_bss still not found, clear it
+-        if (new_bss_is_set && new_bss == NULL && ext->new_bss_scan_retry >= 2) {
+-            wifi_util_info_print(WIFI_CTRL, "%s:%d: new_bss BSSID not found after 2 scan attempts, "
+-                "clearing new_bss\n", __func__, __LINE__);
+-            memset(&ext->new_bss, 0, sizeof(bss_candidate_t));
+-            ext->new_bss_scan_retry = 0;
+-            new_bss_is_set = false; // Update flag after clearing
++        // If max retries reached and new_bss still not found, advance to next BH
++        if (new_bss_is_set && new_bss == NULL &&
++            ext->new_bss_scan_retry >= EXT_NR_NEW_BSS_SCAN_RETRY_MAX) {
++            wifi_util_info_print(WIFI_CTRL,
++                "%s:%d: [CORE-732] new_bss BSSID not found after %d scan attempts; "
++                "advance to next BH if available\n",
++                __func__, __LINE__, EXT_NR_NEW_BSS_SCAN_RETRY_MAX);
++            if (ext_nr_advance_to_next_bh(svc)) {
++                schedule_connect_sm(svc);
++                return;
++            }
++            new_bss_is_set = false;
+         }
+ 
+         if (new_bss || last_connected_bss || temp) {
+@@ -1248,6 +1581,21 @@
+                     __func__, __LINE__, candidate->external_ap.ssid,
+                     to_mac_str(candidate->external_ap.bssid, bssid_str), candidate->external_ap.rssi,
+                     candidate->external_ap.freq, vap_index, radio_index);
++        {
++            const char *band_name = "5G";
++
++            if (candidate->radio_freq_band == WIFI_FREQUENCY_6_BAND) {
++                band_name = "6G";
++            } else if (ext_nr_band_is_24g(candidate->radio_freq_band)) {
++                band_name = "2.4G";
++            }
++            wifi_util_info_print(WIFI_CTRL,
++                "bSTA NR switch: nl80211_connect mesh_sta on band %s to BSSID %s "
++                "(ssid=%s freq=%d vap=%u radio=%u ie_len=%zu)\n",
++                band_name, to_mac_str(candidate->external_ap.bssid, bssid_str),
++                candidate->external_ap.ssid, candidate->external_ap.freq,
++                vap_index, radio_index, candidate->external_ap.ie_len);
++        }
+         // wifi-telemetry print
+         wifi_util_info_print(WIFI_CTRL,"%s:%d connecting to rssi:%d\n",
+                     __func__, __LINE__, candidate->external_ap.rssi);
+@@ -1865,11 +2213,39 @@
+     ext->ext_scan_result_wait_timeout_handler_id = 0;
+ 
+     if (ext->conn_state == connection_state_disconnected_scan_list_in_progress) {
+-         wifi_util_dbg_print(WIFI_CTRL,"%s:%d - received only %u radio scan results\r\n", __func__,
+-            __LINE__, ext->scanned_radios);
++         wifi_util_info_print(WIFI_CTRL,
++            "%s:%d - [CORE-732] scan wait timeout: scanned_radios=%u scan_count=%u "
++            "nr_pending=%d target_band_present=%d\n",
++            __func__, __LINE__, ext->scanned_radios, ext->candidates_list.scan_count,
++            ext_nr_new_bss_pending(ext) ? 1 : 0,
++            ext_nr_target_band_present_in_scan(ext) ? 1 : 0);
++         /* Keep waiting once more for NR target-band radio results (~15-20s). */
++         if (ext_nr_new_bss_pending(ext) && !ext_nr_target_band_present_in_scan(ext) &&
++             ext->wait_scan_result == 0) {
++             ext->wait_scan_result = 1;
++             wifi_util_info_print(WIFI_CTRL,
++                 "%s:%d: [CORE-732] NR target band not in results yet; extend wait %dms\n",
++                 __func__, __LINE__, EXT_NR_SCAN_RESULT_WAIT_TIMEOUT);
++             scheduler_add_timer_task(ctrl->sched, FALSE,
++                 &ext->ext_scan_result_wait_timeout_handler_id,
++                 scan_result_wait_timeout, svc,
++                 EXT_NR_SCAN_RESULT_WAIT_TIMEOUT, 1, FALSE);
++             return 0;
++         }
+      if ((ctrl->rf_status_down == true) && (ext->ranked_count == 0 )) {
+              wifi_util_info_print(WIFI_CTRL, "%s:%d:Retrigger scan\n", __func__, __LINE__);
+              ext_set_conn_state(ext, connection_state_disconnected_scan_list_none, __func__, __LINE__);
++         } else if (ext_nr_new_bss_pending(ext) &&
++                    is_bssid_valid(ext->new_bss.external_ap.bssid) &&
++                    ext->new_bss.external_ap.freq > 0 &&
++                    ext->new_bss.external_ap.ssid[0] != '\0') {
++             /* Radio scan missed NR BSS (or EBUSY); connect with known BSSID/SSID/freq. */
++             wifi_util_info_print(WIFI_CTRL,
++                 "%s:%d: [CORE-732] NR wait done without target in scan; "
++                 "nl80211_connect via connection_to_nb with known BSSID/freq\n",
++                 __func__, __LINE__);
++             ext_set_conn_state(ext, connection_state_connection_to_nb_in_progress,
++                 __func__, __LINE__);
+          } else {
+              wifi_util_info_print(WIFI_CTRL, "%s:%d:Setting connection_state_disconnected_scan_list_all\n", __func__, __LINE__);
+ 
+@@ -1983,10 +2359,25 @@
+         return 0;
+     }
+ 
++    bool nr_late_merge = false;
++
+     if (ext->conn_state >= connection_state_disconnected_scan_list_all) {
+-        wifi_util_error_print(WIFI_CTRL, "%s:%d Received scan resuts when already have result or connection in progress, should not happen\n",
+-                        __FUNCTION__,__LINE__);
+-        return 0;
++        /* CORE-732: radio-1/2 results often arrive after radio-0 wait completed; merge NR target. */
++        if (ext_nr_new_bss_pending(ext) &&
++            (ext->conn_state == connection_state_disconnected_scan_list_all ||
++             ext->conn_state == connection_state_connection_in_progress ||
++             ext->conn_state == connection_state_connection_to_nb_in_progress)) {
++            wifi_util_info_print(WIFI_CTRL,
++                "%s:%d [CORE-732] late-merge scan results radio=%u num=%d state=%s "
++                "(NR pending; previously ignored)\n",
++                __FUNCTION__, __LINE__, results->radio_index, num,
++                ext_conn_state_to_str(ext->conn_state));
++            nr_late_merge = true;
++        } else {
++            wifi_util_error_print(WIFI_CTRL, "%s:%d Received scan results when already have result or connection in progress, should not happen\n",
++                            __FUNCTION__,__LINE__);
++            return 0;
++        }
+     }
+ 
+     if (get_sta_ssid_from_radio_config_by_radio_index(results->radio_index, sta_ssid)) {
+@@ -2096,27 +2487,168 @@
+         }
+     }
+ 
++    wifi_util_info_print(WIFI_CTRL,
++        "%s:%d [CORE-732] radio %u scan completed band=%u num=%d total_scan_count=%u "
++        "scanned_radios_before=%u/%u nr_pending=%d\n",
++        __func__, __LINE__, results->radio_index, band, num, ext->candidates_list.scan_count,
++        ext->scanned_radios, getNumberRadios(), ext_nr_new_bss_pending(ext) ? 1 : 0);
++
++    if (ext_nr_new_bss_pending(ext) && num > 0) {
++        bss_candidate_t *nr_hit;
++
++        nr_hit = ext_find_nr_target_in_scan(ext, ext->new_bss.external_ap.bssid,
++            ext->new_bss.external_ap.ssid, (int)ext->new_bss.external_ap.freq,
++            ext->new_bss.radio_freq_band);
++        if (nr_hit != NULL) {
++            char nr_hit_str[32] = {0};
++            uint8_mac_to_string_mac(nr_hit->external_ap.bssid, nr_hit_str);
++            wifi_util_info_print(WIFI_CTRL,
++                "%s:%d [CORE-732] NR BSSID found on radio %u: %s ssid=%s freq=%d "
++                "rssi=%d ie_len=%zu\n",
++                __func__, __LINE__, results->radio_index, nr_hit_str,
++                nr_hit->external_ap.ssid, (int)nr_hit->external_ap.freq,
++                nr_hit->external_ap.rssi, nr_hit->external_ap.ie_len);
++        }
++    }
++
++    if (nr_late_merge) {
++        bss_candidate_t *resolved = NULL;
++
++        if (ext_nr_new_bss_pending(ext)) {
++            resolved = ext_find_nr_target_in_scan(ext, ext->new_bss.external_ap.bssid,
++                ext->new_bss.external_ap.ssid, (int)ext->new_bss.external_ap.freq,
++                ext->new_bss.radio_freq_band);
++            /* Do not remap to 5G same SSID on late-merge. */
++            if (resolved != NULL) {
++                if (ext_nr_retarget_candidate_to_scanned(svc, &ext->new_bss, resolved) == RETURN_OK) {
++                    wifi_util_info_print(WIFI_CTRL,
++                        "%s:%d [CORE-732] late-merge: NR target ready; "
++                        "nl80211_connect via connection_to_nb (freq=%d ie_len=%zu)\n",
++                        __func__, __LINE__, (int)ext->new_bss.external_ap.freq,
++                        ext->new_bss.external_ap.ie_len);
++                    if (ext->ext_scan_result_wait_timeout_handler_id != 0) {
++                        scheduler_cancel_timer_task(ctrl->sched,
++                            ext->ext_scan_result_wait_timeout_handler_id);
++                        ext->ext_scan_result_wait_timeout_handler_id = 0;
++                    }
++                    ext_set_conn_state(ext, connection_state_connection_to_nb_in_progress,
++                        __func__, __LINE__);
++                    schedule_connect_sm(svc);
++                }
++            } else {
++                wifi_util_info_print(WIFI_CTRL,
++                    "%s:%d [CORE-732] late-merge radio %u did not contain NR BSSID "
++                    "(scan_count=%u)\n",
++                    __func__, __LINE__, results->radio_index, ext->candidates_list.scan_count);
++            }
++        }
++        return 0;
++    }
++
+     if (ext->ext_scan_result_wait_timeout_handler_id != 0) {
+         scheduler_cancel_timer_task(ctrl->sched, ext->ext_scan_result_wait_timeout_handler_id);
+         ext->ext_scan_result_wait_timeout_handler_id = 0;
+     }
+ 
+     ext->scanned_radios++;
++    wifi_util_info_print(WIFI_CTRL,
++        "%s:%d [CORE-732] scanned_radios now %u/%u scan_count=%u\n",
++        __func__, __LINE__, ext->scanned_radios, getNumberRadios(),
++        ext->candidates_list.scan_count);
++
+     if (ext->scanned_radios >= getNumberRadios()) {
+         if ((ctrl->rf_status_down == true) && (ext->ranked_count == 0 )) {
+             wifi_util_info_print(WIFI_CTRL, "%s:%d:Retrigger scan\n", __func__, __LINE__);
+             ext_set_conn_state(ext, connection_state_disconnected_scan_list_none, __func__, __LINE__);
++        } else if (ext_nr_new_bss_pending(ext)) {
++            bss_candidate_t *resolved;
++
++            resolved = ext_find_nr_target_in_scan(ext, ext->new_bss.external_ap.bssid,
++                ext->new_bss.external_ap.ssid, (int)ext->new_bss.external_ap.freq,
++                ext->new_bss.radio_freq_band);
++            /* Do not remap missing NR band to 5G same SSID. */
++            if (resolved != NULL) {
++                if (ext_nr_retarget_candidate_to_scanned(svc, &ext->new_bss, resolved) == RETURN_OK) {
++                    wifi_util_info_print(WIFI_CTRL,
++                        "%s:%d [CORE-732] all radios done; NR BSSID ready for "
++                        "nl80211_connect (freq=%d ie_len=%zu)\n",
++                        __func__, __LINE__, (int)ext->new_bss.external_ap.freq,
++                        ext->new_bss.external_ap.ie_len);
++                    ext->scanned_radios = 0;
++                    ext_set_conn_state(ext, connection_state_connection_to_nb_in_progress,
++                        __func__, __LINE__);
++                    schedule_connect_sm(svc);
++                    return 0;
++                }
++            }
++            if (ext->new_bss.external_ap.freq > 0 &&
++                ext->new_bss.external_ap.ssid[0] != '\0') {
++                wifi_util_info_print(WIFI_CTRL,
++                    "%s:%d [CORE-732] all radios done; NR BSSID missing in scan "
++                    "(scan_count=%u); nl80211_connect with known BSSID/freq\n",
++                    __func__, __LINE__, ext->candidates_list.scan_count);
++                ext->scanned_radios = 0;
++                ext_set_conn_state(ext, connection_state_connection_to_nb_in_progress,
++                    __func__, __LINE__);
++                schedule_connect_sm(svc);
++                return 0;
++            }
++            wifi_util_info_print(WIFI_CTRL,
++                "%s:%d [CORE-732] all radios done; NR BSSID still missing "
++                "(scan_count=%u); proceed scan_list_all\n",
++                __func__, __LINE__, ext->candidates_list.scan_count);
++            ext_set_conn_state(ext, connection_state_disconnected_scan_list_all, __func__, __LINE__);
++            ext->scanned_radios = 0;
++        } else if (ext->nr_all_band_fallback && ext->nr_fallback_ssid[0] != '\0') {
++            bss_candidate_t *next = ext_nr_find_next_bh_in_scan(ext, ext->nr_fallback_ssid);
++
++            if (next != NULL &&
++                ext_nr_retarget_candidate_to_scanned(svc, &ext->new_bss, next) == RETURN_OK) {
++                char next_str[32] = {0};
++
++                ext->new_bss.conn_attempt = connection_attempt_wait;
++                ext->new_bss.conn_retry_attempt = 0;
++                ext->new_bss_scan_retry = 0;
++                ext->nr_all_band_fallback = false;
++                memset(ext->nr_fallback_ssid, 0, sizeof(ext->nr_fallback_ssid));
++                uint8_mac_to_string_mac(ext->new_bss.external_ap.bssid, next_str);
++                wifi_util_info_print(WIFI_CTRL,
++                    "%s:%d [CORE-732] all-band fallback found next BH %s ssid=%s "
++                    "band=%d; connect via connection_to_nb\n",
++                    __func__, __LINE__, next_str, ext->new_bss.external_ap.ssid,
++                    (int)ext->new_bss.radio_freq_band);
++                ext->scanned_radios = 0;
++                ext_set_conn_state(ext, connection_state_connection_to_nb_in_progress,
++                    __func__, __LINE__);
++                schedule_connect_sm(svc);
++                return 0;
++            }
++            wifi_util_info_print(WIFI_CTRL,
++                "%s:%d [CORE-732] all-band fallback: no next BH yet (scan_count=%u)\n",
++                __func__, __LINE__, ext->candidates_list.scan_count);
++            ext_set_conn_state(ext, connection_state_disconnected_scan_list_all, __func__, __LINE__);
++            ext->scanned_radios = 0;
+         } else {
+             ext_set_conn_state(ext, connection_state_disconnected_scan_list_all, __func__, __LINE__);
+             ext->scanned_radios = 0;
+         }
+         schedule_connect_sm(svc);
+     } else {
++        unsigned int wait_ms = EXT_SCAN_RESULT_WAIT_TIMEOUT;
++
++        if (ext_nr_new_bss_pending(ext)) {
++            wait_ms = EXT_NR_SCAN_RESULT_WAIT_TIMEOUT;
++        }
+         ext_set_conn_state(ext, connection_state_disconnected_scan_list_in_progress, __func__,
+                 __LINE__);
++        wifi_util_info_print(WIFI_CTRL,
++            "%s:%d [CORE-732] waiting %ums for remaining radio scan results "
++            "(have %u/%u, scan_count=%u)\n",
++            __func__, __LINE__, wait_ms, ext->scanned_radios, getNumberRadios(),
++            ext->candidates_list.scan_count);
+         scheduler_add_timer_task(ctrl->sched, FALSE, &ext->ext_scan_result_wait_timeout_handler_id,
+                 scan_result_wait_timeout, svc,
+-                EXT_SCAN_RESULT_WAIT_TIMEOUT, 1, FALSE);
++                wait_ms, 1, FALSE);
+     }
+ 
+     return 0;
+@@ -2203,6 +2735,510 @@
+     return RETURN_OK;
+ }
+ 
++
++
++static bool ext_nr_new_bss_pending(vap_svc_ext_t *ext)
++{
++    if (ext == NULL) {
++        return false;
++    }
++    return is_bssid_valid(ext->new_bss.external_ap.bssid);
++}
++
++static bool ext_nr_bssid_excluded(vap_svc_ext_t *ext, const bssid_t bssid)
++{
++    if (ext == NULL || !is_bssid_valid(bssid)) {
++        return false;
++    }
++    if (is_bssid_valid(ext->nr_exclude_bssid) &&
++        memcmp(bssid, ext->nr_exclude_bssid, sizeof(bssid_t)) == 0) {
++        return true;
++    }
++    if (is_bssid_valid(ext->nr_failed_bssid) &&
++        memcmp(bssid, ext->nr_failed_bssid, sizeof(bssid_t)) == 0) {
++        return true;
++    }
++    return false;
++}
++
++/* Prefer 2.4G, then 6G, then other bands — same SSID, usable IEs, not excluded. */
++static int ext_nr_next_bh_band_rank(wifi_freq_bands_t band)
++{
++    if (ext_nr_band_is_24g(band)) {
++        return 0;
++    }
++    if (band == WIFI_FREQUENCY_6_BAND) {
++        return 1;
++    }
++    if (ext_nr_band_is_5g(band)) {
++        return 2;
++    }
++    return 3;
++}
++
++static bss_candidate_t *ext_nr_find_next_bh_in_scan(vap_svc_ext_t *ext, const char *ssid)
++{
++    bss_candidate_t *cand;
++    bss_candidate_t *best = NULL;
++    unsigned int i;
++    int best_rank = 99;
++
++    if (ext == NULL || ssid == NULL || ssid[0] == '\0' ||
++        ext->candidates_list.scan_list == NULL || ext->candidates_list.scan_count == 0) {
++        return NULL;
++    }
++
++    cand = ext->candidates_list.scan_list;
++    for (i = 0; i < ext->candidates_list.scan_count; i++, cand++) {
++        int rank;
++
++        if (strncmp(cand->external_ap.ssid, ssid, sizeof(ssid_t)) != 0) {
++            continue;
++        }
++        if (!ext_nr_candidate_has_usable_ies(cand)) {
++            continue;
++        }
++        if (ext_nr_bssid_excluded(ext, cand->external_ap.bssid)) {
++            continue;
++        }
++        if (is_bssid_valid(ext->new_bss.external_ap.bssid) &&
++            memcmp(cand->external_ap.bssid, ext->new_bss.external_ap.bssid,
++                sizeof(bssid_t)) == 0) {
++            continue;
++        }
++        rank = ext_nr_next_bh_band_rank(cand->radio_freq_band);
++        if (best == NULL || rank < best_rank ||
++            (rank == best_rank && cand->external_ap.rssi > best->external_ap.rssi)) {
++            best = cand;
++            best_rank = rank;
++        }
++    }
++    return best;
++}
++
++/*
++ * CORE-732: after current NR/new_bss BH fails (scan or connect timeout), move to
++ * the next same-SSID BH if present in scan (prefer 2.4). Otherwise clear new_bss
++ * and request an all-band scan so 2.4 is not hidden by prefer-5G.
++ * Returns true when a next BH was installed into new_bss.
++ */
++static bool ext_nr_advance_to_next_bh(vap_svc_t *svc)
++{
++    vap_svc_ext_t *ext;
++    bss_candidate_t *next;
++    char ssid[33] = {0};
++    char cur_str[32] = {0};
++    char next_str[32] = {0};
++
++    if (svc == NULL) {
++        return false;
++    }
++    ext = &svc->u.ext;
++
++    if (is_bssid_valid(ext->new_bss.external_ap.bssid)) {
++        memcpy(ext->nr_failed_bssid, ext->new_bss.external_ap.bssid, sizeof(bssid_t));
++        uint8_mac_to_string_mac(ext->new_bss.external_ap.bssid, cur_str);
++    }
++    if (ext->new_bss.external_ap.ssid[0] != '\0') {
++        strncpy(ssid, ext->new_bss.external_ap.ssid, sizeof(ssid) - 1);
++    } else if (ext->nr_fallback_ssid[0] != '\0') {
++        strncpy(ssid, ext->nr_fallback_ssid, sizeof(ssid) - 1);
++    } else if (is_bssid_valid(ext->last_connected_bss.external_ap.bssid) &&
++        ext->last_connected_bss.external_ap.ssid[0] != '\0') {
++        strncpy(ssid, ext->last_connected_bss.external_ap.ssid, sizeof(ssid) - 1);
++    }
++
++    next = ext_nr_find_next_bh_in_scan(ext, ssid);
++    if (next != NULL) {
++        memset(&ext->new_bss, 0, sizeof(bss_candidate_t));
++        if (ext_nr_retarget_candidate_to_scanned(svc, &ext->new_bss, next) != RETURN_OK) {
++            wifi_util_error_print(WIFI_CTRL,
++                "%s:%d: [CORE-732] next-BH retarget failed\n", __func__, __LINE__);
++            memset(&ext->new_bss, 0, sizeof(bss_candidate_t));
++            return false;
++        }
++        ext->new_bss.conn_attempt = connection_attempt_wait;
++        ext->new_bss.conn_retry_attempt = 0;
++        ext->new_bss_scan_retry = 0;
++        ext->new_bss_delayed = false;
++        ext->nr_all_band_fallback = false;
++        memset(ext->nr_fallback_ssid, 0, sizeof(ext->nr_fallback_ssid));
++        uint8_mac_to_string_mac(ext->new_bss.external_ap.bssid, next_str);
++        wifi_util_info_print(WIFI_CTRL,
++            "%s:%d: [CORE-732] advance BH after timeout: %s -> %s ssid=%s band=%d "
++            "rssi=%d\n",
++            __func__, __LINE__, cur_str[0] ? cur_str : "(none)", next_str,
++            ext->new_bss.external_ap.ssid, (int)ext->new_bss.radio_freq_band,
++            ext->new_bss.external_ap.rssi);
++        ext_set_conn_state(ext, connection_state_connection_to_nb_in_progress,
++            __func__, __LINE__);
++        return true;
++    }
++
++    wifi_util_info_print(WIFI_CTRL,
++        "%s:%d: [CORE-732] no next BH in scan after %s timeout; all-band fallback "
++        "ssid=%s\n",
++        __func__, __LINE__, cur_str[0] ? cur_str : "(none)",
++        ssid[0] ? ssid : "(any)");
++    memset(&ext->new_bss, 0, sizeof(bss_candidate_t));
++    ext->new_bss_scan_retry = 0;
++    if (ssid[0] != '\0') {
++        strncpy(ext->nr_fallback_ssid, ssid, sizeof(ext->nr_fallback_ssid) - 1);
++    }
++    ext->nr_all_band_fallback = true;
++    ext_set_conn_state(ext, connection_state_disconnected_scan_list_none, __func__, __LINE__);
++    return false;
++}
++
++static bool ext_nr_target_band_present_in_scan(vap_svc_ext_t *ext)
++{
++    bss_candidate_t *cand;
++    unsigned int i;
++    wifi_freq_bands_t want;
++
++    if (ext == NULL || ext->candidates_list.scan_list == NULL ||
++        ext->candidates_list.scan_count == 0) {
++        return false;
++    }
++
++    want = ext->new_bss.radio_freq_band;
++    if (is_bssid_valid(ext->new_bss.external_ap.bssid)) {
++        cand = ext->candidates_list.scan_list;
++        for (i = 0; i < ext->candidates_list.scan_count; i++, cand++) {
++            if (memcmp(cand->external_ap.bssid, ext->new_bss.external_ap.bssid,
++                    sizeof(bssid_t)) == 0) {
++                return true;
++            }
++        }
++    }
++
++    cand = ext->candidates_list.scan_list;
++    for (i = 0; i < ext->candidates_list.scan_count; i++, cand++) {
++        if (cand->radio_freq_band == want || cand->external_ap.oper_freq_band == want) {
++            return true;
++        }
++        if (ext_nr_band_is_5g(want) &&
++            (ext_nr_band_is_5g(cand->radio_freq_band) ||
++             ext_nr_band_is_5g(cand->external_ap.oper_freq_band))) {
++            return true;
++        }
++    }
++    return false;
++}
++
++static bool ext_nr_band_is_5g(wifi_freq_bands_t band)
++{
++    return (band == WIFI_FREQUENCY_5_BAND ||
++            band == WIFI_FREQUENCY_5L_BAND ||
++            band == WIFI_FREQUENCY_5H_BAND);
++}
++
++static bool ext_nr_band_is_24g(wifi_freq_bands_t band)
++{
++    return (band == WIFI_FREQUENCY_2_4_BAND);
++}
++
++static int ext_nr_retarget_candidate_to_scanned(vap_svc_t *svc, bss_candidate_t *dst,
++    const bss_candidate_t *scanned)
++{
++    int radio_index = -1;
++    int vap_index = -1;
++
++    if (svc == NULL || dst == NULL || scanned == NULL) {
++        return RETURN_ERR;
++    }
++
++    memcpy(&dst->external_ap, &scanned->external_ap, sizeof(wifi_bss_info_t));
++    dst->radio_freq_band = scanned->radio_freq_band;
++
++    if (convert_freq_band_to_radio_index(dst->radio_freq_band, &radio_index) != RETURN_OK) {
++        if (ext_nr_band_is_5g(dst->radio_freq_band)) {
++            if (convert_freq_band_to_radio_index(WIFI_FREQUENCY_5_BAND, &radio_index) != RETURN_OK &&
++                convert_freq_band_to_radio_index(WIFI_FREQUENCY_5L_BAND, &radio_index) != RETURN_OK &&
++                convert_freq_band_to_radio_index(WIFI_FREQUENCY_5H_BAND, &radio_index) != RETURN_OK) {
++                return RETURN_ERR;
++            }
++        } else {
++            return RETURN_ERR;
++        }
++    }
++
++    vap_index = get_sta_vap_index_for_radio(svc->prop, (unsigned int)radio_index);
++    if (vap_index < 0) {
++        return RETURN_ERR;
++    }
++    dst->vap_index = (unsigned int)vap_index;
++    return RETURN_OK;
++}
++
++/* CORE-732: map Neighbor Report op_class/channel to OneWifi band. */
++static wifi_freq_bands_t ext_band_from_nr_op_class_channel(unsigned int op_class,
++    unsigned int channel)
++{
++    if (op_class >= 131 && op_class <= 136) {
++        return WIFI_FREQUENCY_6_BAND;
++    }
++    if (op_class >= 115 && op_class <= 130) {
++        return WIFI_FREQUENCY_5_BAND;
++    }
++    if (op_class >= 81 && op_class <= 84) {
++        return WIFI_FREQUENCY_2_4_BAND;
++    }
++    /* Fallback when op_class missing/unknown (channel alone is ambiguous for 6G). */
++    if (channel >= 1 && channel <= 14) {
++        return WIFI_FREQUENCY_2_4_BAND;
++    }
++    if (channel > 0) {
++        return WIFI_FREQUENCY_5_BAND;
++    }
++    return WIFI_FREQUENCY_5_BAND;
++}
++
++/*
++ * CORE-732: on Assoc Reject status 82 with Neighbor Report, prefer the first
++ * suggested BSSID/band as the next mesh_sta connect target (new_bss).
++ * Returns true when NR target was installed; caller keeps normal disconnect
++ * event publish and schedules connect via connection_to_nb_in_progress.
++ */
++
++/* CORE-732: find scan BSS for NR target — exact BSSID, else SSID+freq/band. */
++static bss_candidate_t *ext_find_nr_target_in_scan(vap_svc_ext_t *ext,
++    const bssid_t bssid, const char *ssid, int freq, wifi_freq_bands_t band)
++{
++    bss_candidate_t *cand;
++    bss_candidate_t *ssid_band_match = NULL;
++    unsigned int i;
++
++    bool want_bssid;
++
++    if (ext == NULL || ext->candidates_list.scan_list == NULL) {
++        return NULL;
++    }
++
++    want_bssid = is_bssid_valid(bssid);
++
++    cand = ext->candidates_list.scan_list;
++    for (i = 0; i < ext->candidates_list.scan_count; i++, cand++) {
++        if (want_bssid &&
++            memcmp(cand->external_ap.bssid, bssid, sizeof(bssid_t)) == 0) {
++            return cand;
++        }
++    }
++
++    if (ssid == NULL || ssid[0] == '\0') {
++        return NULL;
++    }
++
++    cand = ext->candidates_list.scan_list;
++    for (i = 0; i < ext->candidates_list.scan_count; i++, cand++) {
++        if (strncmp(cand->external_ap.ssid, ssid, sizeof(ssid_t)) != 0) {
++            continue;
++        }
++        if (freq > 0 && (int)cand->external_ap.freq == freq) {
++            return cand;
++        }
++        if (ssid_band_match == NULL) {
++            if (cand->radio_freq_band == band ||
++                cand->external_ap.oper_freq_band == band ||
++                (ext_nr_band_is_5g(band) &&
++                 (ext_nr_band_is_5g(cand->radio_freq_band) ||
++                  ext_nr_band_is_5g(cand->external_ap.oper_freq_band)))) {
++                ssid_band_match = cand;
++            }
++        }
++    }
++    return ssid_band_match;
++}
++
++static bool ext_nr_candidate_has_usable_ies(const bss_candidate_t *cand)
++{
++    if (cand == NULL) {
++        return false;
++    }
++    /* Blind SAE uses empty IEs / rssi 0 when BSSID was never scanned. */
++    if (cand->external_ap.ie_len == 0 || cand->external_ap.rssi == 0) {
++        return false;
++    }
++    return true;
++}
++
++static bool process_ext_sta_assoc_reject_nr_switch(vap_svc_t *svc, rdk_sta_data_t *sta_data)
++{
++    vap_svc_ext_t *ext;
++    wifi_mgr_t *mgr;
++    bss_candidate_t *candidate;
++    bss_candidate_t *scanned = NULL;
++    wifi_vap_info_t *vap_info = NULL;
++    wifi_freq_bands_t band;
++    int radio_index = -1;
++    int vap_index = -1;
++    int freq;
++    unsigned int i, j;
++    char bssid_str[32] = {0};
++    char band_str[16] = {0};
++    char nr_bssid_str[32] = {0};
++
++    if (svc == NULL || sta_data == NULL) {
++        return false;
++    }
++
++    /* Status 12 / no NR → keep existing scan/candidate fallback. */
++    if (sta_data->stats.assoc_status_code != 82 || !sta_data->stats.has_suggested_bss) {
++        return false;
++    }
++
++    if (!is_bssid_valid(sta_data->stats.suggested_bssid)) {
++        return false;
++    }
++
++    ext = &svc->u.ext;
++    mgr = (wifi_mgr_t *)get_wifimgr_obj();
++    band = ext_band_from_nr_op_class_channel(sta_data->stats.suggested_op_class,
++        sta_data->stats.suggested_channel);
++
++    /* Remember the BH that rejected us so next-BH selection skips it. */
++    if (is_bssid_valid(sta_data->bss_info.bssid)) {
++        memcpy(ext->nr_exclude_bssid, sta_data->bss_info.bssid, sizeof(bssid_t));
++    }
++
++    /* Same NR target already pending — do not reset retry counters (avoids
++     * infinite 6G rescan when every failure re-delivers the same NR). */
++    if (ext_nr_new_bss_pending(ext) &&
++        memcmp(ext->new_bss.external_ap.bssid, sta_data->stats.suggested_bssid,
++            sizeof(bssid_t)) == 0) {
++        wifi_util_info_print(WIFI_CTRL,
++            "%s:%d: [CORE-732] NR target already pending (retry=%u); keep trying / "
++            "advance path\n",
++            __func__, __LINE__, ext->new_bss_scan_retry);
++        if (ext->new_bss_scan_retry >= EXT_NR_NEW_BSS_SCAN_RETRY_MAX ||
++            ext->new_bss.conn_retry_attempt >= STA_MAX_CONNECT_ATTEMPT) {
++            wifi_util_info_print(WIFI_CTRL,
++                "%s:%d: [CORE-732] NR retries exhausted on re-reject; advance\n",
++                __func__, __LINE__);
++            (void)ext_nr_advance_to_next_bh(svc);
++        }
++        return true;
++    }
++
++    ext->nr_all_band_fallback = false;
++    memset(ext->nr_fallback_ssid, 0, sizeof(ext->nr_fallback_ssid));
++    memset(ext->nr_failed_bssid, 0, sizeof(ext->nr_failed_bssid));
++
++    if (convert_freq_band_to_radio_index(band, &radio_index) != RETURN_OK) {
++        /* 5G platforms may expose 5L/5H only — retry common aliases. */
++        if (band == WIFI_FREQUENCY_5_BAND) {
++            if (convert_freq_band_to_radio_index(WIFI_FREQUENCY_5L_BAND, &radio_index) != RETURN_OK &&
++                convert_freq_band_to_radio_index(WIFI_FREQUENCY_5H_BAND, &radio_index) != RETURN_OK) {
++                wifi_util_error_print(WIFI_CTRL, "%s:%d: NR switch: no radio for band=%d\n",
++                    __func__, __LINE__, band);
++                return false;
++            }
++        } else {
++            wifi_util_error_print(WIFI_CTRL, "%s:%d: NR switch: no radio for band=%d\n",
++                __func__, __LINE__, band);
++            return false;
++        }
++    }
++
++    vap_index = get_sta_vap_index_for_radio(svc->prop, (unsigned int)radio_index);
++    if (vap_index < 0) {
++        wifi_util_error_print(WIFI_CTRL, "%s:%d: NR switch: no mesh_sta for radio %d\n",
++            __func__, __LINE__, radio_index);
++        return false;
++    }
++
++    for (i = 0; i < getNumberRadios() && vap_info == NULL; i++) {
++        wifi_vap_info_map_t *vap_map = &mgr->radio_config[i].vaps.vap_map;
++        for (j = 0; j < vap_map->num_vaps; j++) {
++            if ((int)vap_map->vap_array[j].vap_index == vap_index) {
++                vap_info = &vap_map->vap_array[j];
++                break;
++            }
++        }
++    }
++    if (vap_info == NULL) {
++        wifi_util_error_print(WIFI_CTRL, "%s:%d: NR switch: vap_info null for vap %d\n",
++            __func__, __LINE__, vap_index);
++        return false;
++    }
++
++    freq = convert_channel_to_freq(band, (unsigned char)sta_data->stats.suggested_channel);
++    if (freq == -1 && sta_data->stats.suggested_channel != 0) {
++        wifi_util_error_print(WIFI_CTRL, "%s:%d: NR switch: bad channel %u band %d\n",
++            __func__, __LINE__, sta_data->stats.suggested_channel, band);
++        return false;
++    }
++
++    candidate = &ext->new_bss;
++    memset(candidate, 0, sizeof(bss_candidate_t));
++    memcpy(candidate->external_ap.bssid, sta_data->stats.suggested_bssid, sizeof(bssid_t));
++    if (is_bssid_valid(ext->last_connected_bss.external_ap.bssid) &&
++        ext->last_connected_bss.external_ap.ssid[0] != '\0') {
++        strncpy(candidate->external_ap.ssid, ext->last_connected_bss.external_ap.ssid,
++            sizeof(ssid_t) - 1);
++    } else {
++        strncpy(candidate->external_ap.ssid, get_vap_ssid(vap_info), sizeof(ssid_t) - 1);
++    }
++    candidate->vap_index = (unsigned int)vap_index;
++    if (freq > 0) {
++        candidate->external_ap.freq = freq;
++    }
++    candidate->radio_freq_band = band;
++    candidate->conn_attempt = connection_attempt_wait;
++    candidate->conn_retry_attempt = 0;
++    ext->new_bss_delayed = false;
++    ext->new_bss_scan_retry = 0;
++
++    uint8_mac_to_string_mac(sta_data->stats.suggested_bssid, nr_bssid_str);
++    if (band == WIFI_FREQUENCY_6_BAND) {
++        snprintf(band_str, sizeof(band_str), "6G");
++    } else if (band == WIFI_FREQUENCY_2_4_BAND) {
++        snprintf(band_str, sizeof(band_str), "2.4G");
++    } else {
++        snprintf(band_str, sizeof(band_str), "5G");
++    }
++
++    /* Prefer scanned / on-air BSSID over raw NR BSSID when present on the
++     * suggested band only — never remap a missing 6G NR to same-SSID 5G. */
++    scanned = ext_find_nr_target_in_scan(ext, sta_data->stats.suggested_bssid,
++        candidate->external_ap.ssid, freq, band);
++    if (scanned != NULL && !ext_nr_candidate_has_usable_ies(scanned)) {
++        scanned = NULL;
++    }
++
++    if (scanned != NULL && ext_nr_candidate_has_usable_ies(scanned)) {
++        if (ext_nr_retarget_candidate_to_scanned(svc, candidate, scanned) != RETURN_OK) {
++            wifi_util_error_print(WIFI_CTRL,
++                "%s:%d: NR switch: retarget scanned BSS failed\n", __func__, __LINE__);
++            memset(candidate, 0, sizeof(bss_candidate_t));
++            return false;
++        }
++        uint8_mac_to_string_mac(candidate->external_ap.bssid, bssid_str);
++        wifi_util_info_print(WIFI_CTRL,
++            "bSTA NR switch: resolved NR %s -> scanned BSSID %s ssid=%s band=%s "
++            "(vap=%d ch=%u op_class=%u rssi=%d ie_len=%zu)\n",
++            nr_bssid_str, bssid_str, candidate->external_ap.ssid, band_str,
++            (int)candidate->vap_index, sta_data->stats.suggested_channel,
++            sta_data->stats.suggested_op_class, candidate->external_ap.rssi,
++            candidate->external_ap.ie_len);
++        wifi_util_info_print(WIFI_CTRL,
++            "bSTA NR switch: connecting mesh_sta on band %s to BSSID %s\n",
++            band_str, bssid_str);
++        ext_set_conn_state(ext, connection_state_connection_to_nb_in_progress, __func__, __LINE__);
++        return true;
++    }
++
++    uint8_mac_to_string_mac(candidate->external_ap.bssid, bssid_str);
++    wifi_util_info_print(WIFI_CTRL,
++        "bSTA NR switch: NR BSSID %s not in scan with usable IEs; scan band %s "
++        "ssid=%s (vap=%d ch=%u op_class=%u) before connect\n",
++        bssid_str, band_str, candidate->external_ap.ssid, vap_index,
++        sta_data->stats.suggested_channel, sta_data->stats.suggested_op_class);
++    /* Keep new_bss; trigger (re)scan including target band. */
++    ext_set_conn_state(ext, connection_state_disconnected_scan_list_none, __func__, __LINE__);
++    return true;
++}
++
+ int process_ext_sta_conn_status(vap_svc_t *svc, void *arg)
+ {
+     wifi_mgr_t *mgr = (wifi_mgr_t *)get_wifimgr_obj();
+@@ -2213,6 +3249,7 @@
+     wifi_ctrl_t *ctrl;
+     bss_candidate_t *candidate = NULL;
+     bool found_candidate = false, send_event = false;
++    bool nr_switch_pending = false;
+     unsigned int i = 0, j = 0;
+     int index;
+     char cmd[MAX_STR_LEN] = {0};
+@@ -2283,6 +3320,21 @@
+         memcpy(temp_vap_info->u.sta_info.bssid, sta_data->bss_info.bssid,
+             sizeof(temp_vap_info->u.sta_info.bssid));
+ 
++        /* CORE-732: keep status-82 exclude across successful connect to a
++         * different BH so prefer-5G cannot reselect the blocked BSS. */
++        if (is_bssid_valid(ext->nr_exclude_bssid) &&
++            memcmp(ext->nr_exclude_bssid, sta_data->bss_info.bssid,
++                sizeof(bssid_t)) == 0) {
++            memset(ext->nr_exclude_bssid, 0, sizeof(ext->nr_exclude_bssid));
++        }
++        if (is_bssid_valid(ext->nr_failed_bssid) &&
++            memcmp(ext->nr_failed_bssid, sta_data->bss_info.bssid,
++                sizeof(bssid_t)) == 0) {
++            memset(ext->nr_failed_bssid, 0, sizeof(ext->nr_failed_bssid));
++        }
++        ext->nr_all_band_fallback = false;
++        memset(ext->nr_fallback_ssid, 0, sizeof(ext->nr_fallback_ssid));
++
+         if ((ext->conn_state == connection_state_connection_in_progress) ||
+             (ext->conn_state == connection_state_connection_to_lcb_in_progress) ||
+             (ext->conn_state == connection_state_connection_to_nb_in_progress)) {
+@@ -2420,6 +3472,11 @@
+     } else if (sta_data->stats.connect_status == wifi_connection_status_ap_not_found || sta_data->stats.connect_status == wifi_connection_status_disconnected) {
+         apply_pending_channel_change(svc, sta_data->stats.vap_index);
+ 
++        /* CORE-732: status 82 + Neighbor Report → prefer NR BSSID/band. */
++        if (sta_data->stats.connect_status == wifi_connection_status_ap_not_found) {
++            nr_switch_pending = process_ext_sta_assoc_reject_nr_switch(svc, sta_data);
++        }
++
+         if (ctrl->rf_status_down) {
+             bssid_mac_str = (char *)malloc(MAC_ADDR_STR_LEN);
+             if (bssid_mac_str != NULL) {
+@@ -2518,6 +3575,18 @@
+             ext_set_conn_state(ext, connection_state_disconnected_scan_list_none, __func__,
+                 __LINE__);
+         }
++
++        /*
++         * CORE-732: while NR switch installed new_bss / nb connect, do not
++         * continue the normal 2.4G candidate retry selection below — the
++         * state machine already owns the next scan/connect.
++         */
++        if (nr_switch_pending &&
++            (ext->conn_state == connection_state_connection_to_nb_in_progress ||
++             ext->conn_state == connection_state_disconnected_scan_list_none)) {
++            found_candidate = (ext->conn_state == connection_state_connection_to_nb_in_progress);
++            candidate = found_candidate ? &ext->new_bss : NULL;
++        }
+     }
+ 
+     if (!is_devtype_pod() && send_event == true) {
+@@ -2567,6 +3636,16 @@
+             if (ext->conn_state == connection_state_connection_to_nb_in_progress &&
+                 is_connected_to_bssid(ext)) {
+                 ext_set_conn_state(ext, connection_state_connected, __func__, __LINE__);
++            } else if (ext->conn_state == connection_state_connection_to_nb_in_progress) {
++                /* CORE-732: 6G (or other NR) BH timed out after connect attempts —
++                 * advance to next same-SSID BH (prefer 2.4) if it exists. */
++                wifi_util_info_print(WIFI_CTRL,
++                    "%s:%d: [CORE-732] NR/new_bss connect attempts exhausted (%u); "
++                    "advance to next BH\n",
++                    __func__, __LINE__, candidate->conn_retry_attempt);
++                if (!ext_nr_advance_to_next_bh(svc)) {
++                    candidate->conn_attempt = connection_attempt_failed;
++                }
+             } else {
+                 candidate->conn_attempt = connection_attempt_failed;
+                 ext_set_conn_state(ext, connection_state_disconnected_scan_list_none, __func__,
+diff -ruN a/source/core/wifi_ctrl_queue_handlers.c b/source/core/wifi_ctrl_queue_handlers.c
+--- a/source/core/wifi_ctrl_queue_handlers.c
++++ b/source/core/wifi_ctrl_queue_handlers.c
+@@ -1026,15 +1026,25 @@
+ 
+ void convert_freq_to_channel(unsigned int freq, unsigned char *channel)
+ {
++    if (channel == NULL) {
++        return;
++    }
++
+     if ((freq >= 2407) && (freq <= 2484)) {
+-        freq = freq - 2407;
+-        *channel = (freq / 5);
+-    } else if ((freq >= 5000) && (freq <= 5980)) {
+-        freq = freq - 5000;
+-        *channel = (freq / 5);
++        /* 2484 MHz is channel 14; (2484-2407)/5 would wrongly yield 15. */
++        if (freq == 2484)
++            *channel = 14;
++        else
++            *channel = (unsigned char)((freq - 2407) / 5);
++    } else if (freq == 5935) {
++        /* 6GHz channel 2 (PSC); below MIN_FREQ_MHZ_6G (5955). */
++        *channel = 2;
+     } else if ((freq >= MIN_FREQ_MHZ_6G) && (freq <= MAX_FREQ_MHZ_6G)) {
+-        freq = freq - 5950;
+-        *channel = (freq / 5);
++        /* CORE-732: check 6G before 5G. Former 5G upper bound 5980 wrongly
++         * mapped 5955 (6G ch1) → ch191 → HAL scanned 6905 (EINVAL). */
++        *channel = (unsigned char)((freq - 5950) / 5);
++    } else if ((freq >= 5000) && (freq <= 5895)) {
++        *channel = (unsigned char)((freq - 5000) / 5);
+     } else {
+         wifi_util_error_print(WIFI_CTRL, "%s:%d frequency out of range:%d\r\n", __func__,__LINE__, freq);
+         return;
+diff -ruN a/source/webconfig/wifi_easymesh_translator.c b/source/webconfig/wifi_easymesh_translator.c
+--- a/source/webconfig/wifi_easymesh_translator.c
++++ b/source/webconfig/wifi_easymesh_translator.c
+@@ -403,9 +403,9 @@
+     memset(vap_row->est_svc_params_vo,'\0',sizeof(vap_row->est_svc_params_vo));
+ 
+     vap_row->profile_1b_sta_allowed = false;
+-    vap_row->profile_1b_sta_allowed = false;
+-    vap_row->r1_disallowed = false;
++    vap_row->profile_2b_sta_allowed = false;
+     vap_row->r1_disallowed = false;
++    vap_row->r2_disallowed = false;
+     vap_row->backhaul_use = false;
+     vap_row->fronthaul_use = false;
+     vap_row->multi_bssid = false;

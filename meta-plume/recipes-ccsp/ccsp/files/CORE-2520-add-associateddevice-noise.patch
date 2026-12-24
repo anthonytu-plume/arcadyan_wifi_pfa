@@ -1,0 +1,97 @@
+Source: Mitja Horvat <mitja@plume.com>
+Subject: CORE-2520 expose AssociatedDevice.Noise
+
+AssociatedDevice.Noise was missing on RDK-B.
+
+Add it to config/TR181-WiFi-USGv2.XML. dm_pack_datamodel.c is generated from
+that XML, so do not edit it directly.
+
+Noise belongs to the client's radio, not to the client itself. Read the cached
+noise for the radio that owns the access point. This is also the value used for
+SNR, so SNR stays equal to SignalStrength minus Noise.
+
+Read the value with the same lock used by the radio diagnostics writer. Return
+0 when there is no valid reading.
+
+Signed-off-by: Mitja Horvat <mitja@plume.com>
+
+diff -ruN a/config/TR181-WiFi-USGv2.XML b/config/TR181-WiFi-USGv2.XML
+--- a/config/TR181-WiFi-USGv2.XML
++++ b/config/TR181-WiFi-USGv2.XML
+@@ -3349,6 +3349,11 @@
+                                     <syntax>int</syntax>
+                                 </parameter>
+                                 <parameter>
++                                    <name>Noise</name>
++                                    <type>int[-200:0]</type>
++                                    <syntax>int</syntax>
++                                </parameter>
++                                <parameter>
+                                     <name>Retransmissions</name>
+                                     <type>unsignedInt[0:100]</type>
+                                     <syntax>uint32</syntax>
+diff -ruN a/source/dml/tr_181/ml/cosa_wifi_dml.c b/source/dml/tr_181/ml/cosa_wifi_dml.c
+--- a/source/dml/tr_181/ml/cosa_wifi_dml.c
++++ b/source/dml/tr_181/ml/cosa_wifi_dml.c
+@@ -16580,6 +16580,27 @@
+    }
+ 
+ 
++   if( AnscEqualString(ParamName, "Noise", TRUE))
++   {
++       /*
++        * Noise belongs to the radio, not the client. Use the radio for the
++        * client's access point. This is the same value used to calculate SNR.
++        * Keeping one value makes the two leaves agree.
++        * Return 0 when the radio has no valid noise reading.
++        */
++       int noise_floor = 0;
++       unsigned int radio_index = getRadioIndexFromAp(vap_index);
++
++       *pInt = 0;
++       if ((get_radio_noise_floor(radio_index, &noise_floor) == RETURN_OK) &&
++           (noise_floor < 0) && (noise_floor >= -200)) {
++           *pInt = noise_floor;
++       }
++       free(assoc_dev_data);
++       return TRUE;
++   }
++
++
+    if( AnscEqualString(ParamName, "X_COMCAST-COM_SNR", TRUE))
+    {
+        /* collect value */
+diff -ruN a/source/stats/wifi_monitor.c b/source/stats/wifi_monitor.c
+--- a/source/stats/wifi_monitor.c
++++ b/source/stats/wifi_monitor.c
+@@ -5456,6 +5456,19 @@
+     return RETURN_ERR;
+ }
+ 
++int get_radio_noise_floor(unsigned int radio_index, int *noise_floor)
++{
++    if ((noise_floor == NULL) || (radio_index >= getNumberRadios())) {
++        return RETURN_ERR;
++    }
++
++    pthread_mutex_lock(&g_monitor_module.data_lock);
++    *noise_floor = g_monitor_module.radio_data[radio_index].NoiseFloor;
++    pthread_mutex_unlock(&g_monitor_module.data_lock);
++
++    return RETURN_OK;
++}
++
+ int get_radio_channel_utilization(unsigned int radio_index, int *chan_util)
+ {
+     int ret = RETURN_ERR;
+diff -ruN a/source/stats/wifi_monitor.h b/source/stats/wifi_monitor.h
+--- a/source/stats/wifi_monitor.h
++++ b/source/stats/wifi_monitor.h
+@@ -247,6 +247,7 @@
+ unsigned int GetINSTOverrideTTL();
+ unsigned int GetINSTDefReportingPeriod();
+ int get_dev_stats_for_radio(unsigned int radio_index, radio_data_t *radio_stats);
++int get_radio_noise_floor(unsigned int radio_index, int *noise_floor);
+ int get_radio_channel_utilization(unsigned int radio_index, int *chan_util);
+ sta_data_t *get_stats_for_sta(unsigned int apIndex, mac_addr_t mac);
+ 

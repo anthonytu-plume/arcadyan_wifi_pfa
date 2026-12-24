@@ -1,0 +1,177 @@
+From: Bulusu Somanath <bsomanath@plume.com>
+Date: Fri, 11 Sep 2026 18:00:00 +0000
+Subject: [PATCH] CORE-2490: HAL hitless — fix nl_recv_func SEGV on stale interface
+
+Ext core 1789149185_core.prog_nl_recv_func.signal_11: SEGV in thread
+nl_recv_func ~2 min after boot during VAP churn.
+
+Root cause: nl_recv_func keeps a wifi_interface_info_t * across select
+iterations. mgmt/spurious/bridge_fd_isset() only write *intf when an FD
+is ready, so the pointer goes stale after VAP teardown. Every loop then
+calls wifi_hal_steering_check_sta_status(interface) and can UAF.
+
+Also guard remove_station_from_other_interfaces() against hapd.conf ==
+NULL before hostapd_is_mld_ap()/ap_get_sta() (both deref conf->mld_ap;
+known BPI/MLO path that SIGSEGVs nl_recv_func).
+
+Fix: clear interface each iteration; run steering over live AP interfaces
+once per second; null-check interface/bm_sta_map; skip null hapd.conf.
+
+Signed-off-by: Bulusu Somanath <bsomanath@plume.com>
+---
+--- a/src/wifi_hal_nl80211.c
++++ b/src/wifi_hal_nl80211.c
+@@ -901,6 +901,11 @@
+     pthread_mutex_lock(&g_wifi_hal.hapd_lock);
+     hash_map_foreach(radio->interface_map, iter) {
+         if (iter->index != interface->index && iter->vap_info.vap_mode == wifi_vap_mode_ap) {
++            /* VAP bring-up/teardown can leave hapd.conf NULL; hostapd_is_mld_ap
++             * and ap_get_sta both deref hapd->conf->mld_ap and SEGV nl_recv_func. */
++            if (iter->u.ap.hapd.conf == NULL) {
++                continue;
++            }
+ #if (HOSTAPD_VERSION >= 211) && defined(CONFIG_GENERIC_MLO)
+             if (hostapd_is_mld_ap(&iter->u.ap.hapd)) {
+                 continue;
+@@ -1528,7 +1533,7 @@
+ }
+ 
+ /* check inactive and RSSI, if hit threshold, send event to mesh */
+-static void wifi_hal_steering_check_sta_status(wifi_interface_info_t *interface)
++static void wifi_hal_steering_check_sta_status(wifi_interface_info_t *interface, int *tick)
+ {
+     uint32_t g_idx = 0;
+     wifi_steering_apConfig_t *ap_cfg = NULL;
+@@ -1537,25 +1542,11 @@
+     wifi_steering_clientConfig_t *cli_cfg;
+     mac_addr_str_t sta_mac_str;
+     char *key = NULL;
+-    static int tick = 0;
+-    wifi_device_callbacks_t *callbacks;
+-    static time_t old_time;
+     mac_address_t temp_sta_mac;
+ 
+-    if (interface == NULL) {
+-        return;
+-    }
+-
+-    callbacks = get_hal_device_callbacks();
+-    if (callbacks->steering_event_callback == 0) {
+-        return;
+-    }
+-
+-    //Trigger this functionality every 1 seconds
+-    if ((now - old_time) < 1) {
++    if (interface == NULL || interface->bm_sta_map == NULL || tick == NULL) {
+         return;
+     }
+-    old_time = now;
+ 
+     pthread_mutex_lock(&g_wifi_hal.steering_data_lock);
+     ptr = hash_map_get_first(interface->bm_sta_map);
+@@ -1572,7 +1563,7 @@
+             }
+         }
+ 
+-        if ((tick % STA_INFO_UPDATE_TIMEOUT) == 0) {
++        if (((*tick) % STA_INFO_UPDATE_TIMEOUT) == 0) {
+             update_steering_stalist_by_assoclist(ptr);
+         }
+ 
+@@ -1586,7 +1577,7 @@
+         if (ap_cfg == NULL) {
+             wifi_hal_dbg_print("AP Config for vap:%d is not found\n", ptr->vap_index);
+         } else {
+-            if (ap_cfg->inactCheckIntervalSec && ((tick % ap_cfg->inactCheckIntervalSec) == 0)) {
++            if (ap_cfg->inactCheckIntervalSec && (((*tick) % ap_cfg->inactCheckIntervalSec) == 0)) {
+                 if ((now - ptr->active) > ap_cfg->inactCheckThresholdSec) {
+                     /* inactive */
+                     if (ptr->inactive_state == 0) {
+@@ -1612,7 +1603,7 @@
+                         ptr->inactive_state = 0;
+                     }
+                 }
+-                tick = 0;
++                *tick = 0;
+             }
+             /* check RSSI xing for associated STA */
+             cli_cfg = &ptr->bm_client_cfg;
+@@ -1655,6 +1646,59 @@
+         ptr = hash_map_get_next(interface->bm_sta_map, ptr);
+     }
+     pthread_mutex_unlock(&g_wifi_hal.steering_data_lock);
++}
++
++/*
++ * Walk live AP interfaces once per second. Never reuse a stale interface*
++ * left behind by mgmt/spurious/bridge_fd_isset() - that UAF SIGSEGVs in
++ * nl_recv_func during VAP churn (boot / ApplyAccessPointSettings).
++ */
++static void wifi_hal_steering_periodic_check(wifi_hal_priv_t *priv)
++{
++    static int tick = 0;
++    static time_t old_time;
++    time_t now = get_boot_time_in_sec();
++    wifi_device_callbacks_t *callbacks;
++    unsigned int i;
++    wifi_radio_info_t *radio;
++    wifi_interface_info_t *interface;
++
++    callbacks = get_hal_device_callbacks();
++    if (callbacks == NULL || callbacks->steering_event_callback == 0) {
++        return;
++    }
++
++    if ((now - old_time) < 1) {
++        return;
++    }
++    old_time = now;
++
++    if (priv == NULL) {
++        return;
++    }
++
++    /* Hold hapd_lock for the whole interface_map walk. VAP teardown mutates
++     * / frees map entries under this lock; walking unlocked (as we did when
++     * called after nl_recv_func released hapd_lock) can UAF between
++     * hash_map_get_first/get_next and wifi_hal_steering_check_sta_status().
++     * Same pattern as CORE-2489 interface-map traversals. */
++    pthread_mutex_lock(&g_wifi_hal.hapd_lock);
++    for (i = 0; i < priv->num_radios; i++) {
++        radio = &priv->radio_info[i];
++        if (radio->interface_map == NULL) {
++            continue;
++        }
++        interface = hash_map_get_first(radio->interface_map);
++        while (interface != NULL) {
++            wifi_interface_info_t *next =
++                hash_map_get_next(radio->interface_map, interface);
++            if (interface->vap_info.vap_mode == wifi_vap_mode_ap) {
++                wifi_hal_steering_check_sta_status(interface, &tick);
++            }
++            interface = next;
++        }
++    }
++    pthread_mutex_unlock(&g_wifi_hal.hapd_lock);
+     tick++;
+ }
+ 
+@@ -3495,6 +3539,9 @@
+     prctl(PR_SET_NAME,  __func__, 0, 0, 0);
+ 
+     while (1) {
++        /* *_fd_isset() only write *intf when found; clear each iteration so
++         * we never reuse a pointer to a VAP that was torn down. */
++        interface = NULL;
+ 
+         prepare_interface_fdset(priv);
+ 
+@@ -3583,7 +3630,7 @@
+         eloop_sock_table_read_dispatch(&priv->drv_rfds);
+         pthread_mutex_unlock(&g_wifi_hal.hapd_lock);
+ 
+-        wifi_hal_steering_check_sta_status(interface);
++        wifi_hal_steering_periodic_check(priv);
+     }
+ 
+     return NULL;

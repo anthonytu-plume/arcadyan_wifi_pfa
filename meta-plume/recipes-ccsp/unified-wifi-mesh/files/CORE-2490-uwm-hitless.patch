@@ -1,0 +1,903 @@
+From: CORE-2490 hitless consolidation
+From: Somanath Bulusu <bsomanath@plume.com>
+Subject: [PATCH] CORE-2490: unified-wifi-mesh hitless BH (consolidated)
+
+Single per-component patch for onewifi_em_ctrl / onewifi_em_agent:
+- Primary/backup mesh STA hitless topology (activate peer vap, keep non-target up)
+- Gap fixes: finalize after hitless, target_up/teardown, timeout floor
+- Encode-safe prepare: skip enable zero-BSSID peer after TC1 finalize
+- AL SAP reconnect on SocketClosed (agent survive ieee1905 restart)
+
+Signed-off-by: Somanath Bulusu <bsomanath@plume.com>
+---
+diff -ruN a/inc/dm_easy_mesh.h b/inc/dm_easy_mesh.h
+--- a/inc/dm_easy_mesh.h
++++ b/inc/dm_easy_mesh.h
+@@ -1383,6 +1383,18 @@
+ 	em_bss_info_t* get_bsta_bss_info_for_band(em_freq_band_t band);
+ 	void prepare_bsta_for_band_connect(em_freq_band_t band, const char *ssid,
+ 			const char *passphrase, const bssid_t target_bssid);
++	void finalize_bsta_after_hitless_steer(em_freq_band_t target_band);
++	/* CORE-2490: primary/backup hitless bSTA helpers (wifi1.3 primary, wifi0.3 backup). */
++	em_bss_info_t* get_bsta_bss_info_by_sta_mac(const mac_address_t sta_mac);
++	em_bss_info_t* get_bsta_primary();
++	em_bss_info_t* get_bsta_backup();
++	em_bss_info_t* get_associated_bsta();
++	em_bss_info_t* get_inactive_hitless_peer_bsta();
++	void prepare_bsta_for_sta_mac_connect(const mac_address_t sta_mac, const char *ssid,
++			const char *passphrase, const bssid_t target_bssid);
++	void finalize_bsta_after_hitless_steer_sta_mac(const mac_address_t keep_sta_mac);
++	bool is_bsta_primary_vap(const em_bss_info_t *bsta);
++	bool is_bsta_backup_vap(const em_bss_info_t *bsta);
+ 
+ 
+ 	/**!
+diff -ruN a/inc/em_steering.h b/inc/em_steering.h
+--- a/inc/em_steering.h
++++ b/inc/em_steering.h
+@@ -30,6 +30,9 @@
+     em_cmd_bh_steer_params_t m_pending_bh_steer;
+     bool m_bh_steer_pending;
+     time_t m_bh_steer_deadline;
++    em_freq_band_t m_bh_steer_target_band;
++    bool m_bh_steer_target_up;
++    bool m_bh_steer_teardown_pushed;
+ 
+     
+ 	/**!
+diff -ruN a/src/dm/dm_easy_mesh.cpp b/src/dm/dm_easy_mesh.cpp
+--- a/src/dm/dm_easy_mesh.cpp
++++ b/src/dm/dm_easy_mesh.cpp
+@@ -2706,6 +2706,10 @@
+ {
+     std::string dev_mac_str = util::mac_to_string(m_device.m_device_info.intf.mac);
+     em_printfout("dev_mac:%s, num_bss:%d", dev_mac_str.c_str(), m_num_bss);
++    mac_address_t zero_mac = {0};
++    em_bss_info_t *fallback_primary = NULL;
++    em_bss_info_t *fallback_backup = NULL;
++    em_bss_info_t *fallback_any = NULL;
+ 
+     for (unsigned int i = 0; i < m_num_bss; i++) {
+         em_bss_info_t *bsta_info = this->get_bss_info(i);
+@@ -2730,15 +2734,37 @@
+             continue;
+         }
+         /* Association uses bssid.mac (upstream AP). id.bssid is local STA MAC. */
+-        mac_address_t zero_mac = {0};
+         bool associated = bsta_info->connect_status ||
+                 (memcmp(bsta_info->bssid.mac, zero_mac, sizeof(mac_address_t)) != 0);
+-        if (!bsta_info->enabled && !associated) {
++        if (bsta_info->enabled || associated) {
++            return bsta_info;
++        }
++        /* CORE-2490: ctrl vendor operational BSS advertises STA IF MAC but may
++         * omit assoc AP BSSID / enabled. Still allow known mesh_sta_* with a
++         * STA MAC so orch can select a BH-steer candidate. Prefer primary. */
++        bool has_sta_mac =
++                (memcmp(bsta_info->sta_mac, zero_mac, sizeof(mac_address_t)) != 0) ||
++                (memcmp(bsta_info->id.bssid, zero_mac, sizeof(mac_address_t)) != 0);
++        if (!has_sta_mac) {
+             continue;
+         }
+-        return bsta_info;
++        if (is_bsta_primary_vap(bsta_info) && fallback_primary == NULL) {
++            fallback_primary = bsta_info;
++        } else if (is_bsta_backup_vap(bsta_info) && fallback_backup == NULL) {
++            fallback_backup = bsta_info;
++        } else if (fallback_any == NULL) {
++            fallback_any = bsta_info;
++        }
+     }
+-    return NULL;
++    if (fallback_primary != NULL) {
++        em_printfout("get_bsta_bss_info: using primary STA identity without assoc AP BSSID");
++        return fallback_primary;
++    }
++    if (fallback_backup != NULL) {
++        em_printfout("get_bsta_bss_info: using backup STA identity without assoc AP BSSID");
++        return fallback_backup;
++    }
++    return fallback_any;
+ }
+ 
+ em_bss_info_t* dm_easy_mesh_t::get_bsta_bss_info_for_band(em_freq_band_t band)
+@@ -2815,16 +2841,277 @@
+                 util::mac_to_string(bsta_info->ruid.mac).c_str(),
+                 util::mac_to_string(bsta_info->bssid.mac).c_str());
+         } else if (band != em_freq_band_unknown) {
+-            /* Single-active backhaul: disable non-target mesh_sta VAPs. */
++            /* Hitless BH steer: keep non-target mesh_sta enabled so the old
++             * backhaul stays up until the target band associates
++             * (make-before-break). finalize_bsta_after_hitless_steer()
++             * disables non-targets after confirmation. */
++            em_printfout("Keep non-target bSTA enabled radio %s (band %d) for hitless steer",
++                util::mac_to_string(bsta_info->ruid.mac).c_str(),
++                radio->m_radio_info.band);
++        }
++    }
++}
++
++void dm_easy_mesh_t::finalize_bsta_after_hitless_steer(em_freq_band_t target_band)
++{
++    mac_address_t zero_mac = {0};
++
++    if (target_band == em_freq_band_unknown) {
++        return;
++    }
++
++    for (unsigned int i = 0; i < m_num_bss; i++) {
++        em_bss_info_t *bsta_info = this->get_bss_info(i);
++        if (!bsta_info) continue;
++        if (bsta_info->id.haul_type != em_haul_type_backhaul) continue;
++        if (bsta_info->vap_mode != em_vap_mode_sta) continue;
++
++        auto radio = this->get_radio(bsta_info->ruid.mac);
++        if (!radio) continue;
++
++        if (radio->m_radio_info.band != target_band) {
+             bsta_info->enabled = false;
+             memcpy(bsta_info->bssid.mac, zero_mac, sizeof(mac_address_t));
+-            em_printfout("Disable non-target bSTA radio %s (band %d)",
++            /* Keep connect_status until OneWifi reports disconnect — clearing it
++             * here makes hitless success fire before HAL teardown. */
++            em_printfout("Hitless finalize: disable non-target bSTA radio %s (band %d)",
+                 util::mac_to_string(bsta_info->ruid.mac).c_str(),
+                 radio->m_radio_info.band);
+         }
+     }
+ }
+ 
++bool dm_easy_mesh_t::is_bsta_primary_vap(const em_bss_info_t *bsta)
++{
++    if (bsta == NULL) {
++        return false;
++    }
++    /* Primary = 5G mesh STA (wifi1.3). Accept legacy mesh_sta_5g name. */
++    if (bsta->bssid.name[0] != '\0') {
++        return (strcmp(bsta->bssid.name, "mesh_sta_primary") == 0) ||
++               (strcmp(bsta->bssid.name, "mesh_sta_5g") == 0);
++    }
++    /* Ctrl topology may omit vap name — fall back to radio band. */
++    dm_radio_t *rd = this->get_radio(bsta->ruid.mac);
++    return (rd != NULL) && (rd->m_radio_info.band == em_freq_band_5);
++}
++
++bool dm_easy_mesh_t::is_bsta_backup_vap(const em_bss_info_t *bsta)
++{
++    if (bsta == NULL) {
++        return false;
++    }
++    /* Backup = 2.4G mesh STA (wifi0.3). Accept legacy mesh_sta_2g name. */
++    if (bsta->bssid.name[0] != '\0') {
++        return (strcmp(bsta->bssid.name, "mesh_sta_backup") == 0) ||
++               (strcmp(bsta->bssid.name, "mesh_sta_2g") == 0);
++    }
++    dm_radio_t *rd = this->get_radio(bsta->ruid.mac);
++    return (rd != NULL) && (rd->m_radio_info.band == em_freq_band_24);
++}
++
++em_bss_info_t* dm_easy_mesh_t::get_bsta_bss_info_by_sta_mac(const mac_address_t sta_mac)
++{
++    mac_address_t zero_mac = {0};
++    if (sta_mac == NULL || memcmp(sta_mac, zero_mac, sizeof(mac_address_t)) == 0) {
++        return NULL;
++    }
++    for (unsigned int i = 0; i < m_num_bss; i++) {
++        em_bss_info_t *bsta_info = this->get_bss_info(i);
++        if (!bsta_info) continue;
++        if (bsta_info->id.haul_type != em_haul_type_backhaul) continue;
++        if (bsta_info->vap_mode != em_vap_mode_sta) continue;
++        /* id.bssid / sta_mac hold the local STA interface MAC. */
++        if ((memcmp(bsta_info->id.bssid, sta_mac, sizeof(mac_address_t)) == 0) ||
++                (memcmp(bsta_info->sta_mac, sta_mac, sizeof(mac_address_t)) == 0)) {
++            em_printfout("Matched bSTA by STA MAC %s vap=%s",
++                util::mac_to_string(sta_mac).c_str(), bsta_info->bssid.name);
++            return bsta_info;
++        }
++    }
++    return NULL;
++}
++
++em_bss_info_t* dm_easy_mesh_t::get_bsta_primary()
++{
++    for (unsigned int i = 0; i < m_num_bss; i++) {
++        em_bss_info_t *bsta_info = this->get_bss_info(i);
++        if (!bsta_info) continue;
++        if (bsta_info->id.haul_type != em_haul_type_backhaul) continue;
++        if (bsta_info->vap_mode != em_vap_mode_sta) continue;
++        if (is_bsta_primary_vap(bsta_info)) {
++            return bsta_info;
++        }
++    }
++    return NULL;
++}
++
++em_bss_info_t* dm_easy_mesh_t::get_bsta_backup()
++{
++    for (unsigned int i = 0; i < m_num_bss; i++) {
++        em_bss_info_t *bsta_info = this->get_bss_info(i);
++        if (!bsta_info) continue;
++        if (bsta_info->id.haul_type != em_haul_type_backhaul) continue;
++        if (bsta_info->vap_mode != em_vap_mode_sta) continue;
++        if (is_bsta_backup_vap(bsta_info)) {
++            return bsta_info;
++        }
++    }
++    return NULL;
++}
++
++em_bss_info_t* dm_easy_mesh_t::get_associated_bsta()
++{
++    mac_address_t zero_mac = {0};
++    auto is_assoc = [&](em_bss_info_t *b) -> bool {
++        if (b == NULL) return false;
++        return b->connect_status ||
++                (memcmp(b->bssid.mac, zero_mac, sizeof(mac_address_t)) != 0);
++    };
++    /* Prefer primary, then backup, so dual-up hitless still picks a stable active. */
++    em_bss_info_t *primary = get_bsta_primary();
++    if (is_assoc(primary)) {
++        return primary;
++    }
++    em_bss_info_t *backup = get_bsta_backup();
++    if (is_assoc(backup)) {
++        return backup;
++    }
++    for (unsigned int i = 0; i < m_num_bss; i++) {
++        em_bss_info_t *bsta_info = this->get_bss_info(i);
++        if (!bsta_info) continue;
++        if (bsta_info->id.haul_type != em_haul_type_backhaul) continue;
++        if (bsta_info->vap_mode != em_vap_mode_sta) continue;
++        if (is_assoc(bsta_info)) {
++            return bsta_info;
++        }
++    }
++    return NULL;
++}
++
++em_bss_info_t* dm_easy_mesh_t::get_inactive_hitless_peer_bsta()
++{
++    em_bss_info_t *active = get_associated_bsta();
++    em_bss_info_t *primary = get_bsta_primary();
++    em_bss_info_t *backup = get_bsta_backup();
++
++    if (active == NULL || primary == NULL || backup == NULL) {
++        return NULL;
++    }
++    if (active == primary) {
++        em_printfout("Hitless peer: active=primary(%s) -> activate backup(%s)",
++            primary->bssid.name, backup->bssid.name);
++        return backup;
++    }
++    if (active == backup) {
++        em_printfout("Hitless peer: active=backup(%s) -> activate primary(%s)",
++            backup->bssid.name, primary->bssid.name);
++        return primary;
++    }
++    /* Active on neither primary nor backup (e.g. 6G) — hitless pair N/A. */
++    em_printfout("Hitless peer: active vap=%s not in primary/backup pair; fallback BBM",
++        active->bssid.name);
++    return NULL;
++}
++
++void dm_easy_mesh_t::prepare_bsta_for_sta_mac_connect(const mac_address_t sta_mac,
++        const char *ssid, const char *passphrase, const bssid_t target_bssid)
++{
++    em_bss_info_t *target = get_bsta_bss_info_by_sta_mac(sta_mac);
++    if (target == NULL) {
++        em_printfout("prepare_bsta_for_sta_mac_connect: no bSTA for STA MAC %s",
++            util::mac_to_string(sta_mac).c_str());
++        return;
++    }
++    if (ssid != NULL) {
++        memset(target->ssid, 0, sizeof(target->ssid));
++        strncpy(target->ssid, ssid, sizeof(target->ssid) - 1);
++    }
++    if (passphrase != NULL) {
++        memset(target->mesh_sta_passphrase, 0, sizeof(target->mesh_sta_passphrase));
++        strncpy(target->mesh_sta_passphrase, passphrase,
++            sizeof(target->mesh_sta_passphrase) - 1);
++    }
++    if (target_bssid != NULL) {
++        memcpy(target->bssid.mac, target_bssid, sizeof(bssid_t));
++    }
++    target->enabled = true;
++    em_printfout("Hitless prepare: enable target vap=%s STA=%s -> AP %s (keep peer up)",
++        target->bssid.name,
++        util::mac_to_string(target->id.bssid).c_str(),
++        util::mac_to_string(target->bssid.mac).c_str());
++    /* Do not disable peer — make-before-break. */
++
++    /* CORE-2490: libwebconfig translate_from_easymesh_bssinfo_to_vap_object()
++     * maps EM BSS by ordinal (not MAC/name). OneWifi vap order != DM order, so
++     * mesh_sta_backup can be encoded from a different mesh_sta_* row that still
++     * has enabled=0 — OneWifi then skips apply ("config is same") and hitless
++     * never associates. Mirror SSID/passphrase across bSTAs for the prepare
++     * window; only enable rows that already have a valid assoc BSSID (live peer)
++     * plus the target. Enabling peers left at BSSID=0 by a prior finalize makes
++     * mesh_backhaul_sta encode fail (seen on TC2 right after TC1 teardown). */
++    mac_address_t zero_bssid = {0};
++    for (unsigned int i = 0; i < m_num_bss; i++) {
++        em_bss_info_t *bsta_info = this->get_bss_info(i);
++        if (!bsta_info) continue;
++        if (bsta_info->id.haul_type != em_haul_type_backhaul) continue;
++        if (bsta_info->vap_mode != em_vap_mode_sta) continue;
++        if (ssid != NULL) {
++            memset(bsta_info->ssid, 0, sizeof(bsta_info->ssid));
++            strncpy(bsta_info->ssid, ssid, sizeof(bsta_info->ssid) - 1);
++        }
++        if (passphrase != NULL) {
++            memset(bsta_info->mesh_sta_passphrase, 0, sizeof(bsta_info->mesh_sta_passphrase));
++            strncpy(bsta_info->mesh_sta_passphrase, passphrase,
++                sizeof(bsta_info->mesh_sta_passphrase) - 1);
++        }
++        if (bsta_info == target) {
++            continue;
++        }
++        if (memcmp(bsta_info->bssid.mac, zero_bssid, sizeof(mac_address_t)) == 0) {
++            bsta_info->enabled = false;
++            em_printfout("Hitless prepare: skip enable zero-BSSID peer vap=%s (encode-safe)",
++                bsta_info->bssid.name);
++            continue;
++        }
++        bsta_info->enabled = true;
++    }
++    /* Re-assert target association BSSID after the sweep. */
++    if (target_bssid != NULL) {
++        memcpy(target->bssid.mac, target_bssid, sizeof(bssid_t));
++    }
++    target->enabled = true;
++}
++
++void dm_easy_mesh_t::finalize_bsta_after_hitless_steer_sta_mac(const mac_address_t keep_sta_mac)
++{
++    mac_address_t zero_mac = {0};
++    if (keep_sta_mac == NULL || memcmp(keep_sta_mac, zero_mac, sizeof(mac_address_t)) == 0) {
++        return;
++    }
++    for (unsigned int i = 0; i < m_num_bss; i++) {
++        em_bss_info_t *bsta_info = this->get_bss_info(i);
++        if (!bsta_info) continue;
++        if (bsta_info->id.haul_type != em_haul_type_backhaul) continue;
++        if (bsta_info->vap_mode != em_vap_mode_sta) continue;
++        /* Match get_bsta_bss_info_by_sta_mac(): keep when either identity
++         * field equals keep_sta_mac. Operational BSS may put the local STA
++         * MAC only in sta_mac with id.bssid still zero. */
++        if ((memcmp(bsta_info->id.bssid, keep_sta_mac, sizeof(mac_address_t)) == 0) ||
++                (memcmp(bsta_info->sta_mac, keep_sta_mac, sizeof(mac_address_t)) == 0)) {
++            continue;
++        }
++        bsta_info->enabled = false;
++        memcpy(bsta_info->bssid.mac, zero_mac, sizeof(mac_address_t));
++        /* Keep connect_status until OneWifi reports disconnect — clearing it
++         * here makes hitless success fire before HAL teardown. */
++        em_printfout("Hitless finalize: disable peer vap=%s STA=%s",
++            bsta_info->bssid.name,
++            util::mac_to_string(bsta_info->id.bssid).c_str());
++    }
++}
++
++
+ em_bss_info_t* dm_easy_mesh_t::get_backhaul_bss_info()
+ {
+     for (unsigned int i = 0; i < m_num_bss; i++) {
+diff -ruN a/src/em/config/em_configuration.cpp b/src/em/config/em_configuration.cpp
+--- a/src/em/config/em_configuration.cpp
++++ b/src/em/config/em_configuration.cpp
+@@ -835,7 +835,23 @@
+                 continue;
+             }
+             radio->bss_num++;
+-            memcpy(bss->bssid, dm->m_bss[bss_index].m_bss_info.bssid.mac, sizeof(mac_address_t));
++            /* CORE-2490 gap-fix: for mesh STA advertise local STA IF MAC so
++             * controller hitless peer selection can use id.bssid/sta_mac. AP
++             * VAPs still advertise BSSID. */
++            if (dm->m_bss[bss_index].m_bss_info.vap_mode == em_vap_mode_sta) {
++                mac_address_t zero_mac = {0};
++                if (memcmp(dm->m_bss[bss_index].m_bss_info.sta_mac, zero_mac,
++                        sizeof(mac_address_t)) != 0) {
++                    memcpy(bss->bssid, dm->m_bss[bss_index].m_bss_info.sta_mac,
++                        sizeof(mac_address_t));
++                } else {
++                    memcpy(bss->bssid, dm->m_bss[bss_index].m_bss_info.id.bssid,
++                        sizeof(mac_address_t));
++                }
++            } else {
++                memcpy(bss->bssid, dm->m_bss[bss_index].m_bss_info.bssid.mac,
++                    sizeof(mac_address_t));
++            }
+             bss->haultype = static_cast<short unsigned int>(dm->m_bss[bss_index].m_bss_info.id.haul_type);
+             bss->vap_mode = static_cast<short unsigned int>(dm->m_bss[bss_index].m_bss_info.vap_mode);
+             bss = reinterpret_cast<em_ap_vendor_operational_bss_t *>(reinterpret_cast<unsigned char *>(bss) + sizeof(em_ap_vendor_operational_bss_t));
+@@ -898,7 +914,22 @@
+ 		for (j = 0; j < radio->bss_num; j++) {
+ 			dm_easy_mesh_t::macbytes_to_string(bss->bssid, bss_mac_str);
+ 			em_printfout("BSSID=%s haul type=%d vap_mode:%d", bss_mac_str, bss->haultype, bss->vap_mode);
+-			dm_bss = dm->get_bss(radio->ruid, bss->bssid);
++			dm_bss = NULL;
++			if (static_cast<em_vap_mode_t>(bss->vap_mode) == em_vap_mode_sta) {
++				/* Prefer existing backhaul STA on this radio (keyed by STA MAC). */
++				for (unsigned int bi = 0; bi < dm->get_num_bss(); bi++) {
++					em_bss_info_t *bi_info = dm->get_bss_info(bi);
++					if (bi_info == NULL) continue;
++					if (memcmp(bi_info->ruid.mac, radio->ruid, sizeof(mac_address_t)) != 0) continue;
++					if (bi_info->vap_mode != em_vap_mode_sta) continue;
++					if (bi_info->id.haul_type != em_haul_type_backhaul) continue;
++					dm_bss = &dm->m_bss[bi];
++					break;
++				}
++			}
++			if (dm_bss == NULL) {
++				dm_bss = dm->get_bss(radio->ruid, bss->bssid);
++			}
+ 			if (dm_bss == NULL) {
+ 				dm_bss = &dm->m_bss[dm->m_num_bss];
+ 				dm_bss->init();
+@@ -908,11 +939,33 @@
+ 			strncpy(dm_bss->m_bss_info.id.net_id, dm->m_device.m_device_info.id.net_id, sizeof(em_long_string_t));
+ 			memcpy(dm_bss->m_bss_info.id.dev_mac, dm->m_device.m_device_info.intf.mac, sizeof(mac_address_t));
+ 			memcpy(dm_bss->m_bss_info.id.ruid, radio->ruid, sizeof(mac_address_t));
+-			memcpy(dm_bss->m_bss_info.id.bssid, bss->bssid, sizeof(mac_address_t));
+ 			memcpy(dm_bss->m_bss_info.ruid.mac, radio->ruid, sizeof(mac_address_t));
+-			memcpy(dm_bss->m_bss_info.bssid.mac, bss->bssid, sizeof(mac_address_t));
+ 			dm_bss->m_bss_info.id.haul_type = static_cast<em_haul_type_t> (bss->haultype);
+ 			dm_bss->m_bss_info.vap_mode = static_cast<em_vap_mode_t> (bss->vap_mode);
++			if (dm_bss->m_bss_info.vap_mode == em_vap_mode_sta) {
++				/* STA MAC lives in id.bssid + sta_mac; do not clobber assoc AP BSSID. */
++				memcpy(dm_bss->m_bss_info.id.bssid, bss->bssid, sizeof(mac_address_t));
++				memcpy(dm_bss->m_bss_info.sta_mac, bss->bssid, sizeof(mac_address_t));
++				if (dm_bss->m_bss_info.bssid.name[0] == '\0') {
++					dm_radio_t *rd = dm->get_radio(radio->ruid);
++					if (rd != NULL) {
++						if (rd->m_radio_info.band == em_freq_band_24) {
++							strncpy(dm_bss->m_bss_info.bssid.name, "mesh_sta_backup",
++								sizeof(dm_bss->m_bss_info.bssid.name) - 1);
++						} else if (rd->m_radio_info.band == em_freq_band_5) {
++							strncpy(dm_bss->m_bss_info.bssid.name, "mesh_sta_primary",
++								sizeof(dm_bss->m_bss_info.bssid.name) - 1);
++						} else if ((rd->m_radio_info.band == em_freq_band_6) ||
++								(rd->m_radio_info.band == em_freq_band_60)) {
++							strncpy(dm_bss->m_bss_info.bssid.name, "mesh_sta_6g",
++								sizeof(dm_bss->m_bss_info.bssid.name) - 1);
++						}
++					}
++				}
++			} else {
++				memcpy(dm_bss->m_bss_info.id.bssid, bss->bssid, sizeof(mac_address_t));
++				memcpy(dm_bss->m_bss_info.bssid.mac, bss->bssid, sizeof(mac_address_t));
++			}
+ 
+ 			bss = reinterpret_cast<em_ap_vendor_operational_bss_t *>(reinterpret_cast<unsigned char *> (bss) + sizeof(em_ap_vendor_operational_bss_t));
+ 			all_bss_len += sizeof(em_ap_vendor_operational_bss_t);
+diff -ruN a/src/em/em_mgr.cpp b/src/em/em_mgr.cpp
+--- a/src/em/em_mgr.cpp
++++ b/src/em/em_mgr.cpp
+@@ -395,6 +395,22 @@
+         while (em != NULL) {
+             if (em->is_al_interface_em() == true) {
+ #ifdef AL_SAP
++                if (g_sap == nullptr) {
++                    try {
++                        g_sap = new AlServiceAccessPoint("/tmp/al_data_socket",
++                                                         "/tmp/al_control_socket");
++                        AlServiceRegistrationRequest registrationRequest(
++                            SAPActivation::SAP_ENABLE, ServiceType::EmAgent);
++                        g_sap->serviceAccessPointRegistrationRequest(registrationRequest);
++                        (void)g_sap->serviceAccessPointRegistrationResponse();
++                        em_printfout("[CORE-2490] AL SAP registered (was null)");
++                    } catch (...) {
++                        delete g_sap;
++                        g_sap = nullptr;
++                        usleep(200000);
++                        break;
++                    }
++                }
+                 try{
+                     AlServiceDataUnit sdu = g_sap->serviceAccessPointDataIndication();
+                     std::vector<unsigned char> payload = sdu.getPayload();
+@@ -420,6 +436,28 @@
+                 } catch (const AlServiceException& e) {
+                     if (e.getPrimitiveError() == PrimitiveError::InvalidMessage) {
+                         em_printfout("%s. Dropping packet", e.what());
++                    } else if (e.getPrimitiveError() == PrimitiveError::SocketClosed ||
++                               e.getPrimitiveError() == PrimitiveError::IndicationFailed) {
++                        /* CORE-2490: ieee1905 restart closes AL SAP unix sockets.
++                         * Rethrowing aborted the agent (SIGABRT core) and left
++                         * mesh/SSID recovery races. Stay alive and reconnect. */
++                        em_printfout("[CORE-2490] AL SAP RX error: %s — reconnecting", e.what());
++                        try {
++                            delete g_sap;
++                            g_sap = nullptr;
++                            g_sap = new AlServiceAccessPoint("/tmp/al_data_socket",
++                                                             "/tmp/al_control_socket");
++                            AlServiceRegistrationRequest registrationRequest(
++                                SAPActivation::SAP_ENABLE, ServiceType::EmAgent);
++                            g_sap->serviceAccessPointRegistrationRequest(registrationRequest);
++                            (void)g_sap->serviceAccessPointRegistrationResponse();
++                            em_printfout("[CORE-2490] AL SAP re-registered after socket error");
++                        } catch (...) {
++                            em_printfout("[CORE-2490] AL SAP reconnect failed; will retry");
++                            delete g_sap;
++                            g_sap = nullptr;
++                            usleep(200000);
++                        }
+                     } else {
+                         em_printfout("%s", e.what());
+                         throw e; // rethrow the exception if it's not an indication failure
+diff -ruN a/src/em/steering/em_steering.cpp b/src/em/steering/em_steering.cpp
+--- a/src/em/steering/em_steering.cpp
++++ b/src/em/steering/em_steering.cpp
+@@ -1064,11 +1064,86 @@
+         return -1;
+     }
+ 
+-    /* Resolve bSTA MAC from agent DM when caller left it zero. */
++    /* CORE-2490 hitless: put the *inactive* primary/backup STA MAC in the
++     * Backhaul Steering Request so the agent activates that specific interface
++     * (make-before-break). Prefer sta_mac, then id.bssid — never assoc AP BSSID. */
+     if (memcmp(params->bh_sta_mac, zero_mac, sizeof(mac_address_t)) == 0) {
+-        bsta = dm->get_bsta_bss_info();
+-        if (bsta != NULL) {
+-            memcpy(params->bh_sta_mac, bsta->bssid.mac, sizeof(mac_address_t));
++        em_bss_info_t *peer = dm->get_inactive_hitless_peer_bsta();
++        /* When ctrl DM lacks assoc AP BSSID, infer hitless peer from TargetBSS band. */
++        if (peer == NULL) {
++            em_bss_info_t *target_bss = dm->get_bss_info_with_mac(params->target_bssid);
++            if ((target_bss == NULL) && (get_mgr() != NULL)) {
++                em_t *iter_em = static_cast<em_t *>(hash_map_get_first(get_mgr()->m_em_map));
++                while (iter_em != NULL) {
++                    dm_easy_mesh_t *iter_dm = iter_em->get_data_model();
++                    if ((iter_dm != NULL) && (iter_dm != dm)) {
++                        target_bss = iter_dm->get_bss_info_with_mac(params->target_bssid);
++                        if (target_bss != NULL) {
++                            break;
++                        }
++                    }
++                    iter_em = static_cast<em_t *>(hash_map_get_next(get_mgr()->m_em_map, iter_em));
++                }
++            }
++            em_freq_band_t target_band = em_freq_band_unknown;
++            if (target_bss != NULL) {
++                dm_radio_t *tr = dm->get_radio(target_bss->ruid.mac);
++                if ((tr == NULL) && (get_mgr() != NULL)) {
++                    em_t *iter_em = static_cast<em_t *>(hash_map_get_first(get_mgr()->m_em_map));
++                    while (iter_em != NULL) {
++                        dm_easy_mesh_t *iter_dm = iter_em->get_data_model();
++                        if (iter_dm != NULL) {
++                            tr = iter_dm->get_radio(target_bss->ruid.mac);
++                            if (tr != NULL) {
++                                break;
++                            }
++                        }
++                        iter_em = static_cast<em_t *>(hash_map_get_next(get_mgr()->m_em_map, iter_em));
++                    }
++                }
++                if (tr != NULL) {
++                    target_band = tr->m_radio_info.band;
++                }
++            } else if (params->target_channel != 0) {
++                /* Channel-only hint: 1-14 => 2.4G, else treat as 5G for hitless pair. */
++                target_band = (params->target_channel <= 14) ? em_freq_band_24 : em_freq_band_5;
++            }
++            if (target_band == em_freq_band_24) {
++                peer = dm->get_bsta_backup();
++            } else if (target_band == em_freq_band_5) {
++                peer = dm->get_bsta_primary();
++            }
++            if (peer != NULL) {
++                em_printfout("%s:%d: Hitless BH req: inferred peer from target band %d vap=%s",
++                    __func__, __LINE__, static_cast<int>(target_band), peer->bssid.name);
++            }
++        }
++        if (peer != NULL) {
++            if (memcmp(peer->sta_mac, zero_mac, sizeof(mac_address_t)) != 0) {
++                memcpy(params->bh_sta_mac, peer->sta_mac, sizeof(mac_address_t));
++            } else {
++                memcpy(params->bh_sta_mac, peer->id.bssid, sizeof(mac_address_t));
++            }
++            em_printfout("%s:%d: Hitless BH req: activate peer vap=%s STA=%s",
++                __func__, __LINE__, peer->bssid.name,
++                util::mac_to_string(params->bh_sta_mac).c_str());
++        } else {
++            /* Fallback BBM: no primary/backup peer — use associated STA MAC. */
++            bsta = dm->get_associated_bsta();
++            if (bsta == NULL) {
++                bsta = dm->get_bsta_bss_info();
++            }
++            if (bsta != NULL) {
++                if (memcmp(bsta->sta_mac, zero_mac, sizeof(mac_address_t)) != 0) {
++                    memcpy(params->bh_sta_mac, bsta->sta_mac, sizeof(mac_address_t));
++                } else {
++                    memcpy(params->bh_sta_mac, bsta->id.bssid, sizeof(mac_address_t));
++                }
++                em_printfout("%s:%d: BBM BH req: STA=%s vap=%s",
++                    __func__, __LINE__,
++                    util::mac_to_string(params->bh_sta_mac).c_str(),
++                    bsta->bssid.name);
++            }
+         }
+     }
+ 
+@@ -1163,6 +1238,28 @@
+     tmp += (sizeof(em_tlv_t) + sizeof(em_bh_steering_req_t));
+     len += (sizeof(em_tlv_t) + sizeof(em_bh_steering_req_t));
+ 
++    /* Vendor TLV: carry USP TimeOut (not present in 17.2.32 BH Steer Req). */
++    {
++        unsigned int to_sec = params->timeout_sec;
++        if (to_sec < 30) {
++            to_sec = 90; /* floor for multi-band hitless assoc */
++        }
++        tlv = reinterpret_cast<em_tlv_t *>(tmp);
++        tlv->type = em_tlv_type_vendor_specific;
++        unsigned char *vp = tlv->value;
++        static const unsigned char oui[3] = {0xd8, 0x9c, 0x8e};
++        memcpy(vp, oui, 3);
++        vp[3] = 0xb1; /* BH_STEER_TIMEOUT */
++        vp[4] = static_cast<unsigned char>((to_sec >> 24) & 0xff);
++        vp[5] = static_cast<unsigned char>((to_sec >> 16) & 0xff);
++        vp[6] = static_cast<unsigned char>((to_sec >> 8) & 0xff);
++        vp[7] = static_cast<unsigned char>(to_sec & 0xff);
++        tlv->len = htons(8);
++        tmp += (sizeof(em_tlv_t) + 8);
++        len += (sizeof(em_tlv_t) + 8);
++        params->timeout_sec = to_sec;
++    }
++
+     tlv = reinterpret_cast<em_tlv_t *>(tmp);
+     tlv->type = em_tlv_type_eom;
+     tlv->len = 0;
+@@ -1197,6 +1294,47 @@
+         return -1;
+     }
+ 
++    mac_address_t zero_mac = {0};
++    bool hitless_by_sta_mac = (memcmp(req->bh_sta_mac_addr, zero_mac, sizeof(mac_address_t)) != 0) &&
++            (dm->get_bsta_bss_info_by_sta_mac(req->bh_sta_mac_addr) != NULL);
++
++    if (hitless_by_sta_mac) {
++        bsta = dm->get_bsta_bss_info_by_sta_mac(req->bh_sta_mac_addr);
++        ssid = bsta->ssid;
++        passphrase = bsta->mesh_sta_passphrase;
++        em_printfout("%s:%d: Hitless BH reassoc by STA MAC %s vap=%s -> %s",
++            __func__, __LINE__,
++            util::mac_to_string(req->bh_sta_mac_addr).c_str(),
++            bsta->bssid.name,
++            util::mac_to_string(req->target_bssid).c_str());
++        /* Already associated to target: skip Mesh STA Config that would clear
++         * connect_status and break target_up detection; finalize peers only. */
++        if (bsta->connect_status &&
++                (memcmp(bsta->bssid.mac, req->target_bssid, sizeof(bssid_t)) == 0)) {
++            em_printfout("%s:%d: Hitless already on target — finalize peers only",
++                __func__, __LINE__);
++            dm->finalize_bsta_after_hitless_steer_sta_mac(req->bh_sta_mac_addr);
++            m_bh_steer_target_up = true;
++            m_bh_steer_teardown_pushed = true;
++            if (get_mgr()->refresh_onewifi_subdoc("MESH STA BH STEER TEARDOWN",
++                    webconfig_subdoc_type_mesh_backhaul_sta) != 1) {
++                em_printfout("%s:%d: hitless already-on-target teardown failed",
++                    __func__, __LINE__);
++            }
++            return 0;
++        }
++        dm->prepare_bsta_for_sta_mac_connect(req->bh_sta_mac_addr, ssid.c_str(),
++            passphrase.c_str(), req->target_bssid);
++        get_mgr()->set_disconnected_scan_none_state();
++        if (get_mgr()->refresh_onewifi_subdoc("MESH STA BH STEER HITLESS",
++                webconfig_subdoc_type_mesh_backhaul_sta) != 1) {
++            em_printfout("%s:%d: mesh_sta hitless refresh failed", __func__, __LINE__);
++            return -1;
++        }
++        return 0;
++    }
++
++    /* Fallback: standard band-based steer (BBM / non-hitless target). */
+     band = dm_easy_mesh_t::get_freq_band_by_op_class(req->op_class);
+     if (band == em_freq_band_unknown) {
+         /* Channel 1-14 => 2.4G heuristic when op_class table misses the value. */
+@@ -1214,12 +1352,26 @@
+ 
+     ssid = bsta->ssid;
+     passphrase = bsta->mesh_sta_passphrase;
+-    em_printfout("%s:%d: BH reassoc using bSTA radio %s band=%d -> %s",
++    em_printfout("%s:%d: BBM BH reassoc using bSTA radio %s band=%d -> %s",
+         __func__, __LINE__,
+         util::mac_to_string(bsta->ruid.mac).c_str(),
+         band,
+         util::mac_to_string(req->target_bssid).c_str());
+ 
++    if (bsta->connect_status &&
++            (memcmp(bsta->bssid.mac, req->target_bssid, sizeof(bssid_t)) == 0)) {
++        em_printfout("%s:%d: BBM already on target — finalize peers only",
++            __func__, __LINE__);
++        dm->finalize_bsta_after_hitless_steer(band);
++        m_bh_steer_target_up = true;
++        m_bh_steer_teardown_pushed = true;
++        if (get_mgr()->refresh_onewifi_subdoc("MESH STA BH STEER TEARDOWN",
++                webconfig_subdoc_type_mesh_backhaul_sta) != 1) {
++            em_printfout("%s:%d: BBM already-on-target teardown failed", __func__, __LINE__);
++        }
++        return 0;
++    }
++
+     /* Prefer em_t::bsta_connect_bss on the AL em when present. */
+     em_t *al_em = NULL;
+     em_t *iter_em = static_cast<em_t *>(hash_map_get_first(get_mgr()->m_em_map));
+@@ -1296,7 +1448,12 @@
+     }
+     bsta = dm->get_bsta_bss_info();
+     if ((bsta != NULL) && (memcmp(rsp->bh_sta_mac_addr, (unsigned char *)"\0\0\0\0\0\0", 6) == 0)) {
+-        memcpy(rsp->bh_sta_mac_addr, bsta->bssid.mac, sizeof(mac_address_t));
++        mac_address_t zero_mac = {0};
++        if (memcmp(bsta->sta_mac, zero_mac, sizeof(mac_address_t)) != 0) {
++            memcpy(rsp->bh_sta_mac_addr, bsta->sta_mac, sizeof(mac_address_t));
++        } else {
++            memcpy(rsp->bh_sta_mac_addr, bsta->id.bssid, sizeof(mac_address_t));
++        }
+     }
+     memcpy(rsp->target_bssid, m_pending_bh_steer.target_bssid, sizeof(bssid_t));
+     rsp->result_code = result_code;
+@@ -1333,6 +1490,9 @@
+     }
+ 
+     m_bh_steer_pending = false;
++    m_bh_steer_target_up = false;
++    m_bh_steer_teardown_pushed = false;
++    m_bh_steer_target_band = em_freq_band_unknown;
+     set_state(em_state_agent_configured);
+     em_printfout("%s:%d: Backhaul Steering Response sent result=0x%02x reason=0x%02x",
+         __func__, __LINE__, result_code, err_reason);
+@@ -1348,10 +1508,9 @@
+     unsigned char *tlv_ptr, *end_ptr;
+     dm_easy_mesh_t *dm;
+     mac_address_t zero_mac = {0};
+-    /* BH Steering Request TLV has no timeout field; USP TimeOut cannot be
+-     * carried on the CMDU. Agent waits long enough for multi-band bSTA roam
+-     * (~11s observed) before sending Backhaul Steering Response. */
+-    unsigned int timeout_sec = 30;
++    /* BH Steering Request TLV has no timeout field. Prefer vendor TLV
++     * (attr 0xb1); otherwise default long enough for multi-band hitless. */
++    unsigned int timeout_sec = 90;
+ 
+     if (em_msg_t(em_msg_type_bh_steering_req, em_profile_type_2, buff, len).validate(errors) == 0) {
+         em_printfout("%s:%d: Backhaul Steering Request validation failed", __func__, __LINE__);
+@@ -1379,11 +1538,28 @@
+         }
+         if (cur->type == em_tlv_type_bh_steering_req) {
+             req = reinterpret_cast<em_bh_steering_req_t *>(cur->value);
+-            break;
++        } else if (cur->type == em_tlv_type_vendor_specific) {
++            unsigned short vlen = ntohs(cur->len);
++            if (vlen >= 8) {
++                unsigned char *vp = cur->value;
++                static const unsigned char oui[3] = {0xd8, 0x9c, 0x8e};
++                if ((memcmp(vp, oui, 3) == 0) && (vp[3] == 0xb1)) {
++                    timeout_sec = (static_cast<unsigned int>(vp[4]) << 24) |
++                            (static_cast<unsigned int>(vp[5]) << 16) |
++                            (static_cast<unsigned int>(vp[6]) << 8) |
++                            static_cast<unsigned int>(vp[7]);
++                    if (timeout_sec < 30) {
++                        timeout_sec = 90;
++                    }
++                }
++            }
+         }
+         tlv_ptr += sizeof(em_tlv_t) + ntohs(cur->len);
+     }
+ 
++    /* Always Ack within 1s (below). req may be null until the existing
++     * Missing Backhaul Steering Request TLV check after Ack. */
++
+     /* Spec: respond with 1905 Ack within 1s */
+     send_1905_ack_message(zero_mac, ntohs(cmdu->id), 0,
+         dm->get_agent_al_interface_mac(), dm->get_controller_interface_mac());
+@@ -1401,6 +1577,14 @@
+     m_pending_bh_steer.timeout_sec = timeout_sec;
+     m_bh_steer_deadline = time(NULL) + static_cast<time_t>(timeout_sec);
+     m_bh_steer_pending = true;
++    m_bh_steer_target_up = false;
++    m_bh_steer_teardown_pushed = false;
++    m_bh_steer_target_band = dm_easy_mesh_t::get_freq_band_by_op_class(req->op_class);
++    if (m_bh_steer_target_band == em_freq_band_unknown) {
++        if ((req->channel_numb >= 1) && (req->channel_numb <= 14)) {
++            m_bh_steer_target_band = em_freq_band_24;
++        }
++    }
+     set_state(em_state_agent_bh_steer_in_progress);
+ 
+     em_printfout("%s:%d: BH steer to " MACSTRFMT " op_class=%u ch=%u timeout=%us",
+@@ -1491,14 +1676,15 @@
+             break;
+     }
+ 
+-    /* Finalize BH steer from pending flag even if Link Stats forced configured. */
++    /* Hitless BH steer finalize: wait for target up, tear down old band,
++     * then send success once no other bSTA remains associated. */
+     if (m_bh_steer_pending) {
+         dm_easy_mesh_t *dm = get_data_model();
+         time_t now = time(NULL);
+         bool associated_to_target = false;
++        bool other_bsta_up = false;
++        mac_address_t zero_mac = {0};
+ 
+-        /* Require connect_status: prepare_bsta_for_band_connect() pre-writes
+-         * target BSSID before OneWifi associates. */
+         if (dm != NULL) {
+             for (unsigned int i = 0; i < dm->get_num_bss(); i++) {
+                 em_bss_info_t *bsta = dm->get_bss_info(i);
+@@ -1506,26 +1692,57 @@
+                         (bsta->id.haul_type != em_haul_type_backhaul)) {
+                     continue;
+                 }
+-                if (!bsta->connect_status) {
++                /* Idle mesh_sta rows share assoc BSSID 00:00. Skip those unless
++                 * connect_status is still set (finalize zeroes AP BSSID before
++                 * OneWifi tears down HAL — must not treat that as peer-down). */
++                if (memcmp(bsta->bssid.mac, zero_mac, sizeof(mac_address_t)) == 0 &&
++                        !bsta->connect_status) {
+                     continue;
+                 }
+-                if (memcmp(bsta->bssid.mac, m_pending_bh_steer.target_bssid,
+-                        sizeof(bssid_t)) == 0) {
++                /* Target is "up" only with connect_status. Prepare sets
++                 * bssid.mac + enabled before L2 assoc; treating that as
++                 * associated causes false success and premature teardown. */
++                bool is_target = (memcmp(bsta->bssid.mac, m_pending_bh_steer.target_bssid,
++                        sizeof(bssid_t)) == 0);
++                if (is_target && bsta->connect_status) {
+                     associated_to_target = true;
+-                    break;
++                } else if (!is_target && (bsta->connect_status || bsta->enabled)) {
++                    other_bsta_up = true;
+                 }
+             }
+         }
+ 
+-        if (associated_to_target) {
+-            em_printfout("%s:%d: BH steer success - associated to target",
++        if (associated_to_target && !m_bh_steer_target_up) {
++            m_bh_steer_target_up = true;
++            em_printfout("%s:%d: BH steer hitless - target associated, tearing down old bSTA",
++                __func__, __LINE__);
++            if ((dm != NULL) && (get_mgr() != NULL) && !m_bh_steer_teardown_pushed) {
++                if (memcmp(m_pending_bh_steer.bh_sta_mac, (unsigned char *)"\0\0\0\0\0\0", 6) != 0) {
++                    dm->finalize_bsta_after_hitless_steer_sta_mac(m_pending_bh_steer.bh_sta_mac);
++                } else {
++                    dm->finalize_bsta_after_hitless_steer(m_bh_steer_target_band);
++                }
++                m_bh_steer_teardown_pushed = true;
++                if (get_mgr()->refresh_onewifi_subdoc("MESH STA BH STEER TEARDOWN",
++                        webconfig_subdoc_type_mesh_backhaul_sta) != 1) {
++                    em_printfout("%s:%d: hitless teardown Mesh STA Config failed",
++                        __func__, __LINE__);
++                }
++            }
++        }
++
++        if (associated_to_target && !other_bsta_up) {
++            em_printfout("%s:%d: BH steer success - target up, old bSTA down (hitless)",
+                 __func__, __LINE__);
+             send_bh_steering_rsp_msg(em_bh_steer_result_success, 0);
+             return;
+         }
++
+         if (now >= m_bh_steer_deadline) {
+-            em_printfout("%s:%d: BH steer timeout (%us) - target not associated",
+-                __func__, __LINE__, m_pending_bh_steer.timeout_sec);
++            em_printfout("%s:%d: BH steer timeout (%us) - target_up=%d other_up=%d",
++                __func__, __LINE__, m_pending_bh_steer.timeout_sec,
++                m_bh_steer_target_up, other_bsta_up);
++            /* Leave old link up on failure — do not force a blackout. */
+             send_bh_steering_rsp_msg(em_bh_steer_result_failure, em_error_code_reason_bh_signal);
+         }
+     }
+@@ -1576,6 +1793,9 @@
+     m_bh_steering_req_tx_cnt = 0;
+     m_bh_steer_pending = false;
+     m_bh_steer_deadline = 0;
++    m_bh_steer_target_band = em_freq_band_unknown;
++    m_bh_steer_target_up = false;
++    m_bh_steer_teardown_pushed = false;
+     memset(&m_pending_bh_steer, 0, sizeof(m_pending_bh_steer));
+ }
+ 

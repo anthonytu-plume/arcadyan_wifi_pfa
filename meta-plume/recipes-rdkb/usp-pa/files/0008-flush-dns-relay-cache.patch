@@ -1,0 +1,43 @@
+From: Bulusu Somanath <bsomanath@plume.com>
+Subject: [PATCH] Honor DNS.Relay.Config.FlushCache without an RBus provider
+
+Device:2.20 FlushCache() is a schema method. No CCSP component
+exports it on RBus, so usp-pa reported destination not found.
+Match only Device.DNS.Relay.Config.*.FlushCache() and SIGHUP
+dnsmasq. Report an error if the HUP fails.
+
+Signed-off-by: Bulusu Somanath <bsomanath@plume.com>
+
+--- a/src/vendor/vendor.c
++++ b/src/vendor/vendor.c
+@@ -1062,6 +1062,30 @@
+         USP_ERR_SetMessage("%s: called before connected to R-Bus", __FUNCTION__);
+         return USP_ERR_INTERNAL_ERROR;
+     }
+ 
++    if (method_path &&
++        strncmp(method_path, "Device.DNS.Relay.Config.",
++                sizeof("Device.DNS.Relay.Config.") - 1) == 0)
++    {
++        size_t ml = strlen(method_path);
++        const char *suffix = ".FlushCache()";
++        size_t sl = strlen(suffix);
++
++        if (ml >= sl && strcmp(method_path + (ml - sl), suffix) == 0)
++        {
++            int rc;
++            (void)schema_path;
++            (void)input_args;
++            (void)output_args;
++            rc = system("killall -HUP dnsmasq >/dev/null 2>&1");
++            if (rc != 0)
++            {
++                USP_ERR_SetMessage("%s: FlushCache failed (rc=%d)", __FUNCTION__, rc);
++                return USP_ERR_INTERNAL_ERROR;
++            }
++            return USP_ERR_OK;
++        }
++    }
++
+     KvToRbusObject(schema_path, input_args, &in_obj);
+ 

@@ -1,0 +1,20 @@
+[Unit]
+Description=USP Agent
+After=syslog.target network.target lcm-timingila.service
+Wants=lcm-timingila.service
+
+
+[Service]
+Environment=FactoryResetFile=/etc/usp-pa/usp_factory_reset.conf
+Environment=TrustStoreURI=/etc/usp-pa/usp_truststore.pem
+EnvironmentFile=-/etc/config/pfa/usp-pa/usp-pa-bootstrap.env
+EnvironmentFile=-/etc/config/pfa/usp-pa/usp-pa-profile.env
+ExecStartPre=/bin/sh -c 'while true; do   [ "`sysevent get current_wan_state`" = "up" ] && break;   [ "`sysevent get ipv6-status`" = "up" ] && break;   sleep 1; done'
+ExecStart=/usr/bin/obuspa --plugin /usr/libexec/usp-pa-vendor-rdk.so --plugin /usr/libexec/usp-pa-vendor-plume.so -v1 --truststore /etc/usp-pa/ca.pem --resetfile ${FactoryResetFile} --interface erouter0 --log syslog --dbfile /nvram/usp-pa.db -p 
+
+
+RestartSec=30
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

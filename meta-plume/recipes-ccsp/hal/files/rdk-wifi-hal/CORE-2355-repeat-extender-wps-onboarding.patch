@@ -1,0 +1,713 @@
+--- a/platform/banana-pi/platform.c
++++ b/platform/banana-pi/platform.c
+@@ -386,6 +386,134 @@ int platform_wps_event(wifi_wps_event_t data)
+     return 0;
+ }
+ 
++bool platform_wps_has_backhaul_credentials(void)
++{
++    cJSON *json = NULL;
++    cJSON *ssid = NULL;
++    bool present = false;
++    extern cJSON *json_open_file(const char *file_name);
++
++    json = json_open_file(EM_CFG_FILE);
++    if (json == NULL) {
++        return false;
++    }
++
++    ssid = cJSON_GetObjectItem(json, "Backhaul_SSID");
++    present = ssid != NULL && cJSON_IsString(ssid) && ssid->valuestring != NULL &&
++        ssid->valuestring[0] != '\0';
++
++    cJSON_Delete(json);
++    return present;
++}
++
++int platform_wps_backup_backhaul_credentials(void)
++{
++    FILE *fp = NULL;
++    cJSON *json = NULL;
++    char *json_string = NULL;
++    int ret = -1;
++    extern cJSON *json_open_file(const char *file_name);
++
++    json = json_open_file(EM_CFG_FILE);
++    if (json == NULL) {
++        return -1;
++    }
++
++    json_string = cJSON_Print(json);
++    if (json_string == NULL) {
++        goto out;
++    }
++
++    fp = fopen(EM_CFG_FILE ".wps-backup", "w");
++    if (fp == NULL || fprintf(fp, "%s", json_string) < 0 || fflush(fp) != 0) {
++        wifi_hal_error_print("%s:%d: Failed to back up %s (err=%d, msg=%s)\n",
++            __func__, __LINE__, EM_CFG_FILE, errno, strerror(errno));
++        goto out;
++    }
++
++    ret = 0;
++
++out:
++    if (fp != NULL && fclose(fp) != 0) {
++        ret = -1;
++    }
++    free(json_string);
++    cJSON_Delete(json);
++    return ret;
++}
++
++int platform_wps_restore_backhaul_credentials(void)
++{
++    if (rename(EM_CFG_FILE ".wps-backup", EM_CFG_FILE) != 0) {
++        wifi_hal_error_print("%s:%d: Failed to restore %s (err=%d, msg=%s)\n",
++            __func__, __LINE__, EM_CFG_FILE, errno, strerror(errno));
++        return -1;
++    }
++
++    wifi_hal_info_print("%s:%d: Restored saved backhaul credentials to %s\n",
++        __func__, __LINE__, EM_CFG_FILE);
++    return 0;
++}
++
++void platform_wps_discard_backhaul_credentials_backup(void)
++{
++    if (unlink(EM_CFG_FILE ".wps-backup") != 0 && errno != ENOENT) {
++        wifi_hal_error_print("%s:%d: Failed to remove WPS credential backup (err=%d, msg=%s)\n",
++            __func__, __LINE__, errno, strerror(errno));
++    }
++}
++
++int platform_wps_clear_backhaul_credentials(void)
++{
++    FILE *fp = NULL;
++    cJSON *json = NULL;
++    char *json_string = NULL;
++    int ret = -1;
++    extern cJSON *json_open_file(const char *file_name);
++
++    json = json_open_file(EM_CFG_FILE);
++    if (json == NULL) {
++        wifi_hal_error_print("%s:%d: Failed to read %s\n", __func__, __LINE__, EM_CFG_FILE);
++        return -1;
++    }
++
++    cJSON_DeleteItemFromObject(json, "Backhaul_SSID");
++    cJSON_DeleteItemFromObject(json, "Backhaul_KeyPassphrase");
++
++    json_string = cJSON_Print(json);
++    if (json_string == NULL) {
++        wifi_hal_error_print("%s:%d: Failed to serialize %s\n", __func__, __LINE__, EM_CFG_FILE);
++        goto out;
++    }
++
++    fp = fopen(EM_CFG_FILE, "w");
++    if (fp == NULL) {
++        wifi_hal_error_print("%s:%d: Failed to open %s for writing (err=%d, msg=%s)\n",
++            __func__, __LINE__, EM_CFG_FILE, errno, strerror(errno));
++        goto out;
++    }
++
++    if (fprintf(fp, "%s", json_string) < 0 || fflush(fp) != 0) {
++        wifi_hal_error_print("%s:%d: Failed to write %s (err=%d, msg=%s)\n",
++            __func__, __LINE__, EM_CFG_FILE, errno, strerror(errno));
++        goto out;
++    }
++
++    ret = 0;
++    wifi_hal_info_print("%s:%d: Cleared saved backhaul credentials from %s\n",
++        __func__, __LINE__, EM_CFG_FILE);
++
++out:
++    if (fp != NULL && fclose(fp) != 0) {
++        wifi_hal_error_print("%s:%d: Failed to close %s (err=%d, msg=%s)\n",
++            __func__, __LINE__, EM_CFG_FILE, errno, strerror(errno));
++        ret = -1;
++    }
++    free(json_string);
++    cJSON_Delete(json);
++    return ret;
++}
++
+ int platform_get_country_code_default(char *code)
+ {
+     wifi_hal_dbg_print("%s:%d \n",__func__,__LINE__);  
+--- a/src/wifi_hal.c
++++ b/src/wifi_hal.c
+@@ -707,6 +707,35 @@ INT wifi_hal_wps_event(wifi_wps_event_t data)
+ 
+     wifi_hal_dbg_print("%s:%d: WPS event:%d for vap_index:%d\n", __func__, __LINE__, data.event, data.vap_index);
+ 
++    if (data.event == WPS_EV_FAIL || data.event == WPS_EV_PWD_AUTH_FAIL ||
++        data.event == WPS_EV_PBC_TIMEOUT || data.event == WPS_EV_PBC_DISABLE) {
++        interface = get_interface_by_vap_index(data.vap_index);
++        if (interface == NULL) {
++            wifi_hal_error_print("%s:%d: Interface not found for vap_index %d\n",
++                __func__, __LINE__, data.vap_index);
++            return RETURN_ERR;
++        }
++
++        vap = &interface->vap_info;
++        if (vap->vap_mode == wifi_vap_mode_sta &&
++            interface->wps_sta_reonboard_in_progress) {
++            if (platform_wps_restore_backhaul_credentials() != 0) {
++                return RETURN_ERR;
++            }
++
++            vap->u.sta_info.valid_bh_credentials = TRUE;
++            wifi_hal_sm_deinit(data.vap_index);
++            if (wifi_hal_sm_reinit(data.vap_index) != RETURN_OK) {
++                return RETURN_ERR;
++            }
++            callback = wifi_hal_get_wps_sta_event_callback();
++            if (callback != NULL) {
++                callback(data.vap_index, data.event);
++            }
++            return RETURN_OK;
++        }
++    }
++
+     // Move event type checking data->event with WPS_EV_SUCCESS to wifi_hal_wps_event
+     if (data.event == WPS_EV_SUCCESS) {
+         interface = get_interface_by_vap_index(data.vap_index);
+@@ -763,7 +792,13 @@ INT wifi_hal_wps_event(wifi_wps_event_t data)
+             platform_wps_event_t platform_wps_event_fn;
+             if ((platform_wps_event_fn = get_platform_wps_event_fn()) != NULL) {
+                 wifi_hal_dbg_print("%s:%d: platform wps event callback triggered\n", __func__, __LINE__);
+-                platform_wps_event_fn(data);
++                int platform_ret = platform_wps_event_fn(data);
++                if (platform_ret == RETURN_OK) {
++                    /* The latest credentials are durable, so delayed disconnects are
++                     * owned by normal connection handling again. */
++                    interface->wps_sta_reonboard_in_progress = false;
++                    platform_wps_discard_backhaul_credentials_backup();
++                }
+             }
+ 
+             // Call the registered callback from wps event
+@@ -1251,6 +1286,8 @@ INT wifi_hal_sm_deinit(INT vap_index)
+         return RETURN_ERR;
+     }
+ 
++    pthread_mutex_lock(&g_wifi_hal.hapd_lock);
++
+     // Deinitialize WPA state machine and EAPOL
+     // Note: interface->u.sta.wpa_sm points to interface->wpa_s.wpa (set in init_wpa_supplicant)
+     if (interface->u.sta.wpa_sm != NULL) {
+@@ -1266,6 +1303,7 @@ INT wifi_hal_sm_deinit(INT vap_index)
+     // Also clear interface->wpa_s.wpa and interface->wpa_s.eapol to ensure consistency
+     interface->wpa_s.wpa = NULL;
+     interface->wpa_s.eapol = NULL;
++    pthread_mutex_unlock(&g_wifi_hal.hapd_lock);
+     return RETURN_OK;
+ }
+ 
+@@ -1282,6 +1320,7 @@ INT wifi_hal_sm_deinit(INT vap_index)
+  */
+ INT wifi_hal_sm_reinit(INT vap_index)
+ {
++    int ret = RETURN_ERR;
+     wifi_interface_info_t *interface = get_interface_by_vap_index(vap_index);
+     if (interface == NULL) {
+         wifi_hal_error_print("%s:%d: interface for vap index:%d not found\n", __func__, __LINE__,
+@@ -1295,11 +1334,16 @@ INT wifi_hal_sm_reinit(INT vap_index)
+         return RETURN_ERR;
+     }
+ 
++    /* Netlink events call into the embedded supplicant on another thread. Keep teardown and
++     * reinitialization atomic with respect to those callbacks. hapd_lock is recursive because
++     * supplicant initialization and event handling also use it internally. */
++    pthread_mutex_lock(&g_wifi_hal.hapd_lock);
++
+     wifi_hal_info_print("%s:%d: Deinitializing wpa_supplicant for vap_index %d\n", __func__, __LINE__, vap_index);
+     // Deinitialize wpa_supplicant
+     if (deinit_wpa_supplicant(interface) != RETURN_OK) {
+         wifi_hal_error_print("%s:%d: Failed to deinitialize wpa_supplicant\n", __func__, __LINE__);
+-        return RETURN_ERR;
++        goto out;
+     }
+ 
+     wifi_hal_info_print("%s:%d: Reinitializing wpa_supplicant for vap_index %d\n", __func__, __LINE__, vap_index);
+@@ -1307,12 +1351,15 @@ INT wifi_hal_sm_reinit(INT vap_index)
+     // Reinitialize wpa_supplicant
+     if (init_wpa_supplicant(interface) != RETURN_OK) {
+         wifi_hal_error_print("%s:%d: Failed to reinitialize wpa_supplicant\n", __func__, __LINE__);
+-        return RETURN_ERR;
++        goto out;
+     }
+ 
+     wifi_hal_info_print("%s:%d: Successfully reinitialized wpa_supplicant for vap_index %d\n", __func__, __LINE__, vap_index);
++    ret = RETURN_OK;
+ 
+-    return RETURN_OK;
++out:
++    pthread_mutex_unlock(&g_wifi_hal.hapd_lock);
++    return ret;
+ }
+ #endif
+ 
+@@ -1764,6 +1811,28 @@ int deinit_wpa_supplicant(wifi_interface_info_t *interface)
+     return RETURN_OK;
+ }
+ 
++bool is_sta_wps_onboarding_band(wifi_interface_info_t *interface)
++{
++#ifdef UWM_EXT_WPS_SUPPORT
++    wifi_radio_info_t *radio;
++
++    if (interface->vap_info.vap_mode != wifi_vap_mode_sta) {
++        return false;
++    }
++
++    radio = get_radio_by_rdk_index(interface->vap_info.radio_index);
++    if (radio == NULL) {
++        return false;
++    }
++
++    return radio->oper_param.band == WIFI_FREQUENCY_5_BAND ||
++        radio->oper_param.band == WIFI_FREQUENCY_5L_BAND ||
++        radio->oper_param.band == WIFI_FREQUENCY_5H_BAND;
++#else
++    return false;
++#endif
++}
++
+ int init_wpa_supplicant(wifi_interface_info_t *interface)
+ {
+ #ifdef UWM_EXT_WPS_SUPPORT
+@@ -1772,7 +1841,10 @@ int init_wpa_supplicant(wifi_interface_info_t *interface)
+     if (interface->vap_info.vap_mode == wifi_vap_mode_sta)
+     {
+         wifi_vap_info_t *vap = &interface->vap_info;
+-        if (vap->u.sta_info.valid_bh_credentials == FALSE) {
++        if (is_sta_wps_onboarding_band(interface) == false) {
++            wifi_hal_info_print("%s:%d: STA vap_index %d is not on a 5GHz radio, skipping WPS initialization\n",
++                __func__, __LINE__, vap->vap_index);
++        } else if (vap->u.sta_info.valid_bh_credentials == FALSE) {
+             need_wps_init = true;
+             wifi_hal_info_print("%s:%d: valid_bh_credentials not set for STA vap_index %d, WPS onboarding required\n",
+                 __func__, __LINE__, vap->vap_index);
+@@ -2232,10 +2304,12 @@ INT wifi_hal_createVAP(wifi_radio_index_t index, wifi_vap_info_map_t *map)
+ #if defined(CONFIG_WIFI_EMULATOR) || defined(BANANA_PI_PORT)
+         //Init wpa-supplicant params.
+         if (vap->vap_mode == wifi_vap_mode_sta) {
++            pthread_mutex_lock(&g_wifi_hal.hapd_lock);
+             deinit_wpa_supplicant(interface);
+             if (init_wpa_supplicant(interface) != RETURN_OK) {
+                 wifi_hal_info_print("%s:%d: Error initializing supplicant params\n", __func__, __LINE__);
+             }
++            pthread_mutex_unlock(&g_wifi_hal.hapd_lock);
+         }
+ #endif
+     }
+--- a/src/wifi_hal_nl80211.c
++++ b/src/wifi_hal_nl80211.c
+@@ -7772,6 +7772,77 @@ static int ap_enable_handler(struct nl_msg *msg, void *arg)
+     return NL_SKIP;
+ }
+ 
++#if defined(UWM_EXT_WPS_SUPPORT) && defined(BANANA_PI_PORT)
++#define WPS_REONBOARD_GUARD_TIMEOUT_SEC 180
++
++static void clear_sta_wps_reonboard_guard(void *eloop_ctx, void *timeout_ctx)
++{
++    wifi_interface_info_t *interface = eloop_ctx;
++
++    (void)timeout_ctx;
++    if (interface != NULL) {
++        interface->wps_sta_reonboard_in_progress = false;
++    }
++}
++
++static void abort_sta_wps_reonboard(wifi_interface_info_t *interface, unsigned int event)
++{
++    wifi_wps_sta_event_callback_t callback;
++
++    if (!interface->wps_sta_reonboard_in_progress) {
++        return;
++    }
++
++    if (platform_wps_restore_backhaul_credentials() != 0) {
++        wifi_hal_error_print("%s:%d: Failed to restore previous backhaul credentials\n",
++            __func__, __LINE__);
++    }
++
++    interface->vap_info.u.sta_info.valid_bh_credentials = TRUE;
++    wifi_hal_sm_deinit(interface->vap_info.vap_index);
++    if (wifi_hal_sm_reinit(interface->vap_info.vap_index) != RETURN_OK) {
++        wifi_hal_error_print("%s:%d: Failed to restore normal supplicant mode\n",
++            __func__, __LINE__);
++        return;
++    }
++
++    callback = wifi_hal_get_wps_sta_event_callback();
++    if (callback != NULL) {
++        callback(interface->vap_info.vap_index, event);
++    }
++}
++
++static void disconnect_other_sta_links_for_wps(wifi_interface_info_t *wps_interface)
++{
++    wifi_radio_info_t *radio;
++    wifi_interface_info_t *interface;
++    unsigned int radio_index;
++
++    pthread_mutex_lock(&g_wifi_hal.hapd_lock);
++    for (radio_index = 0; radio_index < g_wifi_hal.num_radios; radio_index++) {
++        radio = get_radio_by_rdk_index(radio_index);
++        if (radio == NULL || radio->interface_map == NULL) {
++            continue;
++        }
++
++        interface = hash_map_get_first(radio->interface_map);
++        while (interface != NULL) {
++            if (interface != wps_interface &&
++                interface->vap_info.vap_mode == wifi_vap_mode_sta) {
++                if (wifi_hal_disconnect(interface->vap_info.vap_index) != RETURN_OK) {
++                    wifi_hal_info_print("%s:%d: Force-disconnecting STA %s for 5GHz WPS\n",
++                        __func__, __LINE__, interface->name);
++                    (void)nl80211_interface_enable(interface->name, false);
++                    (void)nl80211_interface_enable(interface->name, true);
++                }
++            }
++            interface = hash_map_get_next(radio->interface_map, interface);
++        }
++    }
++    pthread_mutex_unlock(&g_wifi_hal.hapd_lock);
++}
++#endif
++
+ void wifi_hal_nl80211_wps_pbc(unsigned int ap_index)
+ {
+     union wpa_event_data event;
+@@ -7783,14 +7854,76 @@ void wifi_hal_nl80211_wps_pbc(unsigned int ap_index)
+         return;
+     }
+ 
+-#if defined(CONFIG_WIFI_EMULATOR) || defined(BANANA_PI_PORT)
+-    if ((interface->vap_info.vap_mode == wifi_vap_mode_sta) &&
+-        (interface->vap_info.u.sta_info.valid_bh_credentials == FALSE)) {
++#if defined(UWM_EXT_WPS_SUPPORT) && defined(BANANA_PI_PORT)
++    if (interface->vap_info.vap_mode == wifi_vap_mode_sta) {
+         extern int wpas_wps_start_pbc(struct wpa_supplicant *wpa_s, const u8 *bssid,
+                                       int p2p_group, int multi_ap_backhaul_sta);
++        wifi_wps_sta_event_callback_t callback;
++        bool reonboard_started = false;
++
++        if (is_sta_wps_onboarding_band(interface) == false) {
++            wifi_hal_error_print("%s:%d: Mesh STA WPS onboarding is only supported on a 5GHz "
++                "radio, ignoring request for interface %s\n", __func__, __LINE__, interface->name);
++            return;
++        }
++
++        if (interface->u.sta.state == WPA_COMPLETED ||
++            interface->vap_info.u.sta_info.valid_bh_credentials == TRUE ||
++            platform_wps_has_backhaul_credentials() == true) {
++            wifi_hal_info_print("%s:%d: Re-onboarding station interface %s with WPS\n",
++                __func__, __LINE__, interface->name);
++
++            if (platform_wps_backup_backhaul_credentials() != 0) {
++                wifi_hal_error_print("%s:%d: Refusing WPS re-onboarding because saved credentials "
++                    "could not be backed up\n", __func__, __LINE__);
++                platform_wps_discard_backhaul_credentials_backup();
++                return;
++            }
++            if (platform_wps_clear_backhaul_credentials() != 0) {
++                wifi_hal_error_print("%s:%d: Refusing WPS re-onboarding because saved credentials "
++                    "could not be cleared\n", __func__, __LINE__);
++                (void)platform_wps_restore_backhaul_credentials();
++                return;
++            }
++
++            disconnect_other_sta_links_for_wps(interface);
++            interface->wps_sta_reonboard_in_progress = true;
++            eloop_cancel_timeout(clear_sta_wps_reonboard_guard, interface, NULL);
++            eloop_register_timeout(WPS_REONBOARD_GUARD_TIMEOUT_SEC, 0,
++                clear_sta_wps_reonboard_guard, interface, NULL);
++            reonboard_started = true;
++
++            if (wifi_hal_disconnect(ap_index) != RETURN_OK) {
++                wifi_hal_info_print("%s:%d: Disconnect of interface %s failed, continuing with "
++                    "WPS re-onboarding\n", __func__, __LINE__, interface->name);
++            }
++
++            memset(interface->vap_info.u.sta_info.ssid, 0,
++                sizeof(interface->vap_info.u.sta_info.ssid));
++            memset(interface->vap_info.u.sta_info.security.u.key.key, 0,
++                sizeof(interface->vap_info.u.sta_info.security.u.key.key));
++            interface->vap_info.u.sta_info.valid_bh_credentials = FALSE;
++
++            wifi_hal_sm_deinit(ap_index);
++            if (wifi_hal_sm_reinit(ap_index) != RETURN_OK) {
++                wifi_hal_error_print("%s:%d: Failed to initialize station WPS mode\n",
++                    __func__, __LINE__);
++                abort_sta_wps_reonboard(interface, WPS_EV_FAIL);
++                return;
++            }
++
++            callback = wifi_hal_get_wps_sta_event_callback();
++            if (callback != NULL) {
++                callback(ap_index, WIFI_WPS_STA_REONBOARD_START);
++            }
++        }
++
+         wifi_hal_info_print("%s:%d: WPS PBC for station interface %s with multi_ap=2\n",
+             __func__, __LINE__, interface->name);
+         if (wpas_wps_start_pbc(&interface->wpa_s, NULL, 0, 2) < 0) {
++            if (reonboard_started) {
++                abort_sta_wps_reonboard(interface, WPS_EV_FAIL);
++            }
+             wifi_hal_error_print("%s:%d: Failed to start WPS PBC for station\n", __func__, __LINE__);
+         }
+         return;
+@@ -7814,6 +7947,18 @@ void wifi_hal_nl80211_wps_cancel(unsigned int ap_index)
+ 
+     wifi_hal_dbg_print("%s:%d: WPS cancel for ap=%d\n", __func__, __LINE__, ap_index);
+ 
++#if defined(UWM_EXT_WPS_SUPPORT) && defined(BANANA_PI_PORT)
++    if (interface->vap_info.vap_mode == wifi_vap_mode_sta &&
++        is_sta_wps_onboarding_band((wifi_interface_info_t *)interface)) {
++        pthread_mutex_lock(&g_wifi_hal.hapd_lock);
++        (void)wpas_wps_cancel(&((wifi_interface_info_t *)interface)->wpa_s);
++        pthread_mutex_unlock(&g_wifi_hal.hapd_lock);
++        abort_sta_wps_reonboard((wifi_interface_info_t *)interface,
++            WPS_EV_PBC_DISABLE);
++        return;
++    }
++#endif
++
+     if (interface->u.ap.conf.wps_state == 0) {
+         wifi_hal_error_print("%s:%d: WPS is not enabled for interface %s\n", __func__, __LINE__, interface->name);
+         return;
+--- a/src/wifi_hal_nl80211_events.c
++++ b/src/wifi_hal_nl80211_events.c
+@@ -161,9 +161,12 @@ static void nl80211_new_station_event(wifi_interface_info_t *interface, struct n
+     wifi_hal_dbg_print("%s:%d: New station ies_len:%ld, ies:%p\n", __func__, __LINE__, ies_len, ies);
+     notify_assoc_data(interface, tb, event);
+     pthread_mutex_lock(&g_wifi_hal.hapd_lock);
+-    if (interface->vap_info.vap_mode != wifi_vap_mode_ap || is_wifi_hal_vap_mesh_sta(interface->vap_info.vap_index)) {
++    if (interface->vap_info.vap_mode == wifi_vap_mode_sta) {
+ #if defined(BANANA_PI_PORT) && (HOSTAPD_VERSION >= 211)
+-        supplicant_event(&interface->wpa_s, EVENT_ASSOC, &event);
++        if (is_sta_wps_onboarding_band(interface) &&
++            interface->wpa_s.wpa != NULL && interface->wpa_s.conf != NULL) {
++            supplicant_event(&interface->wpa_s, EVENT_ASSOC, &event);
++        }
+ #endif
+     } else {
+         wpa_supplicant_event(&interface->u.ap.hapd, EVENT_ASSOC, &event);
+@@ -193,9 +196,10 @@ static void nl80211_del_station_event(wifi_interface_info_t *interface, struct n
+     os_memset(&event, 0, sizeof(event));
+     event.disassoc_info.addr = mac;
+     pthread_mutex_lock(&g_wifi_hal.hapd_lock);
+-    if (interface->vap_info.vap_mode != wifi_vap_mode_ap || is_wifi_hal_vap_mesh_sta(interface->vap_info.vap_index)) {
++    if (interface->vap_info.vap_mode == wifi_vap_mode_sta) {
+ #if defined(BANANA_PI_PORT) && (HOSTAPD_VERSION >= 211)
+-        if (interface->wpa_s.wpa != NULL) {
++        if (is_sta_wps_onboarding_band(interface) &&
++            interface->wpa_s.wpa != NULL && interface->wpa_s.conf != NULL) {
+             supplicant_event(&interface->wpa_s, EVENT_DISASSOC, &event);
+         }
+ #endif
+@@ -266,7 +270,12 @@ static void nl80211_associate_event(wifi_interface_info_t *interface, struct nla
+             }
+             event.assoc_reject.status_code = status;
+ #if defined(BANANA_PI_PORT) && (HOSTAPD_VERSION >= 211)
+-            supplicant_event(&interface->wpa_s, EVENT_ASSOC_REJECT, &event);
++            pthread_mutex_lock(&g_wifi_hal.hapd_lock);
++            if (is_sta_wps_onboarding_band(interface) &&
++                interface->wpa_s.wpa != NULL && interface->wpa_s.conf != NULL) {
++                supplicant_event(&interface->wpa_s, EVENT_ASSOC_REJECT, &event);
++            }
++            pthread_mutex_unlock(&g_wifi_hal.hapd_lock);
+ #else
+             wpa_supplicant_event_wpa(&interface->wpa_s, EVENT_ASSOC_REJECT, &event);
+ #endif // BANANA_PI_PORT
+@@ -308,7 +317,12 @@ static void nl80211_associate_event(wifi_interface_info_t *interface, struct nla
+     }
+ 
+ #if defined(BANANA_PI_PORT) && (HOSTAPD_VERSION >= 211)
+-    supplicant_event(&interface->wpa_s, EVENT_ASSOC, &event);
++    pthread_mutex_lock(&g_wifi_hal.hapd_lock);
++    if (is_sta_wps_onboarding_band(interface) &&
++        interface->wpa_s.wpa != NULL && interface->wpa_s.conf != NULL) {
++        supplicant_event(&interface->wpa_s, EVENT_ASSOC, &event);
++    }
++    pthread_mutex_unlock(&g_wifi_hal.hapd_lock);
+ #else
+     wpa_supplicant_event_wpa(&interface->wpa_s, EVENT_ASSOC, &event);
+ #endif // BANANA_PI_PORT
+@@ -338,7 +352,12 @@ static void nl80211_authenticate_event(wifi_interface_info_t *interface, struct
+     }
+ 
+ #if defined(BANANA_PI_PORT) && (HOSTAPD_VERSION >= 211)
+-    supplicant_event(&interface->wpa_s, EVENT_AUTH, &event);
++    pthread_mutex_lock(&g_wifi_hal.hapd_lock);
++    if (is_sta_wps_onboarding_band(interface) &&
++        interface->wpa_s.wpa != NULL && interface->wpa_s.conf != NULL) {
++        supplicant_event(&interface->wpa_s, EVENT_AUTH, &event);
++    }
++    pthread_mutex_unlock(&g_wifi_hal.hapd_lock);
+ #else
+     wpa_supplicant_event_wpa(&interface->wpa_s, EVENT_AUTH, &event);
+ #endif // BANANA_PI_PORT
+@@ -655,9 +674,12 @@ static void nl80211_frame_tx_status_event(wifi_interface_info_t *interface, stru
+         }
+     }
+     pthread_mutex_lock(&g_wifi_hal.hapd_lock);
+-    if (interface->vap_info.vap_mode != wifi_vap_mode_ap || is_wifi_hal_vap_mesh_sta(interface->vap_info.vap_index)) {
++    if (interface->vap_info.vap_mode == wifi_vap_mode_sta) {
+ #if defined(BANANA_PI_PORT) && (HOSTAPD_VERSION >= 211)
+-        supplicant_event(&interface->wpa_s, EVENT_TX_STATUS, &event);
++        if (is_sta_wps_onboarding_band(interface) &&
++            interface->wpa_s.wpa != NULL && interface->wpa_s.conf != NULL) {
++            supplicant_event(&interface->wpa_s, EVENT_TX_STATUS, &event);
++        }
+ #endif
+     } else {
+         wpa_supplicant_event(&interface->u.ap.hapd, EVENT_TX_STATUS, &event);
+@@ -684,8 +706,11 @@ static void nl80211_new_scan_results_event(wifi_interface_info_t *interface, str
+     nl80211_get_scan_results(interface);
+ 
+ #if defined(CONFIG_WIFI_EMULATOR) || defined(BANANA_PI_PORT)
++    pthread_mutex_lock(&g_wifi_hal.hapd_lock);
+     if (interface->vap_info.vap_mode == wifi_vap_mode_sta &&
+-        interface->vap_info.u.sta_info.valid_bh_credentials == FALSE) {
++        interface->vap_info.u.sta_info.valid_bh_credentials == FALSE &&
++        is_sta_wps_onboarding_band(interface) &&
++        interface->wpa_s.wpa != NULL && interface->wpa_s.conf != NULL) {
+         union wpa_event_data event;
+         struct scan_info *info;
+ 
+@@ -711,6 +736,7 @@ static void nl80211_new_scan_results_event(wifi_interface_info_t *interface, str
+         supplicant_event(&interface->wpa_s, EVENT_SCAN_RESULTS, &event);
+         wifi_hal_stats_dbg_print("%s:%d: [SCAN] Notified wpa_supplicant of scan results\n", __func__, __LINE__);
+     }
++    pthread_mutex_unlock(&g_wifi_hal.hapd_lock);
+ #endif
+ }
+ 
+@@ -719,12 +745,16 @@ static void nl80211_new_trigger_scan_event(wifi_interface_info_t *interface, str
+     wifi_hal_stats_dbg_print("%s:%d: [SCAN] scan started for interface '%s'\n", __func__, __LINE__, interface->name);
+ 
+ #if defined(CONFIG_WIFI_EMULATOR) || defined(BANANA_PI_PORT)
+-    // For station interfaces in WPS path (valid_bh_credentials not set), notify wpa_supplicant that scan has started
++    // Notify only the 5 GHz station whose WPS state machine was initialized.
++    pthread_mutex_lock(&g_wifi_hal.hapd_lock);
+     if (interface->vap_info.vap_mode == wifi_vap_mode_sta &&
+-        interface->vap_info.u.sta_info.valid_bh_credentials == FALSE) {
++        interface->vap_info.u.sta_info.valid_bh_credentials == FALSE &&
++        is_sta_wps_onboarding_band(interface) &&
++        interface->wpa_s.wpa != NULL && interface->wpa_s.conf != NULL) {
+         supplicant_event(&interface->wpa_s, EVENT_SCAN_STARTED, NULL);
+         wifi_hal_stats_dbg_print("%s:%d: [SCAN] Notified wpa_supplicant of scan start\n", __func__, __LINE__);
+     }
++    pthread_mutex_unlock(&g_wifi_hal.hapd_lock);
+ #endif
+ }
+ 
+@@ -863,6 +893,11 @@ static void nl80211_connect_event(wifi_interface_info_t *interface, struct nlatt
+         return;    
+     }
+ 
++#ifdef UWM_EXT_WPS_SUPPORT
++    /* The station is associated again, so the re-onboarding teardown window is over. */
++    interface->wps_sta_reonboard_in_progress = false;
++#endif
++
+     if (tb[NL80211_ATTR_MAC] == NULL) {
+         wifi_hal_error_print("%s:%d: mac attribute absent\n", __func__, __LINE__);
+         return;
+@@ -1014,14 +1049,29 @@ static void nl80211_disconnect_event(wifi_interface_info_t *interface, struct nl
+         callbacks->sta_conn_status_callback(vap->vap_index, &bss, &sta);
+     }
+ 
++#ifdef UWM_EXT_WPS_SUPPORT
++    if (interface->wps_sta_reonboard_in_progress) {
++        /* This is the teardown of the previous link. The supplicant and the state machines
++         * already belong to the WPS session started for re-onboarding, so tearing them down
++         * here would leave the session running on freed memory. */
++        wifi_hal_info_print("%s:%d: WPS re-onboarding in progress on %s, keeping supplicant "
++            "state\n", __func__, __LINE__, interface->name);
++        return;
++    }
++#endif
++
+ #if defined(CONFIG_WIFI_EMULATOR) || defined(BANANA_PI_PORT)
+-    wpa_supplicant_cancel_auth_timeout(&interface->wpa_s);
+-    interface->wpa_s.disconnected = 1;
++    pthread_mutex_lock(&g_wifi_hal.hapd_lock);
++    if (interface->wpa_s.wpa != NULL && interface->wpa_s.conf != NULL) {
++        wpa_supplicant_cancel_auth_timeout(&interface->wpa_s);
++        interface->wpa_s.disconnected = 1;
+ #if defined(BANANA_PI_PORT) && (HOSTAPD_VERSION >= 211)
+-    supplicant_event(&interface->wpa_s, EVENT_DISASSOC, NULL);
++        supplicant_event(&interface->wpa_s, EVENT_DISASSOC, NULL);
+ #else
+-    wpa_supplicant_event_wpa(&interface->wpa_s, EVENT_DISASSOC, NULL);
++        wpa_supplicant_event_wpa(&interface->wpa_s, EVENT_DISASSOC, NULL);
+ #endif // BANANA_PI_PORT
++    }
++    pthread_mutex_unlock(&g_wifi_hal.hapd_lock);
+ #endif
+     if (interface->u.sta.wpa_sm != NULL) {
+         eapol_sm_deinit(interface->u.sta.wpa_sm->eapol);
+--- a/src/wifi_hal_priv.h
++++ b/src/wifi_hal_priv.h
+@@ -583,6 +583,10 @@ typedef struct wifi_interface_info_t {
+ #if defined(CONFIG_IEEE80211BE) && defined(CONFIG_GENERIC_MLO)
+     struct sta_mlo_params mlo_params;
+ #endif /* CONFIG_IEEE80211BE & CONFIG_GENERIC_MLO */
++#ifdef UWM_EXT_WPS_SUPPORT
++    /* Set while a mesh STA is deliberately dropping its link to run WPS again. */
++    bool wps_sta_reonboard_in_progress;
++#endif
+ } wifi_interface_info_t;
+ 
+ #define MAX_RATES   16
+@@ -923,6 +927,7 @@ INT wifi_hal_getInterfaceMap(wifi_interface_name_idex_map_t *if_map, unsigned in
+     unsigned int *if_map_size);
+ INT wifi_hal_getHalCapability(wifi_hal_capability_t *hal);
+ INT wifi_hal_sm_deinit(INT vap_index);
++bool is_sta_wps_onboarding_band(wifi_interface_info_t *interface);
+ INT wifi_hal_connect(INT ap_index, wifi_bss_info_t *bss);
+ INT wifi_hal_setRadioOperatingParameters(wifi_radio_index_t index, wifi_radio_operationParam_t *operationParam);
+ INT wifi_hal_createVAP(wifi_radio_index_t index, wifi_vap_info_map_t *map);
+@@ -1460,6 +1465,22 @@ INT wifi_hal_get_default_wps_pin(char *pin);
+ #ifdef UWM_EXT_WPS_SUPPORT
+ INT wifi_wpsStaEvent_callback_register(wifi_wps_sta_event_callback_t callback);
+ wifi_wps_sta_event_callback_t wifi_hal_get_wps_sta_event_callback(void);
++/* Backhaul credentials are persisted by the platform layer and only the Banana Pi port
++ * implements it. On every other platform the calls compile to no-ops reporting "no stored
++ * credentials", so the WPS re-onboarding code stays portable. */
++#if defined(BANANA_PI_PORT)
++int platform_wps_clear_backhaul_credentials(void);
++bool platform_wps_has_backhaul_credentials(void);
++int platform_wps_backup_backhaul_credentials(void);
++int platform_wps_restore_backhaul_credentials(void);
++void platform_wps_discard_backhaul_credentials_backup(void);
++#else
++#define platform_wps_clear_backhaul_credentials() (0)
++#define platform_wps_has_backhaul_credentials() (false)
++#define platform_wps_backup_backhaul_credentials() (0)
++#define platform_wps_restore_backhaul_credentials() (0)
++#define platform_wps_discard_backhaul_credentials_backup() do { } while (0)
++#endif
+ #endif
+ 
+ typedef unsigned long bitmap_type;
+--- a/src/wifi_hal_rdk_framework.h
++++ b/src/wifi_hal_rdk_framework.h
+@@ -121,6 +121,9 @@ typedef struct {
+ } __attribute__((__packed__)) wifi_wps_event_t;
+ 
+ #ifdef UWM_EXT_WPS_SUPPORT
++/* Internal callback event emitted before an intentional STA re-onboarding. */
++#define WIFI_WPS_STA_REONBOARD_START 0x100
++
+ /* WPS STA event callback type - called when WPS credentials are received for station interface */
+ typedef void (*wifi_wps_sta_event_callback_t)(unsigned int vap_index, unsigned int event);
+ #endif

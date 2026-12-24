@@ -1,0 +1,282 @@
+From 6dad0ebe220074ba0e139a27be662d26c71f3750 Mon Sep 17 00:00:00 2001
+From: Amalesh Nandh KR <anandhkr@plume.com>
+Date: Thu, 16 Jul 2026 19:26:20 +0530
+Subject: [PATCH] CORE-2408: CurrentOperatingClassProfile is not populated for
+ radio from obuspa
+
+CurrentOperatingClassProfile is populated from Radio but it is not populated from obuspa
+
+Signed-off-by:Amalesh Nandh K R <anandhr@plume.com>
+
+Rebased onto a3f96c2d: upstream added its own curop_count loop for
+CurrentOperatingClassProfileNumberOfEntries; replaced by the bus row count
+(tr_181_t::get_curr_op_row_count) so the value matches the registered rows.
+Scan-result pieces that belonged to CORE-2062 are not carried here.
+---
+ inc/em_base.h                             |   1 +
+ inc/tr_181.h                              |   4 ++
+ src/ctrl/dm_easy_mesh_ctrl.cpp            |  36 ++--------
+ src/ctrl/tr_181/wfa_data_model/tr_181.cpp | 113 ++++++++++++++++++++++++++++--
+ 4 files changed, 117 insertions(+), 37 deletions(-)
+
+diff --git a/inc/em_base.h b/inc/em_base.h
+--- a/inc/em_base.h
++++ b/inc/em_base.h
+@@ -3942,6 +3942,7 @@ static const unsigned char airties_vendor_oui[EM_VENDOR_OUI_SIZE] = {0x88, 0x41,
+ typedef struct {
+     unsigned int radio[EM_MAX_DEVICES];
+     unsigned int bss[EM_MAX_DEVICES][EM_MAX_RADIO_PER_AGENT];
++    unsigned int curr_op[EM_MAX_DEVICES][EM_MAX_RADIO_PER_AGENT];
+     unsigned int sta[EM_MAX_DEVICES][EM_MAX_RADIO_PER_AGENT][EM_MAX_BSS_PER_RADIO];
+ } em_bus_row_counters_t;
+ 
+diff --git a/inc/tr_181.h b/inc/tr_181.h
+--- a/inc/tr_181.h
++++ b/inc/tr_181.h
+@@ -87,6 +87,7 @@ typedef enum {
+     em_bus_table_type_radio,
+     em_bus_table_type_bss,
+     em_bus_table_type_sta,
++    em_bus_table_type_op_class,
+ } em_bus_table_type_t;
+ 
+ #define DATAELEMS_NETWORK       "Device.WiFi.DataElements.Network."
+@@ -610,6 +611,7 @@ public:
+     bus_error_t reg_table_row(char *name, int index);
+     int find_radio(dm_easy_mesh_t *dm);
+     int sync_table_rows(em_bus_table_type_t table_type, mac_address_t al_mac, mac_address_t bssid = NULL);
++    static unsigned int get_curr_op_row_count(unsigned int dev_id, unsigned int radio_id);
+ 
+     // Bus callback handlers
+     static bus_error_t default_get_param_value(char* event_name, raw_data_t* p_data, struct bus_user_data* user_data);
+@@ -1041,6 +1043,8 @@ public:
+     static bus_error_t curops_tget(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data);
+     static bus_error_t capops_get(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data);
+     static bus_error_t capops_tget(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data);
++    static bus_error_t curops_table_add_row_handler(const char *table_name, const char *alias_name, uint32_t *instance_number);
++    static bus_error_t curops_table_remove_row_handler(char const *rowName);
+ 
+     //BSS
+     static bus_error_t bss_get(char* event_name, raw_data_t* p_data, struct bus_user_data* user_data);
+diff --git a/src/ctrl/dm_easy_mesh_ctrl.cpp b/src/ctrl/dm_easy_mesh_ctrl.cpp
+--- a/src/ctrl/dm_easy_mesh_ctrl.cpp
++++ b/src/ctrl/dm_easy_mesh_ctrl.cpp
+@@ -3986,6 +3986,7 @@ int dm_easy_mesh_ctrl_t::analyze_m2_tx(em_bus_event_t *evt, em_cmd_t *pcmd[])
+ 
+     this->sync_table_rows(em_bus_table_type_radio, params->al);
+     this->sync_table_rows(em_bus_table_type_bss, params->al);
++    this->sync_table_rows(em_bus_table_type_op_class, params->al);
+ 
+     evt->params.u.args.num_args = 2;
+     strncpy(evt->params.u.args.args[0], radio_str, sizeof(em_long_string_t));
+@@ -8045,22 +8046,7 @@ bus_error_t dm_easy_mesh_ctrl_t::radio_get_inner(char *event_name, raw_data_t *p
+     } else if (strcmp(param, "ChipsetVendor") == 0) {
+         rc = dm_ctrl->raw_data_set(p_data, ri->chip_vendor);
+     } else if (strcmp(param, "CurrentOperatingClassProfileNumberOfEntries") == 0) {
+-        unsigned int curop_count = 0;
+-        for (unsigned int i = 0; i < dm->get_num_op_class(); i++) {
+-            dm_op_class_t *op_class = dm->get_op_class(i);
+-            if (op_class == NULL) {
+-                continue;
+-            }
+-            em_op_class_info_t *oci = op_class->get_op_class_info();
+-            if (oci->id.type != em_op_class_type_current) {
+-                continue;
+-            }
+-            if (memcmp(ri->id.ruid, oci->id.ruid, sizeof(oci->id.ruid)) != 0) {
+-                continue;
+-            }
+-            curop_count++;
+-        }
+-        rc = dm_ctrl->raw_data_set(p_data, curop_count);
++        rc = dm_ctrl->raw_data_set(p_data, tr_181_t::get_curr_op_row_count(dm->get_id(), radio_instance));
+     } else if (strcmp(param, "BSSNumberOfEntries") == 0) {
+         rc = dm_ctrl->raw_data_set(p_data, ri->number_of_bss);
+     } else if (strcmp(param, "X_AIRTIES_Temperature") == 0) {
+@@ -8144,22 +8130,8 @@ bus_error_t dm_easy_mesh_ctrl_t::radio_tget_params(dm_easy_mesh_t *dm, const cha
+         dm_ctrl->property_append_tail(property, root, idx, "ReceiveOther", static_cast<unsigned int> (ri->receive_other));
+         dm_ctrl->property_append_tail(property, root, idx, "ChipsetVendor", ri->chip_vendor);
+         dm_ctrl->property_append_tail(property, root, idx, "X_AIRTIES_Temperature", ri->radio_temp);
+-        unsigned int curop_count = 0;
+-        for (unsigned int i = 0; i < dm->get_num_op_class(); i++) {
+-            dm_op_class_t *op_class = dm->get_op_class(i);
+-            if (op_class == NULL) {
+-                continue;
+-            }
+-            em_op_class_info_t *oci = op_class->get_op_class_info();
+-            if (oci->id.type != em_op_class_type_current) {
+-                continue;
+-            }
+-            if (memcmp(ri->id.ruid, oci->id.ruid, sizeof(oci->id.ruid)) != 0) {
+-                continue;
+-            }
+-            curop_count++;
+-        }
+-        dm_ctrl->property_append_tail(property, root, idx, "CurrentOperatingClassProfileNumberOfEntries", curop_count);
++        dm_ctrl->property_append_tail(property, root, idx, "CurrentOperatingClassProfileNumberOfEntries",
++            tr_181_t::get_curr_op_row_count(dm->get_id(), idx));
+         dm_ctrl->property_append_tail(property, root, idx, "BSSNumberOfEntries", ri->number_of_bss);
+ 
+         dm_sta_t *bh_sta = dm_ctrl->get_dm_bh_sta(dm, radio);
+diff --git a/src/ctrl/tr_181/wfa_data_model/tr_181.cpp b/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
+--- a/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
++++ b/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
+@@ -182,7 +182,7 @@ int tr_181_t::wfa_set_bus_callbackfunc_pointers(const char *full_namespace, bus_
+         ELEMENT(DE_WF7AP_STR,              CALLBACK_GETTER(wf7ap_get)),
+         ELEMENT(DE_WF7AP_NSTR,             CALLBACK_GETTER(wf7ap_get)),
+         ELEMENT(DE_WF7AP_TID_MAP,          CALLBACK_GETTER(wf7ap_get)),
+-        ELEMENT(DE_CUROP_TABLE,            CALLBACK_GETTER(curops_tget)),
++        ELEMENT(DE_CUROP_TABLE,            CALLBACK_TABLE_GETTER(curops_table_add_row_handler, curops_table_remove_row_handler)),
+         ELEMENT(DE_CUROP_TIMESTAMP,        CALLBACK_GETTER(curops_get)),
+         ELEMENT(DE_CUROP_CLASS,            CALLBACK_GETTER(curops_get)),
+         ELEMENT(DE_CUROP_CHANNEL,          CALLBACK_GETTER(curops_get)),
+@@ -745,14 +745,17 @@ bus_error_t tr_181_t::radio_table_remove_row_handler(char const *rowName)
+         return bus_error_invalid_input;
+     }
+ 
+-    int dev_id = 0;
+-    bus_error_t rc = parse_dev_radio_from_path(rowName, false, &dev_id, NULL);
++    int dev_id = 0, radio_id = 0;
++    bus_error_t rc = parse_dev_radio_from_path(rowName, true, &dev_id, &radio_id);
+     if (rc != bus_error_success) {
+-        em_printfout("%s:%d: could not resolve device from %s (rc=%d)\n",
+-            __FUNCTION__, __LINE__, rowName, rc);
++        em_printfout("%s:%d: could not resolve device/radio from %s (rc=%d)\n", __FUNCTION__, __LINE__, rowName, rc);
+         return rc;
+     }
+ 
++    if (radio_id >= 1 && radio_id <= EM_MAX_RADIO_PER_AGENT) {
++        bus_row_counters.curr_op[dev_id - 1][radio_id - 1] = 0;
++    }
++
+     if (bus_row_counters.radio[dev_id - 1] > 0) {
+         bus_row_counters.radio[dev_id - 1]--;
+     }
+@@ -784,6 +787,49 @@ bus_error_t tr_181_t::bss_table_remove_row_handler(char const *rowName)
+     return bus_error_success;
+ }
+ 
++bus_error_t tr_181_t::curops_table_add_row_handler(char const *tableName, char const *aliasName, uint32_t *instNum)
++{
++    (void)aliasName;
++    if (tableName == NULL || instNum == NULL) {
++        return bus_error_invalid_input;
++    }
++
++    int dev_id = 0, radio_id = 0;
++    bus_error_t rc = parse_dev_radio_from_path(tableName, true, &dev_id, &radio_id);
++    if (rc != bus_error_success) {
++        em_printfout("%s:%d: could not resolve device/radio from %s (rc=%d)\n",
++            __FUNCTION__, __LINE__, tableName, rc);
++        return rc;
++    }
++
++    *instNum = ++bus_row_counters.curr_op[dev_id - 1][radio_id - 1];
++    em_printfout("%s:%d: table_name:%s dev_id:%d radio_id:%d instNum:%u\n", __FUNCTION__, __LINE__, tableName, dev_id,
++        radio_id, *instNum);
++    return bus_error_success;
++}
++
++bus_error_t tr_181_t::curops_table_remove_row_handler(char const *rowName)
++{
++    if (rowName == NULL) {
++        return bus_error_invalid_input;
++    }
++
++    int dev_id = 0, radio_id = 0;
++    bus_error_t rc = parse_dev_radio_from_path(rowName, true, &dev_id, &radio_id);
++    if (rc != bus_error_success) {
++        em_printfout("%s:%d: could not resolve device/radio from %s (rc=%d)\n", __FUNCTION__, __LINE__, rowName, rc);
++        return rc;
++    }
++
++    if (bus_row_counters.curr_op[dev_id - 1][radio_id - 1] > 0) {
++        bus_row_counters.curr_op[dev_id - 1][radio_id - 1]--;
++    }
++    em_printfout("%s:%d: rowName:%s dev_id:%d radio_id:%d curop_rows:%u\n",
++        __FUNCTION__, __LINE__, rowName, dev_id, radio_id,
++        bus_row_counters.curr_op[dev_id - 1][radio_id - 1]);
++    return bus_error_success;
++}
++
+ bus_error_t tr_181_t::sta_table_add_row_handler(char const *tableName, char const *aliasName, uint32_t *instNum)
+ {
+     (void)aliasName;
+@@ -827,6 +873,14 @@ bus_error_t tr_181_t::sta_table_remove_row_handler(char const *rowName)
+     return bus_error_success;
+ }
+ 
++unsigned int tr_181_t::get_curr_op_row_count(unsigned int dev_id, unsigned int radio_id)
++{
++    if ((dev_id == 0) || (radio_id == 0) || (dev_id > EM_MAX_DEVICES) || (radio_id > EM_MAX_RADIO_PER_AGENT)) {
++        return 0;
++    }
++    return bus_row_counters.curr_op[dev_id - 1][radio_id - 1];
++}
++
+ int tr_181_t::sync_table_rows(em_bus_table_type_t table_type, mac_address_t al_mac, mac_address_t bssid)
+ {
+     wifi_bus_desc_t *desc = get_bus_descriptor();
+@@ -978,6 +1032,53 @@ int tr_181_t::sync_table_rows(em_bus_table_type_t table_type, mac_address_t al_m
+                 }
+             }
+         }
++    } else if (table_type == em_bus_table_type_op_class) {
++        unsigned int dm_radios = dm->get_num_radios(), bus_radio_count = bus_row_counters.radio[dev_id - 1], bus_curop_count = 0;
++        dm_radio_t *radio = NULL;
++
++        for (unsigned int radio_num = 1; radio_num <= dm_radios; radio_num++) {
++
++            /* Only register op-class rows when the Radio table row exists on bus */
++            if (radio_num > bus_radio_count) {
++                continue;
++            }
++
++            radio = dm->get_radio(radio_num - 1);
++            if (radio == NULL) {
++                continue;
++            }
++
++            /* CurrentOperatingClassProfile: exactly one instance per radio */
++            bus_curop_count = bus_row_counters.curr_op[dev_id - 1][radio_num - 1];
++            snprintf(table_path, sizeof(table_path), DATAELEMS_NETWORK "Device.%d.Radio.%d.CurrentOperatingClassProfile.",
++                dev_id, radio_num);
++            if (bus_curop_count == 0) {
++                inst_num = 0;
++                rc = desc->bus_add_table_row_fn(&m_bus_handle, table_path, NULL, &inst_num);
++                if (rc != bus_error_success) {
++                    em_printfout("%s:%d: curop bus_add_table_row_fn failed for %s (rc=%d)",
++                        __func__, __LINE__, table_path, rc);
++                } else {
++                    em_printfout("%s:%d: added curop row instNum:%u for %s",
++                        __func__, __LINE__, inst_num, table_path);
++                }
++            } else if (bus_curop_count > 1) {
++                for (unsigned int inst = bus_curop_count; inst > 1; inst--) {
++                    snprintf(row_path, sizeof(row_path), DATAELEMS_NETWORK "Device.%d.Radio.%d.CurrentOperatingClassProfile.%u",
++                        dev_id, radio_num, inst);
++                    rc = desc->bus_remove_table_row_fn(&m_bus_handle, row_path);
++                    if (rc != bus_error_success) {
++                        em_printfout("%s:%d: curop bus_remove_table_row_fn failed for %s (rc=%d)",
++                            __func__, __LINE__, row_path, rc);
++                        continue;
++                    }
++                    em_printfout("%s:%d: removed curop row %s", __func__, __LINE__, row_path);
++                }
++            } else {
++                em_printfout("%s:%d: curop count matches (1) for radio %u, no sync needed",
++                    __func__, __LINE__, radio_num);
++            }
++        }
+     } else if (table_type == em_bus_table_type_sta) {
+         unsigned int dm_radios = dm->get_num_radios();
+         unsigned int radio_num, bss_inst, bss_inst_idx;
+@@ -1611,6 +1712,8 @@ bus_error_t tr_181_t::wifi_elem_num_of_table_row(char* event_name, uint32_t* tab
+         *table_row_size = first_dm->get_num_radios();
+     } else if (strcmp(event_name, DE_BSS_TABLE) == 0) {
+         *table_row_size = first_dm->get_num_bss();
++    } else if (strcmp(event_name, DE_CUROP_TABLE) == 0) {
++        *table_row_size = 1; //Only one current operating class profile is supported
+     }
+     em_printfout("%s:%d: event_name:%s table_row_size:%u", __func__, __LINE__, event_name, *table_row_size);
+ 

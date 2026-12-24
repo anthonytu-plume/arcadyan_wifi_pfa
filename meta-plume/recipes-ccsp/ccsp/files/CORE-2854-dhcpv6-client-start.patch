@@ -1,0 +1,269 @@
+From: Bulusu Somanath <bsomanath@plume.com>
+Date: Mon, 5 Oct 2026 12:00:00 +0000
+Subject: [PATCH] CORE-2854: Start the DHCPv6 client on the enable transition
+
+CORE-2221 loaded the DHCPv6 client entry with Enable=true. The DHCP
+manager controller starts dibbler only on the Disabled->Enabled
+transition, so the first WAN-manager start was swallowed and a
+dual-stack WAN never sent a DHCPv6 Solicit. Load the entry Disabled
+and let WAN manager enable it.
+
+Read the client DUID from dibbler's own file (/etc/dibbler/<ifname>/
+client-duid, then the legacy /var/lib/dibbler path) and refresh it
+when DUID is read. Do not write a DUID file from the data model.
+Fall back to DUID-LL from the interface MAC. A TR-181 Interface path
+that cannot be resolved to a Linux ifname is left unchanged instead
+of being stored as the client device name.
+
+Upstream-Status: Pending
+
+Signed-off-by: Bulusu Somanath <bsomanath@plume.com>
+
+--- b/source/TR-181/board_sbapi/cosa_dhcpv6_apis.c
++++ b/source/TR-181/board_sbapi/cosa_dhcpv6_apis.c
+@@ -1054,7 +1054,7 @@
+ #define SYSCFG_FORMAT_DHCP6C "tr_dhcpv6c"
+ #define CLIENT_DUID_FILE "/var/lib/dibbler/client-duid"
+ #define SERVER_DUID_FILE "/var/lib/dibbler/server-duid"
+-static int _get_client_duid(UCHAR *out, int len, const char *ifname);
++static int _get_server_duid(UCHAR *out, int len, const char *ifname);
+ 
+ //for test
+ #define CLIENT_BIN     "dibbler-client"
+@@ -1357,7 +1357,7 @@
+     GETS_FROM_UTOPIA(uniqueName, table1Name, table1Index, "", 0, "DUID", pEntry->Cfg.DUID)
+     if (!pEntry->Cfg.DUID[0])
+     {
+-        _get_client_duid(pEntry->Cfg.DUID, sizeof(pEntry->Cfg.DUID), (char *)pEntry->Cfg.Interface);
++        _get_server_duid(pEntry->Cfg.DUID, sizeof(pEntry->Cfg.DUID), (char *)pEntry->Cfg.Interface);
+     }
+     GETI_FROM_UTOPIA(uniqueName, table1Name, table1Index, "", 0, "IAPDEnable", pEntry->Cfg.IAPDEnable)
+     GETI_FROM_UTOPIA(uniqueName, table1Name, table1Index, "", 0, "SourceAddressExclude", pEntry->Cfg.SourceAddressExclude)
+@@ -1792,46 +1792,61 @@
+         ulIndex        Indicates the index number of the entry.
+         pEntry        To receive the complete info of the entry.
+ */
+-static int _write_duid_file(const char *path, const char *duid)
++/* Read a dibbler DUID file ("00:03:00:01:..") as hexBinary. */
++static int _read_duid_file(const char *path, UCHAR *out, int len)
+ {
++    char buf[256] = {0};
+     FILE *fp;
++    int  i = 0;
++    int  j = 0;
+ 
+-    if (!path || !duid || !duid[0])
++    if (!path || !out || len <= 0)
+     {
+         return -1;
+     }
+ 
+-    /* /var/lib/dibbler is a tmpfs symlink on this platform */
+-    mkdir("/tmp/dibbler", 0755);
+-
+-    fp = fopen(path, "w");
++    fp = fopen(path, "r");
+     if (!fp)
+     {
+         return -1;
+     }
+-    fputs(duid, fp);
+-    fputc('\n', fp);
++    if (!fgets(buf, sizeof(buf), fp))
++    {
++        fclose(fp);
++        return -1;
++    }
+     fclose(fp);
+-    return 0;
++
++    for (i = 0; buf[i] && j < len - 1; i++)
++    {
++        if (isxdigit((unsigned char)buf[i]))
++        {
++            out[j++] = buf[i];
++        }
++        else if (buf[i] != ':' && !isspace((unsigned char)buf[i]))
++        {
++            break;
++        }
++    }
++    out[j] = '\0';
++
++    return j ? 0 : -1;
+ }
+ 
+-/* DUID-LL (RFC 8415 type 3): 00:03 + ethernet (00:01) + MAC, as hexBinary. */
++/* DUID-LL (RFC 8415 type 3): 00:03 + ethernet (00:01) + MAC, as hexBinary.
++ * This is what dibbler derives with "duid-type duid-ll". */
+ static int _generate_duid_ll(const char *ifname, UCHAR *out, int len)
+ {
+     char syspath[128] = {0};
+     char mac[32] = {0};
+     unsigned int b[6] = {0};
+     FILE *fp;
+-    const char *name = (ifname && ifname[0]) ? ifname : "erouter0";
++    const char *name = (ifname && ifname[0]) ? ifname : COSA_DML_DHCPV6_CLIENT_IFNAME;
+ 
+     snprintf(syspath, sizeof(syspath), "/sys/class/net/%s/address", name);
+     fp = fopen(syspath, "r");
+     if (!fp)
+     {
+-        fp = fopen("/sys/class/net/erouter0/address", "r");
+-    }
+-    if (!fp)
+-    {
+         return -1;
+     }
+     if (!fgets(mac, sizeof(mac), fp))
+@@ -1851,40 +1866,47 @@
+     return 0;
+ }
+ 
+-static int _get_client_duid(UCHAR * out, int len, const char *ifname)
++/* The DHCP manager runs dibbler-client with -w /etc/dibbler/<ifname>; the
++ * legacy client uses /var/lib/dibbler. Never write these files here: the
++ * DUID is dibbler's. Fall back to DUID-LL from the interface MAC when no
++ * client has run yet. */
++int
++CosaDmlDhcpv6cGetClientDUID(const char *ifname, UCHAR *out, int len)
+ {
+-    char buf[256] = {0};
+-    FILE * fp = fopen(CLIENT_DUID_FILE, "r+");
+-    int  i = 0;
+-    int  j = 0;
++    char path[128] = {0};
++    const char *name = (ifname && ifname[0]) ? ifname : COSA_DML_DHCPV6_CLIENT_IFNAME;
+ 
+-    if(fp)
++    if (!out || len <= 0)
+     {
+-        fgets(buf, sizeof(buf), fp);
+-
+-        if(buf[0])
+-        {
+-            while(j<len && buf[i])
+-            {
+-                if (buf[i] != ':' && buf[i] != '\n' && buf[i] != '\r')
+-                    out[j++] = buf[i];
++        return -1;
++    }
++    out[0] = '\0';
+ 
+-                i++;
+-            }
+-        }
+-        fclose(fp);
++    snprintf(path, sizeof(path), "/etc/dibbler/%s/client-duid", name);
++    if (_read_duid_file(path, out, len) == 0)
++    {
++        return 0;
+     }
++    if (_read_duid_file(CLIENT_DUID_FILE, out, len) == 0)
++    {
++        return 0;
++    }
++    return _generate_duid_ll(name, out, len);
++}
+ 
+-    if (!out[0])
++static int _get_server_duid(UCHAR *out, int len, const char *ifname)
++{
++    if (!out || len <= 0)
+     {
+-        if (_generate_duid_ll(ifname, out, len) == 0)
+-        {
+-            _write_duid_file(CLIENT_DUID_FILE, (char *)out);
+-            _write_duid_file(SERVER_DUID_FILE, (char *)out);
+-        }
++        return -1;
+     }
++    out[0] = '\0';
+ 
+-    return 0;
++    if (_read_duid_file(SERVER_DUID_FILE, out, len) == 0)
++    {
++        return 0;
++    }
++    return _generate_duid_ll(ifname, out, len);
+ }
+ 
+ 
+@@ -1904,7 +1926,10 @@
+     int retPsmGet = CCSP_SUCCESS;
+     /* Cfg Memebers */
+     pEntry->Cfg.InstanceNumber = ulIndex;
+-    pEntry->Cfg.bEnabled = TRUE;
++    /* Keep Enable/Status Disabled until WAN manager enables the client.
++     * The DHCP manager controller only starts dibbler on the
++     * Disabled -> Enabled transition. */
++    pEntry->Cfg.bEnabled = FALSE;
+     STRCPY_S_NOCLOBBER((CHAR *)pEntry->Cfg.Interface, sizeof(pEntry->Cfg.Interface), COSA_DML_DHCPV6_CLIENT_IFNAME);
+ 
+     _ansc_sprintf(param_name, PSM_DHCPMANAGER_DHCPV6C_CLIENTALIAS, (INT)ulIndex);
+@@ -2074,7 +2099,7 @@
+ 
+     /*TODO: supported options*/
+ 
+-    _get_client_duid(pEntry->Info.DUID, sizeof(pEntry->Info.DUID), (char *)pEntry->Cfg.Interface);
++    CosaDmlDhcpv6cGetClientDUID((char *)pEntry->Cfg.Interface, pEntry->Info.DUID, sizeof(pEntry->Info.DUID));
+ 
+     AnscCopyMemory(&g_dhcpv6_client, pEntry, sizeof(g_dhcpv6_client));
+ 
+--- b/source/TR-181/middle_layer_src/cosa_apis_util.c
++++ b/source/TR-181/middle_layer_src/cosa_apis_util.c
+@@ -1002,7 +1002,9 @@
+ #endif //DHCPV6C_PSM_ENABLE
+ 
+ /* TR-181 Interface is an IP.Interface path; keep the Linux ifname
+- * on X_RDK_LinuxInterface / Cfg.Interface for the DHCP client. */
++ * on X_RDK_LinuxInterface / Cfg.Interface for the DHCP client.
++ * Cfg.Interface is the device the DHCP client is started on, so a
++ * TR-181 path that cannot be resolved must never be stored there. */
+ void
+ dhcp_store_linux_ifname(char *dest, size_t destsz, const char *value)
+ {
+@@ -1024,6 +1026,10 @@
+             }
+             return;
+         }
++
++        DHCPMGR_LOG_WARNING("%s: cannot resolve %s to an ifname, keeping '%s'\n",
++                            __FUNCTION__, value, dest ? dest : "");
++        return;
+     }
+ 
+     rc = STRCPY_S_NOCLOBBER(dest, destsz, value ? value : "");
+--- b/source/TR-181/middle_layer_src/cosa_dhcpv6_dml.c
++++ b/source/TR-181/middle_layer_src/cosa_dhcpv6_dml.c
+@@ -937,8 +937,10 @@
+ 
+     if (strcmp(ParamName, "DUID") == 0)
+     {
+-
+-        /* collect value */
++        /* The WAN interface may not exist when the entry is first loaded,
++         * and dibbler writes its DUID only once it runs. Refresh on read. */
++        CosaDmlDhcpv6cGetClientDUID((char *)pDhcpc->Cfg.Interface,
++                                    pDhcpc->Info.DUID, sizeof(pDhcpc->Info.DUID));
+         return  update_pValue(pValue,pUlSize, (char*)pDhcpc->Info.DUID);
+     }
+ 
+--- a/source/TR-181/include/cosa_dhcpv6_apis.h
++++ b/source/TR-181/include/cosa_dhcpv6_apis.h
+@@ -403,6 +403,15 @@
+         PCOSA_DML_DHCPCV6_FULL      pEntry
+     );
+ 
++/* Client DUID as hexBinary: dibbler's client-duid for ifname, else DUID-LL. */
++int
++CosaDmlDhcpv6cGetClientDUID
++    (
++        const char*                 ifname,
++        UCHAR*                      out,
++        int                         len
++    );
++
+ ANSC_STATUS
+ CosaDmlDhcpv6cSetValues
+     (

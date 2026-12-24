@@ -1,0 +1,254 @@
+From: Mitja Horvat <mitja@plume.com>
+Subject: CORE-2520 fix Banana Pi radio names and noise
+
+The generic HAL still uses wlan names on Banana Pi and returns -99 as the
+radio noise floor.
+
+Use wifi names and read the noise for the radio's active frequency. If the
+base interface has no channel, check its VAPs. Return 0 when no valid value is
+available.
+
+The current layer order selects the RPi source copy, so patch that copy. Keep
+every change before line 5096 line-for-line. The Banana Pi vendor layer adds
+preprocessor lines at fixed positions during configure, so moving those lines
+would break its edit. Put the helper functions at the end of the file, after
+the fixed range.
+
+Signed-off-by: Mitja Horvat <mitja@plume.com>
+
+diff --git a/devices_rpi/source/wifi/rpi_wifi_hal_assoc_devices_details.c b/devices_rpi/source/wifi/rpi_wifi_hal_assoc_devices_details.c
+index b2cc2b87..aca1fbe4 100644
+--- a/devices_rpi/source/wifi/rpi_wifi_hal_assoc_devices_details.c
++++ b/devices_rpi/source/wifi/rpi_wifi_hal_assoc_devices_details.c
+@@ -187,7 +187,7 @@ int *rpi_wifi_get_clients_count(int *pcount,char *ifname,int apIndex)
+ 
+ /* DRAFT
+  * hostapd_cli -i<wireless_name> sta <connected_mac_address>
+-Example : hostapd_cli  -iwlan1 sta 48:3b:38:35:cc:fb
++Example : hostapd_cli  -iwifi1 sta 48:3b:38:35:cc:fb
+ 48:3b:38:35:cc:fb
+ flags=[AUTH][ASSOC][AUTHORIZED]
+ aid=0
+@@ -544,7 +544,7 @@ static int associated_clients_diagnostic_helper(const int version, int apIndex,
+         {
+                 wifi_dbg_printf("supported apIndex number...%d \n",apIndex);
+ #if defined(_ONE_WIFI_)
+-                snprintf(ifname,sizeof(ifname),"wlan%d",apIndex);
++                snprintf(ifname,sizeof(ifname),"wifi%d",apIndex);
+ #else		
+ 		snprintf(hconf,sizeof(hconf),"/nvram/hostapd%d.conf",apIndex);
+                 GetInterfaceName(ifname,hconf);
+@@ -721,9 +721,9 @@ INT rpi_WiFiAPAssociatedDevicesGet(INT apIndex,char *mac,int maclen)
+         int client_count = 0,ass_cnt = 0;
+ #if defined(_ONE_WIFI_)
+ 	if(apIndex == 0)
+-		strcpy(ifname,"wlan0");
++		strcpy(ifname,"wifi0");
+ 	else if(apIndex == 1)
+-		strcpy(ifname,"wlan1");
++		strcpy(ifname,"wifi1");
+ #else	
+         /* getting the wireless interface name*/
+         sprintf(config_file,"/nvram/hostapd%d.conf",apIndex);
+diff --git a/devices_rpi/source/wifi/wifi_hal.c b/devices_rpi/source/wifi/wifi_hal.c
+index fc201174..b69d7c77 100644
+--- a/devices_rpi/source/wifi/wifi_hal.c
++++ b/devices_rpi/source/wifi/wifi_hal.c
+@@ -3014,7 +3014,7 @@ INT wifi_getRadioOperatingChannelBandwidth(INT radioIndex, CHAR *output_string)
+         radioIndex_Check(radioIndex);
+ #if defined(_ONE_WIFI_)
+ 	char buf[128] = {0};
+-        snprintf(buf,sizeof(buf),"iw dev wlan%d info | grep width | cut -d ':' -f2 | cut -d ',' -f1 | xargs",radioIndex);
++        snprintf(buf,sizeof(buf),"iw dev wifi%d info | grep width | cut -d ':' -f2 | cut -d ',' -f1 | xargs",radioIndex);
+ 	memset(output_string, 0, sizeof(output_string));
+ 	if(!_syscmd(buf, output_string, sizeof(output_string)))
+         {
+@@ -3281,7 +3281,7 @@ INT wifi_getRadioTransmitPower(INT radioIndex, ULONG *output_ulong)	//RDKB
+ 	//zqiu:TODO:save config
+ 	apIndex=(radioIndex==0)?0:1;
+ 	
+-	snprintf(cmd, sizeof(cmd),  "iw wlan%d info | grep txpower | cut -d ' ' -f2", apIndex);
++	snprintf(cmd, sizeof(cmd),  "iw wifi%d info | grep txpower | cut -d ' ' -f2", apIndex);
+ 	_syscmd(cmd, buf, sizeof(buf));
+ 	*output_ulong = atol(buf);
+ 	
+@@ -3673,7 +3673,7 @@ INT wifi_getRadioTrafficStats2(INT radioIndex, wifi_radioTrafficStats2_t *output
+ 	if (radioIndex == 0) //2.4GHz ?
+ 	{
+ #if defined(_ONE_WIFI_)
+-		strcpy(private_interface_name, "wlan0");
++		strcpy(private_interface_name, "wifi0");
+ #else
+ 		GetInterfaceName(private_interface_name, "/nvram/hostapd0.conf");
+ 
+@@ -3709,7 +3709,7 @@ INT wifi_getRadioTrafficStats2(INT radioIndex, wifi_radioTrafficStats2_t *output
+ 	else if (radioIndex == 1) //5GHz ?
+ 	{
+ #if defined(_ONE_WIFI_)
+-		strcpy(private_interface_name,"wlan1");
++		strcpy(private_interface_name,"wifi1");
+ #else
+ 		GetInterfaceName(private_interface_name, "/nvram/hostapd1.conf");
+ 
+@@ -3753,7 +3753,7 @@ INT wifi_getRadioTrafficStats2(INT radioIndex, wifi_radioTrafficStats2_t *output
+ 	output_struct->radio_FCSErrorCount = 0;					  //The number of packets that were received with a detected FCS error. This parameter is based on dot11FCSErrorCount from [Annex C/802.11-2012].
+ 	output_struct->radio_InvalidMACCount = 0;				  //The number of packets that were received with a detected invalid MAC header error.
+ 	output_struct->radio_PacketsOtherReceived = 0;			  //The number of packets that were received, but which were destined for a MAC address that is not associated with this interface.
+-	output_struct->radio_NoiseFloor = -99;					  //The noise floor for this radio channel where a recoverable signal can be obtained. Expressed as a signed integer in the range (-110:0).  Measurement should capture all energy (in dBm) from sources other than Wi-Fi devices as well as interference from Wi-Fi devices too weak to be decoded. Measured in dBm
++	output_struct->radio_NoiseFloor = rdk_get_radio_noise_floor(private_interface_name);
+ 	output_struct->radio_ChannelUtilization = 35;			  //Percentage of time the channel was occupied by the radio\92s own activity (Activity Factor) or the activity of other radios.  Channel utilization MUST cover all user traffic, management traffic, and time the radio was unavailable for CSMA activities, including DIFS intervals, etc.  The metric is calculated and updated in this parameter at the end of the interval defined by "Radio Statistics Measuring Interval".  The calculation of this metric MUST only use the data collected from the just completed interval.  If this metric is queried before it has been updated with an initial calculation, it MUST return -1.  Units in Percentage
+ 	output_struct->radio_ActivityFactor = 2;				  //Percentage of time that the radio was transmitting or receiving Wi-Fi packets to/from associated clients. Activity factor MUST include all traffic that deals with communication between the radio and clients associated to the radio as well as management overhead for the radio, including NAV timers, beacons, probe responses,time for receiving devices to send an ACK, SIFC intervals, etc.  The metric is calculated and updated in this parameter at the end of the interval defined by "Radio Statistics Measuring Interval".  The calculation of this metric MUST only use the data collected from the just completed interval.   If this metric is queried before it has been updated with an initial calculation, it MUST return -1. Units in Percentage
+ 	output_struct->radio_CarrierSenseThreshold_Exceeded = 20; //Percentage of time that the radio was unable to transmit or receive Wi-Fi packets to/from associated clients due to energy detection (ED) on the channel or clear channel assessment (CCA). The metric is calculated and updated in this Parameter at the end of the interval defined by "Radio Statistics Measuring Interval".  The calculation of this metric MUST only use the data collected from the just completed interval.  If this metric is queried before it has been updated with an initial calculation, it MUST return -1. Units in Percentage
+@@ -5353,10 +5353,10 @@ INT wifi_stopHostApd()
+ 	WIFI_ENTRY_EXIT_DEBUG("Inside %s:%d\n",__func__, __LINE__);
+ 	sprintf(cmd,"killall hostapd");
+ 	_syscmd(cmd, buf, sizeof(buf));
+-	system("ifconfig wlan0 down");	
+-	system("ifconfig wlan1 down");	
+-	system("ifconfig wlan2 down");	
+-	system("ifconfig wlan3 down");
++	system("ifconfig wifi0 down");
++	system("ifconfig wifi1 down");
++	system("ifconfig wifi2 down");
++	system("ifconfig wifi3 down");
+         system("echo 0 > /var/Get2gssidEnable.txt");
+         system("echo 0 > /var/Get5gssidEnable.txt");
+         system("echo 0 > /var/GetPub2gssidEnable.txt");
+@@ -7340,7 +7340,7 @@ INT wifi_getApIndexForWiFiBand(wifi_band band)
+     char buf[1028] = {0};
+     int  apIndex = -1;
+ 
+-    _syscmd("iwconfig wlan0|grep 802.11a", buf, sizeof(buf));
++    _syscmd("iwconfig wifi0|grep 802.11a", buf, sizeof(buf));
+     if( strlen(buf) > 0 )
+     {
+         apIndex = ( band_2_4 == band ) ? 1: 0;
+@@ -8414,3 +8414,116 @@ int main(int argc,char **argv)
+ 
+ #endif
+ //<<
++
++
++static int rdk_get_interface_frequency(const char *interface_name)
++{
++    char command[256];
++    char line[256];
++    FILE *fp;
++    int frequency = 0;
++
++    if ((interface_name == NULL) || (interface_name[0] == '\0')) {
++        return 0;
++    }
++
++    snprintf(command, sizeof(command), "iw dev %s info 2>/dev/null", interface_name);
++    fp = popen(command, "r");
++    if (fp == NULL) {
++        return 0;
++    }
++
++    while (fgets(line, sizeof(line), fp) != NULL) {
++        if (sscanf(line, " channel %*u (%d MHz)", &frequency) == 1) {
++            break;
++        }
++    }
++    pclose(fp);
++
++    return frequency;
++}
++
++static int rdk_get_radio_frequency(const char *interface_name)
++{
++    char line[256];
++    char vap_name[64];
++    FILE *fp;
++    int frequency;
++    size_t base_len;
++    size_t vap_len;
++
++    frequency = rdk_get_interface_frequency(interface_name);
++    if (frequency > 0) {
++        return frequency;
++    }
++
++    if ((interface_name == NULL) || (interface_name[0] == '\0')) {
++        return 0;
++    }
++    base_len = strlen(interface_name);
++
++    fp = popen("iw dev 2>/dev/null", "r");
++    if (fp == NULL) {
++        return 0;
++    }
++
++    while (fgets(line, sizeof(line), fp) != NULL) {
++        if (sscanf(line, " Interface %63s", vap_name) != 1) {
++            continue;
++        }
++
++        vap_len = strlen(vap_name);
++        if ((vap_len <= base_len) ||
++            (strncmp(vap_name, interface_name, base_len) != 0) ||
++            (vap_name[base_len] != '.')) {
++            continue;
++        }
++
++        frequency = rdk_get_interface_frequency(vap_name);
++        if (frequency > 0) {
++            break;
++        }
++    }
++    pclose(fp);
++
++    return frequency;
++}
++
++int rdk_get_radio_noise_floor(const char *interface_name)
++{
++    char command[256];
++    char line[256];
++    FILE *fp;
++    int frequency;
++    int survey_frequency = 0;
++    int noise = 0;
++
++    frequency = rdk_get_radio_frequency(interface_name);
++    if (frequency <= 0) {
++        return 0;
++    }
++
++    snprintf(command, sizeof(command), "iw dev %s survey dump 2>/dev/null", interface_name);
++    fp = popen(command, "r");
++    if (fp == NULL) {
++        return 0;
++    }
++
++    while (fgets(line, sizeof(line), fp) != NULL) {
++        if (sscanf(line, " frequency: %d MHz", &survey_frequency) == 1) {
++            continue;
++        }
++
++        if ((survey_frequency == frequency) &&
++            (sscanf(line, " noise: %d dBm", &noise) == 1)) {
++            break;
++        }
++    }
++    pclose(fp);
++
++    if ((noise < 0) && (noise >= -200)) {
++        return noise;
++    }
++
++    return 0;
++}
+diff --git a/devices_rpi/source/wifi/wifi_hal_rpi.h b/devices_rpi/source/wifi/wifi_hal_rpi.h
+index d25be8d1..4689e142 100644
+--- a/devices_rpi/source/wifi/wifi_hal_rpi.h
++++ b/devices_rpi/source/wifi/wifi_hal_rpi.h
+@@ -85,4 +85,7 @@ struct hostap_conf
+         printf("%s, INCORRECT apIndex [%d] \n", __FUNCTION__, Index); \
+         return WIFI_HAL_INVALID_ARGUMENTS; \
+     }
++
++int rdk_get_radio_noise_floor(const char *interface_name);
++
+ #endif

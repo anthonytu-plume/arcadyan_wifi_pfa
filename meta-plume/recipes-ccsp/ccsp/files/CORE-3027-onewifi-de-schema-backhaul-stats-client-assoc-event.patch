@@ -1,0 +1,280 @@
+From: Amalesh Nandh KR <anandhkr@plume.com>
+Date: Mon, 23 Nov 2026 14:55:00 +0530
+Subject: [PATCH] CORE-3027: DE schema MultiAPDevice/Backhaul.Stats/
+ MultiAPSteeringSummaryStats and client association event
+
+onewifi_em_ctrl registers Data Elements from /nvram/Data_Elements_JSON_Schema_v3.0.json,
+copied from this file by onewifi_pre_start. Add Network.Device.{i}.MultiAPDevice
+(EasyMeshControllerOperationMode, EasyMeshAgentOperationMode),
+MultiAPDevice.Backhaul.Stats (BytesSent, BytesReceived, PacketsSent,
+PacketsReceived, SignalStrength, LinkUtilization, LastDataDownlinkRate,
+LastDataUplinkRate) and Network.MultiAPSteeringSummaryStats
+(NoCandidateAPFailures, BlacklistAttempts, BlacklistSuccesses,
+BlacklistFailures, BTMAttempts, BTMSuccesses, BTMFailures, BTMQueryResponses)
+so the unified-wifi-mesh getters are registered.
+
+Add Network.PreferredBackhaulsNumberOfEntries; the schema already
+carries Network.PreferredBackhauls, filled by the unified-wifi-mesh
+Network.SetPreferredBackhauls() method.
+
+On wifi_event_hal_assoc_device the EM app publishes
+Device.WiFi.EM.ClientAssoc with the BSSID and the STA MAC, like
+Device.WiFi.EM.ClientDisassocStats on a disassociation. unified-wifi-mesh
+uses it to raise AssociationEvent.Associated! on the controller.
+
+Applies on top of onewifi-em-client-disassoc-stats-event.patch.
+
+--- a/config/Data_Elements_JSON_Schema_v3.0.json
++++ b/config/Data_Elements_JSON_Schema_v3.0.json
+@@ -1481,8 +1481,58 @@
+                     "minimum": 0,
+                     "maximum": 65535
+                 },
++                "PreferredBackhaulsNumberOfEntries": {
++                    "type": "integer",
++                    "minimum": 0,
++                    "maximum": 4294967295
++                },
+                 "TimeStamp": {
+                     "$ref": "#/definitions/timestamp_t"
++                },
++                "MultiAPSteeringSummaryStats": {
++                    "type": "object",
++                    "properties": {
++                        "NoCandidateAPFailures": {
++                            "type": "integer",
++                            "minimum": 0,
++                            "maximum": 4294967295
++                        },
++                        "BlacklistAttempts": {
++                            "type": "integer",
++                            "minimum": 0,
++                            "maximum": 4294967295
++                        },
++                        "BlacklistSuccesses": {
++                            "type": "integer",
++                            "minimum": 0,
++                            "maximum": 4294967295
++                        },
++                        "BlacklistFailures": {
++                            "type": "integer",
++                            "minimum": 0,
++                            "maximum": 4294967295
++                        },
++                        "BTMAttempts": {
++                            "type": "integer",
++                            "minimum": 0,
++                            "maximum": 4294967295
++                        },
++                        "BTMSuccesses": {
++                            "type": "integer",
++                            "minimum": 0,
++                            "maximum": 4294967295
++                        },
++                        "BTMFailures": {
++                            "type": "integer",
++                            "minimum": 0,
++                            "maximum": 4294967295
++                        },
++                        "BTMQueryResponses": {
++                            "type": "integer",
++                            "minimum": 0,
++                            "maximum": 4294967295
++                        }
++                    }
+                 },
+                 "PreferredBackhauls": {
+                     "oneOf": [
+@@ -1882,6 +1932,77 @@
+                             "ControllerOperationMode": {
+                                 "$ref": "#/definitions/controlleroperationmode_t"
+                             },
++                            "MultiAPDevice": {
++                                "type": "object",
++                                "properties": {
++                                    "EasyMeshControllerOperationMode": {
++                                        "type": "string",
++                                        "enum": [
++                                            "NotSupported",
++                                            "SupportedNotEnabled",
++                                            "Running"
++                                        ]
++                                    },
++                                    "EasyMeshAgentOperationMode": {
++                                        "type": "string",
++                                        "enum": [
++                                            "NotSupported",
++                                            "SupportedNotEnabled",
++                                            "Running"
++                                        ]
++                                    },
++                                    "Backhaul": {
++                                        "type": "object",
++                                        "properties": {
++                                            "Stats": {
++                                                "type": "object",
++                                                "properties": {
++                                                    "BytesSent": {
++                                                        "type": "integer",
++                                                        "minimum": 0,
++                                                        "maximum": 4294967295
++                                                    },
++                                                    "BytesReceived": {
++                                                        "type": "integer",
++                                                        "minimum": 0,
++                                                        "maximum": 4294967295
++                                                    },
++                                                    "PacketsSent": {
++                                                        "type": "integer",
++                                                        "minimum": 0,
++                                                        "maximum": 4294967295
++                                                    },
++                                                    "PacketsReceived": {
++                                                        "type": "integer",
++                                                        "minimum": 0,
++                                                        "maximum": 4294967295
++                                                    },
++                                                    "SignalStrength": {
++                                                        "type": "integer",
++                                                        "minimum": 0,
++                                                        "maximum": 4294967295
++                                                    },
++                                                    "LinkUtilization": {
++                                                        "type": "integer",
++                                                        "minimum": 0,
++                                                        "maximum": 4294967295
++                                                    },
++                                                    "LastDataDownlinkRate": {
++                                                        "type": "integer",
++                                                        "minimum": 0,
++                                                        "maximum": 4294967295
++                                                    },
++                                                    "LastDataUplinkRate": {
++                                                        "type": "integer",
++                                                        "minimum": 0,
++                                                        "maximum": 4294967295
++                                                    }
++                                                }
++                                            }
++                                        }
++                                    }
++                                }
++                            },
+                             "BackhaulMACAddress": {
+                                 "oneOf": [
+                                     {
+--- a/source/apps/em/wifi_em.c
++++ b/source/apps/em/wifi_em.c
+@@ -2180,6 +2180,79 @@
+     }
+ 
+     return 0;
++}
++
++/* {"Version":"1.0","SubDocName":"ClientAssoc","BSSID":"<mac>","STA MacAddress":"<mac>"} */
++#define EM_CLIENT_ASSOC_JSON_MAX 160
++
++static int em_publish_client_assoc(const wifi_vap_info_t *vap_info, const unsigned char *sta_mac)
++{
++    wifi_ctrl_t *wifi_ctrl = get_wifictrl_obj();
++    raw_data_t rdata = { 0 };
++    mac_addr_str_t bssid_str, sta_str;
++    char json_buf[EM_CLIENT_ASSOC_JSON_MAX];
++    int n;
++    bus_error_t rc;
++
++    to_mac_str((unsigned char *)vap_info->u.bss_info.bssid, bssid_str);
++    to_mac_str((unsigned char *)sta_mac, sta_str);
++
++    n = snprintf(json_buf, sizeof(json_buf),
++        "{\"Version\":\"1.0\",\"SubDocName\":\"ClientAssoc\","
++        "\"BSSID\":\"%s\",\"STA MacAddress\":\"%s\"}",
++        bssid_str, sta_str);
++    if (n < 0 || n >= (int)sizeof(json_buf)) {
++        wifi_util_error_print(WIFI_EM, "%s:%d: snprintf failed or truncated (n=%d)\n", __func__,
++            __LINE__, n);
++        return RETURN_ERR;
++    }
++
++    rdata.data_type = bus_data_type_string;
++    rdata.raw_data.bytes = (void *)json_buf;
++    rdata.raw_data_len = (size_t)n + 1;
++
++    rc = get_bus_descriptor()->bus_event_publish_fn(&wifi_ctrl->handle, WIFI_EM_CLIENT_ASSOC,
++        &rdata);
++    if (rc != bus_error_success) {
++        wifi_util_error_print(WIFI_EM, "%s:%d: bus_event_publish_fn failed rc=%d\n", __func__,
++            __LINE__, rc);
++        return RETURN_ERR;
++    }
++
++    return RETURN_OK;
++}
++
++static int em_handle_assoc_device(wifi_app_t *app, void *arg)
++{
++    assoc_dev_data_t *assoc_data = (assoc_dev_data_t *)arg;
++    wifi_vap_info_t *vap_info;
++    mac_addr_str_t sta_mac_str;
++
++    (void)app;
++
++    if (assoc_data == NULL) {
++        wifi_util_error_print(WIFI_EM, "%s:%d: NULL arg\n", __func__, __LINE__);
++        return RETURN_ERR;
++    }
++
++    vap_info = getVapInfo(assoc_data->ap_index);
++    if (vap_info == NULL) {
++        wifi_util_error_print(WIFI_EM, "%s:%d: Vap not found for vap index:%d\n", __func__,
++            __LINE__, assoc_data->ap_index);
++        return RETURN_ERR;
++    }
++
++    to_mac_str((unsigned char *)assoc_data->dev_stats.cli_MACAddress, sta_mac_str);
++    wifi_util_dbg_print(WIFI_EM, "%s:%d: Sta Mac %s associated\n", __func__, __LINE__,
++        sta_mac_str);
++
++    if (em_publish_client_assoc(vap_info, assoc_data->dev_stats.cli_MACAddress) != RETURN_OK) {
++        wifi_util_error_print(WIFI_EM, "%s:%d: failed to publish %s\n", __func__, __LINE__,
++            WIFI_EM_CLIENT_ASSOC);
++        return RETURN_ERR;
++    }
++
++    return RETURN_OK;
+ }
+ 
+ static int em_handle_sta_conn_status(wifi_app_t *app, void *data)
+@@ -3944,6 +4017,12 @@
+         em_handle_action_frame(app, data);
+         break;
+ 
++    case wifi_event_hal_assoc_device:
++        wifi_util_info_print(WIFI_EM, "%s:%d: wifi_event_hal_assoc_device \n", __func__,
++            __LINE__);
++        em_handle_assoc_device(app, data);
++        break;
++
+     case wifi_event_hal_disassoc_device:
+         wifi_util_info_print(WIFI_EM, "%s:%d: wifi_event_hal_disassoc_device \n", __func__,
+             __LINE__);
+@@ -5059,6 +5138,9 @@
+             { NULL, NULL, NULL, NULL, NULL, NULL }, slow_speed, ZERO_TABLE,
+             { bus_data_type_string, false, 0, 0, 0, NULL } },
+         { WIFI_EM_CLIENT_DISASSOC_STATS, bus_element_type_event,
++            { NULL, NULL, NULL, NULL, NULL, NULL }, slow_speed, ZERO_TABLE,
++            { bus_data_type_string, false, 0, 0, 0, NULL } },
++        { WIFI_EM_CLIENT_ASSOC, bus_element_type_event,
+             { NULL, NULL, NULL, NULL, NULL, NULL }, slow_speed, ZERO_TABLE,
+             { bus_data_type_string, false, 0, 0, 0, NULL } }
+     };
+--- a/source/apps/em/wifi_em.h
++++ b/source/apps/em/wifi_em.h
+@@ -57,6 +57,7 @@
+ #define WIFI_EM_DISASSOC_CLIENT               "Device.WiFi.EM.DisassocClient"
+ #define WIFI_EM_FAILED_CONNECTION             "Device.WiFi.EM.FailedConnection"
+ #define WIFI_EM_CLIENT_DISASSOC_STATS         "Device.WiFi.EM.ClientDisassocStats"
++#define WIFI_EM_CLIENT_ASSOC                  "Device.WiFi.EM.ClientAssoc"
+ /* OneWifi patch 0018: RBUS method element used by UWM to forward an
+  * EasyMesh Beacon Metrics Query (EM 17.1.18) to OneWifi so it can
+  * call wifi_hal_setRMBeaconRequest() on behalf of the agent. The

@@ -1,0 +1,40 @@
+From: Mitja Horvat <mitja@plume.com>
+Date: Mon, 20 Apr 2026 09:00:00 +0200
+Subject: [PATCH] CORE-1331: Increase URL and filename buffer limits
+
+URL_MAX_LENGTH and FILENAME_MAX_LENGTH were both 128 bytes. Our
+Artifactory URLs are ~104 characters and filenames such as
+rdk-generic-broadband-image-bananapi4-rdk-broadband-sysupgrade.bin
+are 66 characters — leaving almost no headroom and causing
+fwupgrade_hal_set_download_url() to reject real-world Artifactory
+URLs with "Buffer length was exceeding".
+
+Raise both limits to 512 and align all related global and local buffers
+to the corresponding constants: g_firmwareFilename[] and fileName[] to
+FILENAME_MAX_LENGTH, g_firmwareLocation[] to URL_MAX_LENGTH, so all
+storage is sized from a single constant and won't silently drift.
+
+Signed-off-by: Mitja Horvat <mitja@plume.com>
+---
+--- a/fwupgrade_hal.c
++++ b/fwupgrade_hal.c
+@@ -90,7 +90,7 @@
+ #define TMP_JSON_FILE "/tmp/xconf_response.json"
+ #define MAC_CMD "/sbin/ifconfig erouter0 | grep HWaddr | cut -c39-55"
+-#define FILENAME_MAX_LENGTH 128
+-#define URL_MAX_LENGTH 128
++#define FILENAME_MAX_LENGTH 512
++#define URL_MAX_LENGTH 512
+-char g_firmwareFilename[256];
++char g_firmwareFilename[FILENAME_MAX_LENGTH];
+-char g_firmwareLocation[512];
++char g_firmwareLocation[URL_MAX_LENGTH];
+ char g_firmwareVersion[128];
+@@ -363,6 +363,6 @@
+ 		FILE* fp;
+ 		char httpUrl[1024] = {0};
+-		char fileName[256] = {0};
++		char fileName[FILENAME_MAX_LENGTH] = {0};
+ 		int ret_status = 0;
+ 
+ 		/* To Get the previous URL if any and compare with new one */

@@ -1,0 +1,134 @@
+From 3f4b8c21da55e0b7a94c6f1e8d2a07c3b61e9f44 Mon Sep 17 00:00:00 2001
+From: Iztok Blazinsek <iztok@plume.com>
+Date: Tue, 6 Oct 2026 15:06:00 +0200
+Subject: CORE-2886: ccsp-eth-agent: platform Ethernet table for BananaPi R4
+
+The generic static Ethernet interface table names the LAN ports
+sw_1..sw_4 - netdevs that do not exist on the BananaPi R4 - and reads
+their stats through the ethsw HAL, which always reports zero. With
+ETH_6_PORTS the generic table is also mis-indexed: the WAN rows point
+past the end of the info array.
+
+Add a platform-specific table for _PLATFORM_BANANAPI_R4_: the DSA user
+ports lan1-lan3 plus the WAN routing (erouter0) and bridging (lbr0)
+entries. The remaining user port, lan0, is the EthWan port and is
+renamed to erouter0 at runtime, so it is already covered by the WAN
+routing entry; listing it under its pre-rename name would only add a row
+whose netdev does not exist. All entries read stats via the Linux API,
+which the mt7530 get_stats64 kernel patch backs with the switch MIB
+(hardware) counters.
+
+getIfStats2() looks the interface up in /proc/net/dev with strstr() and
+keeps scanning after a match, so the last line containing the name as a
+substring wins. With the switch ports now going through the Linux API
+that would make lan1-lan3 report brlanN or wlanN counters. Compare the
+interface name token exactly and stop at the first match.
+
+No PSM records are added, but ccsp-eth-agent still replaces the static
+table with the one stored in PSM whenever dmsb.ethagent.useforeth is
+TRUE, and that record survives a firmware upgrade on units that ran an
+earlier build. Skip loadInterfaceTable() on this platform so the static
+table stays authoritative and the change takes effect without an nvram
+migration.
+
+Signed-off-by: Iztok Blazinsek <iztok@plume.com>
+---
+diff --git a/source/TR-181/board_sbapi/source-arm/cosa_ethernet_apis_arm.c b/source/TR-181/board_sbapi/source-arm/cosa_ethernet_apis_arm.c
+index e45c2a6..e8a069c 100644
+--- a/source/TR-181/board_sbapi/source-arm/cosa_ethernet_apis_arm.c
++++ b/source/TR-181/board_sbapi/source-arm/cosa_ethernet_apis_arm.c
+@@ -128,6 +128,18 @@
+ 
+ static COSA_DML_ETH_PORT_SINFO g_EthIntSInfoStatic[] =
+ {
++#if defined(_PLATFORM_BANANAPI_R4_)
++    /* MT7988 (BPI-R4) DSA user ports. The fourth user port, lan0, is the
++     * EthWan port and is renamed to erouter0 at runtime, so it is
++     * covered by the WAN routing entry below. */
++    {"lan1",                            FALSE,  {0,0,0,0,0,0}},
++    {"lan2",                            FALSE,  {0,0,0,0,0,0}},
++    {"lan3",                            FALSE,  {0,0,0,0,0,0}},
++
++    /* Upstream (WAN) ports */
++    {DMSB_ETH_IF_NAME_DFT_WanRouting,   TRUE,   {0,0,0,0,0,0}},
++    {DMSB_ETH_IF_NAME_DFT_WanBridging,  TRUE,   {0,0,0,0,0,0}},
++#else
+     /* Downstream (LAN) ports */
+     {SWITCH_PORT_0_NAME,                FALSE,  {0,0,0,0,0,0}},
+ #if defined(ETH_2_PORTS) || defined(ETH_3_PORTS) || defined(ETH_4_PORTS) || defined(ETH_5_PORTS) || defined(ETH_6_PORTS) || defined(ETH_8_PORTS)
+@@ -162,6 +174,7 @@
+     {SWITCH_PORT_4_NAME,                FALSE,  {0,0,0,0,0,0}},
+     {SWITCH_PORT_5_NAME,                FALSE,  {0,0,0,0,0,0}},
+ #endif
++#endif /* _PLATFORM_BANANAPI_R4_ */
+ };
+ 
+ static PCOSA_DML_ETH_PORT_SINFO g_EthIntSInfo = g_EthIntSInfoStatic;
+@@ -196,7 +209,15 @@
+ 
+ static CosaEthInterfaceInfo g_EthEntriesStatic[] =
+ {
+-#if defined(ETH_2_PORTS)
++#if defined(_PLATFORM_BANANAPI_R4_)
++    /* All ports are Linux netdevs (DSA); read stats via the Linux API,
++     * backed by the mt7530 get_stats64 switch MIB counters. */
++    {g_EthIntSInfoStatic + 0, {'\0'}, 0, 0, &ifFuncs, NULL,          {0}},
++    {g_EthIntSInfoStatic + 1, {'\0'}, 0, 0, &ifFuncs, NULL,          {0}},
++    {g_EthIntSInfoStatic + 2, {'\0'}, 0, 0, &ifFuncs, NULL,          {0}},
++    {g_EthIntSInfoStatic + 3, {'\0'}, 0, 0, &ifFuncs, NULL,          {0}},
++    {g_EthIntSInfoStatic + 4, {'\0'}, 0, 0, &ifFuncs, NULL,          {0}},
++#elif defined(ETH_2_PORTS)
+     {g_EthIntSInfoStatic + 0, {'\0'}, 0, 0, &swFuncs, g_PortIDs + 0, {0}},
+     {g_EthIntSInfoStatic + 1, {'\0'}, 0, 0, &swFuncs, g_PortIDs + 1, {0}},
+     {g_EthIntSInfoStatic + 2, {'\0'}, 0, 0, &ifFuncs, NULL,          {0}},
+@@ -302,8 +323,11 @@
+     char out_value[32] = {0};
+ #endif
+ 
+-    /* Try to load Ethernet Interface table from PSM DB */
+-#ifndef _PLATFORM_RASPBERRYPI_
++    /* Try to load Ethernet Interface table from PSM DB. On the BananaPi R4
++     * the platform-specific static table is authoritative: a PSM table left
++     * over from an earlier build would otherwise replace it and reintroduce
++     * the stale interface names and Upstream flags. */
++#if !defined(_PLATFORM_RASPBERRYPI_) && !defined(_PLATFORM_BANANAPI_R4_)
+     loadInterfaceTable();
+ #endif
+ 
+@@ -1271,6 +1295,8 @@
+     FILE *fp;
+     char buf[512];
+     char *tok, *delim = ": \t\r\n", *sp, *ptr;
++    char *ifname, *colon;
++    size_t namelen = strlen((char *)pName);
+     int idx;
+ 
+     if ((fp = fopen("/proc/net/dev", "rb")) == NULL)
+@@ -1283,7 +1309,17 @@
+     }
+ 
+     while (fgets(buf, sizeof(buf), fp) != NULL) {
+-        if (strstr(buf, (char *)pName) == NULL)
++        /* The interface name is the first token on the line and is
++         * terminated by ':'. It has to be compared exactly: a substring
++         * match would let e.g. "lan1" pick up the brlan1 or wlan1
++         * counters instead of the switch port's.
++         */
++        for (ifname = buf; *ifname == ' ' || *ifname == '\t'; ifname++)
++            ;
++
++        if ((colon = strchr(ifname, ':')) == NULL ||
++            (size_t)(colon - ifname) != namelen ||
++            strncmp(ifname, (char *)pName, namelen) != 0)
+             continue;
+ 
+         for (idx = 1, ptr = buf;
+@@ -1318,6 +1354,8 @@
+                 break;
+             }
+         }
++
++        break;
+     }
+ 
+     fclose(fp);
