@@ -1,0 +1,51 @@
+From: Damjan Lango <damjan@plume.com>
+Subject: [PATCH] RDK-B: use Users. bus root and Device.Users.Role. role path
+
+Upstream cthulhu-capabilities uses Device.Users. and Device.Users.Role.,
+which PRPL provides through its tr181-device proxy. RDK-B has no such
+proxy and CCSP owns Device.Users., so:
+
+- USERS_ROOT is changed to Users. so Cthulhu finds the
+  tr181-usermanagement plugin instead of the CCSP provider.
+- ROLE_DM is set to Device.Users.Role., the name under which
+  tr181-usermanagement publishes the Role table on RDK-B.
+
+When the sandbox has no AvailableUserRolesNames configured, skip the
+per-sandbox validation; the role-exists-in-cache check
+(user_role_find_by_name) still runs. AvailableUserRolesNames must not be
+set from a plugin defaults.d ODL instead: it loads before the Cthulhu save
+file, so an instance added there collides with saved Sandbox instance 1,
+the save file load aborts with "Duplicate instance" and every saved
+sandbox is dropped.
+
+Signed-off-by: Damjan Lango <damjan@plume.com>
+
+--- a/include_priv/cthulhu_capabilities_common.h
++++ b/include_priv/cthulhu_capabilities_common.h
+@@ -82,12 +82,12 @@
+ /**
+  * @brief Root path for users in the data model.
+  */
+-#define USERS_ROOT  "Device.Users."
++#define USERS_ROOT  "Users."
+ 
+ /**
+  * @brief Path for user roles in the data model.
+  */
+-#define ROLE_DM USERS_ROOT "Role."
++#define ROLE_DM "Device.Users.Role."
+ 
+ /**
+  * @brief Event string for waiting on user events.
+--- a/src/cthulhu_capabilities.c
++++ b/src/cthulhu_capabilities.c
+@@ -280,7 +280,8 @@
+         const char* req_rolename = GET_CHAR(req_role, NULL);
+         CHECK_STR_EMPTY_LOG(INFO, req_rolename, continue, "Role name is empty, it will be ignored");
+         // check if the role is in the available roles of the sandbox
+-        bool found = false;
++        // RDKB: no AvailableUserRolesNames configured means any role is allowed
++        bool found = STRING_EMPTY(sb_available_roles);
+         amxc_var_for_each(available_role, &sb_available_roles_list) {
+             const char* available_rolename = GET_CHAR(available_role, NULL);
+             if(strcmp(req_rolename, available_rolename) == 0) {

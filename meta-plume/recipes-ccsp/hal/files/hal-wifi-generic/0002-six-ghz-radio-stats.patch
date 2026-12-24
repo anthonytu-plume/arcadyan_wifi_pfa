@@ -1,0 +1,272 @@
+Source: Mitja Horvat <mitja@plume.com>
+Subject: CORE-2605 report noise and channel utilisation for the 6 GHz radio
+
+Device.WiFi.Radio.3.Stats.Noise and ChannelUtilization stayed at 0 on Banana
+Pi, while the 2.4 GHz and 5 GHz radios reported values.
+
+Both come from wifi_getRadioTrafficStats2(), which only knows about two radios.
+The third radio was rejected before anything ran, and even if it had been let
+through there was no branch to work out its interface name. OneWifi clears the
+statistics before the call and keeps the zeroes when it fails, which is what
+was being reported.
+
+Accept the third radio in this function only, and add the missing branch that
+maps it to wifi2. The radio count the rest of the HAL uses is left alone on
+purpose: the capability, band and channel-list calls have no 6 GHz support, and
+raising the count would make them answer for a radio they cannot describe.
+
+Channel utilisation was hardcoded to 35, so every radio reported the same made
+up number. Work it out instead from the time the driver reports the channel as
+active and as busy, matching the radio's own frequency the same way the noise
+reading does.
+
+Those counts keep growing for as long as the radio is up, so comparing them
+directly gives the average since start-up, which stops responding to what is
+happening now. Remember the previous counts per interface and report the change
+since the last read. The first read, or one taken after the counts restart
+because the radio was reset, reports the average so far.
+
+The driver counts each frequency separately, so the frequency is remembered
+alongside the counts. After a channel change the new frequency has its own
+history, and comparing it against the previous channel would measure a
+difference between two unrelated counts, so that reading starts a fresh
+baseline instead.
+
+Report 0 when there is no usable reading, which the data model treats as not
+measured rather than an idle channel. Both counts have to be present for a
+reading to be usable: a block carrying only one of them would otherwise be kept
+as a starting point with the missing count read as zero, and the next complete
+read would measure the whole of one count against a fraction of the other and
+report a full channel.
+
+Signed-off-by: Mitja Horvat <mitja@plume.com>
+
+diff --git a/devices_rpi/source/wifi/wifi_hal.c b/devices_rpi/source/wifi/wifi_hal.c
+index b69d7c77..a49e859f 100644
+--- a/devices_rpi/source/wifi/wifi_hal.c
++++ b/devices_rpi/source/wifi/wifi_hal.c
+@@ -3633,7 +3633,7 @@ INT wifi_getRadioTrafficStats2(INT radioIndex, wifi_radioTrafficStats2_t *output
+ 	WIFI_ENTRY_EXIT_DEBUG("Inside %s:%d\n", __func__, __LINE__);
+ 
+         POINTER_CHECK(output_struct != NULL);
+-        radioIndex_Check(radioIndex);
++	if ((radioIndex < 0) || (radioIndex > 2)) { return WIFI_HAL_INVALID_ARGUMENTS; } /* CORE-2605: 6 GHz radio */
+ #if 0	
+ 	//ifconfig radio_x	
+ 	output_struct->radio_BytesSent=250;	//The total number of bytes transmitted out of the interface, including framing characters.
+@@ -3706,10 +3706,10 @@ INT wifi_getRadioTrafficStats2(INT radioIndex, wifi_radioTrafficStats2_t *output
+ 			wifi_halGetIfStatsNull(&public_radioTrafficStats);
+ #endif
+ 	}
+-	else if (radioIndex == 1) //5GHz ?
++	else //5GHz or 6GHz
+ 	{
+ #if defined(_ONE_WIFI_)
+-		strcpy(private_interface_name,"wifi1");
++		snprintf(private_interface_name, sizeof(private_interface_name), "wifi%d", radioIndex);
+ #else
+ 		GetInterfaceName(private_interface_name, "/nvram/hostapd1.conf");
+ 
+@@ -3754,7 +3754,7 @@ INT wifi_getRadioTrafficStats2(INT radioIndex, wifi_radioTrafficStats2_t *output
+ 	output_struct->radio_InvalidMACCount = 0;				  //The number of packets that were received with a detected invalid MAC header error.
+ 	output_struct->radio_PacketsOtherReceived = 0;			  //The number of packets that were received, but which were destined for a MAC address that is not associated with this interface.
+ 	output_struct->radio_NoiseFloor = rdk_get_radio_noise_floor(private_interface_name);
+-	output_struct->radio_ChannelUtilization = 35;			  //Percentage of time the channel was occupied by the radio\92s own activity (Activity Factor) or the activity of other radios.  Channel utilization MUST cover all user traffic, management traffic, and time the radio was unavailable for CSMA activities, including DIFS intervals, etc.  The metric is calculated and updated in this parameter at the end of the interval defined by "Radio Statistics Measuring Interval".  The calculation of this metric MUST only use the data collected from the just completed interval.  If this metric is queried before it has been updated with an initial calculation, it MUST return -1.  Units in Percentage
++	output_struct->radio_ChannelUtilization = rdk_get_radio_channel_utilization(private_interface_name);
+ 	output_struct->radio_ActivityFactor = 2;				  //Percentage of time that the radio was transmitting or receiving Wi-Fi packets to/from associated clients. Activity factor MUST include all traffic that deals with communication between the radio and clients associated to the radio as well as management overhead for the radio, including NAV timers, beacons, probe responses,time for receiving devices to send an ACK, SIFC intervals, etc.  The metric is calculated and updated in this parameter at the end of the interval defined by "Radio Statistics Measuring Interval".  The calculation of this metric MUST only use the data collected from the just completed interval.   If this metric is queried before it has been updated with an initial calculation, it MUST return -1. Units in Percentage
+ 	output_struct->radio_CarrierSenseThreshold_Exceeded = 20; //Percentage of time that the radio was unable to transmit or receive Wi-Fi packets to/from associated clients due to energy detection (ED) on the channel or clear channel assessment (CCA). The metric is calculated and updated in this Parameter at the end of the interval defined by "Radio Statistics Measuring Interval".  The calculation of this metric MUST only use the data collected from the just completed interval.  If this metric is queried before it has been updated with an initial calculation, it MUST return -1. Units in Percentage
+ 	output_struct->radio_RetransmissionMetirc = 0;			  //Percentage of packets that had to be re-transmitted. Multiple re-transmissions of the same packet count as one.  The metric is calculated and updated in this parameter at the end of the interval defined by "Radio Statistics Measuring Interval".   The calculation of this metric MUST only use the data collected from the just completed interval.  If this metric is queried before it has been updated with an initial calculation, it MUST return -1. Units  in percentage
+@@ -8527,3 +8527,182 @@ int rdk_get_radio_noise_floor(const char *interface_name)
+ 
+     return 0;
+ }
++
++/*
++ * pthread.h is included here, at the end of the file, on purpose. The Banana Pi
++ * layer inserts lines into this file by fixed line number, so anything added
++ * above those markers would move them and break the build.
++ */
++#include <pthread.h>
++
++/*
++ * Work out how busy the radio's own channel is, as a percentage.
++ *
++ * The figures come from the driver's survey data: how long the channel was
++ * active, and how much of that time it was busy.
++ *
++ * How those are reported is up to the driver. On this platform they accumulate
++ * while the radio is up, so the ratio of the totals would be the average since
++ * start-up, which barely moves however busy the channel becomes. What is wanted
++ * there is the change since the last read, so the previous figures are kept per
++ * interface and subtracted.
++ *
++ * Other drivers reset their counters when the survey is read, so each dump is
++ * already the interval since the previous one and the figures as read are the
++ * answer. Those come back lower than what was stored, no change can be derived
++ * from them, and the ratio of the values as read is used instead. The first
++ * read of all is handled the same way, having nothing to compare against.
++ *
++ * Which of the two a driver does is worked out from the figures rather than
++ * being configured. That is good enough here, where the driver is known, but it
++ * is not safe in general: a driver that resets on read can still return a
++ * higher figure than the one before, which looks cumulative and would be
++ * subtracted wrongly. OpenSync does not guess. It records the style per radio,
++ * in osw_drv_nl80211.c, and has a case for drivers that are cumulative on their
++ * home channel while resetting on off-channel scans. Anything reused beyond
++ * this board should be told which style applies rather than inferring it.
++ *
++ * Counts that have not moved since the last read leave nothing to measure over
++ * that interval, and are reported as no reading rather than as an average.
++ *
++ * Figures are kept per frequency as well as per interface, because a driver
++ * counts each frequency separately. After a channel change the new frequency
++ * starts its own baseline, rather than being compared against figures belonging
++ * to the previous channel.
++ *
++ * Returns 0 when there is no usable reading, which the data model treats as
++ * not measured rather than an idle channel.
++ */
++#define RDK_CHAN_UTIL_MAX_RADIOS 8
++
++typedef struct {
++    char      interface_name[32];
++    int       frequency;
++    long long active_ms;
++    long long busy_ms;
++    int       in_use;
++} rdk_chan_util_sample_t;
++
++static rdk_chan_util_sample_t g_rdk_chan_util[RDK_CHAN_UTIL_MAX_RADIOS];
++static pthread_mutex_t g_rdk_chan_util_lock = PTHREAD_MUTEX_INITIALIZER;
++
++int rdk_get_radio_channel_utilization(const char *interface_name)
++{
++    char command[256];
++    char line[256];
++    FILE *fp;
++    int frequency;
++    int survey_frequency = 0;
++    long long active_ms = 0;
++    long long busy_ms = 0;
++    long long active_delta = 0;
++    long long busy_delta = 0;
++    int have_active = 0;
++    int have_busy = 0;
++    int have_previous = 0;
++    int utilization;
++    unsigned int i;
++    unsigned int slot = RDK_CHAN_UTIL_MAX_RADIOS;
++
++    if (interface_name == NULL) {
++        return 0;
++    }
++
++    frequency = rdk_get_radio_frequency(interface_name);
++    if (frequency <= 0) {
++        return 0;
++    }
++
++    snprintf(command, sizeof(command), "iw dev %s survey dump 2>/dev/null", interface_name);
++    fp = popen(command, "r");
++    if (fp == NULL) {
++        return 0;
++    }
++
++    while (fgets(line, sizeof(line), fp) != NULL) {
++        if (sscanf(line, " frequency: %d MHz", &survey_frequency) == 1) {
++            continue;
++        }
++
++        if (survey_frequency != frequency) {
++            continue;
++        }
++
++        if (sscanf(line, " channel active time: %lld ms", &active_ms) == 1) {
++            have_active = 1;
++            continue;
++        }
++
++        if (sscanf(line, " channel busy time: %lld ms", &busy_ms) == 1) {
++            have_busy = 1;
++            break;
++        }
++    }
++    pclose(fp);
++
++    /*
++     * Both counts are needed. A block that carries only one of them would
++     * otherwise be stored as a starting point with the missing count read as
++     * zero, and the next complete read would then measure the whole of one
++     * count against a fraction of the other and report a full channel.
++     */
++    if (!have_active || !have_busy || (active_ms <= 0) || (busy_ms < 0)) {
++        return 0;
++    }
++
++    pthread_mutex_lock(&g_rdk_chan_util_lock);
++
++    for (i = 0; i < RDK_CHAN_UTIL_MAX_RADIOS; i++) {
++        if (g_rdk_chan_util[i].in_use &&
++            (strcmp(g_rdk_chan_util[i].interface_name, interface_name) == 0)) {
++            slot = i;
++            break;
++        }
++        if ((slot == RDK_CHAN_UTIL_MAX_RADIOS) && !g_rdk_chan_util[i].in_use) {
++            slot = i;
++        }
++    }
++
++    if (slot < RDK_CHAN_UTIL_MAX_RADIOS) {
++        rdk_chan_util_sample_t *previous = &g_rdk_chan_util[slot];
++
++        if (previous->in_use &&
++            (strcmp(previous->interface_name, interface_name) == 0) &&
++            (previous->frequency == frequency) &&
++            (active_ms >= previous->active_ms) &&
++            (busy_ms >= previous->busy_ms)) {
++            active_delta = active_ms - previous->active_ms;
++            busy_delta = busy_ms - previous->busy_ms;
++            have_previous = 1;
++        }
++
++        snprintf(previous->interface_name, sizeof(previous->interface_name), "%s", interface_name);
++        previous->frequency = frequency;
++        previous->active_ms = active_ms;
++        previous->busy_ms = busy_ms;
++        previous->in_use = 1;
++    }
++
++    pthread_mutex_unlock(&g_rdk_chan_util_lock);
++
++    if (have_previous) {
++        /*
++         * Counters that have not moved since the last read mean there is
++         * nothing to measure over that interval. Report no reading rather than
++         * the average since the radio came up, which would look like a live
++         * figure and would not change however busy the channel became.
++         */
++        utilization = (active_delta > 0) ? (int)((busy_delta * 100) / active_delta) : 0;
++    } else {
++        utilization = (int)((busy_ms * 100) / active_ms);
++    }
++
++    if (utilization < 0) {
++        utilization = 0;
++    }
++    if (utilization > 100) {
++        utilization = 100;
++    }
++
++    return utilization;
++}
+diff --git a/devices_rpi/source/wifi/wifi_hal_rpi.h b/devices_rpi/source/wifi/wifi_hal_rpi.h
+index 4689e142..52e41fe2 100644
+--- a/devices_rpi/source/wifi/wifi_hal_rpi.h
++++ b/devices_rpi/source/wifi/wifi_hal_rpi.h
+@@ -87,5 +87,6 @@ struct hostap_conf
+     }
+ 
+ int rdk_get_radio_noise_floor(const char *interface_name);
++int rdk_get_radio_channel_utilization(const char *interface_name);
+ 
+ #endif

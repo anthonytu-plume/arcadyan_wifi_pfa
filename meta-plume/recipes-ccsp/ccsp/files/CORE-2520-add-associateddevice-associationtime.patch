@@ -1,0 +1,248 @@
+Source: Mitja Horvat <mitja@plume.com>
+Subject: CORE-2520 expose AssociatedDevice.AssociationTime
+
+AssociatedDevice.AssociationTime was missing on RDK-B.
+
+Add it as a dateTime in XML. syntax=string keeps the existing string getter,
+which returns an ISO 8601 UTC value. The generated data-model C file comes
+from the XML and is not edited directly.
+
+OneWifi records when a station connects, but only on the monotonic clock, which
+says nothing about the date. Working the date out on every read is not stable:
+the two clocks cannot be read as one step, and the wall clock can jump when the
+time is corrected, so the reported value could move by a second.
+
+Record the wall-clock time once, where the connection is already being noted,
+and report that. The value is fixed when the connection is seen and never
+recalculated, so repeated reads always agree.
+
+These boards have no battery-backed clock, so a station that connects before
+the time is set would get an unusable value. In that one case fall back to
+working the time out from the monotonic clock, which is still correct once the
+clock has been set. The nanoseconds are kept so the result does not land on the
+wrong second. If the clock has still not been set there is nothing to work the
+date out from, so the value is reported as unavailable instead of a 1970 date.
+
+Return 0001-01-01T00:00:00Z when the connection time is not available.
+
+Signed-off-by: Mitja Horvat <mitja@plume.com>
+
+diff -ruN a/config/TR181-WiFi-USGv2.XML b/config/TR181-WiFi-USGv2.XML
+--- a/config/TR181-WiFi-USGv2.XML
++++ b/config/TR181-WiFi-USGv2.XML
+@@ -3354,6 +3354,11 @@
+                                     <syntax>int</syntax>
+                                 </parameter>
+                                 <parameter>
++                                    <name>AssociationTime</name>
++                                    <type>dateTime</type>
++                                    <syntax>string</syntax>
++                                </parameter>
++                                <parameter>
+                                     <name>Retransmissions</name>
+                                     <type>unsignedInt[0:100]</type>
+                                     <syntax>uint32</syntax>
+diff -ruN a/include/wifi_base.h b/include/wifi_base.h
+--- a/include/wifi_base.h
++++ b/include/wifi_base.h
+@@ -1132,6 +1132,12 @@
+ 
+ struct active_msmt_data;
+ 
++/*
++ * Wall-clock times below this point mean the clock had not been set yet.
++ * 1600000000 is September 2020, comfortably before any real deployment.
++ */
++#define WIFI_ASSOC_TIME_CLOCK_SET 1600000000
++
+ typedef struct {
+     mac_address_t  sta_mac; /* this is mld-mac addr for wifi7 clients */
+     unsigned int    good_rssi_time;
+@@ -1140,6 +1146,12 @@
+     struct timespec  total_connected_time;
+     struct timespec  total_disconnected_time;
+     struct timespec  last_connected_time;
++    /*
++     * Wall-clock time when the connection was seen. Taken once so the reported
++     * association time does not move between reads. Zero, or a value below
++     * WIFI_ASSOC_TIME_CLOCK_SET, means the clock was not set yet at that point.
++     */
++    time_t           last_connected_realtime;
+     struct timespec  last_disconnected_time;
+     unsigned int    rapid_reconnects;
+     bool            updated;
+diff -ruN a/source/dml/tr_181/ml/cosa_wifi_dml.c b/source/dml/tr_181/ml/cosa_wifi_dml.c
+--- a/source/dml/tr_181/ml/cosa_wifi_dml.c
++++ b/source/dml/tr_181/ml/cosa_wifi_dml.c
+@@ -16899,6 +16899,40 @@
+     memcpy(assoc_dev_data, assoc_dev_data_temp, sizeof(assoc_dev_data_t));
+     pthread_mutex_unlock(&((webconfig_dml_t*) get_webconfig_dml())->assoc_dev_lock);
+     
++    if( AnscEqualString(ParamName, "AssociationTime", TRUE))
++    {
++        char ts[32] = "0001-01-01T00:00:00Z";
++        time_t association_time;
++
++        /*
++         * OneWifi stores the connection time on its monotonic clock. The
++         * monitor converts the full timestamp to UTC without dropping the
++         * nanoseconds, so this value stays the same between reads.
++         */
++        if (get_sta_association_time((unsigned int)vap_index,
++                assoc_dev_data->dev_stats.cli_MACAddress,
++                &association_time) == RETURN_OK) {
++            struct tm tm_utc;
++
++            if (gmtime_r(&association_time, &tm_utc) != NULL) {
++                strftime(ts, sizeof(ts), "%Y-%m-%dT%H:%M:%SZ", &tm_utc);
++            }
++        }
++
++        if (AnscSizeOfString(ts) < *pUlSize)
++        {
++            AnscCopyString(pValue, ts);
++            free(assoc_dev_data);
++            return 0;
++        }
++        else
++        {
++            *pUlSize = AnscSizeOfString(ts)+1;
++            free(assoc_dev_data);
++            return 1;
++        }
++    }
++
+     if( AnscEqualString(ParamName, "MACAddress", TRUE))
+     {
+         char p_mac[18];
+diff -ruN a/source/stats/wifi_monitor.c b/source/stats/wifi_monitor.c
+--- a/source/stats/wifi_monitor.c
++++ b/source/stats/wifi_monitor.c
+@@ -2126,6 +2126,7 @@
+ 
+     sta->last_connected_time.tv_sec = tv_now.tv_sec;
+     sta->last_connected_time.tv_nsec = tv_now.tv_nsec;
++    sta->last_connected_realtime = time(NULL);
+ 
+     wifi_util_dbg_print(WIFI_MON, "%s:%d total_connected_time %lld ms\n", __func__, __LINE__,
+         (long long)((sta->total_connected_time.tv_sec * 1000) +
+@@ -5469,6 +5470,97 @@
+     return RETURN_OK;
+ }
+ 
++int get_sta_association_time(unsigned int ap_index, mac_addr_t mac, time_t *association_time)
++{
++    unsigned int vap_array_index;
++    hash_map_t *sta_map;
++    sta_data_t *sta_data;
++    sta_key_t sta_key;
++    struct timespec connected_time;
++    struct timespec monotonic_now;
++    struct timespec realtime_now;
++    time_t connected_realtime = 0;
++    time_t wall_seconds;
++    long wall_nanoseconds;
++    int ret = RETURN_ERR;
++
++    if ((mac == NULL) || (association_time == NULL)) {
++        return RETURN_ERR;
++    }
++
++    getVAPArrayIndexFromVAPIndex(ap_index, &vap_array_index);
++
++    pthread_mutex_lock(&g_monitor_module.data_lock);
++    sta_map = g_monitor_module.bssid_data[vap_array_index].sta_map;
++    if (sta_map != NULL) {
++        memset(sta_key, 0, STA_KEY_LEN);
++        to_sta_key(mac, sta_key);
++        str_tolower(sta_key);
++        sta_data = (sta_data_t *)hash_map_get(sta_map, sta_key);
++        if ((sta_data != NULL) && timespecisset(&sta_data->last_connected_time)) {
++            connected_time = sta_data->last_connected_time;
++            connected_realtime = sta_data->last_connected_realtime;
++            ret = RETURN_OK;
++        }
++    }
++    pthread_mutex_unlock(&g_monitor_module.data_lock);
++
++    if (ret != RETURN_OK) {
++        return ret;
++    }
++
++    /*
++     * Normal case: the wall-clock time was taken when the connection was seen,
++     * so it never changes between reads.
++     */
++    if (connected_realtime >= WIFI_ASSOC_TIME_CLOCK_SET) {
++        *association_time = connected_realtime;
++        return RETURN_OK;
++    }
++
++    /*
++     * These boards have no battery-backed clock, so a station that connects
++     * before the time is set gets an unusable wall-clock value. The elapsed
++     * time on the monotonic clock is still good, so once the clock has been
++     * set the connection time can be worked out from it. Keep the nanoseconds
++     * so the result does not land on the wrong second.
++     */
++    if ((clock_gettime(CLOCK_REALTIME, &realtime_now) != 0) ||
++        (clock_gettime(CLOCK_MONOTONIC, &monotonic_now) != 0)) {
++        return RETURN_ERR;
++    }
++
++    if ((connected_time.tv_sec > monotonic_now.tv_sec) ||
++        ((connected_time.tv_sec == monotonic_now.tv_sec) &&
++         (connected_time.tv_nsec > monotonic_now.tv_nsec))) {
++        return RETURN_ERR;
++    }
++
++    wall_seconds = realtime_now.tv_sec - monotonic_now.tv_sec + connected_time.tv_sec;
++    wall_nanoseconds = realtime_now.tv_nsec - monotonic_now.tv_nsec + connected_time.tv_nsec;
++    if (wall_nanoseconds >= 1000000000L) {
++        wall_seconds++;
++        wall_nanoseconds -= 1000000000L;
++    } else if (wall_nanoseconds < 0) {
++        wall_seconds--;
++        wall_nanoseconds += 1000000000L;
++    }
++
++    /*
++     * A value below the threshold means the clock still has not been set, so
++     * the date cannot be worked out at all. Since the connection time never
++     * runs ahead of the monotonic clock, the result is never later than the
++     * current wall-clock time, so this one check also covers that case.
++     * Report the value as unavailable rather than a 1970 date.
++     */
++    if (wall_seconds < WIFI_ASSOC_TIME_CLOCK_SET) {
++        return RETURN_ERR;
++    }
++
++    *association_time = wall_seconds;
++    return RETURN_OK;
++}
++
+ int get_radio_channel_utilization(unsigned int radio_index, int *chan_util)
+ {
+     int ret = RETURN_ERR;
+diff -ruN a/source/stats/wifi_monitor.h b/source/stats/wifi_monitor.h
+--- a/source/stats/wifi_monitor.h
++++ b/source/stats/wifi_monitor.h
+@@ -248,6 +248,7 @@
+ unsigned int GetINSTDefReportingPeriod();
+ int get_dev_stats_for_radio(unsigned int radio_index, radio_data_t *radio_stats);
+ int get_radio_noise_floor(unsigned int radio_index, int *noise_floor);
++int get_sta_association_time(unsigned int ap_index, mac_addr_t mac, time_t *association_time);
+ int get_radio_channel_utilization(unsigned int radio_index, int *chan_util);
+ sta_data_t *get_stats_for_sta(unsigned int apIndex, mac_addr_t mac);
+ 
+diff -ruN a/source/stats/wifi_stats_assoc_client.c b/source/stats/wifi_stats_assoc_client.c
+--- a/source/stats/wifi_stats_assoc_client.c
++++ b/source/stats/wifi_stats_assoc_client.c
+@@ -387,6 +387,7 @@
+                 hash_map_put(sta_map, strdup(sta_key), sta);
+                 sta->last_connected_time.tv_sec = tv_now.tv_sec;
+                 sta->last_connected_time.tv_nsec = tv_now.tv_nsec;
++                sta->last_connected_realtime = time(NULL);
+             } else {
+                 if (mld_mac_present != 0) {
+                     memcpy(sta->link_mac, hal_sta->cli_MACAddress, sizeof(mac_address_t));

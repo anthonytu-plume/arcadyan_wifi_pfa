@@ -1,0 +1,525 @@
+From: Mitja Horvat <mitja@plume.com>
+Subject: [PATCH] usp-pa: report the real outcome of LCM operations
+
+InstallDU(), Update(), Uninstall() and AddExecEnv() never finished. The
+provider carried out the work, but the agent left Device.LocalAgent.Request.{i}
+at "Requested" for good, so a controller waited for a result that never came.
+Exposing the full set of arguments is of little use while no operation ever
+reports a result, so fix that here as well.
+
+The operations were invoked with rbusMethod_InvokeAsync(). Its callback
+receives only the provider's reply and no caller context, so the only way it
+can tell which USP request a reply belongs to is the "uspasynchandle" argument
+sent with the request. The provider does not send it back: it is not part of
+the method's definition, so it is dropped, and the reply arrives as an empty
+object. The callback then has nothing to match on and returns without
+completing anything, logging to stderr, which is discarded under systemd.
+
+Call the provider synchronously instead, on a worker thread. Synchronous keeps
+the request instance in scope, so completion no longer depends on the provider
+echoing anything back, and the worker keeps the call off the data model thread,
+where a slow provider would otherwise hold up unrelated requests.
+RDK_AsyncOperateThread() in vendor.c already does this, so the shape follows it.
+
+A returning call is not a finished operation though. The provider replies as
+soon as it has accepted the request, measured here as returning immediately
+while the deployment unit was still present, and the work can still fail
+afterwards: an install that ends in "Deployment Unit to Execution Environment
+Mismatch" would otherwise be reported to the controller as a success. Failures
+are announced in a DUStateChange! event naming the UUID, and promptly: bad
+arguments, an execution environment mismatch and an unreachable download all
+arrive within about a second. The worker therefore waits briefly for one and
+reports the failure if it comes.
+
+It cannot wait longer, because the provider only manages to build that event
+when something went wrong. On success it gives up partway, logging "Cannot get
+CurrentState/Status", and emits nothing usable, so a longer wait would stall
+every successful operation and then report a failure that did not happen.
+Staying quiet is taken to mean the operation is proceeding. Reporting the true
+end of a successful operation needs the provider to emit its event, which is
+raised separately.
+
+Listening starts before the provider is called, not after it replies: a request
+can be rejected almost at once, and a listener registered afterwards would miss
+the only report that is ever sent.
+
+InstallDU() is given the UUID outright. Update() and Uninstall() are addressed
+at a deployment unit instance, so it is read from there, in the worker, since
+that is an rbus read and doing it in the handler would block the data model
+thread this change set out to keep free. AddExecEnv() is not about a deployment
+unit and the provider reports no event for it, so it completes once the
+provider accepts it.
+
+Each waiting operation owns its entry, which lives on the worker's stack and is
+linked into a list for the event handler to find. Nothing recycles an entry
+while its owner is still reading it, and there is no ceiling on how many
+operations can be tracked at once.
+
+The event payload needed unpacking to do this. The provider nests it one level
+down in an object, and the handler discarded anything of that type, so
+DUStateChange! reached controllers with none of its arguments. It is now
+flattened out, "Fault.FaultCode" and "Fault.FaultString" are mapped to the flat
+names the data model uses, and UUID is registered since the provider does send
+it.
+
+Failures are also logged now; the old code returned on error without a
+message, which is part of why this went unnoticed.
+
+Signed-off-by: Mitja Horvat <mitja@plume.com>
+
+diff --git a/src/vendor/lcm_rbus_datamodel.c b/src/vendor/lcm_rbus_datamodel.c
+index c6a735a..e465b7a 100644
+--- a/src/vendor/lcm_rbus_datamodel.c
++++ b/src/vendor/lcm_rbus_datamodel.c
+@@ -44,12 +44,57 @@
+ #define NUM_ELEM(x) (sizeof((x)) / sizeof((x)[0]))
+ #define DEV_SM_ROOT "Device.SoftwareModules."
+ 
++#define LCM_UUID_LEN           40      // rfc4122 text form plus terminator
++#define LCM_FAULT_STR_LEN     256
++#define LCM_FAULT_GRACE_SEC    20      // how long to listen for a failure report
++
+ rbusHandle_t rbus_handle = NULL;
+ 
+ //forward decelerations
+ static int LCM_Async_rbus_translate(dm_req_t *req, kv_vector_t *in, int instance,char * extra_args [],rbusValueType_t arg_types [], int num_extra_args,void (*ptr)(rbusHandle_t ,const char* , rbusError_t , rbusObject_t));
+ static void LCM_Generic_callback(rbusHandle_t handle,const char* method, rbusError_t err, rbusObject_t params);
+ 
++/*
++ * Everything a worker needs to call the provider and report the result back to
++ * the USP request that started it. Ownership passes to the worker thread.
++ */
++typedef struct
++{
++    int          instance;                 // the USP request this call belongs to
++    char         path[MAX_DM_PATH];        // operation path, eg "...InstallDU()"
++    char         uuid[LCM_UUID_LEN];       // deployment unit this call acts on, empty if none
++    rbusObject_t in_params;                // arguments, released by the worker
++    void       (*callback)(rbusHandle_t, const char *, rbusError_t, rbusObject_t);
++} lcm_async_oper_ctx_t;
++
++/*
++ * Operations the provider reports on are not finished when the call returns.
++ * The call only says the request was accepted; a failure is announced later in
++ * a DUStateChange! event. Each worker links an entry into this list before it
++ * calls the provider and waits for the event handler to fill in the result, so
++ * that USP reports what really happened.
++ *
++ * An entry belongs to the worker waiting on it and lives on that worker's
++ * stack, so there is no capacity limit and nothing can recycle an entry while
++ * its owner is still reading it.
++ */
++typedef struct lcm_pending_s
++{
++    struct lcm_pending_s *next;
++    bool done;
++    char uuid[LCM_UUID_LEN];
++    int  err;                              // USP_ERR_OK or a failure code
++    char err_msg[LCM_FAULT_STR_LEN];
++} lcm_pending_t;
++
++static lcm_pending_t  *lcm_pending_list = NULL;   // guarded by lcm_pending_lock
++static pthread_mutex_t lcm_pending_lock = PTHREAD_MUTEX_INITIALIZER;
++static pthread_cond_t  lcm_pending_cond = PTHREAD_COND_INITIALIZER;
++
++static void *LCM_AsyncOperateThread(void *param);
++static void LCM_Report_DU_Outcome(rbusObject_t data);
++static void LCM_Lookup_DU_Uuid(const char *path, char *uuid, size_t len);
++
+ 
+ //macro used to create a new array in the current scope with the same path but with an appended dot to the string
+ #define PATH_APPEND_DOT(var_name, path) \
+@@ -79,6 +124,70 @@ static int GetRbusValue(const char * name,rbusValue_t * value)
+ }
+ 
+ //iterates over rbus data and passes it through to the USP event
++/*********************************************************************//**
++**
++** LCM_Report_DU_Outcome
++**
++** Hands the result carried by a DUStateChange! event to whichever worker is
++** waiting for it, matching on UUID.
++**
++** \param   data - the event's nested payload object
++**
++** \return  None
++**
++**************************************************************************/
++static void LCM_Report_DU_Outcome(rbusObject_t data)
++{
++    rbusValue_t  v;
++    const char  *uuid;
++    const char  *state;
++    const char  *fault_str;
++    int          err = USP_ERR_OK;
++    char         err_msg[LCM_FAULT_STR_LEN] = {0};
++    lcm_pending_t *entry;
++
++    if (data == NULL) { return; }
++
++    v = rbusObject_GetValue(data,"UUID");
++    uuid = (v != NULL) ? rbusValue_GetString(v,NULL) : NULL;
++    if ((uuid == NULL) || (uuid[0] == '\0')) { return; }
++
++    v = rbusObject_GetValue(data,"CurrentState");
++    state = (v != NULL) ? rbusValue_GetString(v,NULL) : NULL;
++
++    /* Anything other than a clean install/update/uninstall is a failure. The
++     * provider spells out why in Fault.FaultCode and Fault.FaultString. */
++    if ((state != NULL) && (strcmp(state,"Failed") == 0))
++    {
++        uint32_t code = 0;
++
++        err = USP_ERR_COMMAND_FAILURE;
++
++        v = rbusObject_GetValue(data,"Fault.FaultCode");
++        if (v != NULL) { code = rbusValue_GetUInt32(v); }
++
++        v = rbusObject_GetValue(data,"Fault.FaultString");
++        fault_str = (v != NULL) ? rbusValue_GetString(v,NULL) : NULL;
++
++        USP_SNPRINTF(err_msg,sizeof(err_msg),"%s (fault %u)",
++            (fault_str != NULL && fault_str[0] != '\0') ? fault_str : "operation failed", code);
++    }
++
++    pthread_mutex_lock(&lcm_pending_lock);
++    for (entry = lcm_pending_list; entry != NULL; entry = entry->next)
++    {
++        if ((entry->done == false) && (strcmp(entry->uuid,uuid) == 0))
++        {
++            entry->err = err;
++            USP_STRNCPY(entry->err_msg,err_msg,sizeof(entry->err_msg));
++            entry->done = true;
++            break;
++        }
++    }
++    pthread_cond_broadcast(&lcm_pending_cond);
++    pthread_mutex_unlock(&lcm_pending_lock);
++}
++
+ static void LCM_Translate_Event(__attribute((unused)) rbusHandle_t handle, rbusEvent_t const* event,__attribute((unused)) rbusEventSubscription_t* subscription)
+ {
+     rbusProperty_t prop = rbusObject_GetProperties(event->data);
+@@ -193,6 +302,40 @@ static void LCM_Translate_Event(__attribute((unused)) rbusHandle_t handle, rbusE
+             case RBUS_BYTES:
+             case RBUS_PROPERTY:
+             case RBUS_OBJECT:
++            {
++                /*
++                 * The provider nests the real payload one level down, so the
++                 * arguments a controller asked for are in here rather than at
++                 * the top level. Flatten them out, and pass the result to any
++                 * operation waiting to hear how it ended.
++                 */
++                rbusObject_t inner = rbusValue_GetObject(val);
++                rbusProperty_t ip;
++
++                LCM_Report_DU_Outcome(inner);
++
++                for (ip = (inner != NULL) ? rbusObject_GetProperties(inner) : NULL;
++                     ip != NULL; ip = rbusProperty_GetNext(ip))
++                {
++                    rbusValue_t iv = rbusProperty_GetValue(ip);
++                    const char *iname = rbusProperty_GetName(ip);
++                    char *istr;
++
++                    if ((iv == NULL) || (rbusValue_GetType(iv) == RBUS_OBJECT)) { continue; }
++
++                    /* the provider spells these "Fault.FaultCode" and
++                     * "Fault.FaultString", the data model expects them flat */
++                    if (strncmp(iname,"Fault.",6) == 0) { iname += 6; }
++
++                    istr = rbusValue_ToString(iv,NULL,0);
++                    if (istr != NULL)
++                    {
++                        USP_ARG_Add(output,(char *)iname,istr);
++                        free(istr);
++                    }
++                }
++                break;
++            }
+             case RBUS_NONE:
+             default: {
+                 fprintf(stderr,"the event handler cannot handle the type:%i for event arg: %s\n",type,prop_name);
+@@ -757,13 +900,207 @@ static rbusValue_t LCM_Build_Composite_Value(kv_vector_t *in, const char *prefix
+     return value;
+ }
+ 
+-//general handler for async rbus/USP functions, takes in expected arguments , parses them and runs the invoke async calls
+-static int LCM_Async_rbus_translate(dm_req_t *req, kv_vector_t *in, int instance,char * extra_args [],rbusValueType_t arg_types [], int num_extra_args,void (*ptr)(rbusHandle_t ,const char* , rbusError_t , rbusObject_t))
++/*********************************************************************//**
++**
++** LCM_Lookup_DU_Uuid
++**
++** Reads the UUID of the deployment unit an operation is addressed at.
++**
++** Update() and Uninstall() are invoked on a DeploymentUnit instance and are not
++** passed the UUID, so it is read from the instance itself. This is an rbus
++** read, so it is only ever called from a worker.
++**
++** \param   path - operation path, eg "Device.SoftwareModules.DeploymentUnit.1.Update()"
++** \param   uuid - buffer for the result, left empty if there is nothing to find
++** \param   len  - size of that buffer
++**
++** \return  None
++**
++**************************************************************************/
++static void LCM_Lookup_DU_Uuid(const char *path, char *uuid, size_t len)
+ {
++    rbusValue_t du_uuid = NULL;
++    char uuid_path[MAX_DM_PATH];
++    const char *op;
++    size_t base_len;
++
++    uuid[0] = '\0';
++
++    op = strstr(path,".Update()");
++    if (op == NULL) { op = strstr(path,".Uninstall()"); }
++    if (op == NULL) { return; }
++
++    base_len = (size_t)(op - path) + 1;             // keep the dot
++    USP_SNPRINTF(uuid_path,sizeof(uuid_path),"%.*sUUID",(int)base_len,path);
++
++    if (GetRbusValue(uuid_path,&du_uuid) == USP_ERR_OK)
++    {
++        const char *str = rbusValue_GetString(du_uuid,NULL);
++        if ((str != NULL) && (str[0] != '\0'))
++        {
++            USP_STRNCPY(uuid,str,len);
++        }
++        rbusValue_Release(du_uuid);
++    }
++}
++
++/*********************************************************************//**
++**
++** LCM_AsyncOperateThread
++**
++** Worker that calls the provider and reports the result back to USP.
++**
++** Runs off the data model thread so that a slow or absent provider cannot
++** hold up unrelated requests while rbus waits for its reply.
++**
++** \param   param - pointer to an lcm_async_oper_ctx_t, ownership taken here
++**
++** \return  NULL
++**
++**************************************************************************/
++static void *LCM_AsyncOperateThread(void *param)
++{
++    lcm_async_oper_ctx_t *ctx = (lcm_async_oper_ctx_t *) param;
++    rbusObject_t out_params = NULL;
++    rbusValue_t value;
+     rbusError_t ec;
++    lcm_pending_t entry;
++    bool tracking = false;
++    int err = USP_ERR_OK;
++    char err_msg[LCM_FAULT_STR_LEN] = {0};
++
++    /*
++     * Resolve which deployment unit this is about, and start listening for its
++     * failure report, before calling the provider. The provider can reject a
++     * request almost immediately, so a listener registered after the call
++     * returns can miss the only report that is ever sent.
++     *
++     * The lookup for Update() and Uninstall() is done here rather than in the
++     * handler, because it is an rbus read and would otherwise block the data
++     * model thread, which is what moving the call to a worker set out to avoid.
++     */
++    if (ctx->uuid[0] == '\0')
++    {
++        LCM_Lookup_DU_Uuid(ctx->path,ctx->uuid,sizeof(ctx->uuid));
++    }
++
++    if (ctx->uuid[0] != '\0')
++    {
++        memset(&entry,0,sizeof(entry));
++        USP_STRNCPY(entry.uuid,ctx->uuid,sizeof(entry.uuid));
++
++        pthread_mutex_lock(&lcm_pending_lock);
++        entry.next = lcm_pending_list;
++        lcm_pending_list = &entry;
++        pthread_mutex_unlock(&lcm_pending_lock);
++
++        tracking = true;
++    }
++
++    ec = rbusMethod_Invoke(rbus_handle,ctx->path,ctx->in_params,&out_params);
++    rbusObject_Release(ctx->in_params);
++
++    if (ec != RBUS_ERROR_SUCCESS)
++    {
++        USP_LOG_Error("%s: rbusMethod_Invoke(%s) failed (%d - %s)", __FUNCTION__,
++            ctx->path, ec, rbusError_ToString(ec));
++    }
++    else if (tracking)
++    {
++        /*
++         * The call returning only means the provider accepted the request; the
++         * work happens afterwards and can still fail, so a failed install would
++         * otherwise be reported to the controller as a success.
++         *
++         * A failure is announced in a DUStateChange! event naming the UUID, and
++         * promptly: the rejections seen in practice, bad arguments, an
++         * execution environment mismatch, or a download that cannot be fetched,
++         * all arrive within about a second. Wait briefly for one.
++         *
++         * It cannot be waited on for longer, because the provider only manages
++         * to build the event when something went wrong. On success it gives up
++         * partway, logging "Cannot get CurrentState/Status", and emits nothing
++         * usable, so a longer wait would stall every successful operation and
++         * then report a failure that did not happen. Staying quiet is therefore
++         * taken to mean the operation is proceeding.
++         */
++        struct timespec deadline;
++
++        clock_gettime(CLOCK_REALTIME, &deadline);
++        deadline.tv_sec += LCM_FAULT_GRACE_SEC;
++
++        pthread_mutex_lock(&lcm_pending_lock);
++        while ((entry.done == false) &&
++               (pthread_cond_timedwait(&lcm_pending_cond, &lcm_pending_lock, &deadline) != ETIMEDOUT))
++        {
++            /* woken for some operation, loop until it is ours or time runs out */
++        }
++
++        if (entry.done)
++        {
++            /* copy it out under the lock, the entry is gone once unlinked */
++            err = entry.err;
++            USP_STRNCPY(err_msg,entry.err_msg,sizeof(err_msg));
++        }
++        pthread_mutex_unlock(&lcm_pending_lock);
++    }
++
++    if (tracking)
++    {
++        lcm_pending_t **link;
++
++        pthread_mutex_lock(&lcm_pending_lock);
++        for (link = &lcm_pending_list; *link != NULL; link = &(*link)->next)
++        {
++            if (*link == &entry) { *link = entry.next; break; }
++        }
++        pthread_mutex_unlock(&lcm_pending_lock);
++    }
++
++    /*
++     * The callback matches the reply to a USP request through
++     * "uspasynchandle", which the provider does not send back, so put it into
++     * the reply here.
++     */
++    if (out_params == NULL)
++    {
++        rbusObject_Init(&out_params,NULL);
++    }
++    rbusValue_Init(&value);
++    rbusValue_SetInt32(value,ctx->instance);
++    rbusObject_SetValue(out_params,"uspasynchandle",value);
++    rbusValue_Release(value);
++
++    if (ec != RBUS_ERROR_SUCCESS)
++    {
++        err = USP_ERR_COMMAND_FAILURE;
++        USP_STRNCPY(err_msg,"the provider rejected the request",sizeof(err_msg));
++    }
++
++    if (err == USP_ERR_OK)
++    {
++        ctx->callback(rbus_handle,ctx->path,ec,out_params);
++    }
++    else
++    {
++        USP_SIGNAL_OperationComplete(ctx->instance,err,(err_msg[0] != '\0') ? err_msg : NULL,NULL);
++    }
++
++    rbusObject_Release(out_params);
++    USP_FREE(ctx);
++
++    return NULL;
++}
++
++//general handler for the LCM operations: parses the expected arguments, then
++//hands the call to a worker thread which reports completion back to USP
++static int LCM_Async_rbus_translate(dm_req_t *req, kv_vector_t *in, int instance,char * extra_args [],rbusValueType_t arg_types [], int num_extra_args,void (*ptr)(rbusHandle_t ,const char* , rbusError_t , rbusObject_t))
++{
+     rbusObject_t in_params;
+     rbusValue_t value;
+     rbusProperty_t prop = NULL;
++    lcm_async_oper_ctx_t *ctx;
++    int err;
+ 
+     char * rbus_string = NULL;
+ 
+@@ -816,10 +1153,58 @@ static int LCM_Async_rbus_translate(dm_req_t *req, kv_vector_t *in, int instance
+         }
+     }
+ 
+-    ec = rbusMethod_InvokeAsync(rbus_handle,req->path,in_params,ptr,0);
+-    if(ec!=RBUS_ERROR_SUCCESS) { return USP_ERR_COMMAND_FAILURE; }
+-    
+-    rbusObject_Release(in_params);
++    /*
++     * Hand the call to a worker thread and return.
++     *
++     * The asynchronous rbus form cannot report completion with this provider.
++     * Its callback receives only the provider's reply, with no caller context,
++     * so the only way it can tell which USP request it belongs to is the
++     * "uspasynchandle" argument sent above. The provider does not send that
++     * back: it is not part of the method's definition, so it is dropped, and
++     * the reply arrives as an empty object. The callback then has nothing to
++     * match on and never completes the operation, leaving the request at
++     * "Requested" for good.
++     *
++     * A synchronous call keeps the request instance in scope, so completion can
++     * be reported without relying on the provider echoing anything. It must not
++     * run here though: this handler is called on the data model thread, and a
++     * slow or absent provider would block it until the rbus timeout and hold up
++     * unrelated requests. Do the call on a worker thread instead, which is what
++     * RDK_AsyncOperateThread() in vendor.c already does for the same reason.
++     */
++    ctx = USP_MALLOC(sizeof(lcm_async_oper_ctx_t));
++    memset(ctx, 0, sizeof(*ctx));
++    ctx->instance = instance;
++    ctx->in_params = in_params;
++    ctx->callback = ptr;
++    USP_STRNCPY(ctx->path, req->path, sizeof(ctx->path));
++
++    /*
++     * Which deployment unit this call is about, so the worker can pick the
++     * matching DUStateChange! out of the provider's events. InstallDU() is told
++     * the UUID outright. Update() and Uninstall() are addressed at an instance
++     * and have to be looked up, which the worker does, because that is an rbus
++     * read and this runs on the data model thread. AddExecEnv() is not about a
++     * deployment unit at all and the provider reports no event for it, so it is
++     * completed as soon as the provider accepts it.
++     */
++    {
++        char *uuid_arg = USP_ARG_Get(in,"UUID",NULL);
++
++        if ((uuid_arg != NULL) && (uuid_arg[0] != '\0'))
++        {
++            USP_STRNCPY(ctx->uuid, uuid_arg, sizeof(ctx->uuid));
++        }
++    }
++
++    err = OS_UTILS_CreateThread("lcm_method", LCM_AsyncOperateThread, ctx);
++    if (err != USP_ERR_OK)
++    {
++        USP_LOG_Error("%s: could not start worker for %s", __FUNCTION__, ctx->path);
++        rbusObject_Release(in_params);
++        USP_FREE(ctx);
++        return USP_ERR_COMMAND_FAILURE;
++    }
+ 
+     return USP_ERR_OK;
+ 
+@@ -1269,7 +1654,7 @@ static void LCM_RegisterDataModel(void)
+     //commented out fields exist in the spec but are not implemented in the mock
+     static char *DUStateChange_Args[] =
+     {
+-        //"UUID",   //rfc4122
++        "UUID",   //rfc4122
+         "DeploymentUnitRef",
+         //"Version",
+         "CurrentState",

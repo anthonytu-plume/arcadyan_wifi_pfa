@@ -1,0 +1,37 @@
+From 67220519ac793571456a5b278feae411b6e398d9 Mon Sep 17 00:00:00 2001
+From: kbandagar <kbandagar@plume.com>
+Date: Mon, 16 Nov 2026 12:52:19 +0000
+Subject: [PATCH] CORE-2892: Skip scan-start notify when backhaul credentials
+ are missing
+
+OneWifi's backhaul scan was reported to wpa_supplicant as EVENT_SCAN_STARTED
+while the extender had no Backhaul_SSID in /nvram/EasymeshCfg.json.
+wpa_supplicant treated that as an external scan and left external_scan_running
+set, so the later WPS scan waited until timeout. Notify scan start only when
+saved backhaul credentials are present.
+
+Signed-off-by: kbandagar <kbandagar@plume.com>
+---
+ src/wifi_hal_nl80211_events.c | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/src/wifi_hal_nl80211_events.c b/src/wifi_hal_nl80211_events.c
+index e0a929c..797f2fc 100644
+--- a/src/wifi_hal_nl80211_events.c
++++ b/src/wifi_hal_nl80211_events.c
+@@ -768,7 +768,11 @@ static void nl80211_new_trigger_scan_event(wifi_interface_info_t *interface, str
+     if (interface->vap_info.vap_mode == wifi_vap_mode_sta &&
+         interface->vap_info.u.sta_info.valid_bh_credentials == FALSE &&
+         is_sta_wps_onboarding_band(interface) &&
+-        interface->wpa_s.wpa != NULL && interface->wpa_s.conf != NULL) {
++        interface->wpa_s.wpa != NULL && interface->wpa_s.conf != NULL
++#ifdef UWM_EXT_WPS_SUPPORT
++        && platform_wps_has_backhaul_credentials()
++#endif
++        ) {
+         supplicant_event(&interface->wpa_s, EVENT_SCAN_STARTED, NULL);
+         wifi_hal_stats_dbg_print("%s:%d: [SCAN] Notified wpa_supplicant of scan start\n", __func__, __LINE__);
+     }
+-- 
+2.43.0
+

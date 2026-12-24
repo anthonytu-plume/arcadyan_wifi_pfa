@@ -1,0 +1,34 @@
+From: Amalesh Nandh K R <anandhkr@plume.com>
+Subject: [PATCH] CORE-2939: Report the global operating class on Banana Pi
+
+CurrentOperatingClassProfile.Class is the IEEE global operating class.
+get_op_class_from_radio_params() was returning the country class, so a
+2.4 GHz 40 MHz radio on channel 1 was published as US class 32 instead
+of global class 83. On Banana Pi return global_op_class.
+
+--- a/src/wifi_hal_nl80211_utils.c	2026-11-09 06:30:16.645195568 +0000
++++ b/src/wifi_hal_nl80211_utils.c	2026-11-09 06:30:16.646195551 +0000
+@@ -3588,7 +3588,11 @@
+                     "%s:%d:Selected country op_class=%u (global=%u) for ch=%u bw=%d\n", __func__,
+                     __LINE__, op_class->op_class, op_class->global_op_class, param->channel,
+                     param->channelWidth);
++#ifndef _PLATFORM_BANANAPI_R4_
+                 return op_class->op_class;
++#else
++                return op_class->global_op_class;
++#endif
+             }
+         }
+     }
+@@ -3613,7 +3617,11 @@
+             if (op_class->ch_list[j] == param->channel) {
+                 wifi_hal_dbg_print("%s:%d:Selected global op_class=%u for ch=%u bw=%d\n", __func__,
+                     __LINE__, op_class->op_class, param->channel, param->channelWidth);
++#ifndef _PLATFORM_BANANAPI_R4_
+                 return op_class->op_class;
++#else
++                return op_class->global_op_class;
++#endif
+             }
+         }
+     }

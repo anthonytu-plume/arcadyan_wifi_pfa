@@ -1,0 +1,47 @@
+From: Copilot <223556219+Copilot@users.noreply.github.com>
+Subject: [PATCH] Fix heap corruption in CheckRbusProviderRunning
+
+Any rbus provider-discovery API (rbus_getExt, rbus_discoverComponentName)
+called with paths that have no registered providers triggers
+rbus_discoverWildcardDestinations() in librbuscore, which has a heap/stack
+corruption bug. This causes SIGABRT or SIGSEGV (caught by SegFaultHandler)
+whenever DatamodelInitThread polls for LCM rbus providers before they are
+available.
+
+Replace CheckRbusProviderRunning() with a systemctl-based check that is
+entirely independent of rbus. The function polls until lcm-timingila is
+active, then proceeds to call LCM_setupRbusTable() once the providers are
+guaranteed to be registered.
+
+--- a/src/vendor/lcm_rbus_datamodel.c
++++ b/src/vendor/lcm_rbus_datamodel.c
+@@ -989,19 +989,16 @@ static void LCM_setupRbusTable(const char * name)
+     return;
+ }
+ 
+-static bool CheckRbusProviderRunning(const char * path) {
+-    bool is_running = false;
+-    int numOfOutVals = 0;
+-    rbusProperty_t outputVals = NULL;
+-    const char *pInputParam[2] = {path, 0};
+-
+-    if (rbus_getExt(rbus_handle, 1, pInputParam, &numOfOutVals, &outputVals) == RBUS_ERROR_SUCCESS) 
+-    {
+-        is_running = true;
+-    }
+-    rbusProperty_Release(outputVals);
+-
+-    return is_running;
++static bool CheckRbusProviderRunning(const char * path)
++{
++    /* Avoid rbus_getExt / rbus_discoverComponentName with unregistered
++     * paths: both call rbus_discoverWildcardDestinations in librbuscore,
++     * which has a heap-corruption bug when no providers are registered.
++     * Instead, ask systemd whether the service that owns these paths
++     * (lcm-timingila) is active. The service name is fixed; the path
++     * argument is kept for API compatibility but is not used here. */
++    (void)path;
++    return system("systemctl is-active --quiet lcm-timingila") == 0;
+ }
+ 
+ static pthread_t init_thread;

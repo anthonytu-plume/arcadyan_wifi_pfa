@@ -1,0 +1,807 @@
+From 155be9380ca5190fd48f3d06159faccadad747fe Mon Sep 17 00:00:00 2001
+From: Amalesh Nandh KR <anandhkr@plume.com>
+Date: Fri, 28 Aug 2026 13:15:23 +0530
+Subject: [PATCH] CORE-1430: Implement Steering Policy for Local and BTM
+ Steering Disallowed STA list
+
+Implemented TR-181 Method for Policy config. Agent side changes include applying config
+and condition to disallow steering. Changes in the orchestration are done to set policy config
+
+Signed-off-by: Amalesh Nandh KR <anandhkr@plume.com>
+
+Rebased onto a3f96c2d (policy storage is now dm_easy_mesh_t::m_policy_map):
+- policy_config_inner/device_set_inner iterate the hash map instead of m_policy[].
+- The steering-disallow checks in em_steering.cpp are already upstream (hash-map
+  version), so that file is no longer touched.
+- bus_method_cb_fwd/bus_set_cb_fwd do not exist upstream (they came from the
+  dropped CORE-1083/CORE-539); PolicyConfig() is dispatched directly like the
+  upstream cmd_* handlers and device_set runs through bus_get_cb_fwd.
+- analyze_set_policy mirrors the changed Local/BTM STA lists and SteeringParam
+  thresholds into the live device DM (hash-map walk).
+- build_candidates set_policy handling stays in the upstream pre-loop block but
+  pushes every radio of the device, as this patch did.
+---
+ inc/dm_easy_mesh_ctrl.h                            |   3 +
+ inc/tr_181.h                                       |   5 +
+ src/agent/dm_easy_mesh_agent.cpp                   |  24 ++
+ src/ctrl/dm_easy_mesh_ctrl.cpp                     | 287 +++++++++++++++++++++
+ src/ctrl/em_ctrl.cpp                               |   4 +-
+ .../Data_Elements_JSON_Schema_v3.0.json            |   2 +
+ src/ctrl/tr_181/wfa_data_model/tr_181.cpp          |  24 +-
+ src/ctrl/tr_181/wfa_data_model/tr_181_method.cpp   |  12 +
+ src/em/policy_cfg/em_policy_cfg.cpp                | 120 +++++----
+ src/orch/em_orch_ctrl.cpp                          |  35 ++-
+ 10 files changed, 453 insertions(+), 63 deletions(-)
+
+diff --git a/inc/dm_easy_mesh_ctrl.h b/inc/dm_easy_mesh_ctrl.h
+--- a/inc/dm_easy_mesh_ctrl.h
++++ b/inc/dm_easy_mesh_ctrl.h
+@@ -68,6 +68,8 @@ public:
+ 
+     bus_error_t device_get(char* event_name, raw_data_t* p_data);
+     static bus_error_t device_get_inner(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data);
++    bus_error_t device_set(char* event_name, raw_data_t* p_data);
++    static bus_error_t device_set_inner(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data);
+     bus_error_t device_tget(char *event_name, raw_data_t *p_data);
+     static bus_error_t device_tget_inner(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data);
+ 
+@@ -215,6 +217,7 @@ public:
+     static bus_error_t bstacfg_get_inner(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data);
+ 
+ 	static bus_error_t ctrl_cmd_client_steer_inner(const char *method_name, bus_data_prop_t *input_data, bus_data_prop_t *output_data, void *async_handle);
++	static bus_error_t policy_config_inner(const char *method_name, bus_data_prop_t *input_data, bus_data_prop_t *output_data, void *async_handle);
+ 
+ private:
+     db_client_t m_db_client;
+diff --git a/inc/tr_181.h b/inc/tr_181.h
+--- a/inc/tr_181.h
++++ b/inc/tr_181.h
+@@ -546,6 +546,7 @@ typedef struct {
+ #define ELEMENT_PROPERTY(n, f, t)   {const_cast<char*>(n), bus_element_type_property, CALLBACK_GETTER(f), ELEMENT_DEFAULTS(t)}
+ #define ELEMENT_METHOD(n, f, t)     {const_cast<char*>(n), bus_element_type_method, CALLBACK_METHOD(f), ELEMENT_DEFAULTS(t)}
+ #define ELEMENT_TABLE(n, f, t)      {const_cast<char*>(n), bus_element_type_table, CALLBACK_GETTER(f), ELEMENT_DEFAULTS(t)}
++#define CALLBACK_GET_SET(get, set)  {get, set, NULL, NULL, NULL, NULL}
+ 
+ #define CALLBACK_ADD_ROW(f)          {NULL, NULL, f, NULL, NULL, NULL}
+ #define CB(...)                      (bus_callback_table_t){ __VA_ARGS__ }
+@@ -1020,6 +1021,7 @@ public:
+ 
+     //Device Callbacks
+     static bus_error_t device_get(char* event_name, raw_data_t* p_data, struct bus_user_data* user_data);
++    static bus_error_t device_set(char* event_name, raw_data_t* p_data, struct bus_user_data* user_data);
+     static bus_error_t device_tget(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data);
+     static bus_error_t device_table_add_row_handler(const char* table_name, const char* alias_name, uint32_t* instance_number);
+     static bus_error_t device_table_remove_row_handler(char const* rowName);
+@@ -1088,9 +1090,12 @@ public:
+     static bus_error_t get_node_sync(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data);
+     static bus_error_t set_node_sync(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data);
+     static bus_error_t policy_config(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data);
++    static bus_error_t policy_config_handler(const char *method_name, bus_data_prop_t *input_data,
++        bus_data_prop_t *output_data, void *async_handle);
+ 
+     virtual bus_error_t network_get(char *event_name, raw_data_t *p_data) = 0;
+     virtual bus_error_t device_get(char *event_name, raw_data_t *p_data) = 0;
++    virtual bus_error_t device_set(char *event_name, raw_data_t *p_data) = 0;
+     // virtual bus_error_t radio_tget_impl(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data) = 0;
+     // virtual bus_error_t bss_tget_impl(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data) = 0;
+     // virtual bus_error_t ssid_tget_impl(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data) = 0;
+diff --git a/src/agent/dm_easy_mesh_agent.cpp b/src/agent/dm_easy_mesh_agent.cpp
+--- a/src/agent/dm_easy_mesh_agent.cpp
++++ b/src/agent/dm_easy_mesh_agent.cpp
+@@ -1362,6 +1362,30 @@ int dm_easy_mesh_agent_t::analyze_scan_result(em_bus_event_t *evt, em_cmd_t *pcm
+ int dm_easy_mesh_agent_t::analyze_set_policy(em_bus_event_t *evt, wifi_bus_desc_t *desc, bus_handle_t *bus_hdl)
+ {
+     em_policy_cfg_params_t *policy_cfg = reinterpret_cast<em_policy_cfg_params_t *>(evt->u.raw_buff);
++    dm_policy_t policy;
++    unsigned int i;
++
++    memset(&policy, 0, sizeof(policy));
++    policy.m_policy.id.type = em_policy_id_type_steering_local;
++    memcpy(policy.m_policy.id.dev_mac, get_agent_al_interface_mac(), sizeof(mac_address_t));
++    policy.m_policy.num_sta = policy_cfg->steering_policy.local_steer_policy.num_sta;
++    for (i = 0; i < policy.m_policy.num_sta && i < EM_MAX_STA_PER_STEER_POLICY; i++) {
++        memcpy(policy.m_policy.sta_mac[i],  policy_cfg->steering_policy.local_steer_policy.sta_mac[i], sizeof(mac_address_t));
++        em_printfout("Adding STA %s to Local Steering Policy", util::mac_to_string(policy.m_policy.sta_mac[i]).c_str());
++    }
++    em_printfout("Setting Local Steering Policy for device %s", util::mac_to_string(policy.m_policy.id.dev_mac).c_str());
++    set_policy(policy);
++
++    memset(&policy, 0, sizeof(policy));
++    policy.m_policy.id.type = em_policy_id_type_steering_btm;
++    memcpy(policy.m_policy.id.dev_mac, get_agent_al_interface_mac(), sizeof(mac_address_t));
++    policy.m_policy.num_sta = policy_cfg->steering_policy.btm_steer_policy.num_sta;
++    for (i = 0; i < policy.m_policy.num_sta && i < EM_MAX_STA_PER_STEER_POLICY; i++) {
++        memcpy(policy.m_policy.sta_mac[i], policy_cfg->steering_policy.btm_steer_policy.sta_mac[i], sizeof(mac_address_t));
++        em_printfout("Adding STA %s to BTM Steering Policy", util::mac_to_string(policy.m_policy.sta_mac[i]).c_str());
++    }
++    em_printfout("Setting BTM Steering Policy for device %s", util::mac_to_string(policy.m_policy.id.dev_mac).c_str());
++    set_policy(policy);
+ 
+     return refresh_onewifi_subdoc(desc, bus_hdl, "Policy", webconfig_subdoc_type_em_config, NULL, policy_cfg);
+ }
+diff --git a/src/ctrl/dm_easy_mesh_ctrl.cpp b/src/ctrl/dm_easy_mesh_ctrl.cpp
+--- a/src/ctrl/dm_easy_mesh_ctrl.cpp
++++ b/src/ctrl/dm_easy_mesh_ctrl.cpp
+@@ -3725,6 +3725,186 @@ int dm_easy_mesh_ctrl_t::analyze_unassoc_sta_metrics_query(em_bus_event_t *evt,
+     return num;
+ }
+ 
++bus_error_t dm_easy_mesh_ctrl_t::policy_config_inner(const char *method_name, bus_data_prop_t *input_data,
++    bus_data_prop_t *output_data, void *async_handle)
++{
++    (void)input_data;
++    (void)async_handle;
++    unsigned int i;
++    unsigned int devices_processed = 0;
++    static const mac_address_t zero_mac = {0};
++    em_subdoc_info_t *subdoc = NULL;
++    unsigned char buff[sizeof(em_subdoc_info_t) + EM_LONG_IO_BUFF_SZ];
++    cJSON *json = NULL, *root = NULL, *network = NULL, *dev_list = NULL, *dev_obj = NULL, *policy_obj = NULL;
++    cJSON *local_obj = NULL, *btm_obj = NULL, *steering_param_obj = NULL;
++    char *json_str = NULL;
++    char *dev_id = NULL;
++    em_ctrl_t *em_ctrl;
++    dm_easy_mesh_ctrl_t *dm_ctrl;
++    dm_easy_mesh_t *dm;
++    dm_device_t *dev;
++    em_device_info_t *di;
++    dm_policy_t *local_pi = NULL;
++    dm_policy_t *btm_pi = NULL;
++    dm_policy_t *steering_param_pi = NULL;
++    mac_addr_str_t dev_mac_str = {0};
++
++    em_printfout("Method='%s'", method_name ? method_name : "(null)");
++
++    em_ctrl = em_ctrl_t::get_em_ctrl_instance();
++    if (em_ctrl == NULL || em_ctrl->get_dm_ctrl() == NULL) {
++        em_printfout("Controller unavailable");
++        if (output_data) {
++            tr_181_t::tr181_set_status_output(output_data, "Failure: controller unavailable");
++        }
++        return bus_error_invalid_input;
++    }
++
++    dm_ctrl = em_ctrl->get_dm_ctrl();
++
++    /* Fetch Policy subdoc (Network -> DeviceList -> Policy) via get_config */
++    subdoc = reinterpret_cast<em_subdoc_info_t *>(buff);
++    memset(subdoc, 0, sizeof(em_subdoc_info_t));
++    strncpy(subdoc->name, "Policy", sizeof(subdoc->name) - 1);
++    dm_ctrl->get_config(const_cast<char *>(GLOBAL_NET_ID), subdoc);
++
++    json = cJSON_Parse(subdoc->buff);
++    if (json == NULL) {
++        em_printfout("Failed to parse Policy subdoc");
++        if (output_data) {
++            tr_181_t::tr181_set_status_output(output_data, "Failure: invalid policy subdoc");
++        }
++        return bus_error_invalid_input;
++    }
++
++    network = cJSON_GetObjectItem(json, "Network");
++    dev_list = (network != NULL) ? cJSON_GetObjectItem(network, "DeviceList") : NULL;
++    if (dev_list == NULL || !cJSON_IsArray(dev_list)) {
++        em_printfout("Policy subdoc missing DeviceList");
++        cJSON_Delete(json);
++        if (output_data) {
++            tr_181_t::tr181_set_status_output(output_data, "Failure: invalid policy subdoc");
++        }
++        return bus_error_invalid_input;
++    }
++
++    dm = dm_ctrl->get_first_dm();
++    while (dm != NULL) {
++        local_pi = NULL;
++        btm_pi = NULL;
++        steering_param_pi = NULL;
++        policy_obj = NULL;
++        dev_obj = NULL;
++
++        dev = dm->get_device();
++        if (dm->get_id() < 0 || dev == NULL || dm->is_controller() == true) {
++            dm = dm_ctrl->get_next_dm(dm);
++            continue;
++        }
++
++        di = dev->get_device_info();
++        if (di == NULL || memcmp(di->intf.mac, zero_mac, sizeof(mac_address_t)) == 0) {
++            dm = dm_ctrl->get_next_dm(dm);
++            continue;
++        }
++
++        dm_easy_mesh_t::macbytes_to_string(di->intf.mac, dev_mac_str);
++
++        /* Find this device's Policy object in the subdoc */
++        for (i = 0; i < static_cast<unsigned int>(cJSON_GetArraySize(dev_list)); i++) {
++            dev_obj = cJSON_GetArrayItem(dev_list, static_cast<int>(i));
++            if (dev_obj == NULL) {
++                continue;
++            }
++            dev_id = cJSON_GetStringValue(cJSON_GetObjectItem(dev_obj, "ID"));
++            if (dev_id != NULL && strcasecmp(dev_id, dev_mac_str) == 0) {
++                policy_obj = cJSON_GetObjectItem(dev_obj, "Policy");
++                break;
++            }
++        }
++
++        if (policy_obj == NULL) {
++            em_printfout("No Policy object in subdoc for device %s, skip", dev_mac_str);
++            dm = dm_ctrl->get_next_dm(dm);
++            continue;
++        }
++
++        for (dm_policy_t *pol = dm->m_policy_map ? static_cast<dm_policy_t *>(hash_map_get_first(dm->m_policy_map)) : NULL;
++             pol != NULL; pol = static_cast<dm_policy_t *>(hash_map_get_next(dm->m_policy_map, pol))) {
++            if (pol->m_policy.id.type == em_policy_id_type_steering_local) {
++                local_pi = pol;
++            } else if (pol->m_policy.id.type == em_policy_id_type_steering_btm) {
++                btm_pi = pol;
++            } else if (pol->m_policy.id.type == em_policy_id_type_steering_param) {
++                steering_param_pi = pol;
++            }
++        }
++
++        /* If Local/BTM/SteeringParam objects exist in subdoc, replace with DM m_policy */
++        if (local_pi != NULL && cJSON_GetObjectItem(policy_obj, "Local Steering Disallowed Policy") != NULL) {
++            local_obj = cJSON_CreateObject();
++            local_pi->encode(local_obj, em_policy_id_type_steering_local);
++            cJSON_ReplaceItemInObject(policy_obj, "Local Steering Disallowed Policy", local_obj);
++        }
++
++        if (btm_pi != NULL && cJSON_GetObjectItem(policy_obj, "BTM Steering Disallowed Policy") != NULL) {
++            btm_obj = cJSON_CreateObject();
++            btm_pi->encode(btm_obj, em_policy_id_type_steering_btm);
++            cJSON_ReplaceItemInObject(policy_obj, "BTM Steering Disallowed Policy", btm_obj);
++        }
++
++        if (steering_param_pi != NULL && cJSON_GetObjectItem(policy_obj, "Steering Parameter Policy") != NULL) {
++            steering_param_obj = cJSON_CreateObject();
++            steering_param_pi->encode(steering_param_obj, em_policy_id_type_steering_param);
++            cJSON_ReplaceItemInObject(policy_obj, "Steering Parameter Policy", steering_param_obj);
++        }
++
++        devices_processed++;
++        dm = dm_ctrl->get_next_dm(dm);
++    }
++
++    if (devices_processed == 0) {
++        em_printfout("No agent devices processed for policy config");
++        cJSON_Delete(json);
++        if (output_data) {
++            tr_181_t::tr181_set_status_output(output_data, "Failure: no agent devices");
++        }
++        return bus_error_invalid_input;
++    }
++
++    /* Wrap under wfa-dataelements:SetPolicy for decode/analyze_set_policy */
++    root = cJSON_CreateObject();
++    if (root == NULL) {
++        cJSON_Delete(json);
++        if (output_data) {
++            tr_181_t::tr181_set_status_output(output_data, "Failure: out of resources");
++        }
++        return bus_error_out_of_resources;
++    }
++    cJSON_AddItemToObject(root, "wfa-dataelements:SetPolicy", json);
++
++    json_str = cJSON_PrintUnformatted(root);
++    if (json_str == NULL) {
++        em_printfout("Failed to encode SetPolicy");
++        cJSON_Delete(root);
++        if (output_data) {
++            tr_181_t::tr181_set_status_output(output_data, "Failure: encode SetPolicy");
++        }
++        return bus_error_general;
++    }
++
++    em_printfout("SetPolicy: %s", json_str);
++    em_ctrl->io_process(em_bus_event_type_set_policy, json_str, static_cast<unsigned int>(strlen(json_str) + 1));
++
++    free(json_str);
++    cJSON_Delete(root);
++
++    if (output_data) {
++        tr_181_t::tr181_set_status_output(output_data, "Success");
++    }
++    return bus_error_success;
++}
++
+ int dm_easy_mesh_ctrl_t::analyze_sta_link_metrics(em_cmd_t *pcmd[])
+ {
+     int num = 0;
+@@ -4692,6 +4872,37 @@ int dm_easy_mesh_ctrl_t::analyze_set_policy(em_bus_event_t *evt, em_cmd_t *pcmd[
+             em_printfout("[SetPolicy] Policy change detected for dev=%s", mac_str);
+         }
+ 
++        /* CORE-1430: mirror changed steering policies into the live device DM so the
++         * controller builds the Steering Policy TLV from the per-agent DM. */
++        for (dm_policy_t *np = dm.m_policy_map ? static_cast<dm_policy_t *>(hash_map_get_first(dm.m_policy_map)) : NULL;
++             np != NULL; np = static_cast<dm_policy_t *>(hash_map_get_next(dm.m_policy_map, np))) {
++            em_policy_id_type_t policy_type = np->m_policy.id.type;
++            if (policy_type != em_policy_id_type_steering_local && policy_type != em_policy_id_type_steering_btm &&
++                    policy_type != em_policy_id_type_steering_param) {
++                continue;
++            }
++            for (dm_policy_t *lp = dev_dm->m_policy_map ? static_cast<dm_policy_t *>(hash_map_get_first(dev_dm->m_policy_map)) : NULL;
++                 lp != NULL; lp = static_cast<dm_policy_t *>(hash_map_get_next(dev_dm->m_policy_map, lp))) {
++                if (lp->m_policy.id.type != policy_type) {
++                    continue;
++                }
++                if (policy_type == em_policy_id_type_steering_param) {
++                    if (memcmp(lp->m_policy.id.radio_mac, np->m_policy.id.radio_mac, sizeof(mac_address_t)) != 0) {
++                        continue;
++                    }
++                    lp->m_policy.rcpi_threshold = np->m_policy.rcpi_threshold;
++                    lp->m_policy.util_threshold = np->m_policy.util_threshold;
++                    lp->m_policy.policy = np->m_policy.policy;
++                } else {
++                    lp->m_policy.num_sta = np->m_policy.num_sta;
++                    memcpy(lp->m_policy.sta_mac, np->m_policy.sta_mac, sizeof(lp->m_policy.sta_mac));
++                    em_printfout("[SetPolicy] Mirrored %u STA(s) of policy type %u to device with MAC: %s",
++                        np->m_policy.num_sta, static_cast<unsigned int>(policy_type), mac_str);
++                }
++                break;
++            }
++        }
++
+         radio = m_data_model_list.get_first_radio(dm.m_network.m_net_info.id, dm.m_device.m_device_info.intf.mac);
+         while (radio != NULL) {
+             if (dm.m_num_radios >= EM_MAX_BANDS) {
+@@ -6859,6 +7070,11 @@ bus_error_t dm_easy_mesh_ctrl_t::device_get(char *event_name, raw_data_t *p_data
+     return bus_get_cb_fwd(event_name, p_data, device_get_inner);
+ }
+ 
++bus_error_t dm_easy_mesh_ctrl_t::device_set(char *event_name, raw_data_t *p_data)
++{
++    return bus_get_cb_fwd(event_name, p_data, device_set_inner);
++}
++
+ bus_error_t dm_easy_mesh_ctrl_t::device_tget(char *event_name, raw_data_t *p_data)
+ {
+     return bus_get_cb_fwd(event_name, p_data, device_tget_inner);
+@@ -7359,6 +7575,77 @@ bus_error_t dm_easy_mesh_ctrl_t::device_get_inner(char *event_name, raw_data_t *
+     return rc;
+ }
+ 
++bus_error_t dm_easy_mesh_ctrl_t::device_set_inner(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data)
++{
++    (void)user_data;
++    const char *name = event_name;
++    const char *param;
++    char instance[MAX_INSTANCE_LEN] = { 0 };
++    bool is_num;
++    em_policy_id_type_t policy_type;
++    unsigned int i;
++    dm_easy_mesh_ctrl_t *dm_ctrl;
++    dm_easy_mesh_t *dm;
++    dm_policy_t *pi = NULL;
++    std::vector<std::string> mac_vec_str;
++
++    if (!name || !p_data || p_data->raw_data.bytes == NULL) {
++        return bus_error_invalid_input;
++    }
++
++    param = strrchr(name, '.');
++    if (param == NULL) {
++        return bus_error_invalid_input;
++    }
++    ++param;
++
++    if (strcmp(param, "LocalSteeringDisallowedSTAList") == 0) {
++        policy_type = em_policy_id_type_steering_local;
++    } else if (strcmp(param, "BTMSteeringDisallowedSTAList") == 0) {
++        policy_type = em_policy_id_type_steering_btm;
++    } else {
++        em_printfout("%s:%d: Invalid policy type: %s", __func__, __LINE__, param);
++        return bus_error_invalid_input;
++    }
++
++    dm_ctrl = em_ctrl_t::get_em_ctrl_instance()->get_dm_ctrl();
++    name += sizeof(DATAELEMS_NETWORK);
++    name = dm_ctrl->get_table_instance(name, instance, MAX_INSTANCE_LEN, &is_num);
++
++    dm = dm_ctrl->get_dm_easy_mesh(instance, is_num);
++    if (dm == NULL) {
++        em_printfout("%s:%d: DM is NULL", __func__, __LINE__);
++        return bus_error_invalid_namespace;
++    }
++
++    for (pi = dm->m_policy_map ? static_cast<dm_policy_t *>(hash_map_get_first(dm->m_policy_map)) : NULL;
++         pi != NULL; pi = static_cast<dm_policy_t *>(hash_map_get_next(dm->m_policy_map, pi))) {
++        if (pi->m_policy.id.type == policy_type) {
++            break;
++        }
++    }
++
++    if (pi == NULL) {
++        em_printfout("%s:%d: Policy not found", __func__, __LINE__);
++        return bus_error_invalid_input;
++    }
++
++    memset(pi->m_policy.sta_mac, 0, sizeof(pi->m_policy.sta_mac));
++    pi->m_policy.num_sta = 0;
++
++    mac_vec_str = util::split_by_delim(static_cast<char *>(p_data->raw_data.bytes), ',');
++    for (i = 0; i < mac_vec_str.size() && pi->m_policy.num_sta < EM_MAX_STA_PER_STEER_POLICY; i++) {
++        if (mac_vec_str[i].empty() || (util::str_is_mac_address(mac_vec_str[i].c_str()) == false)) {
++            em_printfout("%s:%d: Invalid MAC address: %s", __func__, __LINE__, mac_vec_str[i].c_str());
++            return bus_error_invalid_input;
++        }
++        dm_easy_mesh_t::string_to_macbytes(const_cast<char *>(mac_vec_str[i].c_str()), pi->m_policy.sta_mac[pi->m_policy.num_sta]);
++        pi->m_policy.num_sta++;
++    }
++
++    return bus_error_success;
++}
++
+ bus_error_t dm_easy_mesh_ctrl_t::device_tget_inner(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data)
+ {
+     (void) user_data;
+diff --git a/src/ctrl/em_ctrl.cpp b/src/ctrl/em_ctrl.cpp
+--- a/src/ctrl/em_ctrl.cpp
++++ b/src/ctrl/em_ctrl.cpp
+@@ -1403,8 +1403,8 @@ void em_ctrl_t::start_complete()
+             { tr_181_t::get_node_sync,  tr_181_t::set_node_sync , NULL, NULL, NULL, NULL }, slow_speed, ZERO_TABLE,
+             { bus_data_type_string, false, 0, 0, 0, NULL } },
+         { const_cast<char*>(DEVICE_WIFI_DATAELEMENTS_NETWORK_NODE_CFG_POLICY), bus_element_type_method,
+-            { NULL, tr_181_t::policy_config , NULL, NULL, NULL, NULL }, slow_speed, ZERO_TABLE,
+-            { bus_data_type_string, false, 0, 0, 0, NULL } },
++            { NULL, tr_181_t::policy_config , NULL, NULL, NULL, tr_181_t::policy_config_handler }, slow_speed, ZERO_TABLE,
++            { bus_data_type_property, false, 0, 0, 0, NULL } },
+          { const_cast<char*>(DEVICE_WIFI_DATAELEMENTS_NETWORK_NODE_LINKSTATS_ALARM), bus_element_type_method,
+             { NULL, NULL , NULL, NULL, NULL, NULL }, slow_speed, ZERO_TABLE,
+             { bus_data_type_string, false, 0, 0, 0, NULL } },
+diff --git a/src/ctrl/tr_181/wfa_data_model/Data_Elements_JSON_Schema_v3.0.json b/src/ctrl/tr_181/wfa_data_model/Data_Elements_JSON_Schema_v3.0.json
+--- a/src/ctrl/tr_181/wfa_data_model/Data_Elements_JSON_Schema_v3.0.json
++++ b/src/ctrl/tr_181/wfa_data_model/Data_Elements_JSON_Schema_v3.0.json
+@@ -1587,6 +1587,7 @@
+                                 ]
+                             },
+                             "LocalSteeringDisallowedSTAList": {
++                                "writable": true,
+                                 "oneOf": [
+                                     {
+                                         "type": "null"
+@@ -1600,6 +1601,7 @@
+                                 ]
+                             },
+                             "BTMSteeringDisallowedSTAList": {
++                                "writable": true,
+                                 "oneOf": [
+                                     {
+                                         "type": "null"
+diff --git a/src/ctrl/tr_181/wfa_data_model/tr_181.cpp b/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
+--- a/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
++++ b/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
+@@ -93,8 +93,8 @@ int tr_181_t::wfa_set_bus_callbackfunc_pointers(const char *full_namespace, bus_
+         ELEMENT(DE_DEVICE_MFCMODEL,               CALLBACK_GETTER(device_get)),
+         ELEMENT(DE_DEVICE_SWVERSION,              CALLBACK_GETTER(device_get)),
+         ELEMENT(DE_DEVICE_EXECENV,                CALLBACK_GETTER(device_get)),
+-        ELEMENT(DE_DEVICE_LSDSTALIST,             CALLBACK_GETTER(device_get)),
+-        ELEMENT(DE_DEVICE_BTMSDSTALIST,           CALLBACK_GETTER(device_get)),
++        ELEMENT(DE_DEVICE_LSDSTALIST,             CALLBACK_GET_SET(device_get, device_set)),
++        ELEMENT(DE_DEVICE_BTMSDSTALIST,           CALLBACK_GET_SET(device_get, device_set)),
+         ELEMENT(DE_DEVICE_MAXVIDS,                CALLBACK_GETTER(device_get)),
+         ELEMENT(DE_DEVICE_TSEPPOLI,               CALLBACK_GETTER(device_get)),
+         ELEMENT(DE_DEVICE_STVMAP,                 CALLBACK_GETTER(device_get)),
+@@ -1188,6 +1188,17 @@ bus_error_t tr_181_t::device_get(char *event_name, raw_data_t *p_data, bus_user_
+     return bus_error_general;
+ }
+ 
++bus_error_t tr_181_t::device_set(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data)
++{
++    em_ctrl_t *em_ctrl = em_ctrl_t::get_em_ctrl_instance();
++
++    if (em_ctrl != NULL) {
++        return em_ctrl->get_dm_ctrl()->device_set(event_name, p_data);
++    }
++
++    return bus_error_general;
++}
++
+ bus_error_t tr_181_t::device_tget(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data)
+ {
+     em_ctrl_t *em_ctrl = em_ctrl_t::get_em_ctrl_instance();
+@@ -1879,7 +1890,7 @@ void tr_181_t::parse_property_constraints(cJSON* schemaNode, data_model_properti
+ void tr_181_t::parse_readwrite(cJSON* schemaNode, data_model_properties_t& props)
+ {
+     cJSON* writable = cJSON_GetObjectItem(schemaNode, "writable");
+-    if (writable && writable->type == cJSON_True)
++    if (writable && cJSON_IsTrue(writable))
+         props.data_permission = 1;
+     else
+         props.data_permission = 0;
+@@ -1967,10 +1978,13 @@ void tr_181_t::handle_property_node(cJSON* root, const std::string& fullPath, cJ
+             // expand row children under tableName
+             traverse_schema(root, itemsEff, tableName);
+         } else {
+-            // primitive array -> register the row as property
++            // primitive array -> register as a single property (comma-separated string on bus).
++            // Writable lives on the property node (and is lost when oneOf is unwrapped),
++            // so parse permission from propertySchema; type/constraints come from items.
+             memset(&data_model_value, 0, sizeof(data_model_value));
++            parse_data_type(itemsEff, data_model_value);
+             parse_property_constraints(itemsEff, data_model_value);
+-            parse_readwrite(itemsEff, data_model_value);
++            parse_readwrite(propertySchema, data_model_value);
+             std::string tr181Path = yang_to_tr181_path(fullPath);
+             wfa_set_bus_callbackfunc_pointers(tr181Path.c_str(), &cbTable);
+             wfa_bus_register_namespace(const_cast<char*>(tr181Path.c_str()), bus_element_type_property, cbTable, data_model_value, 1);
+diff --git a/src/ctrl/tr_181/wfa_data_model/tr_181_method.cpp b/src/ctrl/tr_181/wfa_data_model/tr_181_method.cpp
+--- a/src/ctrl/tr_181/wfa_data_model/tr_181_method.cpp
++++ b/src/ctrl/tr_181/wfa_data_model/tr_181_method.cpp
+@@ -528,3 +528,15 @@ bus_error_t tr_181_t::refresh_ap_metrics_handler(const char *method_name, bus_da
+ 
+     return rc;
+ }
++
++bus_error_t tr_181_t::policy_config_handler(const char *method_name, bus_data_prop_t *input_data,
++    bus_data_prop_t *output_data, void *async_handle)
++{
++    em_ctrl_t *ctrl = em_ctrl_t::get_em_ctrl_instance();
++
++    if (ctrl != NULL && ctrl->get_dm_ctrl() != NULL) {
++        return dm_easy_mesh_ctrl_t::policy_config_inner(method_name, input_data, output_data, async_handle);
++    }
++
++    return bus_error_general;
++}
+diff --git a/src/em/policy_cfg/em_policy_cfg.cpp b/src/em/policy_cfg/em_policy_cfg.cpp
+--- a/src/em/policy_cfg/em_policy_cfg.cpp
++++ b/src/em/policy_cfg/em_policy_cfg.cpp
+@@ -159,7 +159,12 @@ short em_policy_cfg_t::create_steering_policy_tlv(unsigned char *buff)
+ 	mac_address_t null_mac = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+ 	mac_address_t broadcast_mac = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+ 
+-	if (get_current_cmd()->get_type() == em_cmd_type_em_config) {
++	/*
++	 * Controller: use live per-agent DM (TR-181 Local/BTM).
++	 * SetPolicy cmd DM can still carry 00:00:00:00:00:00 placeholders.
++	 */
++    em_printfout("Creating steering policy TLV for service type: %d, cmd type: %d\n", get_service_type(), get_current_cmd()->get_type());
++	if (get_service_type() == em_service_type_ctrl) {
+ 		dm = get_data_model();
+ 	} else if (get_current_cmd()->get_type() == em_cmd_type_set_policy) {
+ 		dm = get_current_cmd()->get_data_model();
+@@ -180,18 +185,23 @@ short em_policy_cfg_t::create_steering_policy_tlv(unsigned char *buff)
+ 	//local
+ 	sta_policy = reinterpret_cast<em_steering_policy_sta_t *> (tmp);
+ 	sta_policy->num_sta = 0;
++	em_printfout("Local policy found=%d dm_num_sta=%u", found_match, (found_match == true) ? policy->m_policy.num_sta : 0);
+ 	if (found_match == true) {
+ 		
+ 		found_match = false;
+ 
+ 		for (i = 0; i < policy->m_policy.num_sta; i++) {
+-			if ((memcmp(policy->m_policy.sta_mac[i], null_mac, sizeof(mac_address_t)) != 0) && 
+-						(memcmp(policy->m_policy.sta_mac[i], broadcast_mac, sizeof(mac_address_t)) != 0)) {
+-				memcpy(sta_policy->sta_mac[sta_policy->num_sta], policy->m_policy.sta_mac[i], sizeof(mac_address_t));
+-				sta_policy->num_sta++;
++            em_printfout("Local STA[%u]=%s", i, util::mac_to_string(policy->m_policy.sta_mac[i]).c_str());
++			if (!((memcmp(policy->m_policy.sta_mac[i], null_mac, sizeof(mac_address_t)) != 0) && 
++				(memcmp(policy->m_policy.sta_mac[i], broadcast_mac, sizeof(mac_address_t)) != 0))) {
++                continue;
+ 			}
++            memcpy(sta_policy->sta_mac[sta_policy->num_sta], policy->m_policy.sta_mac[i], sizeof(mac_address_t));
++            em_printfout("Local STA[%u]=%s", sta_policy->num_sta, util::mac_to_string(sta_policy->sta_mac[sta_policy->num_sta]).c_str());
++            sta_policy->num_sta++;
+ 		}
+ 	}
++	em_printfout("Local TLV num_sta=%u", sta_policy->num_sta);
+ 
+ 	tmp += sizeof(unsigned char) + sta_policy->num_sta*sizeof(mac_address_t);
+ 	len += sizeof(unsigned char) + sta_policy->num_sta*sizeof(mac_address_t);
+@@ -209,19 +219,23 @@ short em_policy_cfg_t::create_steering_policy_tlv(unsigned char *buff)
+ 	//btm
+ 	sta_policy = reinterpret_cast<em_steering_policy_sta_t *> (tmp);
+ 	sta_policy->num_sta = 0;
++	em_printfout("BTM policy found=%d dm_num_sta=%u", found_match, (found_match == true) ? policy->m_policy.num_sta : 0);
+ 	if (found_match == true) {
+ 		
+ 		found_match = false;
+ 
+ 		for (i = 0; i < policy->m_policy.num_sta; i++) {
+-			if ((memcmp(policy->m_policy.sta_mac[i], null_mac, sizeof(mac_address_t)) != 0) && 
+-						(memcmp(policy->m_policy.sta_mac[i], broadcast_mac, sizeof(mac_address_t)) != 0)) {
+-				memcpy(sta_policy->sta_mac[sta_policy->num_sta], policy->m_policy.sta_mac[i], sizeof(mac_address_t));
+-				sta_policy->num_sta++;
++            em_printfout("BTM STA[%u]=%s", i, util::mac_to_string(policy->m_policy.sta_mac[i]).c_str());
++			if (!((memcmp(policy->m_policy.sta_mac[i], null_mac, sizeof(mac_address_t)) != 0) && 
++				(memcmp(policy->m_policy.sta_mac[i], broadcast_mac, sizeof(mac_address_t)) != 0))) {
++                continue;
+ 			}
+-
++            memcpy(sta_policy->sta_mac[sta_policy->num_sta], policy->m_policy.sta_mac[i], sizeof(mac_address_t));
++            em_printfout("BTM STA[%u]=%s", sta_policy->num_sta, util::mac_to_string(sta_policy->sta_mac[sta_policy->num_sta]).c_str());
++            sta_policy->num_sta++;
+ 		}
+ 	}
++	em_printfout("BTM TLV num_sta=%u", sta_policy->num_sta);
+ 
+     unsigned int num_radios = 0;
+ 
+@@ -762,24 +776,30 @@ int em_policy_cfg_t::handle_policy_cfg_req(unsigned char *buff, unsigned int len
+             data_len = 0; // reset per-TLV offset
+             em_steering_policy_sta_t *steer_pol_sta = reinterpret_cast<em_steering_policy_sta_t *> (tlv->value);
+             policy.steering_policy.local_steer_policy.num_sta = steer_pol_sta->num_sta;
+-            for(i = 0; i < steer_pol_sta->num_sta; i++) {
++            em_printfout("Local steer num_sta=%u", policy.steering_policy.local_steer_policy.num_sta);
++            for (i = 0; i < steer_pol_sta->num_sta && i < EM_MAX_STA_PER_STEER_POLICY; i++) {
+                 memcpy(policy.steering_policy.local_steer_policy.sta_mac[i], steer_pol_sta->sta_mac[i], sizeof(mac_address_t));
++                em_printfout("Local STA[%u]=%s", i, util::mac_to_string(policy.steering_policy.local_steer_policy.sta_mac[i]).c_str());
+             }
+-            data_len += sizeof(steer_pol_sta->num_sta) + (sizeof(mac_addr_t) * steer_pol_sta->num_sta);
++            data_len += sizeof(unsigned char) + (sizeof(mac_address_t) * steer_pol_sta->num_sta);
+ 
+             em_steering_policy_sta_t *btm_steer_pol = reinterpret_cast<em_steering_policy_sta_t *> (tlv->value + data_len);
+             policy.steering_policy.btm_steer_policy.num_sta = btm_steer_pol->num_sta;
+-            for(i = 0; i < btm_steer_pol->num_sta; i++) {
++            em_printfout("BTM steer num_sta=%u", policy.steering_policy.btm_steer_policy.num_sta);
++            for (i = 0; i < btm_steer_pol->num_sta && i < EM_MAX_STA_PER_STEER_POLICY; i++) {
+                 memcpy(policy.steering_policy.btm_steer_policy.sta_mac[i], btm_steer_pol->sta_mac[i], sizeof(mac_address_t));
++                em_printfout("BTM STA[%u]=%s", i, util::mac_to_string(policy.steering_policy.btm_steer_policy.sta_mac[i]).c_str());
+             }
+-            data_len += sizeof(btm_steer_pol->num_sta) + (sizeof(mac_addr_t) * btm_steer_pol->num_sta);
++            data_len += sizeof(unsigned char) + (sizeof(mac_address_t) * btm_steer_pol->num_sta);
+ 
+             policy.steering_policy.radio_num = *(tlv->value + data_len);
+             data_len += sizeof(unsigned char);
++            em_printfout("Radio steer num=%u", policy.steering_policy.radio_num);
+ 
+-            em_steering_policy_radio_t *radio_steer_pol = reinterpret_cast<em_steering_policy_radio_t *> (tlv->value + data_len);
+-            for(i = 0; i < policy.steering_policy.radio_num; i++) {
+-                memcpy(&policy.steering_policy.radio_steer_policy[i], &radio_steer_pol[i], sizeof(em_steering_policy_radio_t));
++            for (i = 0; i < policy.steering_policy.radio_num && i < EM_MAX_RADIO_PER_AGENT; i++) {
++                em_steering_policy_radio_t *radio_steer_pol = reinterpret_cast<em_steering_policy_radio_t *> (tlv->value + data_len + (i * sizeof(em_steering_policy_radio_t)));
++                memcpy(&policy.steering_policy.radio_steer_policy[i], radio_steer_pol, sizeof(em_steering_policy_radio_t));
++                em_printfout("Radio[%u]=%s", i, util::mac_to_string(policy.steering_policy.radio_steer_policy[i].ruid).c_str());
+             }
+             data_len += policy.steering_policy.radio_num * sizeof(em_steering_policy_radio_t);
+         } else if (tlv->type == em_tlv_type_metric_reporting_policy) {
+@@ -1093,48 +1113,46 @@ void em_policy_cfg_t::process_ctrl_state()
+ 
+                 get_mgr()->get_all_em_for_al_mac(dm->get_agent_al_interface_mac(), em_radios);
+ 
++                /* Pick first radio that can send; do not abort if siblings are still onboarding */
++                em_t *sender = NULL;
+                 for (auto &em : em_radios) {
+-                    // Check for null em pointer in vector
+                     if (em == NULL) {
+-                        em_printfout("Warning: Null em pointer in vector, skipping");
+                         continue;
+                     }
+-                    // Check if radio is in set policy pending, if not log and return without sending policy config request 
+-                    // check state of em is configured, to handle the case where radio exchange autoconfiguration messages multiple times
+-                    // resulting the queue of multiple em_cmd_type_em_config.
+-                    em_printfout("Checking radio[%s]'s state:%s for sending policy config request", util::mac_to_string(em->get_radio_interface_mac()).c_str(),  em_t::state_2_str(em->get_state()));
+-                    if (get_current_cmd()->get_type() != em_cmd_type_set_policy &&
+-                        em->get_state() != em_state_ctrl_set_policy_pending && em->get_state() != em_state_ctrl_configured) {
+-                        em_printfout("radio %s is in state:%s, not in em_state_ctrl_set_policy_pending or not in em_state_ctrl_configured",
+-                            util::mac_to_string(em->get_radio_interface_mac()).c_str(),  em_t::state_2_str(em->get_state()));
+-                        em_radios.clear();
+-                        return;
++                    if (em->get_state() == em_state_ctrl_set_policy_pending ||
++                            em->get_state() == em_state_ctrl_configured ||
++                            em->get_state() == em_state_ctrl_wsc_m2_sent ||
++                            em->get_state() == em_state_ctrl_topo_synchronized ||
++                            em->get_state() == em_state_ctrl_channel_queried ||
++                            em->get_state() == em_state_ctrl_channel_selected ||
++                            em->get_state() == em_state_ctrl_misconfigured) {
++                        sender = em;
++                        break;
+                     }
++                    em_printfout("radio %s state:%s not eligible as policy sender, try next", util::mac_to_string(em->get_radio_interface_mac()).c_str(),
++                        em_t::state_2_str(em->get_state()));
+                 }
+-                // If all radios or some radios in set policy pending state, send policy config request on one of them,
+-                // ignore sending policy config request on other radios
+-                if (!em_radios.empty() && em_radios.front() == this)
+-                {
+-                    // Check if current radio's RUID matches the first radio's RUID in the vector
+-                    if (memcmp(current_ruid, em_radios.front()->get_radio_interface_mac(), sizeof(mac_address_t)) == 0) {
+-                         em_printfout("Sending the Policy config request message to agent al_mac:%s on radio: %s",
+-                                 util::mac_to_string(dm->get_agent_al_interface_mac()).c_str(),
+-                                 util::mac_to_string(get_radio_interface_mac()).c_str());
+-                         // Send policy config request and check for errors
+-                         int send_result = send_policy_cfg_request_msg();
+-                         if (send_result < 0) {
+-                             em_printfout("Error: Failed to send policy config request message");
+-                         } else {
+-                             em_printfout("Policy config request sent successfully, bytes: %d", send_result);
+-                         }
++
++                if (sender == NULL) {
++                    em_printfout("No eligible radio to send Policy Config for agent %s", util::mac_to_string(dm->get_agent_al_interface_mac()).c_str());
++                    em_radios.clear();
++                    return;
++                }
++
++                if (sender == this &&
++                        memcmp(current_ruid, sender->get_radio_interface_mac(), sizeof(mac_address_t)) == 0) {
++                    em_printfout("Sending the Policy config request message to agent al_mac:%s on radio: %s", util::mac_to_string(dm->get_agent_al_interface_mac()).c_str(),
++                        util::mac_to_string(get_radio_interface_mac()).c_str());
++                    int send_result = send_policy_cfg_request_msg();
++                    if (send_result < 0) {
++                        em_printfout("Error: Failed to send policy config request message");
++                        em_radios.clear();
++                        return;
+                     }
+-                } else if (!em_radios.empty() && em_radios.front() != this) {
++                    em_printfout("Policy config request sent successfully, bytes: %d", send_result);
++                } else if (sender != this) {
+                     em_printfout("Policy config request message already sent by radio %s, not sending again from radio %s",
+-                              util::mac_to_string(em_radios.front()->get_radio_interface_mac()).c_str(),
+-                              util::mac_to_string(get_radio_interface_mac()).c_str());
+-
+-                } else {
+-                    em_printfout("Policy config request already sent (msg_id: 0x%04x), waiting for ACK", m_policy_req_msg_id);
++                        util::mac_to_string(sender->get_radio_interface_mac()).c_str(), util::mac_to_string(get_radio_interface_mac()).c_str());
+                 }
+                 em_radios.clear();
+             }
+diff --git a/src/orch/em_orch_ctrl.cpp b/src/orch/em_orch_ctrl.cpp
+--- a/src/orch/em_orch_ctrl.cpp
++++ b/src/orch/em_orch_ctrl.cpp
+@@ -270,6 +270,7 @@ bool em_orch_ctrl_t::is_em_ready_for_orch_fini(em_cmd_t *pcmd, em_t *em)
+             break;
+ 
+ 		case em_cmd_type_set_policy:
++            em_printfout("Sending Set Policy command, transitioning to configured state radio: %s", util::mac_to_string(em->get_radio_interface_mac()).c_str());
+             if (em->get_state() == em_state_ctrl_configured) {
+                 // Commit policies from the command DM to the live data model and DB
+                 dm_easy_mesh_t *cmd_dm = pcmd->get_data_model();
+@@ -373,7 +374,6 @@ bool em_orch_ctrl_t::is_em_ready_for_orch_exec(em_cmd_t *pcmd, em_t *em)
+         case em_cmd_type_sta_disassoc:
+         case em_cmd_type_sta_link_metrics:
+         case em_cmd_type_scan_channel:
+-        case em_cmd_type_set_policy:
+         case em_cmd_type_bsta_cap:
+ 	case em_cmd_type_unassoc_sta_query:
+         case em_cmd_type_client_assoc_ctrl_req:
+@@ -381,6 +381,19 @@ bool em_orch_ctrl_t::is_em_ready_for_orch_exec(em_cmd_t *pcmd, em_t *em)
+                 return true;
+             }
+             break;
++        case em_cmd_type_set_policy:
++            em_printfout("Set Policy: %s state %d", util::mac_to_string(em->get_radio_interface_mac()).c_str(), em->get_state());
++            /* Allow send once agent is known; extender may still be mid-onboarding */
++            if (em->get_state() == em_state_ctrl_configured ||
++                    em->get_state() == em_state_ctrl_set_policy_pending ||
++                    em->get_state() == em_state_ctrl_misconfigured ||
++                    em->get_state() == em_state_ctrl_channel_selected ||
++                    em->get_state() == em_state_ctrl_channel_queried ||
++                    em->get_state() == em_state_ctrl_topo_synchronized ||
++                    em->get_state() == em_state_ctrl_wsc_m2_sent) {
++                return true;
++            }
++            break;
+         case em_cmd_type_beacon_query:
+             if (em->get_state() >= em_state_ctrl_topo_synchronized) {
+                 return true;
+@@ -603,10 +616,22 @@ unsigned int em_orch_ctrl_t::build_candidates(em_cmd_t *pcmd)
+         dm = pcmd->get_data_model();
+         std::vector<em_t *> em_radios;
+         m_mgr->get_all_em_for_al_mac(dm->get_agent_al_interface_mac(), em_radios);
+-        if (!em_radios.empty()) {
+-            em_printfout("Set Policy: %s pushed to queue", util::mac_to_string(em_radios.front()->get_radio_interface_mac()).c_str());
+-            queue_push(pcmd->m_em_candidates, em_radios.front());
+-            count++;
++        /* CORE-1430: match any radio of this device; the sender is picked in
++         * em_policy_cfg_t::process_ctrl_state() from the first radio able to send. */
++        for (auto &rem : em_radios) {
++            if (rem == NULL) {
++                continue;
++            }
++            for (i = 0; i < dm->get_num_radios(); i++) {
++                if (memcmp(rem->get_radio_interface_mac(), dm->m_radio[i].m_radio_info.intf.mac, sizeof(mac_address_t)) != 0) {
++                    continue;
++                }
++                em_printfout("Set Policy: radio %s state %s for device radio[%u]", util::mac_to_string(rem->get_radio_interface_mac()).c_str(),
++                    em_t::state_2_str(rem->get_state()), i);
++                queue_push(pcmd->m_em_candidates, rem);
++                count++;
++                break;
++            }
+         }
+         return count;
+     }

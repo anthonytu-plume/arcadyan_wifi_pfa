@@ -1,0 +1,82 @@
+From: Mitja Plume <mitja@plume.com>
+Subject: [PATCH] CORE-1662: expose scalar InstallDU() args via USP-PA
+
+The timingila rbus provider exposes a rich InstallDU() signature (see
+timingila/odl-ambiorix/softwaremodules_definition.odl), but
+usp-pa-vendor-rdk's LCM_DeploymentUnit_InstallDU_inputArgs[] only
+declares five of them — URL, UUID, Username, Password and
+ExecutionEnvRef — so any USP controller calling
+Device.SoftwareModules.InstallDU() cannot pass the resource and
+identity arguments the provider already accepts.
+
+Add the eight remaining scalar arguments to the USP-exposed input list:
+
+  AllocatedMemory      int32
+  AllocatedDiskSpace   int32
+  AllocatedCPUPercent  int32
+  AutoStart            bool
+  Signature            string
+  ModuleVersion        string
+  RequiredRoles        string (csv)
+  OptionalRoles        string (csv)
+
+Composite arguments (HostObject and NetworkConfig as list,
+EnvVariable as list, Data as htable) require RBUS_OBJECT
+marshalling in USP_To_rbus_Function_Args / LCM_Async_rbus_translate
+and are intentionally not added in this patch.
+
+Signed-off-by: Mitja Plume <mitja@plume.com>
+---
+ src/vendor/lcm_rbus_datamodel.c | 27 ++++++++++++++++++++++-----
+ 1 file changed, 22 insertions(+), 5 deletions(-)
+
+diff --git a/src/vendor/lcm_rbus_datamodel.c b/src/vendor/lcm_rbus_datamodel.c
+--- a/src/vendor/lcm_rbus_datamodel.c
++++ b/src/vendor/lcm_rbus_datamodel.c
+@@ -330,6 +330,19 @@ static char *LCM_DeploymentUnit_InstallDU_inputArgs[] =
+     "Username",
+     "Password",
+     "ExecutionEnvRef",
++    /* Additional scalar arguments exposed by the timingila rbus
++     * provider (see odl-ambiorix/softwaremodules_definition.odl
++     * InstallDU()). Composite arguments (HostObject, NetworkConfig,
++     * EnvVariable as list, Data as htable) require RBUS_OBJECT
++     * marshalling and are intentionally not added here. */
++    "AllocatedMemory",
++    "AllocatedDiskSpace",
++    "AllocatedCPUPercent",
++    "AutoStart",
++    "Signature",
++    "ModuleVersion",
++    "RequiredRoles",
++    "OptionalRoles",
+ };
+ 
+ static int LCM_DeploymentUnit_InstallDU(dm_req_t *req, kv_vector_t *in, int instance)
+@@ -337,11 +350,19 @@ static int LCM_DeploymentUnit_InstallDU(dm_req_t *req, kv_vector_t *in, int inst
+     const int arg_num = NUM_ELEM(LCM_DeploymentUnit_InstallDU_inputArgs);
+     rbusValueType_t arg_types [] = 
+     {
+-        RBUS_STRING /* URL */,
+-        RBUS_STRING /* UUID */,
+-        RBUS_STRING /* Username */,
+-        RBUS_STRING /* Password */,
+-        RBUS_STRING /* ExecutionEnvRef */,
++        RBUS_STRING  /* URL */,
++        RBUS_STRING  /* UUID */,
++        RBUS_STRING  /* Username */,
++        RBUS_STRING  /* Password */,
++        RBUS_STRING  /* ExecutionEnvRef */,
++        RBUS_INT32   /* AllocatedMemory */,
++        RBUS_INT32   /* AllocatedDiskSpace */,
++        RBUS_INT32   /* AllocatedCPUPercent */,
++        RBUS_BOOLEAN /* AutoStart */,
++        RBUS_STRING  /* Signature */,
++        RBUS_STRING  /* ModuleVersion */,
++        RBUS_STRING  /* RequiredRoles (csv) */,
++        RBUS_STRING  /* OptionalRoles (csv) */,
+     };
+     STATIC_ASSERT (arg_num == NUM_ELEM(arg_types), "these arrays must be the same size");
+     return LCM_Async_rbus_translate(req,in,instance,LCM_DeploymentUnit_InstallDU_inputArgs,arg_types,arg_num,LCM_Generic_callback);
+-- 
+2.45.0

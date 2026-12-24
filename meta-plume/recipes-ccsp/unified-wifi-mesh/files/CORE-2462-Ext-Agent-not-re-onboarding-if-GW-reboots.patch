@@ -1,0 +1,230 @@
+From: Amalesh Nandh KR <anandhkr@plume.com>
+Subject: [PATCH] CORE-2462: Ext Agent not re-onboarding if GW reboots (retarget a3f96c2)
+
+Retargeted against a3f96c2 + series through CORE-2224.
+
+diff --git a/inc/dm_easy_mesh.h b/inc/dm_easy_mesh.h
+--- a/inc/dm_easy_mesh.h
++++ b/inc/dm_easy_mesh.h
+@@ -53,6 +53,7 @@
+     unsigned int last_topo_query_sent_time = 0;
+     unsigned int topo_disc_timer_count = 0;
+     bool m_is_ctlr = false;
++    bool m_is_device_onboarded = false;
+ 
+ public:
+     webconfig_subdoc_data_t *m_wifi_data;
+@@ -106,6 +107,8 @@
+ 	void set_topo_state(bool state) { m_topo_changed = state; }
+ 	void set_id() { m_instance_num = ++s_counter; }
+ 	int get_id() const { return m_instance_num; }
++	void update_id(int id) { m_instance_num = id; }
++	static int get_id_counter() { return s_counter.load(); }
+ 	void set_ssid_mismatch_check_time(unsigned int time) { ssid_mismatch_check_time = time; }
+ 	unsigned int get_ssid_mismatch_check_time() const { return ssid_mismatch_check_time; }
+ 	void set_last_topo_query_sent_time(unsigned int time) { last_topo_query_sent_time = time; }
+@@ -2619,6 +2622,8 @@
+ 
+ 	void set_controller(bool controller) { m_is_ctlr = controller; }
+ 	bool is_controller() { return m_is_ctlr; }
++	void set_device_onboarded(bool onboarded) { m_is_device_onboarded = onboarded; }
++	bool is_device_onboarded() const { return m_is_device_onboarded; }
+ 	/**!
+ 	 * @brief Sets the list of channels for the specified operating class.
+ 	 *
+diff --git a/inc/em_configuration.h b/inc/em_configuration.h
+--- a/inc/em_configuration.h
++++ b/inc/em_configuration.h
+@@ -1722,7 +1722,12 @@
+ 	 *
+ 	 * @note Ensure that the network interface is up before calling this function.
+ 	 */
+-	int send_autoconfig_renew_msg();
++	int send_autoconfig_renew_msg(unsigned char *al_mac = NULL);
++
++	/**!
++	 * @brief Send Autoconfig Renew via a ctrl radio em (valid freq band).
++	 */
++	int send_autoconfig_renew_from_radio(unsigned char *al_mac);
+     
+ 	/**!
+ 	 * @brief Handles encrypted settings.
+diff --git a/src/dm/dm_easy_mesh.cpp b/src/dm/dm_easy_mesh.cpp
+--- a/src/dm/dm_easy_mesh.cpp
++++ b/src/dm/dm_easy_mesh.cpp
+@@ -3931,6 +3931,7 @@
+     m_db_cfg_param.db_cfg_type = db_cfg_type_none;
+     m_colocated = false;
+     m_is_ctlr = false;
++    m_is_device_onboarded = false;
+ 
+     memset(&m_network.m_net_info, 0, sizeof(em_network_info_t));
+     memset(&m_device.m_device_info, 0, sizeof(em_device_info_t));
+@@ -3943,6 +3944,7 @@
+ dm_easy_mesh_t::dm_easy_mesh_t(const dm_network_t& net)
+     : m_wifi_data(nullptr)
+ {
++    m_instance_num = 0;
+     memcpy(&m_device.m_device_info.id, &net.m_net_info.ctrl_id, sizeof(em_interface_t));
+     memcpy(&m_device.m_device_info.backhaul_alid, &net.m_net_info.ctrl_id, sizeof(em_interface_t));
+     memcpy(&m_device.m_device_info.backhaul_mac, &net.m_net_info.ctrl_id, sizeof(em_interface_t));
+@@ -3955,6 +3957,7 @@
+ dm_easy_mesh_t::dm_easy_mesh_t()
+     : m_wifi_data(nullptr)
+ {
++    m_instance_num = 0;
+     m_num_preferences = 0;
+     m_num_interfaces = 0;
+     m_num_radios = 0;
+@@ -3966,6 +3969,7 @@
+     m_db_cfg_param.db_cfg_type = db_cfg_type_none;
+     m_colocated = false;
+     m_is_ctlr = false;
++    m_is_device_onboarded = false;
+     m_sta_timers = NULL;
+     m_sta_timer_count = 0;
+     dialog_token = 0;
+diff --git a/src/dm/dm_easy_mesh_list.cpp b/src/dm/dm_easy_mesh_list.cpp
+--- a/src/dm/dm_easy_mesh_list.cpp
++++ b/src/dm/dm_easy_mesh_list.cpp
+@@ -1732,8 +1732,27 @@
+ 		//Update the easymesh configuration file to specify colocated agent as true.
+ 		dev->update_easymesh_json_cfg(true);
+ 	} else {
+-        dm->set_id();
+-        em_printfout("dm->get_id():%d", dm->get_id());
++        if (dm->get_id() == 0) {
++            int max_id = 0, candidate, existing_id;
++            dm_easy_mesh_t *iter = get_first_dm();
++
++            while (iter != NULL) {
++                existing_id = iter->get_id();
++                if (existing_id > max_id) {
++                    max_id = existing_id;
++                }
++                iter = get_next_dm(iter);
++            }
++
++            candidate = max_id + 1;
++            if ((candidate >= 1) && (candidate <= dm_easy_mesh_t::get_id_counter())) {
++                dm->update_id(candidate);
++                em_printfout("Reused trailing dm id:%d", candidate);
++            } else {
++                dm->set_id();
++                em_printfout("Assigned new dm id:%d", dm->get_id());
++            }
++        }
+     }
+     dev->m_device_info.profile = profile;
+ 	dm->set_channels_list(op_class, EM_MAX_PRE_SET_CHANNELS);
+diff --git a/src/em/config/em_configuration.cpp b/src/em/config/em_configuration.cpp
+--- a/src/em/config/em_configuration.cpp
++++ b/src/em/config/em_configuration.cpp
+@@ -731,7 +731,7 @@
+     set_state(em_state_agent_configured);
+ }
+ 
+-int em_configuration_t::send_autoconfig_renew_msg()
++int em_configuration_t::send_autoconfig_renew_msg(unsigned char *al_mac)
+ {
+     unsigned char buff[MAX_EM_BUFF_SZ];
+     char *errors[EM_MAX_TLV_MEMBERS] = {0};
+@@ -746,8 +746,9 @@
+     em_freq_band_t freq_band;
+     mac_addr_str_t mac_str;
+     dm = get_data_model();
++    const unsigned char *dst_mac = al_mac == NULL ? dm->get_agent_al_interface_mac() : al_mac;
+ 
+-    memcpy(tmp, dm->get_agent_al_interface_mac(), sizeof(mac_address_t));
++    memcpy(tmp, dst_mac, sizeof(mac_address_t));
+     tmp += sizeof(mac_address_t);
+     len += static_cast<unsigned int> (sizeof(mac_address_t));
+ 
+@@ -819,11 +820,51 @@
+     }
+ 
+     m_renew_tx_cnt++;
+-    printf("%s:%d: AutoConfig Renew (%d) Send Successful for %s freq band=%d\n", __func__, __LINE__, m_renew_tx_cnt, mac_str, get_band());
++    printf("%s:%d: AutoConfig Renew (%d) Send Successful for %s with dst_mac:%s freq band=%d\n", __func__, __LINE__, m_renew_tx_cnt, mac_str,
++        util::mac_to_string(dst_mac).c_str(), get_band());
+ 
+     return static_cast<int> (len);
+ }
+ 
++int em_configuration_t::send_autoconfig_renew_from_radio(unsigned char *al_mac)
++{
++    hash_map_t *em_map = get_mgr()->m_em_map;
++    em_t *em = static_cast<em_t *>(hash_map_get_first(em_map));
++    int sent = 0;
++
++    if (al_mac == NULL) {
++        em_printfout("%s:%d: al_mac is NULL", __func__, __LINE__);
++        return -1;
++    }
++
++    while (em != NULL) {
++        if ((em->is_al_interface_em() == false) && (em->get_service_type() == em_service_type_ctrl) && (em->get_band() < em_freq_band_unknown)) {
++            dm_easy_mesh_t *em_dm = em->get_data_model();
++
++            if ((em_dm == NULL) || (memcmp(em_dm->get_agent_al_interface_mac(), al_mac, sizeof(mac_address_t)) == 0) ||
++                (em_dm->get_colocated() == false)) {
++                em = static_cast<em_t *>(hash_map_get_next(em_map, em));
++                continue;
++            }
++
++            em_printfout("%s:%d: Renew to agent %s via radio %s band=%d", __func__, __LINE__, util::mac_to_string(al_mac).c_str(),
++                util::mac_to_string(em->get_radio_interface_mac()).c_str(), em->get_band());
++
++            if (static_cast<em_configuration_t *>(em)->send_autoconfig_renew_msg(al_mac) >= 0) {
++                sent++;
++            }
++        }
++        em = static_cast<em_t *>(hash_map_get_next(em_map, em));
++    }
++
++    if (sent == 0) {
++        em_printfout("%s:%d: No ctrl radio em found", __func__, __LINE__);
++        return -1;
++    }
++
++    return sent;
++}
++
+ int em_configuration_t::send_topology_query_msg()
+ {
+     unsigned char buff[MAX_EM_BUFF_SZ];
+@@ -2281,9 +2322,24 @@
+ 
+     dm = get_mgr()->get_data_model(GLOBAL_NET_ID, al_mac);
+     if (dm == NULL) {
++        em_commit_info_t dm_commit = {};
++
++        em_printfout("%s:%d: No data model found for AL MAC: %s", __func__, __LINE__, util::mac_to_string(al_mac).c_str());
++
++        memcpy(dm_commit.mac, al_mac, sizeof(mac_addr_t));
++        strncpy(dm_commit.net_id, GLOBAL_NET_ID, sizeof(dm_commit.net_id) - 1);
++
++        em_printfout("%s:%d: Creating DM for unknown agent AL %s via Topo Disc", __func__, __LINE__, util::mac_to_string(al_mac).c_str());
++        get_mgr()->io_process(em_bus_event_type_dm_commit, reinterpret_cast<unsigned char *>(&dm_commit), sizeof(em_commit_info_t));
++
+         return 0;
+     }
+ 
++    if (!dm->is_controller() && ((dm->is_device_onboarded() == false) || (dm->m_num_bss == 0))) {
++        em_printfout("%s:%d: Agent %s not onboarded, sending renew via radio", __func__, __LINE__, util::mac_to_string(al_mac).c_str());
++        send_autoconfig_renew_from_radio(al_mac);
++    }
++
+     dm->set_topo_disc_timer_count(0);
+     em_printfout("Topology Discovery received from agent %s, topo_disc_timer_count set", util::mac_to_string(al_mac).c_str());
+ 
+@@ -4472,6 +4528,9 @@
+ 		printf("%s:%d Failed to find the radio\n", __func__, __LINE__);
+ 		return -1;
+ 	}
++
++    dm->set_device_onboarded(true);
++
+     m_m1_length = len;
+     memcpy(m_m1_msg, buff, m_m1_length);
+     

@@ -1,0 +1,135 @@
+From: Bulusu Somanath <bsomanath@plume.com>
+Date: Mon, 17 Aug 2026 00:00:00 +0000
+Subject: [PATCH] CORE-732: EasyMesh Backhaul Steering support (OneWifi)
+
+Signed-off-by: Bulusu Somanath <bsomanath@plume.com>
+---
+
+ source/core/services/vap_svc_mesh_ext.c     |   10 +++++++---
+ source/core/wifi_ctrl_queue_handlers.c      |   12 +++++++++---
+ source/core/wifi_ctrl_webconfig.c           |   19 ++++++++++++++++---
+ source/webconfig/wifi_easymesh_translator.c |    6 ++++++
+ 4 files changed, 38 insertions(+), 9 deletions(-)
+
+diff -ruN a/source/core/services/vap_svc_mesh_ext.c b/source/core/services/vap_svc_mesh_ext.c
+--- a/source/core/services/vap_svc_mesh_ext.c
++++ b/source/core/services/vap_svc_mesh_ext.c
+@@ -2276,6 +2276,13 @@
+     }
+ 
+     if (sta_data->stats.connect_status == wifi_connection_status_connected) {
++        /* Always retain associated BSSID in cache for North/EasyMesh.
++         * BH steer assoc can complete after FSM leaves connection_in_progress
++         * (common on cross-band 2.4->5G); gating the copy left BSSID zero and
++         * agent success checks failed. */
++        memcpy(temp_vap_info->u.sta_info.bssid, sta_data->bss_info.bssid,
++            sizeof(temp_vap_info->u.sta_info.bssid));
++
+         if ((ext->conn_state == connection_state_connection_in_progress) ||
+             (ext->conn_state == connection_state_connection_to_lcb_in_progress) ||
+             (ext->conn_state == connection_state_connection_to_nb_in_progress)) {
+@@ -2293,9 +2300,6 @@
+             ext->last_connected_bss.radio_freq_band = (wifi_freq_bands_t)radio_freq_band;
+             wifi_util_dbg_print(WIFI_CTRL,"%s:%d - connected radio_band:%d\r\n", __func__, __LINE__, ext->last_connected_bss.radio_freq_band);
+ 
+-            // copy the bss bssid info to global chache
+-            memcpy (temp_vap_info->u.sta_info.bssid, sta_data->bss_info.bssid, sizeof(temp_vap_info->u.sta_info.bssid));
+-
+             // change the state
+             ext_set_conn_state(ext, connection_state_connected, __func__, __LINE__);
+             if (ctrl->rf_status_down == true) {
+diff -ruN a/source/core/wifi_ctrl_queue_handlers.c b/source/core/wifi_ctrl_queue_handlers.c
+--- a/source/core/wifi_ctrl_queue_handlers.c
++++ b/source/core/wifi_ctrl_queue_handlers.c
+@@ -1093,13 +1093,19 @@
+ 
+     update_sta_presence(sta_data);
+ 
+-    ctrl->webconfig_state |= ctrl_webconfig_state_sta_conn_status_rsp_pending;
+-
+     ext_svc = get_svc_by_type(ctrl, vap_svc_type_mesh_ext);
+ 
+-    if(is_sta_enabled()) {
++    /* Update STA cache (conn_status/BSSID) before queuing North publish. */
++    if (is_sta_enabled()) {
+         ext_svc->event_fn(ext_svc, wifi_event_type_hal_ind, wifi_event_hal_sta_conn_status, vap_svc_event_none, sta_data);
+     }
++
++    /* Use sta_conn_status pending (not mesh_backhaul_sta pending): the latter
++     * is gated by check_wifi_vap_sched_timeout_active_status and is often
++     * blocked during BH steer apply, so post-assoc ConnectStatus never
++     * reaches the EasyMesh agent. The webconfig handler below encodes
++     * "mesh backhaul sta" when is_sta_enabled(). */
++    ctrl->webconfig_state |= ctrl_webconfig_state_sta_conn_status_rsp_pending;
+ }
+ 
+ void process_active_gw_check_command(bool active_gw_check)
+diff -ruN a/source/core/wifi_ctrl_webconfig.c b/source/core/wifi_ctrl_webconfig.c
+--- a/source/core/wifi_ctrl_webconfig.c
++++ b/source/core/wifi_ctrl_webconfig.c
+@@ -553,7 +553,17 @@
+             }
+         break;
+         case ctrl_webconfig_state_sta_conn_status_rsp_pending:
+-            type = webconfig_subdoc_type_dml;
++            /* EasyMesh agent ignores SubDocName "dml"; publish mesh backhaul
++             * sta so ConnectStatus reaches agent DM. Set mesh pending bit so
++             * encoded apply path publishes; clear sta_conn bit here because
++             * mesh apply only clears vap_mesh_backhaul_sta_cfg_rsp_pending. */
++            if (is_sta_enabled()) {
++                ctrl->webconfig_state |= ctrl_webconfig_state_vap_mesh_backhaul_sta_cfg_rsp_pending;
++                ctrl->webconfig_state &= ~ctrl_webconfig_state_sta_conn_status_rsp_pending;
++                type = webconfig_subdoc_type_mesh_backhaul_sta;
++            } else {
++                type = webconfig_subdoc_type_dml;
++            }
+             webconfig_send_vap_subdoc_status(ctrl, type);
+         break;
+         case ctrl_webconfig_state_vap_mesh_sta_cfg_rsp_pending:
+@@ -793,7 +803,9 @@
+     vap_svc_t *ext_svc;
+     char old_bssid_str[32], new_bssid_str[32];
+ 
+-    if (ctrl->network_mode != rdk_dev_mode_type_ext ||
++    /* EasyMesh remote agents use em_node but still run mesh_ext for bSTA. */
++    if ((ctrl->network_mode != rdk_dev_mode_type_ext &&
++            ctrl->network_mode != rdk_dev_mode_type_em_node) ||
+             !isVapSTAMesh(new->vap_index) ||
+             memcmp(old->u.sta_info.bssid, new->u.sta_info.bssid, sizeof(bssid_t)) == 0) {
+         return;
+@@ -947,7 +959,8 @@
+         // Ignore exists flag change because STA interfaces always enabled in HAL. This allows to
+         // avoid redundant reconfiguration with STA disconnection.
+         // For pods, STA is just like any other AP interface, deletion is allowed.
+-        if (ctrl->network_mode == rdk_dev_mode_type_ext && isVapSTAMesh(tgt_vap_index)) {
++        if ((ctrl->network_mode == rdk_dev_mode_type_ext ||
++                ctrl->network_mode == rdk_dev_mode_type_em_node) && isVapSTAMesh(tgt_vap_index)) {
+             mgr_rdk_vap_info->exists = rdk_vap_info->exists;
+         }
+ 
+diff -ruN a/source/webconfig/wifi_easymesh_translator.c b/source/webconfig/wifi_easymesh_translator.c
+--- a/source/webconfig/wifi_easymesh_translator.c
++++ b/source/webconfig/wifi_easymesh_translator.c
+@@ -2141,9 +2141,11 @@
+ 
+     // Copy basic info
+     snprintf(vap_row->ssid, sizeof(vap_row->ssid), "%s", vap->u.sta_info.ssid);
++    /* bssid.mac = associated/target AP; id.bssid/sta_mac = local STA interface. */
+     memcpy(vap_row->bssid.mac, vap->u.sta_info.bssid, sizeof(mac_address_t));
+     snprintf(vap_row->bssid.name, sizeof(vap_row->bssid.name), "%s", vap->vap_name);
+     memcpy(vap_row->sta_mac, vap->u.sta_info.mac, sizeof(mac_address_t));
++    memcpy(vap_row->id.bssid, vap->u.sta_info.mac, sizeof(mac_address_t));
+     uint8_mac_to_string_mac( vap_row->sta_mac, mac_str);
+     wifi_util_info_print(WIFI_WEBCONFIG, "Backhaul sta mac: %s\n", mac_str);
+     convert_vap_name_to_hault_type(&vap_row->id.haul_type, (char *)vap->vap_name);
+@@ -3250,6 +3252,10 @@
+             vap_info_row = proto->get_bss_info_with_mac(proto->data_model, vap->u.bss_info.bssid);
+         } else if (vap->vap_mode == wifi_vap_mode_sta) {
+             vap_info_row = proto->get_bss_info_with_mac(proto->data_model, vap->u.sta_info.bssid);
++            /* Idle mesh_sta has associated BSSID 00:00:00:00:00:00 — look up by local MAC. */
++            if (vap_info_row == NULL) {
++                vap_info_row = proto->get_bss_info_with_mac(proto->data_model, vap->u.sta_info.mac);
++            }
+         } else {
+             wifi_util_error_print(WIFI_WEBCONFIG, "%s:%d: unhandled vap_mode:%d\n",
+                 __func__, __LINE__, vap->vap_mode);

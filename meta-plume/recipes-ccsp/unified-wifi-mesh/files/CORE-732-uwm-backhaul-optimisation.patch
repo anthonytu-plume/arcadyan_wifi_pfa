@@ -1,0 +1,1460 @@
+From: Bulusu Somanath <bsomanath@plume.com>
+Date: Mon, 17 Aug 2026 00:00:00 +0000
+Subject: [PATCH] CORE-732: EasyMesh Backhaul Steering / Optimisation (UWM)
+
+Signed-off-by: Bulusu Somanath <bsomanath@plume.com>
+---
+diff --git a/inc/dm_easy_mesh.h b/inc/dm_easy_mesh.h
+--- a/inc/dm_easy_mesh.h
++++ b/inc/dm_easy_mesh.h
+@@ -1378,6 +1378,9 @@ public:
+ 	 *
+ 	 */
+ 	em_bss_info_t* get_bsta_bss_info();
++	em_bss_info_t* get_bsta_bss_info_for_band(em_freq_band_t band);
++	void prepare_bsta_for_band_connect(em_freq_band_t band, const char *ssid,
++			const char *passphrase, const bssid_t target_bssid);
+ 
+ 
+ 	/**!
+diff --git a/inc/dm_easy_mesh_ctrl.h b/inc/dm_easy_mesh_ctrl.h
+--- a/inc/dm_easy_mesh_ctrl.h
++++ b/inc/dm_easy_mesh_ctrl.h
+@@ -506,6 +506,8 @@ public:
+ 	 * @note Ensure that the command list is properly initialized before calling this function.
+ 	 */
+ 	int analyze_sta_steer(em_cmd_steer_params_t &params, em_cmd_t *cmd[]);
++	int analyze_bh_steer(em_cmd_bh_steer_params_t &params, em_cmd_t *cmd[]);
++	int analyze_command_bh_steer(em_bus_event_t *evt, em_cmd_t *cmd[]);
+     
+ 	/**!
+ 	 * @brief Analyzes the disassociation of a station.
+diff --git a/inc/em.h b/inc/em.h
+--- a/inc/em.h
++++ b/inc/em.h
+@@ -435,7 +435,7 @@ public:
+ 	 * @note The return value being true only indicates that OneWifi will attempt to connect to the BSS
+ 	 * and does mean that the connection was successful and the bSTA is associated to the BSS.
+ 	 */
+-	bool bsta_connect_bss(const std::string& ssid, const std::string passphrase, bssid_t bssid);
++	bool bsta_connect_bss(const std::string& ssid, const std::string passphrase, bssid_t bssid, em_freq_band_t band = em_freq_band_unknown);
+ 
+ 	/**
+ 	 * @brief Triggers a station scan on all channels
+@@ -522,7 +522,17 @@ public:
+ 	 *
+ 	 * @note Ensure that the state provided is valid and within the expected range of states.
+ 	 */
+-	void set_state(em_state_t state) {  m_sm.set_state(state); }
++	void set_state(em_state_t state) {
++		/* Link Stats / AP metrics often force configured and would abort BH steer
++		 * finalization (proto_timeout only ran while state was bh_steer_in_progress). */
++		if (is_bh_steer_pending() &&
++				(m_sm.get_state() == em_state_agent_bh_steer_in_progress) &&
++				(state == em_state_agent_configured)) {
++			em_printfout("Skip set_state(configured) while BH steer pending");
++			return;
++		}
++		m_sm.set_state(state);
++	}
+ 	
+ 	/**!
+ 	 * @brief Retrieves the service type.
+diff --git a/inc/em_base.h b/inc/em_base.h
+--- a/inc/em_base.h
++++ b/inc/em_base.h
+@@ -1151,6 +1151,18 @@ typedef struct {
+     mac_address_t sta_mac_addr;
+ }__attribute__((__packed__)) em_error_code_t;
+ 
++/* EasyMesh 17.2.36 Error Code TLV — Backhaul Steering reasons */
++typedef enum {
++    em_error_code_reason_bh_channel = 0x04,   /* cannot operate on specified channel */
++    em_error_code_reason_bh_signal  = 0x05,   /* target BSS signal too weak / not found */
++    em_error_code_reason_bh_assoc   = 0x06,   /* authentication or association reject */
++} em_error_code_bh_reason_t;
++
++typedef enum {
++    em_bh_steer_result_success = 0x00,
++    em_bh_steer_result_failure = 0x01,
++} em_bh_steer_result_t;
++
+ typedef struct {
+     mac_address_t bh_sta_mac_addr;
+     unsigned char target_bssid[6];
+@@ -2454,6 +2466,9 @@ typedef enum {
+     em_state_ctrl_sta_cap_confirmed,
+     em_state_ctrl_sta_link_metrics_pending,
+     em_state_ctrl_sta_steer_pending,
++    em_state_ctrl_bh_steer_pending,
++    em_state_ctrl_bh_steer_req_ack_rcvd,
++    em_state_agent_bh_steer_in_progress,
+     em_state_ctrl_steer_btm_req_ack_rcvd,
+     em_state_ctrl_sta_disassoc_pending,
+     em_state_ctrl_set_policy_pending,
+@@ -2510,6 +2525,7 @@ typedef enum {
+     em_cmd_type_sta_link_metrics,
+     em_cmd_type_op_channel_report,
+     em_cmd_type_sta_steer,
++    em_cmd_type_bh_steer,
+     em_cmd_type_btm_report,
+     em_cmd_type_sta_disassoc,
+     em_cmd_type_get_policy,
+@@ -3226,6 +3242,7 @@ typedef enum {
+     em_bus_event_type_get_bss,
+     em_bus_event_type_get_sta,
+     em_bus_event_type_steer_sta,
++    em_bus_event_type_steer_wifi_backhaul,
+     em_bus_event_type_disassoc_sta,
+     em_bus_event_type_get_policy,
+     em_bus_event_type_set_policy,
+@@ -3364,6 +3381,7 @@ typedef enum {
+     dm_orch_type_sta_link_metrics,
+     dm_orch_type_op_channel_report,
+     dm_orch_type_sta_steer,
++    dm_orch_type_bh_steer,
+     dm_orch_type_sta_steer_btm_report,
+     dm_orch_type_sta_disassoc,
+     dm_orch_type_policy_cfg,
+@@ -3492,6 +3510,16 @@ typedef struct {
+     unsigned int	target_channel;
+ } em_cmd_steer_params_t;
+ 
++/* Backhaul Steering (SteerWiFiBackhaul / EM 17.1.x Backhaul Steering Request) */
++typedef struct {
++    mac_address_t   device_al_mac;   /* Agent AL / Device ID */
++    mac_address_t   bh_sta_mac;      /* bSTA MAC (0 = use agent's bSTA) */
++    bssid_t         target_bssid;
++    unsigned int    target_op_class;
++    unsigned int    target_channel;
++    unsigned int    timeout_sec;     /* TR-181 TimeOut; default 10 per spec */
++} em_cmd_bh_steer_params_t;
++
+ typedef struct {
+     bssid_t	source;
+     mac_address_t	sta_mac;
+@@ -3570,6 +3598,7 @@ typedef struct {
+     union {
+         em_cmd_args_t	args;
+         em_cmd_steer_params_t	steer_params;
++        em_cmd_bh_steer_params_t	bh_steer_params;
+         em_cmd_btm_report_params_t  btm_report_params;
+         em_cmd_disassoc_params_t	disassoc_params;
+         em_cmd_client_assoc_params_t   client_assoc_params;
+diff --git a/inc/em_cmd_bh_steer.h b/inc/em_cmd_bh_steer.h
+new file mode 100644
+--- /dev/null
++++ b/inc/em_cmd_bh_steer.h
+@@ -0,0 +1,30 @@
++/**
++ * Copyright 2023 Comcast Cable Communications Management, LLC
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ * http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#ifndef EM_CMD_BH_STEER_H
++#define EM_CMD_BH_STEER_H
++
++#include "em_cmd.h"
++
++class em_cmd_bh_steer_t : public em_cmd_t {
++
++public:
++	em_cmd_bh_steer_t(em_cmd_bh_steer_params_t params);
++};
++
++#endif
+diff --git a/inc/em_ctrl.h b/inc/em_ctrl.h
+--- a/inc/em_ctrl.h
++++ b/inc/em_ctrl.h
+@@ -220,6 +220,7 @@ public:
+ 	 * @note Ensure that the event structure is properly initialized before calling this function.
+ 	 */
+ 	void handle_client_steer(em_bus_event_t *evt);
++	void handle_bh_steer(em_bus_event_t *evt);
+ 
+ 	/**!
+ 	 * @brief Handles client assoc ctrl req based on the event provided.
+diff --git a/inc/em_steering.h b/inc/em_steering.h
+--- a/inc/em_steering.h
++++ b/inc/em_steering.h
+@@ -21,11 +21,16 @@
+ 
+ #include "em_base.h"
+ #include <vector>
++#include <ctime>
+ 
+ class em_steering_t {
+ 
+     unsigned int m_client_steering_req_tx_cnt;
+     unsigned int m_client_assoc_ctrl_req_tx_cnt;
++    unsigned int m_bh_steering_req_tx_cnt;
++    em_cmd_bh_steer_params_t m_pending_bh_steer;
++    bool m_bh_steer_pending;
++    time_t m_bh_steer_deadline;
+ 
+     
+ 	/**!
+@@ -40,6 +45,11 @@ class em_steering_t {
+ 	 * @note Ensure that the client is ready to receive the steering request before calling this function.
+ 	 */
+ 	int send_client_steering_req_msg();
++	int send_bh_steering_req_msg();
++	int send_bh_steering_rsp_msg(unsigned char result_code, unsigned char err_reason = 0);
++	int handle_bh_steering_req(unsigned char *buff, unsigned int len);
++	int handle_bh_steering_rsp(unsigned char *buff, unsigned int len);
++	int apply_bh_steer_reassoc(em_bh_steering_req_t *req);
+     
+ 	/**!
+ 	 * @brief Sends a client association control request message.
+@@ -381,6 +391,15 @@ public:
+ 	 * @returns The number of client steering request transmissions as an integer.
+ 	 */
+ 	int get_client_steering_req_tx_count() { return static_cast<int>(m_client_steering_req_tx_cnt); }
++	int get_bh_steering_req_tx_count() { return static_cast<int>(m_bh_steering_req_tx_cnt); }
++
++	/**!
++	 * @brief True while a Backhaul Steering Response is still owed.
++	 *
++	 * Independent of FSM state -- Link/AP metrics may set configured while
++	 * the agent is still waiting for bSTA association to the steer target.
++	 */
++	bool is_bh_steer_pending() const { return m_bh_steer_pending; }
+     
+ 	/**!
+ 	 * @brief Sets the client steering request transmission count.
+@@ -394,6 +413,7 @@ public:
+ 	 * @note Ensure that the count is a valid unsigned integer.
+ 	 */
+ 	void set_client_steering_req_tx_count(unsigned int cnt) { m_client_steering_req_tx_cnt = cnt; }
++	void set_bh_steering_req_tx_count(unsigned int cnt) { m_bh_steering_req_tx_cnt = cnt; }
+     
+ 	/**!
+ 	 * @brief Retrieves the count of client association control request transmissions.
+diff --git a/src/agent/Makefile.am b/src/agent/Makefile.am
+--- a/src/agent/Makefile.am
++++ b/src/agent/Makefile.am
+@@ -91,6 +91,7 @@ onewifi_em_agent_SOURCES =  \
+      $(top_srcdir)/src/cmd/em_cmd_sta_list.cpp \
+      $(top_srcdir)/src/cmd/em_cmd_start_dpp.cpp \
+      $(top_srcdir)/src/cmd/em_cmd_sta_steer.cpp \
++     $(top_srcdir)/src/cmd/em_cmd_bh_steer.cpp \
+      $(top_srcdir)/src/cmd/em_cmd_topo_sync.cpp \
+      $(top_srcdir)/src/cmd/em_cmd_scan_result.cpp \
+      $(top_srcdir)/src/cmd/em_cmd_btm_report.cpp \
+diff --git a/src/agent/dm_easy_mesh_agent.cpp b/src/agent/dm_easy_mesh_agent.cpp
+--- a/src/agent/dm_easy_mesh_agent.cpp
++++ b/src/agent/dm_easy_mesh_agent.cpp
+@@ -344,10 +344,29 @@ int dm_easy_mesh_agent_t::analyze_onewifi_vap_cb(em_bus_event_t *evt, em_cmd_t *
+     }
+ 
+ 	if (dm.get_num_bss() != 0) {
+-		dm_easy_mesh_t::macbytes_to_string(dm.get_bss(index)->get_bss_info()->ruid.mac, mac_str);
+-		snprintf(reinterpret_cast<char *> (cm_config.params), sizeof(cm_config.params), "%s", mac_str);
++		/* mesh backhaul sta / mesh_sta North docs can carry BSS on multiple
++		 * radios. Commit each distinct RUID so mesh_sta_5g ConnectStatus is
++		 * not dropped when get_bss(0) belongs to the 2.4G radio. */
+ 		cm_config.type = em_commit_target_bss;
+-		commit_config(dm, cm_config);
++		for (unsigned int bi = 0; bi < dm.get_num_bss(); bi++) {
++			bool already = false;
++			mac_address_t ruid;
++
++			memcpy(ruid, dm.get_bss(bi)->get_bss_info()->ruid.mac, sizeof(mac_address_t));
++			for (unsigned int bj = 0; bj < bi; bj++) {
++				if (memcmp(ruid, dm.get_bss(bj)->get_bss_info()->ruid.mac,
++						sizeof(mac_address_t)) == 0) {
++					already = true;
++					break;
++				}
++			}
++			if (already) {
++				continue;
++			}
++			dm_easy_mesh_t::macbytes_to_string(ruid, mac_str);
++			snprintf(reinterpret_cast<char *> (cm_config.params), sizeof(cm_config.params), "%s", mac_str);
++			commit_config(dm, cm_config);
++		}
+ 	} else {
+ 		cJSON *json = cJSON_Parse(json_data);
+ 		if (json == NULL) {
+diff --git a/src/agent/em_agent.cpp b/src/agent/em_agent.cpp
+--- a/src/agent/em_agent.cpp
++++ b/src/agent/em_agent.cpp
+@@ -2766,6 +2766,17 @@ em_t *em_agent_t::find_em_for_msg_type(unsigned char *data, unsigned int len, em
+            }
+            break;
+ 
++        case em_msg_type_bh_steering_req:
++            em = static_cast<em_t *>(hash_map_get_first(m_em_map));
++            while (em != NULL) {
++                if (em->is_al_interface_em() == true) {
++                    em_printfout("Received Backhaul Steering Request from controller");
++                    break;
++                }
++                em = static_cast<em_t *>(hash_map_get_next(m_em_map, em));
++            }
++            break;
++
+         case em_msg_type_steering_complete:
+             em_printfout("Received steering complete message");
+             break;
+diff --git a/src/cli/Makefile.am b/src/cli/Makefile.am
+--- a/src/cli/Makefile.am
++++ b/src/cli/Makefile.am
+@@ -64,6 +64,7 @@ libemcli_la_SOURCES = \
+  $(top_srcdir)/src/cmd/em_cmd_sta_list.cpp \
+  $(top_srcdir)/src/cmd/em_cmd_start_dpp.cpp \
+  $(top_srcdir)/src/cmd/em_cmd_sta_steer.cpp \
++ $(top_srcdir)/src/cmd/em_cmd_bh_steer.cpp \
+  $(top_srcdir)/src/cmd/em_cmd_topo_sync.cpp \
+  $(top_srcdir)/src/cmd/em_cmd_beacon_report.cpp \
+  $(top_srcdir)/src/cmd/em_cmd_get_mld_config.cpp \
+diff --git a/src/cmd/em_cmd_bh_steer.cpp b/src/cmd/em_cmd_bh_steer.cpp
+new file mode 100644
+--- /dev/null
++++ b/src/cmd/em_cmd_bh_steer.cpp
+@@ -0,0 +1,46 @@
++/**
++ * Copyright 2023 Comcast Cable Communications Management, LLC
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ * http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#include <stdio.h>
++#include <string.h>
++#include <stdlib.h>
++#include "em_cmd_bh_steer.h"
++
++em_cmd_bh_steer_t::em_cmd_bh_steer_t(em_cmd_bh_steer_params_t params)
++{
++    em_cmd_ctx_t ctx;
++    dm_easy_mesh_t dm;
++
++    m_type = em_cmd_type_bh_steer;
++    memcpy(&m_param.u.bh_steer_params, &params, sizeof(em_cmd_bh_steer_params_t));
++
++    memset(reinterpret_cast<unsigned char *> (&m_orch_desc[0]), 0, EM_MAX_CMD*sizeof(em_orch_desc_t));
++
++    m_orch_op_idx = 0;
++    m_num_orch_desc = 1;
++    m_orch_desc[0].op = dm_orch_type_bh_steer;
++    m_orch_desc[0].submit = true;
++
++    strncpy(m_name, "steer_bh", strlen("steer_bh") + 1);
++    m_svc = em_service_type_agent;
++    init(dm);
++
++    memset(&ctx, 0, sizeof(em_cmd_ctx_t));
++    ctx.type = m_orch_desc[0].op;
++    m_data_model.set_cmd_ctx(&ctx);
++}
+diff --git a/src/ctrl/Makefile.am b/src/ctrl/Makefile.am
+--- a/src/ctrl/Makefile.am
++++ b/src/ctrl/Makefile.am
+@@ -91,6 +91,7 @@ onewifi_em_ctrl_SOURCES =  \
+      $(top_srcdir)/src/cmd/em_cmd_sta_list.cpp \
+      $(top_srcdir)/src/cmd/em_cmd_start_dpp.cpp \
+      $(top_srcdir)/src/cmd/em_cmd_sta_steer.cpp \
++     $(top_srcdir)/src/cmd/em_cmd_bh_steer.cpp \
+      $(top_srcdir)/src/cmd/em_cmd_topo_sync.cpp \
+      $(top_srcdir)/src/cmd/em_cmd_beacon_query.cpp \
+      $(top_srcdir)/src/cmd/em_cmd_mld_reconfig.cpp \
+diff --git a/src/ctrl/dm_easy_mesh_ctrl.cpp b/src/ctrl/dm_easy_mesh_ctrl.cpp
+--- a/src/ctrl/dm_easy_mesh_ctrl.cpp
++++ b/src/ctrl/dm_easy_mesh_ctrl.cpp
+@@ -60,6 +60,7 @@
+ #include "em_cmd_sta_assoc.h"
+ #include "em_cmd_sta_link_metrics.h"
+ #include "em_cmd_sta_steer.h"
++#include "em_cmd_bh_steer.h"
+ #include "em_cmd_sta_disassoc.h"
+ #include "em_cmd_get_mld_config.h"
+ #include "em_cmd_mld_reconfig.h"
+@@ -872,7 +873,7 @@ invalid:
+     }
+     */
+ 
+-    //em_ctrl->io_process(em_bus_event_type_steer_wifi_backhaul, subdoc->buff, json_len);
++    em_ctrl->io_process(em_bus_event_type_steer_wifi_backhaul, subdoc->buff, static_cast<unsigned int>(json_len));
+     free(json_buff);
+     cJSON_Delete(root);
+ 
+@@ -4008,6 +4009,94 @@ int dm_easy_mesh_ctrl_t::analyze_sta_steer(em_cmd_steer_params_t &params, em_cmd
+     return num;
+ }
+ 
++int dm_easy_mesh_ctrl_t::analyze_bh_steer(em_cmd_bh_steer_params_t &params, em_cmd_t *pcmd[])
++{
++    int num = 0;
++    em_cmd_t *tmp;
++
++    pcmd[num] = new em_cmd_bh_steer_t(params);
++    tmp = pcmd[num];
++    num++;
++
++    while ((pcmd[num] = tmp->clone_for_next()) != NULL) {
++        tmp = pcmd[num];
++        num++;
++    }
++
++    return num;
++}
++
++int dm_easy_mesh_ctrl_t::analyze_command_bh_steer(em_bus_event_t *evt, em_cmd_t *cmd[])
++{
++    cJSON *obj, *wfa_obj, *net_obj, *dev_list_obj, *dev_obj;
++    cJSON *steer_obj, *target_obj, *channel_obj, *timeout_obj, *id_obj;
++    int num = 0;
++    em_subdoc_info_t *subdoc;
++    int i;
++    em_long_string_t wfa;
++    em_cmd_bh_steer_params_t bh_param;
++
++    subdoc = &evt->u.subdoc;
++    obj = cJSON_Parse(subdoc->buff);
++    if (obj == NULL) {
++        em_printfout("%s:%d: Failed to parse: %s", __func__, __LINE__, subdoc->buff);
++        return 0;
++    }
++
++    snprintf(wfa, sizeof(wfa), "wfa-dataelements:SteerWiFiBackhaul");
++    if ((wfa_obj = cJSON_GetObjectItem(obj, wfa)) == NULL) {
++        em_printfout("%s:%d: Missing %s", __func__, __LINE__, wfa);
++        cJSON_Delete(obj);
++        return 0;
++    }
++    if ((net_obj = cJSON_GetObjectItem(wfa_obj, "Network")) == NULL) {
++        cJSON_Delete(obj);
++        return 0;
++    }
++    if ((dev_list_obj = cJSON_GetObjectItem(net_obj, "DeviceList")) == NULL) {
++        cJSON_Delete(obj);
++        return 0;
++    }
++
++    for (i = 0; i < cJSON_GetArraySize(dev_list_obj); i++) {
++        dev_obj = cJSON_GetArrayItem(dev_list_obj, i);
++        memset(&bh_param, 0, sizeof(bh_param));
++        bh_param.timeout_sec = 10;
++
++        if ((id_obj = cJSON_GetObjectItem(dev_obj, "ID")) == NULL ||
++                cJSON_GetStringValue(id_obj) == NULL) {
++            continue;
++        }
++        dm_easy_mesh_t::string_to_macbytes(cJSON_GetStringValue(id_obj), bh_param.device_al_mac);
++
++        if ((steer_obj = cJSON_GetObjectItem(dev_obj, "SteerWiFiBackhaul")) == NULL) {
++            continue;
++        }
++        target_obj = cJSON_GetObjectItem(steer_obj, "TargetBSS");
++        if (target_obj == NULL || cJSON_GetStringValue(target_obj) == NULL) {
++            continue;
++        }
++        dm_easy_mesh_t::string_to_macbytes(cJSON_GetStringValue(target_obj), bh_param.target_bssid);
++
++        channel_obj = cJSON_GetObjectItem(steer_obj, "Channel");
++        if (channel_obj != NULL) {
++            bh_param.target_channel = static_cast<unsigned int>(cJSON_GetNumberValue(channel_obj));
++        }
++        timeout_obj = cJSON_GetObjectItem(steer_obj, "TimeOut");
++        if (timeout_obj != NULL) {
++            bh_param.timeout_sec = static_cast<unsigned int>(cJSON_GetNumberValue(timeout_obj));
++            if (bh_param.timeout_sec == 0) {
++                bh_param.timeout_sec = 10;
++            }
++        }
++
++        num += analyze_bh_steer(bh_param, &cmd[num]);
++    }
++
++    cJSON_Delete(obj);
++    return num;
++}
++
+ int dm_easy_mesh_ctrl_t::analyze_command_steer(em_bus_event_t *evt, em_cmd_t *cmd[])
+ {
+     cJSON *obj, *wfa_obj, *net_obj, *dev_list_obj, *dev_obj;
+diff --git a/src/ctrl/em_ctrl.cpp b/src/ctrl/em_ctrl.cpp
+--- a/src/ctrl/em_ctrl.cpp
++++ b/src/ctrl/em_ctrl.cpp
+@@ -147,6 +147,22 @@ void em_ctrl_t::handle_client_assoc(em_bus_event_t *evt)
+     }
+ }
+ 
++void em_ctrl_t::handle_bh_steer(em_bus_event_t *evt)
++{
++    em_cmd_t *pcmd[EM_MAX_CMD] = {NULL};
++    int num;
++
++    if (m_orch->is_cmd_type_in_progress(evt) == true) {
++        m_ctrl_cmd->send_result(em_cmd_out_status_prev_cmd_in_progress);
++    } else if ((num = m_data_model.analyze_command_bh_steer(evt, pcmd)) == 0) {
++        m_ctrl_cmd->send_result(em_cmd_out_status_no_change);
++    } else if (m_orch->submit_commands(pcmd, static_cast<unsigned int> (num)) > 0) {
++        m_ctrl_cmd->send_result(em_cmd_out_status_success);
++    } else {
++        m_ctrl_cmd->send_result(em_cmd_out_status_not_ready);
++    }
++}
++
+ void em_ctrl_t::handle_client_disassoc(em_bus_event_t *evt)
+ {
+     em_cmd_t *pcmd[EM_MAX_CMD] = {NULL};
+@@ -795,6 +811,10 @@ void em_ctrl_t::handle_bus_event(em_bus_event_t *evt)
+             handle_client_steer(evt);   
+             break;
+ 
++        case em_bus_event_type_steer_wifi_backhaul:
++            handle_bh_steer(evt);
++            break;
++
+         case em_bus_event_type_disassoc_sta:
+             handle_client_disassoc(evt);
+             break;
+@@ -1227,6 +1247,19 @@ em_t *em_ctrl_t::find_em_for_msg_type(unsigned char *data, unsigned int len, em_
+ 
+         case em_msg_type_1905_ack:
+         case em_msg_type_ap_mld_config_resp:
++            /* Prefer the em waiting for the Backhaul Steering Request ack so the
++             * ack drives the bh_steer state machine instead of an arbitrary em. */
++            em = static_cast<em_t *> (hash_map_get_first(m_em_map));
++            while(em != NULL) {
++                if ((em->is_al_interface_em() == false) &&
++                    (em->get_state() == em_state_ctrl_bh_steer_pending)) {
++                    break;
++                }
++                em = static_cast<em_t *> (hash_map_get_next(m_em_map, em));
++            }
++            if (em != NULL) {
++                break;
++            }
+             em = static_cast<em_t *> (hash_map_get_first(m_em_map));
+             while(em != NULL) {
+                 if ((em->is_al_interface_em() == false)) {
+@@ -1274,6 +1307,28 @@ em_t *em_ctrl_t::find_em_for_msg_type(unsigned char *data, unsigned int len, em_
+             }
+             break;
+ 
++        case em_msg_type_bh_steering_rsp:
++            em = static_cast<em_t *> (hash_map_get_first(m_em_map));
++            while (em != NULL) {
++                if ((em->is_al_interface_em() == false) &&
++                    ((em->get_state() == em_state_ctrl_bh_steer_pending) ||
++                     (em->get_state() == em_state_ctrl_bh_steer_req_ack_rcvd))) {
++                    em_printfout("Received Backhaul Steering Response");
++                    break;
++                }
++                em = static_cast<em_t *> (hash_map_get_next(m_em_map, em));
++            }
++            if (em == NULL) {
++                em = static_cast<em_t *> (hash_map_get_first(m_em_map));
++                while (em != NULL) {
++                    if (em->is_al_interface_em() == false) {
++                        break;
++                    }
++                    em = static_cast<em_t *> (hash_map_get_next(m_em_map, em));
++                }
++            }
++            break;
++
+         case em_msg_type_topo_vendor:
+             em = static_cast<em_t *> (hash_map_get_first(m_em_map));
+             while(em != NULL) {
+diff --git a/src/dm/dm_easy_mesh.cpp b/src/dm/dm_easy_mesh.cpp
+--- a/src/dm/dm_easy_mesh.cpp
++++ b/src/dm/dm_easy_mesh.cpp
+@@ -266,10 +266,18 @@ int dm_easy_mesh_t::commit_config(dm_easy_mesh_t& dm, em_commit_target_t target)
+ 		for (i = 0; i < dm.m_num_bss; i++) {
+ 			if (memcmp(mac, dm.get_bss(i)->get_bss_info()->ruid.mac, sizeof(mac_address_t)) == 0) {
+ 				for (j = 0; j < m_num_bss; j++) {
+-					if ((memcmp(get_bss(j)->get_bss_info()->bssid.mac, dm.get_bss(i)->get_bss_info()->bssid.mac, sizeof(mac_address_t)) == 0)){
++					/* Match by RUID + vap name. Idle mesh_sta VAPs share
++					 * associated-BSSID 00:00:00:00:00:00; matching on
++					 * bssid.mac alone overwrites mesh_sta_5g with mesh_sta_6g. */
++					if ((memcmp(get_bss(j)->get_bss_info()->ruid.mac,
++							dm.get_bss(i)->get_bss_info()->ruid.mac,
++							sizeof(mac_address_t)) == 0) &&
++						(strncmp(get_bss(j)->get_bss_info()->bssid.name,
++							dm.get_bss(i)->get_bss_info()->bssid.name,
++							sizeof(get_bss(j)->get_bss_info()->bssid.name)) == 0)) {
+ 						m_bss[j] = dm.m_bss[i];
+ 						macbytes_to_string(dm.get_bss(i)->get_bss_info()->bssid.mac,mac_str);
+-						em_printfout("BSS %s configuration updated", mac_str);
++						em_printfout("BSS %s configuration updated vapname=%s", mac_str, dm.get_bss(i)->get_bss_info()->bssid.name);
+ 						break;
+ 					}
+ 				}
+@@ -312,7 +320,9 @@ int dm_easy_mesh_t::commit_bss_config(dm_easy_mesh_t& dm, unsigned int vap_index
+     }
+     for (i = 0; i < m_num_bss; i++) {
+            if (memcmp(get_bss(i)->get_bss_info()->ruid.mac, dm.get_bss(vap_index)->get_bss_info()->ruid.mac, sizeof(mac_address_t)) == 0) {
+-               if (memcmp(get_bss(i)->get_bss_info()->bssid.mac, dm.get_bss(vap_index)->get_bss_info()->bssid.mac, sizeof(mac_address_t)) == 0) {
++               if (strncmp(get_bss(i)->get_bss_info()->bssid.name,
++                       dm.get_bss(vap_index)->get_bss_info()->bssid.name,
++                       sizeof(get_bss(i)->get_bss_info()->bssid.name)) == 0) {
+                    m_bss[i] = dm.m_bss[vap_index];
+                     return true;
+                }
+@@ -2677,12 +2687,25 @@ std::vector<int>  dm_easy_mesh_t::get_channel_list_by_op_class(int op_class)
+ em_bss_info_t *dm_easy_mesh_t::get_bss_info_with_mac(mac_address_t mac)
+ {
+ 	unsigned int i = 0;
++	mac_address_t zero_mac = {0};
++
++	/* Never key lookups on the all-zero MAC — idle mesh_sta VAPs share it. */
++	if (memcmp(mac, zero_mac, sizeof(mac_address_t)) == 0) {
++		return NULL;
++	}
+ 
+ 	for (i = 0; i < m_num_bss; i++) {
+ 		if (memcmp(m_bss[i].m_bss_info.bssid.mac, mac, sizeof(mac_address_t)) == 0) {
+ 			return &m_bss[i].m_bss_info;
+ 		}
+ 	}
++	/* mesh_sta: id.bssid / sta_mac hold the local interface MAC. */
++	for (i = 0; i < m_num_bss; i++) {
++		if ((memcmp(m_bss[i].m_bss_info.sta_mac, mac, sizeof(mac_address_t)) == 0) ||
++				(memcmp(m_bss[i].m_bss_info.id.bssid, mac, sizeof(mac_address_t)) == 0)) {
++			return &m_bss[i].m_bss_info;
++		}
++	}
+ 	return NULL;
+ }
+ 
+@@ -2853,11 +2876,20 @@ em_bss_info_t* dm_easy_mesh_t::get_bsta_bss_info()
+         }
+         auto radio = this->get_radio(bsta_info->ruid.mac);
+         if (!radio) continue;
+-        em_printfout("radio_mac:%s backhaul bss_mac:%s radio enabled:%d sta_info enabled:%d",
++        em_printfout("radio_mac:%s vap:%s id:%s assoc:%s radio enabled:%d sta enabled:%d",
+             util::mac_to_string(bsta_info->ruid.mac).c_str(),
++            bsta_info->bssid.name,
+             util::mac_to_string(bsta_info->id.bssid).c_str(),
++            util::mac_to_string(bsta_info->bssid.mac).c_str(),
+             radio->m_radio_info.enabled, bsta_info->enabled);
+-        if (!radio->m_radio_info.enabled || !bsta_info->enabled) {
++        if (!radio->m_radio_info.enabled) {
++            continue;
++        }
++        /* Association uses bssid.mac (upstream AP). id.bssid is local STA MAC. */
++        mac_address_t zero_mac = {0};
++        bool associated = bsta_info->connect_status ||
++                (memcmp(bsta_info->bssid.mac, zero_mac, sizeof(mac_address_t)) != 0);
++        if (!bsta_info->enabled && !associated) {
+             continue;
+         }
+         return bsta_info;
+@@ -2865,6 +2897,90 @@ em_bss_info_t* dm_easy_mesh_t::get_bsta_bss_info()
+     return NULL;
+ }
+ 
++em_bss_info_t* dm_easy_mesh_t::get_bsta_bss_info_for_band(em_freq_band_t band)
++{
++    if (band == em_freq_band_unknown) {
++        return get_bsta_bss_info();
++    }
++
++    em_bss_info_t *fallback = NULL;
++    for (unsigned int i = 0; i < m_num_bss; i++) {
++        em_bss_info_t *bsta_info = this->get_bss_info(i);
++        if (!bsta_info) continue;
++        if (bsta_info->id.haul_type != em_haul_type_backhaul) continue;
++        if (bsta_info->vap_mode != em_vap_mode_sta) continue;
++
++        auto radio = this->get_radio(bsta_info->ruid.mac);
++        if (!radio || !radio->m_radio_info.enabled) continue;
++        if (radio->m_radio_info.band != band) continue;
++
++        mac_address_t zero_mac = {0};
++        bool associated = bsta_info->connect_status ||
++                (memcmp(bsta_info->bssid.mac, zero_mac, sizeof(mac_address_t)) != 0);
++        if (!bsta_info->enabled && !associated) {
++            if (fallback == NULL) {
++                fallback = bsta_info;
++            }
++            continue;
++        }
++        em_printfout("Selected bSTA for band %d radio %s vap %s id %s assoc %s",
++            band,
++            util::mac_to_string(bsta_info->ruid.mac).c_str(),
++            bsta_info->bssid.name,
++            util::mac_to_string(bsta_info->id.bssid).c_str(),
++            util::mac_to_string(bsta_info->bssid.mac).c_str());
++        return bsta_info;
++    }
++    if (fallback != NULL) {
++        em_printfout("Selected fallback (disabled) bSTA for band %d radio %s",
++            band, util::mac_to_string(fallback->ruid.mac).c_str());
++    }
++    return fallback;
++}
++
++void dm_easy_mesh_t::prepare_bsta_for_band_connect(em_freq_band_t band, const char *ssid,
++        const char *passphrase, const bssid_t target_bssid)
++{
++    mac_address_t zero_mac = {0};
++
++    for (unsigned int i = 0; i < m_num_bss; i++) {
++        em_bss_info_t *bsta_info = this->get_bss_info(i);
++        if (!bsta_info) continue;
++        if (bsta_info->id.haul_type != em_haul_type_backhaul) continue;
++        if (bsta_info->vap_mode != em_vap_mode_sta) continue;
++
++        auto radio = this->get_radio(bsta_info->ruid.mac);
++        if (!radio) continue;
++
++        if ((band != em_freq_band_unknown) && (radio->m_radio_info.band == band)) {
++            if (ssid != NULL) {
++                memset(bsta_info->ssid, 0, sizeof(bsta_info->ssid));
++                strncpy(bsta_info->ssid, ssid, sizeof(bsta_info->ssid) - 1);
++            }
++            if (passphrase != NULL) {
++                memset(bsta_info->mesh_sta_passphrase, 0, sizeof(bsta_info->mesh_sta_passphrase));
++                strncpy(bsta_info->mesh_sta_passphrase, passphrase,
++                    sizeof(bsta_info->mesh_sta_passphrase) - 1);
++            }
++            if (target_bssid != NULL) {
++                memcpy(bsta_info->bssid.mac, target_bssid, sizeof(bssid_t));
++            }
++            bsta_info->enabled = true;
++            em_printfout("Enable bSTA band %d radio %s target %s",
++                band,
++                util::mac_to_string(bsta_info->ruid.mac).c_str(),
++                util::mac_to_string(bsta_info->bssid.mac).c_str());
++        } else if (band != em_freq_band_unknown) {
++            /* Single-active backhaul: disable non-target mesh_sta VAPs. */
++            bsta_info->enabled = false;
++            memcpy(bsta_info->bssid.mac, zero_mac, sizeof(mac_address_t));
++            em_printfout("Disable non-target bSTA radio %s (band %d)",
++                util::mac_to_string(bsta_info->ruid.mac).c_str(),
++                radio->m_radio_info.band);
++        }
++    }
++}
++
+ em_bss_info_t* dm_easy_mesh_t::get_backhaul_bss_info()
+ {
+     for (unsigned int i = 0; i < m_num_bss; i++) {
+diff --git a/src/em/em.cpp b/src/em/em.cpp
+--- a/src/em/em.cpp
++++ b/src/em/em.cpp
+@@ -222,6 +222,10 @@ void em_t::orch_execute(em_cmd_t *pcmd)
+             m_sm.set_state(em_state_ctrl_sta_steer_pending);
+             break;
+ 
++        case em_cmd_type_bh_steer:
++            m_sm.set_state(em_state_ctrl_bh_steer_pending);
++            break;
++
+         case em_cmd_type_btm_report:
+             m_sm.set_state(em_state_agent_steer_btm_rpt_pending);
+             break;
+@@ -373,6 +377,8 @@ void em_t::proto_process(unsigned char *data, unsigned int len)
+         case em_msg_type_client_steering_btm_rprt:
+         case em_msg_type_client_assoc_ctrl_req:
+         case em_msg_type_steering_complete:
++        case em_msg_type_bh_steering_req:
++        case em_msg_type_bh_steering_rsp:
+             em_printfout("  proto_process, type rcvd: %d\n", htons(cmdu->type));
+             em_steering_t::process_msg(data, len);
+             break;
+@@ -386,7 +392,9 @@ void em_t::proto_process(unsigned char *data, unsigned int len)
+             if (m_sm.get_state() == em_state_ctrl_ap_mld_configured) {
+                 em_configuration_t::process_msg(data, len);
+             } else if (m_sm.get_state() == em_state_agent_steer_btm_rpt_pending || m_sm.get_state() == em_state_agent_steer_complete ||
+-                      m_sm.get_state() == em_state_ctrl_sta_steer_pending || m_sm.get_state() == em_state_ctrl_client_assoc_ctrl_req_pending) {
++                      m_sm.get_state() == em_state_ctrl_sta_steer_pending || m_sm.get_state() == em_state_ctrl_client_assoc_ctrl_req_pending ||
++                      m_sm.get_state() == em_state_ctrl_bh_steer_pending ||
++                      m_sm.get_state() == em_state_agent_bh_steer_in_progress) {
+                 em_steering_t::process_msg(data, len);
+             } else if (m_sm.get_state() == em_state_ctrl_unassoc_sta_link_metrics_pending) {
+                 em_metrics_t::process_msg(data, len);		    
+@@ -584,6 +592,7 @@ void em_t::handle_ctrl_state()
+ 			break;
+ 
+         case em_cmd_type_sta_steer:
++        case em_cmd_type_bh_steer:
+             em_steering_t::process_ctrl_state();
+             break;
+ 
+@@ -623,6 +632,11 @@ void em_t::handle_ctrl_state()
+ void em_t::proto_timeout()
+ {
+     if (m_service_type == em_service_type_agent) {
++        /* CORE-732: finalize BH steer from pending flag (state may be clobbered). */
++        if (is_bh_steer_pending() ||
++                (get_state() == em_state_agent_bh_steer_in_progress)) {
++            em_steering_t::process_agent_state();
++        }
+         handle_agent_state();
+     } else if (m_service_type == em_service_type_ctrl) {
+         handle_ctrl_state();
+@@ -937,26 +951,38 @@ then we can say that adding the CCE IE to all of the backhaul BSSs (according to
+     return true;
+ }
+ 
+-bool em_t::bsta_connect_bss(const std::string& ssid, const std::string passphrase, bssid_t bssid)
++bool em_t::bsta_connect_bss(const std::string& ssid, const std::string passphrase, bssid_t bssid, em_freq_band_t band)
+ {
+-    em_bss_info_t *bsta_info = m_data_model->get_bsta_bss_info();
+-    if (!bsta_info) {
+-        em_printfout("No backhaul bSTA found to connect to BSS\n");
++    if (!m_data_model) {
++        em_printfout("No data model for bSTA connect\n");
+         return false;
+     }
+ 
+-    memset(bsta_info->ssid, 0, sizeof(bsta_info->ssid));
+-    strcpy(bsta_info->ssid, ssid.c_str());
+-
+-    memcpy(bsta_info->bssid.mac, bssid, sizeof(bssid_t));
+-
+-    memset(bsta_info->mesh_sta_passphrase, 0, sizeof(bsta_info->mesh_sta_passphrase));
+-    strcpy(bsta_info->mesh_sta_passphrase, passphrase.c_str());
++    if (band == em_freq_band_unknown) {
++        em_bss_info_t *bsta_info = m_data_model->get_bsta_bss_info();
++        if (!bsta_info) {
++            em_printfout("No backhaul bSTA found to connect to BSS\n");
++            return false;
++        }
++        memset(bsta_info->ssid, 0, sizeof(bsta_info->ssid));
++        strncpy(bsta_info->ssid, ssid.c_str(), sizeof(bsta_info->ssid) - 1);
++        memcpy(bsta_info->bssid.mac, bssid, sizeof(bssid_t));
++        memset(bsta_info->mesh_sta_passphrase, 0, sizeof(bsta_info->mesh_sta_passphrase));
++        strncpy(bsta_info->mesh_sta_passphrase, passphrase.c_str(),
++            sizeof(bsta_info->mesh_sta_passphrase) - 1);
++        bsta_info->enabled = true;
++    } else {
++        if (m_data_model->get_bsta_bss_info_for_band(band) == NULL) {
++            em_printfout("No backhaul bSTA found for band %d\n", band);
++            return false;
++        }
++        m_data_model->prepare_bsta_for_band_connect(band, ssid.c_str(), passphrase.c_str(), bssid);
++    }
+ 
+     // Kick out of disconnected steady state (will fail if not in that state)
+     m_mgr->set_disconnected_scan_none_state();
+ 
+-    em_printfout("Starting Mesh STA Config");
++    em_printfout("Starting Mesh STA Config (band=%d)", band);
+     int res = m_mgr->refresh_onewifi_subdoc("MESH STA CONFIG", webconfig_subdoc_type_mesh_backhaul_sta);
+     em_printfout("Finished Mesh STA Config");
+     return res == 1;
+@@ -3005,6 +3031,9 @@ const char *em_t::state_2_str(em_state_t state)
+         EM_STATE_2S(em_state_ctrl_sta_link_metrics_pending)
+         EM_STATE_2S(em_state_ctrl_steer_btm_req_ack_rcvd)
+         EM_STATE_2S(em_state_ctrl_sta_steer_pending)
++        EM_STATE_2S(em_state_ctrl_bh_steer_pending)
++        EM_STATE_2S(em_state_ctrl_bh_steer_req_ack_rcvd)
++        EM_STATE_2S(em_state_agent_bh_steer_in_progress)
+         EM_STATE_2S(em_state_ctrl_sta_disassoc_pending)
+         EM_STATE_2S(em_state_ctrl_set_policy_pending)
+         EM_STATE_2S(em_state_ctrl_ap_mld_config_pending)
+@@ -3088,9 +3117,9 @@ bool em_t::initialize_ec_manager(){
+                                                 std::placeholders::_5);
+     ops.toggle_cce                 = std::bind(&em_t::toggle_cce, this, std::placeholders::_1);
+     ops.trigger_sta_scan           = std::bind(&em_t::trigger_sta_scan, this);
+-    ops.bsta_connect               = std::bind(&em_t::bsta_connect_bss, this, 
+-                                                std::placeholders::_1, std::placeholders::_2, 
+-                                                std::placeholders::_3);
++    ops.bsta_connect               = std::bind(&em_t::bsta_connect_bss, this,
++                                                std::placeholders::_1, std::placeholders::_2,
++                                                std::placeholders::_3, em_freq_band_unknown);
+     ops.can_onboard_additional_aps = std::bind(&em_mgr_t::can_onboard_additional_aps, m_mgr);
+     ops.send_autoconf_search       = std::bind(&em_t::send_autoconf_search_ext_chirp, this,
+                                                std::placeholders::_1, std::placeholders::_2);
+diff --git a/src/em/steering/em_steering.cpp b/src/em/steering/em_steering.cpp
+--- a/src/em/steering/em_steering.cpp
++++ b/src/em/steering/em_steering.cpp
+@@ -1043,6 +1043,10 @@ int em_steering_t::handle_ack_msg(unsigned char *buff, unsigned int len)
+ 
+             em->set_state(em_state_ctrl_steer_btm_req_ack_rcvd);
+             em_printfout("Steering ACK handled for radio %s", util::mac_to_string(em->get_radio_interface_mac()).c_str());
++        } else if (em->get_state() == em_state_ctrl_bh_steer_pending) {
++
++            em->set_state(em_state_ctrl_bh_steer_req_ack_rcvd);
++            em_printfout("BH Steering ACK handled for radio %s", util::mac_to_string(em->get_radio_interface_mac()).c_str());
+        } else if(em->get_state() == em_state_agent_steer_btm_rpt_pending || em->get_state() == em_state_agent_steer_complete) {
+             em->set_state(em_state_agent_configured);
+             em_printfout("Set state to %d", em->get_state());
+@@ -1217,6 +1221,388 @@ int em_steering_t::handle_steering_complete(unsigned char *buff, unsigned int le
+     return 0;
+ }
+ 
++int em_steering_t::send_bh_steering_req_msg()
++{
++    unsigned char buff[MAX_EM_BUFF_SZ];
++    char *errors[EM_MAX_TLV_MEMBERS] = {0};
++    unsigned short msg_type = em_msg_type_bh_steering_req;
++    size_t len = 0;
++    em_cmdu_t *cmdu;
++    em_tlv_t *tlv;
++    unsigned char *tmp = buff;
++    unsigned short type = htons(ETH_P_1905);
++    dm_easy_mesh_t *dm;
++    em_cmd_bh_steer_params_t *params = &get_current_cmd()->m_param.u.bh_steer_params;
++    em_bh_steering_req_t *req;
++    em_bss_info_t *bsta;
++    mac_address_t zero_mac = {0};
++
++    dm = get_data_model();
++    if (dm == NULL) {
++        em_printfout("%s:%d: Data model not found", __func__, __LINE__);
++        return -1;
++    }
++
++    /* Resolve bSTA MAC from agent DM when caller left it zero. */
++    if (memcmp(params->bh_sta_mac, zero_mac, sizeof(mac_address_t)) == 0) {
++        bsta = dm->get_bsta_bss_info();
++        if (bsta != NULL) {
++            memcpy(params->bh_sta_mac, bsta->bssid.mac, sizeof(mac_address_t));
++        }
++    }
++
++    /* Resolve op_class/channel from target BSS when not provided. */
++    if ((params->target_op_class == 0) || (params->target_channel == 0)) {
++        em_cmd_steer_params_t tmp_params;
++        memset(&tmp_params, 0, sizeof(tmp_params));
++        memcpy(tmp_params.target, params->target_bssid, sizeof(bssid_t));
++        tmp_params.target_op_class = params->target_op_class;
++        tmp_params.target_channel = params->target_channel;
++        if (get_target_bss_channel_info(dm, &tmp_params)) {
++            params->target_op_class = tmp_params.target_op_class;
++            params->target_channel = tmp_params.target_channel;
++        } else if (get_mgr() != NULL) {
++            em_t *iter_em = static_cast<em_t *>(hash_map_get_first(get_mgr()->m_em_map));
++            while (iter_em != NULL) {
++                dm_easy_mesh_t *iter_dm = iter_em->get_data_model();
++                if (iter_dm != NULL && iter_dm != dm &&
++                        get_target_bss_channel_info(iter_dm, &tmp_params)) {
++                    params->target_op_class = tmp_params.target_op_class;
++                    params->target_channel = tmp_params.target_channel;
++                    break;
++                }
++                iter_em = static_cast<em_t *>(hash_map_get_next(get_mgr()->m_em_map, iter_em));
++            }
++        }
++    }
++
++    memcpy(tmp, dm->get_agent_al_interface_mac(), sizeof(mac_address_t));
++    tmp += sizeof(mac_address_t);
++    len += sizeof(mac_address_t);
++
++    memcpy(tmp, dm->get_ctrl_al_interface_mac(), sizeof(mac_address_t));
++    tmp += sizeof(mac_address_t);
++    len += sizeof(mac_address_t);
++
++    memcpy(tmp, reinterpret_cast<unsigned char *>(&type), sizeof(unsigned short));
++    tmp += sizeof(unsigned short);
++    len += sizeof(unsigned short);
++
++    cmdu = reinterpret_cast<em_cmdu_t *>(tmp);
++    memset(tmp, 0, sizeof(em_cmdu_t));
++    cmdu->type = htons(msg_type);
++    cmdu->id = htons(get_mgr()->get_next_msg_id());
++    cmdu->last_frag_ind = 1;
++    cmdu->relay_ind = 0;
++
++    tmp += sizeof(em_cmdu_t);
++    len += sizeof(em_cmdu_t);
++
++    /* 17.2.32 Backhaul Steering Request TLV */
++    tlv = reinterpret_cast<em_tlv_t *>(tmp);
++    tlv->type = em_tlv_type_bh_steering_req;
++    req = reinterpret_cast<em_bh_steering_req_t *>(tlv->value);
++    memcpy(req->bh_sta_mac_addr, params->bh_sta_mac, sizeof(mac_address_t));
++    memcpy(req->target_bssid, params->target_bssid, sizeof(bssid_t));
++    req->op_class = static_cast<unsigned char>(params->target_op_class);
++    req->channel_numb = static_cast<unsigned char>(params->target_channel);
++    tlv->len = htons(static_cast<unsigned short>(sizeof(em_bh_steering_req_t)));
++
++    tmp += (sizeof(em_tlv_t) + sizeof(em_bh_steering_req_t));
++    len += (sizeof(em_tlv_t) + sizeof(em_bh_steering_req_t));
++
++    tlv = reinterpret_cast<em_tlv_t *>(tmp);
++    tlv->type = em_tlv_type_eom;
++    tlv->len = 0;
++    tmp += sizeof(em_tlv_t);
++    len += sizeof(em_tlv_t);
++
++    if (em_msg_t(em_msg_type_bh_steering_req, em_profile_type_2, buff, static_cast<unsigned int>(len)).validate(errors) == 0) {
++        em_printfout("%s:%d: Backhaul Steering Request validation failed", __func__, __LINE__);
++        return -1;
++    }
++
++    if (send_frame(buff, static_cast<unsigned int>(len)) < 0) {
++        em_printfout("%s:%d: Backhaul Steering Request send failed, errno:%d", __func__, __LINE__, errno);
++        return -1;
++    }
++
++    m_bh_steering_req_tx_cnt++;
++    memcpy(&m_pending_bh_steer, params, sizeof(em_cmd_bh_steer_params_t));
++    em_printfout("%s:%d: Backhaul Steering Request (%u) sent", __func__, __LINE__, m_bh_steering_req_tx_cnt);
++    return static_cast<int>(len);
++}
++
++int em_steering_t::apply_bh_steer_reassoc(em_bh_steering_req_t *req)
++{
++    dm_easy_mesh_t *dm = get_data_model();
++    em_bss_info_t *bsta;
++    std::string ssid;
++    std::string passphrase;
++    em_freq_band_t band = em_freq_band_unknown;
++
++    if ((dm == NULL) || (req == NULL) || (get_mgr() == NULL)) {
++        return -1;
++    }
++
++    band = dm_easy_mesh_t::get_freq_band_by_op_class(req->op_class);
++    if (band == em_freq_band_unknown) {
++        /* Channel 1-14 => 2.4G heuristic when op_class table misses the value. */
++        if ((req->channel_numb >= 1) && (req->channel_numb <= 14)) {
++            band = em_freq_band_24;
++        }
++    }
++
++    bsta = dm->get_bsta_bss_info_for_band(band);
++    if (bsta == NULL) {
++        em_printfout("%s:%d: No bSTA BSS to steer (band=%d op_class=%u ch=%u)",
++            __func__, __LINE__, band, req->op_class, req->channel_numb);
++        return -1;
++    }
++
++    ssid = bsta->ssid;
++    passphrase = bsta->mesh_sta_passphrase;
++    em_printfout("%s:%d: BH reassoc using bSTA radio %s band=%d -> %s",
++        __func__, __LINE__,
++        util::mac_to_string(bsta->ruid.mac).c_str(),
++        band,
++        util::mac_to_string(req->target_bssid).c_str());
++
++    /* Prefer em_t::bsta_connect_bss on the AL em when present. */
++    em_t *al_em = NULL;
++    em_t *iter_em = static_cast<em_t *>(hash_map_get_first(get_mgr()->m_em_map));
++    while (iter_em != NULL) {
++        if (iter_em->is_al_interface_em()) {
++            al_em = iter_em;
++            break;
++        }
++        iter_em = static_cast<em_t *>(hash_map_get_next(get_mgr()->m_em_map, iter_em));
++    }
++    if (al_em != NULL) {
++        if (!al_em->bsta_connect_bss(ssid, passphrase, req->target_bssid, band)) {
++            em_printfout("%s:%d: bsta_connect_bss failed", __func__, __LINE__);
++            return -1;
++        }
++        return 0;
++    }
++
++    dm->prepare_bsta_for_band_connect(band, ssid.c_str(), passphrase.c_str(), req->target_bssid);
++    get_mgr()->set_disconnected_scan_none_state();
++    if (get_mgr()->refresh_onewifi_subdoc("MESH STA BH STEER", webconfig_subdoc_type_mesh_backhaul_sta) != 1) {
++        em_printfout("%s:%d: mesh_sta refresh failed", __func__, __LINE__);
++        return -1;
++    }
++    return 0;
++}
++
++int em_steering_t::send_bh_steering_rsp_msg(unsigned char result_code, unsigned char err_reason)
++{
++    unsigned char buff[MAX_EM_BUFF_SZ];
++    char *errors[EM_MAX_TLV_MEMBERS] = {0};
++    unsigned short msg_type = em_msg_type_bh_steering_rsp;
++    size_t len = 0;
++    em_cmdu_t *cmdu;
++    em_tlv_t *tlv;
++    unsigned char *tmp = buff;
++    unsigned short type = htons(ETH_P_1905);
++    dm_easy_mesh_t *dm = get_data_model();
++    em_bh_steering_resp_t *rsp;
++    em_error_code_t *err;
++    em_bss_info_t *bsta;
++
++    if (dm == NULL) {
++        return -1;
++    }
++
++    memcpy(tmp, dm->get_controller_interface_mac(), sizeof(mac_address_t));
++    tmp += sizeof(mac_address_t);
++    len += sizeof(mac_address_t);
++
++    memcpy(tmp, dm->get_agent_al_interface_mac(), sizeof(mac_address_t));
++    tmp += sizeof(mac_address_t);
++    len += sizeof(mac_address_t);
++
++    memcpy(tmp, reinterpret_cast<unsigned char *>(&type), sizeof(unsigned short));
++    tmp += sizeof(unsigned short);
++    len += sizeof(unsigned short);
++
++    cmdu = reinterpret_cast<em_cmdu_t *>(tmp);
++    memset(tmp, 0, sizeof(em_cmdu_t));
++    cmdu->type = htons(msg_type);
++    cmdu->id = htons(get_mgr()->get_next_msg_id());
++    cmdu->last_frag_ind = 1;
++
++    tmp += sizeof(em_cmdu_t);
++    len += sizeof(em_cmdu_t);
++
++    tlv = reinterpret_cast<em_tlv_t *>(tmp);
++    tlv->type = em_tlv_type_bh_steering_rsp;
++    rsp = reinterpret_cast<em_bh_steering_resp_t *>(tlv->value);
++    memset(rsp, 0, sizeof(*rsp));
++    if (memcmp(m_pending_bh_steer.bh_sta_mac, rsp->bh_sta_mac_addr, sizeof(mac_address_t)) != 0) {
++        memcpy(rsp->bh_sta_mac_addr, m_pending_bh_steer.bh_sta_mac, sizeof(mac_address_t));
++    }
++    bsta = dm->get_bsta_bss_info();
++    if ((bsta != NULL) && (memcmp(rsp->bh_sta_mac_addr, (unsigned char *)"\0\0\0\0\0\0", 6) == 0)) {
++        memcpy(rsp->bh_sta_mac_addr, bsta->bssid.mac, sizeof(mac_address_t));
++    }
++    memcpy(rsp->target_bssid, m_pending_bh_steer.target_bssid, sizeof(bssid_t));
++    rsp->result_code = result_code;
++    tlv->len = htons(static_cast<unsigned short>(sizeof(em_bh_steering_resp_t)));
++
++    tmp += (sizeof(em_tlv_t) + sizeof(em_bh_steering_resp_t));
++    len += (sizeof(em_tlv_t) + sizeof(em_bh_steering_resp_t));
++
++    if ((result_code != em_bh_steer_result_success) && (err_reason != 0)) {
++        tlv = reinterpret_cast<em_tlv_t *>(tmp);
++        tlv->type = em_tlv_type_error_code;
++        err = reinterpret_cast<em_error_code_t *>(tlv->value);
++        err->reason_code = err_reason;
++        memcpy(err->sta_mac_addr, rsp->bh_sta_mac_addr, sizeof(mac_address_t));
++        tlv->len = htons(static_cast<unsigned short>(sizeof(em_error_code_t)));
++        tmp += (sizeof(em_tlv_t) + sizeof(em_error_code_t));
++        len += (sizeof(em_tlv_t) + sizeof(em_error_code_t));
++    }
++
++    tlv = reinterpret_cast<em_tlv_t *>(tmp);
++    tlv->type = em_tlv_type_eom;
++    tlv->len = 0;
++    tmp += sizeof(em_tlv_t);
++    len += sizeof(em_tlv_t);
++
++    if (em_msg_t(em_msg_type_bh_steering_rsp, em_profile_type_2, buff, static_cast<unsigned int>(len)).validate(errors) == 0) {
++        em_printfout("%s:%d: Backhaul Steering Response validation failed", __func__, __LINE__);
++        return -1;
++    }
++
++    if (send_frame(buff, static_cast<unsigned int>(len)) < 0) {
++        em_printfout("%s:%d: Backhaul Steering Response send failed", __func__, __LINE__);
++        return -1;
++    }
++
++    m_bh_steer_pending = false;
++    set_state(em_state_agent_configured);
++    em_printfout("%s:%d: Backhaul Steering Response sent result=0x%02x reason=0x%02x",
++        __func__, __LINE__, result_code, err_reason);
++    return static_cast<int>(len);
++}
++
++int em_steering_t::handle_bh_steering_req(unsigned char *buff, unsigned int len)
++{
++    em_tlv_t *tlv;
++    em_cmdu_t *cmdu;
++    char *errors[EM_MAX_TLV_MEMBERS] = {0};
++    em_bh_steering_req_t *req = NULL;
++    unsigned char *tlv_ptr, *end_ptr;
++    dm_easy_mesh_t *dm;
++    mac_address_t zero_mac = {0};
++    /* BH Steering Request TLV has no timeout field; USP TimeOut cannot be
++     * carried on the CMDU. Agent waits long enough for multi-band bSTA roam
++     * (~11s observed) before sending Backhaul Steering Response. */
++    unsigned int timeout_sec = 30;
++
++    if (em_msg_t(em_msg_type_bh_steering_req, em_profile_type_2, buff, len).validate(errors) == 0) {
++        em_printfout("%s:%d: Backhaul Steering Request validation failed", __func__, __LINE__);
++        return -1;
++    }
++
++    dm = get_data_model();
++    if (dm == NULL) {
++        em_printfout("%s:%d: Data model not found", __func__, __LINE__);
++        return -1;
++    }
++    if (len < (sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t) + sizeof(em_tlv_t))) {
++        em_printfout("%s:%d: Invalid Backhaul Steering Request length=%u", __func__, __LINE__, len);
++        return -1;
++    }
++    cmdu = reinterpret_cast<em_cmdu_t *>(buff + sizeof(em_raw_hdr_t));
++    tlv = reinterpret_cast<em_tlv_t *>(buff + sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t));
++    tlv_ptr = reinterpret_cast<unsigned char *>(tlv);
++    end_ptr = buff + len;
++
++    while (tlv_ptr < end_ptr) {
++        em_tlv_t *cur = reinterpret_cast<em_tlv_t *>(tlv_ptr);
++        if (cur->type == em_tlv_type_eom) {
++            break;
++        }
++        if (cur->type == em_tlv_type_bh_steering_req) {
++            req = reinterpret_cast<em_bh_steering_req_t *>(cur->value);
++            break;
++        }
++        tlv_ptr += sizeof(em_tlv_t) + ntohs(cur->len);
++    }
++
++    /* Spec: respond with 1905 Ack within 1s */
++    send_1905_ack_message(zero_mac, ntohs(cmdu->id), 0,
++        dm->get_agent_al_interface_mac(), dm->get_controller_interface_mac());
++
++    if (req == NULL) {
++        em_printfout("%s:%d: Missing Backhaul Steering Request TLV", __func__, __LINE__);
++        return -1;
++    }
++
++    memset(&m_pending_bh_steer, 0, sizeof(m_pending_bh_steer));
++    memcpy(m_pending_bh_steer.bh_sta_mac, req->bh_sta_mac_addr, sizeof(mac_address_t));
++    memcpy(m_pending_bh_steer.target_bssid, req->target_bssid, sizeof(bssid_t));
++    m_pending_bh_steer.target_op_class = req->op_class;
++    m_pending_bh_steer.target_channel = req->channel_numb;
++    m_pending_bh_steer.timeout_sec = timeout_sec;
++    m_bh_steer_deadline = time(NULL) + static_cast<time_t>(timeout_sec);
++    m_bh_steer_pending = true;
++    set_state(em_state_agent_bh_steer_in_progress);
++
++    em_printfout("%s:%d: BH steer to " MACSTRFMT " op_class=%u ch=%u timeout=%us",
++        __func__, __LINE__, MAC2STR(req->target_bssid), req->op_class, req->channel_numb,
++        timeout_sec);
++
++    if (apply_bh_steer_reassoc(req) != 0) {
++        send_bh_steering_rsp_msg(em_bh_steer_result_failure, em_error_code_reason_bh_assoc);
++        return -1;
++    }
++
++    /* Success path: mesh_sta CB or timeout in process_agent_state will finalize.
++     * Spec allows reporting success once associated; optimistically wait for timeout
++     * window and report success if still pending with matching BSSID. */
++    return 0;
++}
++
++int em_steering_t::handle_bh_steering_rsp(unsigned char *buff, unsigned int len)
++{
++    em_tlv_t *tlv;
++    char *errors[EM_MAX_TLV_MEMBERS] = {0};
++    unsigned char *tlv_ptr, *end_ptr;
++    em_bh_steering_resp_t *rsp = NULL;
++
++    if (em_msg_t(em_msg_type_bh_steering_rsp, em_profile_type_2, buff, len).validate(errors) == 0) {
++        em_printfout("%s:%d: Backhaul Steering Response validation failed", __func__, __LINE__);
++        return -1;
++    }
++
++    tlv = reinterpret_cast<em_tlv_t *>(buff + sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t));
++    tlv_ptr = reinterpret_cast<unsigned char *>(tlv);
++    end_ptr = buff + len;
++
++    while (tlv_ptr < end_ptr) {
++        em_tlv_t *cur = reinterpret_cast<em_tlv_t *>(tlv_ptr);
++        if (cur->type == em_tlv_type_eom) {
++            break;
++        }
++        if (cur->type == em_tlv_type_bh_steering_rsp) {
++            rsp = reinterpret_cast<em_bh_steering_resp_t *>(cur->value);
++            break;
++        }
++        tlv_ptr += sizeof(em_tlv_t) + ntohs(cur->len);
++    }
++
++    if (rsp != NULL) {
++        em_printfout("%s:%d: BH steer rsp result=0x%02x target=" MACSTRFMT,
++            __func__, __LINE__, rsp->result_code, MAC2STR(rsp->target_bssid));
++    }
++
++    set_state(em_state_ctrl_configured);
++    return 0;
++}
++
+ void em_steering_t::process_ctrl_state()
+ {
+     switch (get_state()) {
+@@ -1224,6 +1610,10 @@ void em_steering_t::process_ctrl_state()
+             send_client_steering_req_msg();
+             break;
+ 
++        case em_state_ctrl_bh_steer_pending:
++            send_bh_steering_req_msg();
++            break;
++
+         case em_state_ctrl_client_assoc_ctrl_req_pending:
+             send_client_assoc_ctrl_req_msg();
+             break;
+@@ -1246,6 +1636,45 @@ void em_steering_t::process_agent_state()
+         default:
+             break;
+     }
++
++    /* Finalize BH steer from pending flag even if Link Stats forced configured. */
++    if (m_bh_steer_pending) {
++        dm_easy_mesh_t *dm = get_data_model();
++        time_t now = time(NULL);
++        bool associated_to_target = false;
++
++        /* Require connect_status: prepare_bsta_for_band_connect() pre-writes
++         * target BSSID before OneWifi associates. */
++        if (dm != NULL) {
++            for (unsigned int i = 0; i < dm->get_num_bss(); i++) {
++                em_bss_info_t *bsta = dm->get_bss_info(i);
++                if ((bsta == NULL) || (bsta->vap_mode != em_vap_mode_sta) ||
++                        (bsta->id.haul_type != em_haul_type_backhaul)) {
++                    continue;
++                }
++                if (!bsta->connect_status) {
++                    continue;
++                }
++                if (memcmp(bsta->bssid.mac, m_pending_bh_steer.target_bssid,
++                        sizeof(bssid_t)) == 0) {
++                    associated_to_target = true;
++                    break;
++                }
++            }
++        }
++
++        if (associated_to_target) {
++            em_printfout("%s:%d: BH steer success - associated to target",
++                __func__, __LINE__);
++            send_bh_steering_rsp_msg(em_bh_steer_result_success, 0);
++            return;
++        }
++        if (now >= m_bh_steer_deadline) {
++            em_printfout("%s:%d: BH steer timeout (%us) - target not associated",
++                __func__, __LINE__, m_pending_bh_steer.timeout_sec);
++            send_bh_steering_rsp_msg(em_bh_steer_result_failure, em_error_code_reason_bh_signal);
++        }
++    }
+ }
+ 
+ void em_steering_t::process_msg(unsigned char *data, unsigned int len)
+@@ -1265,6 +1694,14 @@ void em_steering_t::process_msg(unsigned char *data, unsigned int len)
+             handle_client_assoc_ctrl_req(data, len);
+             break;
+ 
++        case em_msg_type_bh_steering_req:
++            handle_bh_steering_req(data, len);
++            break;
++
++        case em_msg_type_bh_steering_rsp:
++            handle_bh_steering_rsp(data, len);
++            break;
++
+         case em_msg_type_1905_ack:
+             handle_ack_msg(data, len);
+             break;
+@@ -1282,6 +1719,10 @@ em_steering_t::em_steering_t()
+ {
+     m_client_steering_req_tx_cnt = 0;
+     m_client_assoc_ctrl_req_tx_cnt = 0;
++    m_bh_steering_req_tx_cnt = 0;
++    m_bh_steer_pending = false;
++    m_bh_steer_deadline = 0;
++    memset(&m_pending_bh_steer, 0, sizeof(m_pending_bh_steer));
+ }
+ 
+ em_steering_t::~em_steering_t()
+diff --git a/src/orch/em_orch_agent.cpp b/src/orch/em_orch_agent.cpp
+--- a/src/orch/em_orch_agent.cpp
++++ b/src/orch/em_orch_agent.cpp
+@@ -61,7 +61,13 @@ void em_orch_agent_t::orch_transient(em_cmd_t *pcmd, em_t *em)
+         }
+     }
+ 
+-    if (stats->time > EM_MAX_CMD_GEN_TTL) {
++    /* dev_init must cover autoconfig search + M1/M2 for all radios; 10s is too short
++     * when BH/OneWifi is still settling (especially multi-band mesh_sta). */
++    unsigned int cmd_ttl = EM_MAX_CMD_GEN_TTL;
++    if (pcmd->get_type() == em_cmd_type_dev_init) {
++        cmd_ttl = EM_MAX_CMD_GEN_TTL + EM_MAX_CMD_EXT_TTL;
++    }
++    if (stats->time > cmd_ttl) {
+         em_printfout("Canceling cmd: %s because time limit exceeded\n", pcmd->get_cmd_name());
+         cancel_command(pcmd->get_type());
+     	if (em->get_state() < em_state_agent_onewifi_bssconfig_ind) {
+diff --git a/src/orch/em_orch_ctrl.cpp b/src/orch/em_orch_ctrl.cpp
+--- a/src/orch/em_orch_ctrl.cpp
++++ b/src/orch/em_orch_ctrl.cpp
+@@ -257,6 +257,17 @@ bool em_orch_ctrl_t::is_em_ready_for_orch_fini(em_cmd_t *pcmd, em_t *em)
+             }
+             break;
+ 
++        case em_cmd_type_bh_steer:
++            if (em->get_bh_steering_req_tx_count() >= EM_MAX_CLIENT_STEER_REQ_TX_THRESH
++                || (em->get_state() == em_state_ctrl_bh_steer_req_ack_rcvd)) {
++                em->set_bh_steering_req_tx_count(0);
++                em->set_state(em_state_ctrl_configured);
++                return true;
++            } else if (em->get_state() == em_state_ctrl_configured) {
++                return true;
++            }
++            break;
++
+         case em_cmd_type_sta_disassoc:
+             if (em->get_client_assoc_ctrl_req_tx_count() >= EM_MAX_CLIENT_ASSOC_CTRL_REQ_TX_THRESH) {
+                 em->set_client_assoc_ctrl_req_tx_count(0);
+@@ -370,6 +381,7 @@ bool em_orch_ctrl_t::is_em_ready_for_orch_exec(em_cmd_t *pcmd, em_t *em)
+ 	    }
+ 	break;
+         case em_cmd_type_sta_steer:
++        case em_cmd_type_bh_steer:
+         case em_cmd_type_sta_disassoc:
+         case em_cmd_type_sta_link_metrics:
+         case em_cmd_type_scan_channel:
+@@ -735,6 +747,25 @@ unsigned int em_orch_ctrl_t::build_candidates(em_cmd_t *pcmd)
+                 }
+                 break;
+ 
++            case em_cmd_type_bh_steer: {
++                dm_easy_mesh_t *bh_dm = em->get_data_model();
++                em_bss_info_t *bsta = (bh_dm != NULL) ? bh_dm->get_bsta_bss_info() : NULL;
++                if ((bh_dm != NULL) && (bsta != NULL) &&
++                        (memcmp(bh_dm->get_agent_al_interface_mac(),
++                                pcmd->m_param.u.bh_steer_params.device_al_mac,
++                                sizeof(mac_address_t)) == 0) &&
++                        (em->is_al_interface_em() == false) &&
++                        (memcmp(em->get_radio_interface_mac(), bsta->ruid.mac,
++                                sizeof(mac_address_t)) == 0)) {
++                    em_printfout("BH Steer: candidate radio %s for device %s",
++                        util::mac_to_string(em->get_radio_interface_mac()).c_str(),
++                        util::mac_to_string(pcmd->m_param.u.bh_steer_params.device_al_mac).c_str());
++                    queue_push(pcmd->m_em_candidates, em);
++                    count++;
++                }
++                break;
++            }
++
+             case em_cmd_type_sta_disassoc:
+                 dm = pcmd->get_data_model();
+                 for (i = 0; i < pcmd->m_param.u.disassoc_params.num; i++) {
+diff --git a/src/rdkb-cli/Makefile.am b/src/rdkb-cli/Makefile.am
+--- a/src/rdkb-cli/Makefile.am
++++ b/src/rdkb-cli/Makefile.am
+@@ -66,6 +66,7 @@ libemcli_la_SOURCES = \
+  $(top_srcdir)/src/cmd/em_cmd_sta_list.cpp \
+  $(top_srcdir)/src/cmd/em_cmd_start_dpp.cpp \
+  $(top_srcdir)/src/cmd/em_cmd_sta_steer.cpp \
++ $(top_srcdir)/src/cmd/em_cmd_bh_steer.cpp \
+  $(top_srcdir)/src/cmd/em_cmd_topo_sync.cpp \
+  $(top_srcdir)/src/cmd/em_cmd_beacon_report.cpp \
+  $(top_srcdir)/src/cmd/em_cmd_bsta_cap.cpp \

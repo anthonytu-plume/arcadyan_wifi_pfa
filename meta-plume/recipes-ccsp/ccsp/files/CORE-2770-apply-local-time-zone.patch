@@ -1,0 +1,557 @@
+From 1ea0ac5be6c42d18ef68f7cb0d244f1ba82fe73d Mon Sep 17 00:00:00 2001
+From: Iztok Blazinsek <iztok@plume.com>
+Date: Tue, 29 Sep 2026 17:10:20 +0200
+Subject: [PATCH] CORE-2770: ccsp-p-and-m: apply-local-time-zone
+
+Setting Device.Time.LocalTimeZone only stored the POSIX TZ string in
+syscfg. Nothing applied it: updateTimeZone() is compiled out with
+NTPD_ENABLE, and glibc ignores /etc/TZ anyway, reading only the TZ
+environment variable or the TZif file /etc/localtime. The device stayed
+on UTC, and Device.Time.CurrentLocalTime was UTC plus the DHCP time
+offset, reported without a zone and so shown with a "Z" suffix.
+
+Write the configured zone to /run/localtime as a TZif file on commit
+and at start-up; the image links /etc/localtime to it, so date, logs
+and every other glibc user follow the setting. The file lives in
+root-owned /run, not in world-writable /tmp where any local user could
+plant a zone file of their own while the configured zone is empty or
+invalid. It holds a single transition at INT32_MIN plus the POSIX TZ
+string as footer, so glibc evaluates all current times, DST rules
+included, from the string. It is written through an exclusively
+created temporary and atomically renamed into place. The temporary is
+staged before the syscfg transaction is committed, a zone that cannot
+be staged aborts the commit, and it is installed only after the commit
+succeeds, with an install failure failing the set, so runtime and
+persisted zones cannot diverge. tzset() is called after every change
+so PandM itself never serves a stale cached zone.
+
+Sets of LocalTimeZone are validated against the complete POSIX TZ
+grammar (std offset [dst [offset] [,rule,rule]]) and rejected when
+invalid, so syscfg keeps the previous value. Zone offsets, including
+the implicit one-hour DST offset, must be whole minutes within
++/-14:00, since a TR-181 dateTime carries an XSD +/-hh:mm zone suffix
+limited to that range. An invalid or empty value
+already stored, e.g. a seeded default, removes the file and falls back
+to UTC. A dst name without rules gets the US rules appended in the
+footer, matching how glibc interprets the same TZ string.
+
+CurrentLocalTime now uses localtime_r() while a zone is applied and is
+reported as an ISO 8601 dateTime with the UTC offset, for example
+2026-09-29T21:02:35+09:00. Without a zone file the previous per-flag
+calculations are kept as the fallback, and the DHCP offset is never
+combined with an applied zone. X_RDK_CurrentUTCTime is unchanged.
+
+Signed-off-by: Iztok Blazinsek <iztok@plume.com>
+---
+ ...e-arm/TR-181/board_sbapi/cosa_time_apis.c | 403 +++++++++++++++++++++++++-
+ ...e/TR-181/middle_layer_src/cosa_time_dml.c |   6 +
+ source/TR-181/include/cosa_time_apis.h       |   6 +
+ 3 files changed, 397 insertions(+), 18 deletions(-)
+
+diff --git a/source-arm/TR-181/board_sbapi/cosa_time_apis.c b/source-arm/TR-181/board_sbapi/cosa_time_apis.c
+index 9e201e91f5a50747becfda55d6795bf5814a4777..7d9fae95428ac3b4fecba8a0764a9b536d86d162 100644
+--- a/source-arm/TR-181/board_sbapi/cosa_time_apis.c
++++ b/source-arm/TR-181/board_sbapi/cosa_time_apis.c
+@@ -74,6 +74,13 @@
+ #include <cjson/cJSON.h>
+ #include "secure_wrapper.h"
+ #include "safec_lib_common.h"
++#include <ctype.h>
++#include <fcntl.h>
++#include <stdint.h>
++#include <stdlib.h>
++#include <sys/stat.h>
++#include <time.h>
++#include <unistd.h>
+ 
+ #define PARTNERS_INFO_FILE              "/nvram/partners_defaults.json"
+ #define BOOTSTRAP_INFO_FILE             "/opt/secure/bootstrap.json"
+@@ -217,6 +224,323 @@ ANSC_STATUS updateTimeZone(const char *t
+     return ANSC_STATUS_SUCCESS;
+ }
+ 
++/*
++ * glibc ignores /etc/TZ and only honours the TZ environment variable or the
++ * TZif file /etc/localtime. The image links /etc/localtime to this file, so
++ * writing it applies Device.Time.LocalTimeZone to every process. The files
++ * live in root-owned /run: in world-writable /tmp any local user could plant
++ * a zone file of their own while the configured zone is empty or invalid.
++ */
++#define TZ_LOCALTIME_FILE       "/run/localtime"
++#define TZ_LOCALTIME_TMP_FILE   "/run/localtime.tmp"
++#define TZ_NAME_MAX             64
++
++/* Parse 1..max_digits decimal digits into a value within [min, max]. */
++static const char *tz_parse_num(const char *p, int max_digits, long min, long max, long *val)
++{
++    long v = 0;
++    int n = 0;
++
++    while (n < max_digits && isdigit((unsigned char)*p))
++    {
++        v = v * 10 + (*p++ - '0');
++        n++;
++    }
++
++    if (n == 0 || v < min || v > max)
++        return NULL;
++
++    *val = v;
++    return p;
++}
++
++/* Parse a POSIX TZ zone name: either <...> quoted or at least 3 letters. */
++static const char *tz_parse_name(const char *p, char *name, size_t size)
++{
++    const char *start;
++    size_t len;
++
++    if (*p == '<')
++    {
++        start = ++p;
++        while (isalnum((unsigned char)*p) || *p == '+' || *p == '-')
++            p++;
++        if (*p != '>')
++            return NULL;
++        len = p - start;
++        p++;
++    }
++    else
++    {
++        start = p;
++        while (isalpha((unsigned char)*p))
++            p++;
++        len = p - start;
++    }
++
++    if (len < 3 || len >= size)
++        return NULL;
++
++    memcpy(name, start, len);
++    name[len] = '\0';
++    return p;
++}
++
++/*
++ * Parse [+|-]hh[:mm[:ss]] into signed seconds. Zone offsets allow up to 24
++ * hours; glibc extends rule times to 167 hours.
++ */
++static const char *tz_parse_time(const char *p, long max_hours, long *secs)
++{
++    long h, m = 0, s = 0;
++    long sign = 1;
++
++    if (*p == '+' || *p == '-')
++    {
++        if (*p == '-')
++            sign = -1;
++        p++;
++    }
++
++    p = tz_parse_num(p, 3, 0, max_hours, &h);
++    if (p != NULL && *p == ':')
++        p = tz_parse_num(p + 1, 2, 0, 59, &m);
++    if (p != NULL && *p == ':')
++        p = tz_parse_num(p + 1, 2, 0, 59, &s);
++    if (p == NULL)
++        return NULL;
++
++    *secs = sign * (h * 3600 + m * 60 + s);
++    return p;
++}
++
++/* Parse a DST transition rule: Jn, n or Mm.w.d, optionally followed by /time. */
++static const char *tz_parse_rule(const char *p)
++{
++    long v;
++
++    if (*p == 'M')
++    {
++        p = tz_parse_num(p + 1, 2, 1, 12, &v);
++        if (p != NULL && *p == '.')
++            p = tz_parse_num(p + 1, 1, 1, 5, &v);
++        else
++            p = NULL;
++        if (p != NULL && *p == '.')
++            p = tz_parse_num(p + 1, 1, 0, 6, &v);
++        else
++            p = NULL;
++    }
++    else if (*p == 'J')
++    {
++        p = tz_parse_num(p + 1, 3, 1, 365, &v);
++    }
++    else
++    {
++        p = tz_parse_num(p, 3, 0, 365, &v);
++    }
++
++    if (p != NULL && *p == '/')
++        p = tz_parse_time(p + 1, 167, &v);
++
++    return p;
++}
++
++/*
++ * Validate a complete POSIX TZ string, std offset [dst [offset] [,rule,rule]],
++ * and return the standard time name, its offset (seconds west of UTC) and
++ * whether a DST name is given without transition rules.
++ */
++static BOOL tz_parse(const char *tz, char *std_name, size_t size, long *std_west, BOOL *dst_no_rules)
++{
++    char dst_name[TZ_NAME_MAX];
++    const char *p;
++    long dst_west;
++
++    *dst_no_rules = FALSE;
++    p = tz_parse_name(tz, std_name, size);
++    if (p != NULL)
++        p = tz_parse_time(p, 24, std_west);
++    /*
++     * TR-181 dateTime carries an XSD +/-hh:mm zone suffix: whole minutes
++     * only, at most +/-14:00.
++     */
++    if (p == NULL || *std_west % 60 != 0 || labs(*std_west) > 14 * 3600)
++        return FALSE;
++    if (*p == '\0')
++        return TRUE;
++
++    p = tz_parse_name(p, dst_name, sizeof(dst_name));
++    if (p == NULL)
++        return FALSE;
++    if (*p != '\0' && *p != ',')
++        p = tz_parse_time(p, 24, &dst_west);
++    else
++        dst_west = *std_west - 3600; /* implicit DST offset, one hour ahead */
++    if (p == NULL || dst_west % 60 != 0 || labs(dst_west) > 14 * 3600)
++        return FALSE;
++    if (*p == '\0')
++    {
++        *dst_no_rules = TRUE;
++        return TRUE;
++    }
++
++    if (*p != ',' || (p = tz_parse_rule(p + 1)) == NULL)
++        return FALSE;
++    if (*p != ',' || (p = tz_parse_rule(p + 1)) == NULL)
++        return FALSE;
++
++    return (*p == '\0');
++}
++
++BOOL CosaDmlTimeIsValidTimeZone(const char *tz)
++{
++    char std_name[TZ_NAME_MAX];
++    long std_west;
++    BOOL dst_no_rules;
++
++    if (tz == NULL)
++        return FALSE;
++
++    /* An empty value clears the zone and falls back to UTC */
++    return (tz[0] == '\0' || tz_parse(tz, std_name, sizeof(std_name), &std_west, &dst_no_rules));
++}
++
++static void tzif_put32(FILE *fp, uint32_t v)
++{
++    fputc((v >> 24) & 0xff, fp);
++    fputc((v >> 16) & 0xff, fp);
++    fputc((v >> 8) & 0xff, fp);
++    fputc(v & 0xff, fp);
++}
++
++/*
++ * Write one TZif (RFC 8536) data block holding a single standard time type.
++ * glibc only consults the POSIX TZ footer for instants at or after the last
++ * transition, so a lone transition at INT32_MIN hands every realistic time,
++ * DST rules included, to the footer.
++ */
++static void tzif_put_block(FILE *fp, int time_size, const char *std_name, long std_west)
++{
++    static const char reserved[15] = {0};
++    uint32_t charcnt = strlen(std_name) + 1;
++
++    fwrite("TZif2", 1, 5, fp);
++    fwrite(reserved, 1, sizeof(reserved), fp);
++    tzif_put32(fp, 0);                          /* isutcnt */
++    tzif_put32(fp, 0);                          /* isstdcnt */
++    tzif_put32(fp, 0);                          /* leapcnt */
++    tzif_put32(fp, 1);                          /* timecnt */
++    tzif_put32(fp, 1);                          /* typecnt */
++    tzif_put32(fp, charcnt);                    /* charcnt */
++
++    if (time_size == 8)
++        tzif_put32(fp, UINT32_MAX);             /* sign extension of INT32_MIN */
++    tzif_put32(fp, (uint32_t)INT32_MIN);        /* transition time */
++    fputc(0, fp);                               /* transition type */
++
++    tzif_put32(fp, (uint32_t)(int32_t)-std_west); /* utoff */
++    fputc(0, fp);                               /* isdst */
++    fputc(0, fp);                               /* desigidx */
++    fwrite(std_name, 1, charcnt, fp);
++}
++
++/*
++ * Write the TZif for tz to TZ_LOCALTIME_TMP_FILE, ready to be installed by
++ * CosaDmlTimeCommitTimeZone(). For an empty or unsupported value nothing is
++ * staged and the commit clears the zone. Returns 0 unless staging failed.
++ */
++static int CosaDmlTimeStageTimeZone(const char *tz)
++{
++    char std_name[TZ_NAME_MAX];
++    long std_west = 0;
++    BOOL dst_no_rules = FALSE;
++    FILE *fp;
++    int fd;
++    int err;
++
++    unlink(TZ_LOCALTIME_TMP_FILE);
++
++    if (tz == NULL || !tz_parse(tz, std_name, sizeof(std_name), &std_west, &dst_no_rules))
++    {
++        if (tz != NULL && tz[0] != '\0')
++            CcspTraceWarning(("%s: unsupported LocalTimeZone '%s', using UTC\n", __FUNCTION__, tz));
++        return 0;
++    }
++
++    /*
++     * Write through an exclusively created temporary and rename it into
++     * place, so readers never see a partial file and no pre-planted entry
++     * is ever followed.
++     */
++    fd = open(TZ_LOCALTIME_TMP_FILE, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644);
++    if (fd < 0)
++    {
++        CcspTraceError(("%s: cannot create %s\n", __FUNCTION__, TZ_LOCALTIME_TMP_FILE));
++        return -1;
++    }
++    /* Every process must be able to read it, whatever the umask */
++    fchmod(fd, 0644);
++
++    fp = fdopen(fd, "w");
++    if (fp == NULL)
++    {
++        CcspTraceError(("%s: cannot open %s\n", __FUNCTION__, TZ_LOCALTIME_TMP_FILE));
++        close(fd);
++        unlink(TZ_LOCALTIME_TMP_FILE);
++        return -1;
++    }
++
++    tzif_put_block(fp, 4, std_name, std_west);
++    tzif_put_block(fp, 8, std_name, std_west);
++    /*
++     * For a TZ variable without rules glibc falls back to US rules, but in a
++     * TZif footer it keeps DST all year. Spell out the TZ variable behaviour.
++     */
++    fprintf(fp, "\n%s%s\n", tz, dst_no_rules ? ",M3.2.0,M11.1.0" : "");
++
++    err = ferror(fp);
++    if (fclose(fp) != 0 || err)
++    {
++        CcspTraceError(("%s: cannot write %s\n", __FUNCTION__, TZ_LOCALTIME_TMP_FILE));
++        unlink(TZ_LOCALTIME_TMP_FILE);
++        return -1;
++    }
++
++    return 0;
++}
++
++/*
++ * Install (or clear) the zone staged by CosaDmlTimeStageTimeZone().
++ * Returns 0 unless the staged file could not be installed.
++ */
++static int CosaDmlTimeCommitTimeZone(const char *tz)
++{
++    if (access(TZ_LOCALTIME_TMP_FILE, F_OK) != 0)
++    {
++        unlink(TZ_LOCALTIME_FILE);
++        tzset(); /* drop this process's cached zone too */
++        return 0;
++    }
++
++    if (rename(TZ_LOCALTIME_TMP_FILE, TZ_LOCALTIME_FILE) != 0)
++    {
++        CcspTraceError(("%s: cannot install %s\n", __FUNCTION__, TZ_LOCALTIME_FILE));
++        unlink(TZ_LOCALTIME_TMP_FILE);
++        return -1;
++    }
++
++    tzset(); /* reload this process's cached zone */
++    CcspTraceInfo(("%s: LocalTimeZone '%s' applied\n", __FUNCTION__, tz));
++    return 0;
++}
++
++static void CosaDmlTimeApplyTimeZone(const char *tz)
++{
++    if (CosaDmlTimeStageTimeZone(tz) == 0)
++        (void)CosaDmlTimeCommitTimeZone(tz);
++}
++
+ #if defined (_COSA_BCM_MIPS_)
+ /* The XF3 and CFG3 use the thin client version of ntpd called timesyncd. This version uses a
+  * config file at /etc/systemd/timesyncd.conf. If the enable option is set, we'll update the value
+@@ -573,6 +897,10 @@ CosaDmlTimeInit
+ 
+     CosaDmlTimeGetCfg(NULL, pTimeCfg);
+ 
++    /* /run does not survive a reboot, so recreate the zone file from syscfg */
++    if (pTimeCfg)
++        CosaDmlTimeApplyTimeZone(pTimeCfg->LocalTimeZone);
++
+ /*
+     if(ANSC_STATUS_SUCCESS != updateTimeZone(pTimeCfg->LocalTimeZone))
+     {
+@@ -594,6 +922,7 @@ CosaDmlTimeSetCfg
+     UtopiaContext ctx;
+     char buf[32] = {0};
+     int rc = 0;
++    int rcTZ = -1;
+     errno_t  safec_rc = -1;
+     UNREFERENCED_PARAMETER(hContext);
+     if (!pTimeCfg)
+@@ -607,7 +936,7 @@ CosaDmlTimeSetCfg
+        if(!Utopia_Init(&ctx))
+           return ERR_UTCTX_INIT;
+        /* Set Local TZ to SysCfg */
+-       rc = Utopia_Set_DeviceTime_LocalTZ(&ctx, (char*)&(pTimeCfg->LocalTimeZone));
++       rcTZ = rc = Utopia_Set_DeviceTime_LocalTZ(&ctx, (char*)&(pTimeCfg->LocalTimeZone));
+ 
+        /*set city index */
+        safec_rc = sprintf_s(buf, sizeof(buf), "%lu",pTimeCfg->cityIndex);
+@@ -641,10 +970,22 @@ CosaDmlTimeSetCfg
+        /*Set NTP Enabled or not to SysCfg */
+        rc = Utopia_Set_DeviceTime_Enable(&ctx,pTimeCfg->bEnabled);
+ 
++       /* A LocalTZ failure must fail the set, not be masked by later setters */
++       if (rc == 0)
++           rc = rcTZ;
++
++       /* Stage the zone file first: never commit a zone that cannot be applied */
++       if (rc == 0)
++           rc = CosaDmlTimeStageTimeZone(pTimeCfg->LocalTimeZone);
++
+        /* Free Utopia Context */
+        Utopia_Free(&ctx,!rc);
+      }
+ 
++    /* Install the zone only once it is committed, so a reboot keeps it */
++    if (rc == 0)
++        rc = CosaDmlTimeCommitTimeZone(pTimeCfg->LocalTimeZone);
++
+ #ifdef NTPD_ENABLE
+        CcspTraceWarning(("%s: Triggering event to restart ntpd \n", __FUNCTION__));
+ 	commonSyseventSet("ntpd-restart", "");
+@@ -855,33 +1196,59 @@ CosaDmlTimeGetLocalTime
+ {
+     UNREFERENCED_PARAMETER(hContext);
+     time_t t;
++    long gmtoff;
++    struct tm *pLcltime, temp;
++
++    t = time(NULL);
++    if (access(TZ_LOCALTIME_FILE, F_OK) == 0)
++    {
++        /*
++         * LocalTimeZone is applied system wide and already covers any
++         * offset, so the legacy offset sources below must not be added.
++         * localtime_r() does not re-read the zone; tzset() does.
++         */
++        tzset();
++        pLcltime = localtime_r(&t, &temp);
++        if (pLcltime == NULL)
++            return ANSC_STATUS_FAILURE;
++        gmtoff = temp.tm_gmtoff;
++    }
++    else
++    {
+ #if defined(UTC_ENABLE) && !defined(_XF3_PRODUCT_REQ_)
+-struct tm *pLcltime, temp;
+-   time(&t);
+-   t = t + getOffset();
+-   gmtime_r(&t, &temp); // already adjusted for TZ with offset
+-   pLcltime = &temp;
++        gmtoff = (long)getOffset();
++        t = t + gmtoff;
++        pLcltime = gmtime_r(&t, &temp); // already adjusted for TZ with offset
++        if (pLcltime == NULL)
++            return ANSC_STATUS_FAILURE;
+ #else
+-    struct tm *pLcltime;
+ #ifdef _XF3_PRODUCT_REQ_
+-    char timeOffset[MAX_COSATIMEOFFSET_SIZE];
+-    int offset;
+-    t = time(NULL);
+-    CosaDmlTimeGetTimeOffset((ANSC_HANDLE)NULL, timeOffset);
+-    offset = atoi(timeOffset);
+-    t += (time_t)offset;
+-#else
+-    t = time(NULL);
++        char timeOffset[MAX_COSATIMEOFFSET_SIZE];
++        int offset;
++        CosaDmlTimeGetTimeOffset((ANSC_HANDLE)NULL, timeOffset);
++        offset = atoi(timeOffset);
++        t += (time_t)offset;
++#endif
++        pLcltime = localtime_r(&t, &temp);
++        if (pLcltime == NULL)
++            return ANSC_STATUS_FAILURE;
++        gmtoff = temp.tm_gmtoff;
++#ifdef _XF3_PRODUCT_REQ_
++        gmtoff += offset;
+ #endif
+-    pLcltime = localtime(&t);
+ #endif
+-    _ansc_sprintf(pCurrLocalTime, "%.4u-%.2u-%.2u %.2u:%.2u:%.2u",
++    }
++
++    _ansc_sprintf(pCurrLocalTime, "%.4u-%.2u-%.2uT%.2u:%.2u:%.2u%c%.2ld:%.2ld",
+             (pLcltime->tm_year)+1900,
+             (pLcltime->tm_mon)+1,
+             pLcltime->tm_mday,
+             pLcltime->tm_hour,
+             pLcltime->tm_min,
+-            pLcltime->tm_sec);
++            pLcltime->tm_sec,
++            (gmtoff < 0) ? '-' : '+',
++            labs(gmtoff) / 3600,
++            (labs(gmtoff) % 3600) / 60);
+ 
+     return ANSC_STATUS_SUCCESS;
+ }
+diff --git a/source/TR-181/middle_layer_src/cosa_time_dml.c b/source/TR-181/middle_layer_src/cosa_time_dml.c
+index a6b8d1332e2bb2b67acc188ac378512293e69258..3dfd4caa4cf631992972efd7f250a62c1115f98d 100644
+--- a/source/TR-181/middle_layer_src/cosa_time_dml.c
++++ b/source/TR-181/middle_layer_src/cosa_time_dml.c
+@@ -844,6 +844,12 @@ Time_SetParamStringValue
+ 
+     if (strcmp(ParamName, "LocalTimeZone") == 0)
+     {
++        if (!CosaDmlTimeIsValidTimeZone(pString))
++        {
++            CcspTraceWarning(("%s: invalid LocalTimeZone '%s'\n", __FUNCTION__, pString));
++            return FALSE;
++        }
++
+         /* save update to backup */
+         rc = strcpy_s(pMyObject->TimeCfg.LocalTimeZone,sizeof(pMyObject->TimeCfg.LocalTimeZone), pString);
+         if(rc != EOK)
+diff --git a/source/TR-181/include/cosa_time_apis.h b/source/TR-181/include/cosa_time_apis.h
+index eea60155b6ee12e53248f1017c17472138282637..f6494e9c34cf8784ca9c7c84f3a3c063e403ae13 100644
+--- a/source/TR-181/include/cosa_time_apis.h
++++ b/source/TR-181/include/cosa_time_apis.h
+@@ -245,6 +245,12 @@ CosaDmlTimeGetUTCTime
+        char                       *pCurrUTCTime
+     );
+ 
++BOOL
++CosaDmlTimeIsValidTimeZone
++    (
++       const char                 *tz
++    );
++
+ /**
+ * @brief Get the time offset from the server.
+ *
+-- 
+2.51.0
+

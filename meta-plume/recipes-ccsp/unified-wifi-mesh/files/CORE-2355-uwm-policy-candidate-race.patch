@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: CORE-2355 <core-2355@plume.com>
+Date: Wed, 16 Sep 2026 10:15:00 +0000
+Subject: [PATCH] CORE-2355: serialize policy candidate lookup
+
+The controller crashed during WPS re-onboarding while building set-policy
+candidates. get_all_em_for_al_mac() walks m_em_map, but this special-case
+branch ran before the mutex used by the general candidate path. A concurrent
+map update left a null first candidate and get_radio_interface_mac()
+dereferenced address 0x8.
+
+Protect the lookup and queue insertion with m_mutex (the per-radio loop from
+CORE-1430 already rejects a null candidate).
+
+Signed-off-by: CORE-2355 <core-2355@plume.com>
+---
+diff --git a/src/orch/em_orch_ctrl.cpp b/src/orch/em_orch_ctrl.cpp
+--- a/src/orch/em_orch_ctrl.cpp
++++ b/src/orch/em_orch_ctrl.cpp
+@@ -627,6 +627,7 @@ unsigned int em_orch_ctrl_t::build_candidates(em_cmd_t *pcmd)
+     if (pcmd->m_type == em_cmd_type_set_policy) {
+         dm = pcmd->get_data_model();
+         std::vector<em_t *> em_radios;
++        pthread_mutex_lock(&m_mgr->m_mutex);
+         m_mgr->get_all_em_for_al_mac(dm->get_agent_al_interface_mac(), em_radios);
+         /* CORE-1430: match any radio of this device; the sender is picked in
+          * em_policy_cfg_t::process_ctrl_state() from the first radio able to send. */
+@@ -645,6 +646,7 @@ unsigned int em_orch_ctrl_t::build_candidates(em_cmd_t *pcmd)
+                 break;
+             }
+         }
++        pthread_mutex_unlock(&m_mgr->m_mutex);
+         return count;
+     }
+ 

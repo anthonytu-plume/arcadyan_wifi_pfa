@@ -1,0 +1,407 @@
+From 4e0a93793c2075958e5b2d5a6c20767aeb5a9a42 Mon Sep 17 00:00:00 2001
+From: anandhkr <anandhkr@plume.com>
+Date: Mon, 2 Nov 2026 05:13:16 +0000
+Subject: CORE-2942: Update sta topology in the EM Controller
+
+Network topology is updated properly from onewifi. These info should be populated properly in Data Elements.
+Device.WiFi.DataElements.Network.SSID.{i}. is registered from the WFA schema (NetworkSSIDList) and populated from the NetworkSSID table.
+
+Fix controller crash in em_orch_t::remove_em_config_cmd_for_em(): the stale
+em_config command removal on M1 is moved from the em protocol thread
+(handle_autoconfig_wsc_m1) to the manager thread (em_ctrl_t::handle_m2_tx),
+so the orchestrator pending/active queues are only accessed from the thread
+that runs handle_timeout()/submit_commands(). No new mutex needed.
+
+Probe the Multi-AP profile when validating WSC M1: Autoconfig WSC M1 carries
+no Multi-AP Profile TLV (EasyMesh v6.0 17.1.3), and after a controller
+restart the AL-node peer profile cache is reserved (treated as profile 1), so
+the Profile-2 TLVs 17.2.48/17.2.52 in the extender's M1 failed validation.
+get_peer_profile_from_al_em() now tries profile 1/2/3 against the received M1
+and returns the first that validates, falling back to the cached profile.
+
+Accept Autoconfig Renew when the controller AL MAC differs: the agent stored
+the ieee1905 interface MAC from the Autoconfig Response (eth0_virt_peer) and
+rejected Renews whose AL MAC TLV carried the configured controller AL
+(brlan0). SSID-mismatch recovery then never produced a new M1. Route Renew by
+band and state only.
+
+Signed-off-by: Amalesh Nandh KR <anandhkr@plume.com>
+
+diff --git a/inc/em_configuration.h b/inc/em_configuration.h
+index 0da45fd4..f240da04 100644
+--- a/inc/em_configuration.h
++++ b/inc/em_configuration.h
+@@ -1210,11 +1210,15 @@ class em_configuration_t {
+ 	 *
+ 	 * The AL-node EM instance is treated as the source of truth for
+ 	 * the peer profile during message handling when available.
++	 * When buff/len are provided (WSC M1), try profile 1/2/3 validation
++	 * and return the first profile that succeeds. Autoconfig WSC M1 has
++	 * no Multi-AP Profile TLV (EasyMesh v6.0 §17.1.3).
+ 	 *
+-	 * @returns The AL-node cached peer profile if set; otherwise the local cached profile
++	 * @returns The probed M1 profile if buff/len validate; otherwise the
++	 * AL-node cached peer profile if set; otherwise the local cached profile
+ 	 * (treating em_profile_type_reserved as em_profile_type_1).
+ 	 */
+-	em_profile_type_t get_peer_profile_from_al_em();
++	em_profile_type_t get_peer_profile_from_al_em(unsigned char *buff = NULL, unsigned int len = 0);
+ 
+ 	/**!
+ 	 * @brief Retrieves the cached peer profile for this EM instance.
+diff --git a/inc/tr_181.h b/inc/tr_181.h
+index 63155aa2..91aca583 100644
+--- a/inc/tr_181.h
++++ b/inc/tr_181.h
+@@ -56,6 +56,7 @@ struct yang_to_tr181_map {
+ 
+ static const yang_to_tr181_map g_yang_map[] = {
+     { "NumberOfDevices", "DeviceNumberOfEntries" },
++    { "NumberOfSSIDs", "SSIDNumberOfEntries" },
+     { "DeviceList", "Device" },
+     { "NumberOfRadios", "RadioNumberOfEntries" },
+     { "AvailableChannelList", "CACAvailableChannel" },
+@@ -93,6 +94,7 @@ typedef enum {
+     em_bus_table_type_bss,
+     em_bus_table_type_sta,
+     em_bus_table_type_op_class,
++    em_bus_table_type_ssid,
+ } em_bus_table_type_t;
+ 
+ #define DATAELEMS_NETWORK       "Device.WiFi.DataElements.Network."
+@@ -140,6 +142,7 @@ typedef struct {
+ #define DE_NETWORK_CTRLID       DATAELEMS_NETWORK       "ControllerID"
+ #define DE_NETWORK_COLAGTID     DATAELEMS_NETWORK       "ColocatedAgentID"
+ #define DE_NETWORK_DEVNOE       DATAELEMS_NETWORK       "DeviceNumberOfEntries"
++#define DE_NETWORK_SSIDNOE      DATAELEMS_NETWORK       "SSIDNumberOfEntries"
+ #define DE_NETWORK_TIMESTAMP    DATAELEMS_NETWORK       "TimeStamp"
+ #define DE_NETWORK_SETSSID      DATAELEMS_NETWORK       "SetSSID()"
+ /* Device.WiFi.DataElements.Network.SSID */
+diff --git a/src/agent/em_agent.cpp b/src/agent/em_agent.cpp
+index 5331d345..bb32b4fb 100644
+--- a/src/agent/em_agent.cpp
++++ b/src/agent/em_agent.cpp
+@@ -2497,23 +2497,6 @@ em_t *em_agent_t::find_em_for_msg_type(unsigned char *data, unsigned int len, em
+ 		em = static_cast<em_t *>(hash_map_get_first(m_em_map));
+ 		while (em != NULL) {
+ 			if (!(em->is_al_interface_em())) {
+-				if (em->get_data_model() != NULL) {
+-					mac_address_t ctrl_al_mac = {0};
+-					unsigned char *ctrl_mac_ptr = em->get_data_model()->get_ctrl_al_interface_mac();
+-					if (ctrl_mac_ptr != NULL) {
+-						memcpy(ctrl_al_mac, ctrl_mac_ptr, sizeof(mac_address_t));
+-					}
+-					mac_address_t zero_mac = {0};
+-					// Check if the controller AL MAC is not zero and does not match the received AL MAC
+-					if ((memcmp(ctrl_al_mac, zero_mac, sizeof(mac_address_t)) != 0) &&
+-					    (memcmp(ruid, ctrl_al_mac, sizeof(mac_address_t)) != 0)) {
+-						dm_easy_mesh_t::macbytes_to_string(ctrl_al_mac, mac_str2);
+-						em_printfout("Received AL MAC %s does not match previously connected controller AL MAC %s", al_mac_str, mac_str2);
+-						em = static_cast<em_t *>(hash_map_get_next(m_em_map, em));
+-						//TODO : Need to check do we really need to check for next radio if match fails!
+-						continue;
+-					}
+-				}
+ 				if (em->is_matching_freq_band(&band) == true) {
+ 					/* Accept renew in owconfig_pending too: the apply confirmation
+ 					 * never arrived and renew is the mechanism to recover that. */
+diff --git a/src/ctrl/dm_easy_mesh_ctrl.cpp b/src/ctrl/dm_easy_mesh_ctrl.cpp
+index 36a9d7dc..63843c3e 100644
+--- a/src/ctrl/dm_easy_mesh_ctrl.cpp
++++ b/src/ctrl/dm_easy_mesh_ctrl.cpp
+@@ -6481,7 +6481,10 @@ void dm_easy_mesh_ctrl_t::init_tables()
+ 
+ int dm_easy_mesh_ctrl_t::load_net_ssid_table()
+ {
+-	return dm_network_ssid_list_t::load_table(m_db_client);
++    int rc = dm_network_ssid_list_t::load_table(m_db_client);
++
++    sync_table_rows(em_bus_table_type_ssid, NULL);
++    return rc;
+ }
+ 
+ int dm_easy_mesh_ctrl_t::load_tables()
+@@ -6788,6 +6791,7 @@ int dm_easy_mesh_ctrl_t::update_tables(dm_easy_mesh_t *dm)
+             at_least_one_failed = false;
+         } else {
+             dm->reset_db_cfg_type(db_cfg_type_network_ssid_list_update);
++            sync_table_rows(em_bus_table_type_ssid, NULL);
+         }
+     }
+ 
+@@ -7442,6 +7446,19 @@ bus_error_t dm_easy_mesh_ctrl_t::network_get_inner(char *event_name, raw_data_t
+             dm = dm_ctrl->get_next_dm(dm);
+         }
+         rc = dm_ctrl->raw_data_set(p_data, dev_cnt);
++    } else if (strcmp(param, "SSIDNumberOfEntries") == 0) {
++        unsigned int ssid_cnt = 0;
++        dm_easy_mesh_t *dm = dm_ctrl->get_first_dm();
++        while (dm != NULL) {
++            if (dm->get_num_network_ssid() > ssid_cnt) {
++                ssid_cnt = dm->get_num_network_ssid();
++            }
++            dm = dm_ctrl->get_next_dm(dm);
++        }
++        if (ssid_cnt > EM_MAX_NET_SSIDS) {
++            ssid_cnt = EM_MAX_NET_SSIDS;
++        }
++        rc = dm_ctrl->raw_data_set(p_data, ssid_cnt);
+     } else {
+         rc = bus_error_invalid_input;
+     }
+@@ -8020,11 +8037,14 @@ bus_error_t dm_easy_mesh_ctrl_t::ssid_get_inner(char *event_name, raw_data_t *p_
+     ssid_instance = is_num ? static_cast<unsigned int>(atoi(instance)) : 0;
+ 
+     dm_easy_mesh_t *dm = dm_ctrl->get_first_dm();
+-    if (dm == NULL) {
++    while ((dm != NULL) && (dm->get_num_network_ssid() == 0)) {
+         dm = dm_ctrl->get_next_dm(dm);
+     }
++    if (dm == NULL) {
++        return bus_error_invalid_input;
++    }
+ 
+-    if (ssid_instance > dm->get_num_network_ssid()) {
++    if ((ssid_instance == 0) || (ssid_instance > dm->get_num_network_ssid())) {
+         return bus_error_invalid_input;
+     }
+ 
+@@ -10267,7 +10287,7 @@ bus_error_t dm_easy_mesh_ctrl_t::bss_tget_params(dm_easy_mesh_t *dm, const char
+         dm_ctrl->fill_bss_akms_allowed(dm, bi, true, val_str, sizeof(val_str));
+         dm_ctrl->property_append_tail(property, root, idx, "BackhaulAKMsAllowed", val_str);
+         dm_ctrl->property_append_tail(property, root, idx, "BackhaulSuiteSelector", 0U);
+-        dm_ctrl->property_append_tail(property, root, idx, "STANumberOfEntries", bi->numberofsta);
++        dm_ctrl->property_append_tail(property, root, idx, "STANumberOfEntries", dm_ctrl->count_dm_sta(dm, bi));
+ 
+         bss_tr181_append_optional_subobjects(dm_ctrl, property, root, idx);
+ 
+@@ -12168,6 +12188,7 @@ void dm_easy_mesh_ctrl_t::update_network_topology()
+     g_network_topology->print_topology();
+     pthread_mutex_unlock(&m_dm_topo_mutex);
+     this->sync_table_rows(em_bus_table_type_device, NULL);
++    this->sync_table_rows(em_bus_table_type_ssid, NULL);
+ }
+ 
+ void dm_easy_mesh_ctrl_t::init_network_topology()
+diff --git a/src/ctrl/em_ctrl.cpp b/src/ctrl/em_ctrl.cpp
+index 7ade452c..e768a65e 100644
+--- a/src/ctrl/em_ctrl.cpp
++++ b/src/ctrl/em_ctrl.cpp
+@@ -292,7 +292,16 @@ void em_ctrl_t::handle_m2_tx(em_bus_event_t *evt)
+ {
+     em_cmd_t *pcmd[EM_MAX_CMD] = {NULL};
+     int num;
+-    
++    em_bus_event_type_m2_tx_params_t *params;
++
++    /* Runs on the manager thread, which also runs handle_timeout()/submit_commands().
++     * Drop the stale em_config command for this radio here instead of from the em
++     * thread (handle_autoconfig_wsc_m1) so the orchestrator queues are never
++     * accessed concurrently. */
++    params = reinterpret_cast<em_bus_event_type_m2_tx_params_t *> (evt->u.raw_buff);
++    em_printfout("Removing previous em_config command for radio " MACSTRFMT, MAC2STR(params->radio));
++    m_orch->remove_em_config_cmd_for_em(params->radio);
++
+     if ((num = m_data_model.analyze_m2_tx(evt, pcmd)) > 0) {
+         m_orch->submit_commands(pcmd, static_cast<unsigned int> (num));
+     }
+diff --git a/src/ctrl/tr_181/wfa_data_model/Data_Elements_JSON_Schema_v3.0.json b/src/ctrl/tr_181/wfa_data_model/Data_Elements_JSON_Schema_v3.0.json
+index 7923c96d..ebdf8b5e 100644
+--- a/src/ctrl/tr_181/wfa_data_model/Data_Elements_JSON_Schema_v3.0.json
++++ b/src/ctrl/tr_181/wfa_data_model/Data_Elements_JSON_Schema_v3.0.json
+@@ -137,7 +137,8 @@
+                 "6_UNII_5",
+                 "6_UNII_6",
+                 "6_UNII_7",
+-                "6_UNII_8"
++                "6_UNII_8",
++                "Sub_1GHz"
+             ]
+         },
+         "akm_t": {
+@@ -664,7 +665,12 @@
+                     "type": "boolean"
+                 },
+                 "MFPConfig": {
+-                    "type": "string"
++                    "type": "string",
++                    "enum": [
++                        "Disabled",
++                        "Optional",
++                        "Required"
++                    ]
+                 },
+                 "MobilityDomain": {
+                     "$ref": "#/definitions/macaddr_t"
+@@ -1462,6 +1468,11 @@
+                     "minimum": 0,
+                     "maximum": 65535
+                 },
++                "NumberOfSSIDs": {
++                    "type": "integer",
++                    "minimum": 0,
++                    "maximum": 65535
++                },
+                 "TimeStamp": {
+                     "$ref": "#/definitions/timestamp_t"
+                 },
+diff --git a/src/ctrl/tr_181/wfa_data_model/tr_181.cpp b/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
+index 95304fbf..cf47b5cc 100644
+--- a/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
++++ b/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
+@@ -70,6 +70,7 @@ int tr_181_t::wfa_set_bus_callbackfunc_pointers(const char *full_namespace, bus_
+         ELEMENT(DE_NETWORK_CTRLID,        CALLBACK_GETTER(network_get)),
+         ELEMENT(DE_NETWORK_COLAGTID,      CALLBACK_GETTER(network_get)),
+         ELEMENT(DE_NETWORK_DEVNOE,        CALLBACK_GETTER(network_get)),
++        ELEMENT(DE_NETWORK_SSIDNOE,       CALLBACK_GETTER(network_get)),
+         ELEMENT(DE_NETWORK_TIMESTAMP,     CALLBACK_GETTER(network_get)),
+         ELEMENT(DE_SSID_TABLE,            CALLBACK_TABLE_GETTER(ssid_table_add_row_handler, ssid_table_remove_row_handler)),
+         ELEMENT(DE_SSID_SSID,             CALLBACK_GETTER(ssid_get)),
+@@ -1288,6 +1289,48 @@ int tr_181_t::sync_table_rows(em_bus_table_type_t table_type, mac_address_t al_m
+             }
+             em_printfout("%s:%d: removed device row %s", __func__, __LINE__, row_path);
+         }
++    } else if (table_type == em_bus_table_type_ssid) {
++        unsigned int dm_ssid_count = 0;
++
++        dm = dm_ctrl->get_first_dm();
++        while (dm != NULL) {
++            if (dm->get_num_network_ssid() > dm_ssid_count) {
++                dm_ssid_count = dm->get_num_network_ssid();
++            }
++            dm = dm_ctrl->get_next_dm(dm);
++        }
++        if (dm_ssid_count > EM_MAX_NET_SSIDS) {
++            dm_ssid_count = EM_MAX_NET_SSIDS;
++        }
++
++        snprintf(table_path, sizeof(table_path), "%sSSID.", DATAELEMS_NETWORK);
++        if (dm_ssid_count == num_of_vaps) {
++            em_printfout("%s:%d: SSID count matches (%u), no sync needed", __func__, __LINE__, dm_ssid_count);
++        } else if (dm_ssid_count > num_of_vaps) {
++            rows_to_add = dm_ssid_count - num_of_vaps;
++            for (i = 0; i < rows_to_add; i++) {
++                inst_num = 0;
++                rc = desc->bus_add_table_row_fn(&m_bus_handle, table_path, NULL, &inst_num);
++                if (rc != bus_error_success) {
++                    em_printfout("%s:%d: ssid bus_add_table_row_fn failed for %s (rc=%d)", __func__, __LINE__, table_path, rc);
++                    continue;
++                }
++                em_printfout("%s:%d: added ssid row instNum:%u for %s", __func__, __LINE__, inst_num, table_path);
++            }
++        } else {
++            for (unsigned int inst = num_of_vaps; inst > dm_ssid_count; inst--) {
++                snprintf(row_path, sizeof(row_path), "%sSSID.%u", DATAELEMS_NETWORK, inst);
++                rc = desc->bus_remove_table_row_fn(&m_bus_handle, row_path);
++                if (rc != bus_error_success) {
++                    em_printfout("%s:%d: ssid bus_remove_table_row_fn failed for %s (rc=%d)", __func__, __LINE__, row_path, rc);
++                    if (rc == bus_error_element_does_not_exist) {
++                        num_of_vaps = dm_ssid_count;
++                    }
++                    continue;
++                }
++                em_printfout("%s:%d: removed ssid row %s", __func__, __LINE__, row_path);
++            }
++        }
+     } else if (table_type == em_bus_table_type_radio) {
+         snprintf(table_path, sizeof(table_path), DATAELEMS_NETWORK "Device.%d.Radio.", dev_id);
+         unsigned int dm_radios = dm->get_num_radios();
+@@ -2201,7 +2244,18 @@ bus_error_t tr_181_t::wifi_elem_num_of_table_row(char* event_name, uint32_t* tab
+     }
+ 
+     if (strcmp(event_name, DE_SSID_TABLE) == 0) {
+-        *table_row_size = first_dm->get_num_network_ssid();
++        unsigned int ssid_cnt = 0;
++        dm_easy_mesh_t *ssid_dm = first_dm;
++        while (ssid_dm != NULL) {
++            if (ssid_dm->get_num_network_ssid() > ssid_cnt) {
++                ssid_cnt = ssid_dm->get_num_network_ssid();
++            }
++            ssid_dm = dm_ctrl->get_next_dm(ssid_dm);
++        }
++        if (ssid_cnt > EM_MAX_NET_SSIDS) {
++            ssid_cnt = EM_MAX_NET_SSIDS;
++        }
++        *table_row_size = ssid_cnt;
+     } else if (strcmp(event_name, DE_DEVICE_TABLE) == 0) {
+         *table_row_size = dev_count;
+     } else if (strcmp(event_name, DE_RADIO_TABLE) == 0) {
+diff --git a/src/em/config/em_configuration.cpp b/src/em/config/em_configuration.cpp
+index 28539dda..589f2fc1 100644
+--- a/src/em/config/em_configuration.cpp
++++ b/src/em/config/em_configuration.cpp
+@@ -2334,23 +2334,42 @@ int em_configuration_t::handle_topology_notification(unsigned char *buff, unsign
+ 	return 0;
+ }
+ 
+-em_profile_type_t em_configuration_t::get_peer_profile_from_al_em()
++em_profile_type_t em_configuration_t::get_peer_profile_from_al_em(unsigned char *buff, unsigned int len)
+ {
+     // Use the locally cached profile as a safe fallback for validation.
+     em_profile_type_t fallback = (m_peer_profile == em_profile_type_reserved) ? em_profile_type_1 : m_peer_profile;
+ 
+     em_mgr_t *mgr = get_mgr();
+-    if (mgr == nullptr) {
+-        return fallback;
++    if (mgr != nullptr) {
++        em_t *al_em = mgr->get_al_node();
++        if (al_em != nullptr) {
++            em_profile_type_t al_profile = al_em->get_peer_profile();
++            if (al_profile != em_profile_type_reserved) {
++                fallback = al_profile;
++            }
++        }
+     }
+ 
+-    em_t *al_em = mgr->get_al_node();
+-    if (al_em == nullptr) {
+-        return fallback;
++    /* WSC M1 has no Multi-AP Profile TLV. After controller restart the AL-node
++     * cache is reserved→1, so Profile-2 TLVs 17.2.48/17.2.52 fail as "bad".
++     * Probe the three Multi-AP profiles and keep the first that validates. */
++    if ((buff != NULL) && (len > 0)) {
++        const em_profile_type_t profiles[] = {
++            em_profile_type_1,
++            em_profile_type_2,
++            em_profile_type_3
++        };
++
++        for (unsigned int i = 0; i < (sizeof(profiles) / sizeof(profiles[0])); i++) {
++            char *errors[EM_MAX_TLV_MEMBERS] = {0};
++
++            if (em_msg_t(em_msg_type_autoconf_wsc, profiles[i], buff, len).validate(errors) != 0) {
++                return profiles[i];
++            }
++        }
+     }
+ 
+-    em_profile_type_t al_profile = al_em->get_peer_profile();
+-    return (al_profile == em_profile_type_reserved) ? fallback : al_profile;
++    return fallback;
+ }
+ 
+ int em_configuration_t::handle_topology_discovery(unsigned char *buff, unsigned int len)
+@@ -6097,7 +6116,7 @@ int em_configuration_t::handle_autoconfig_wsc_m1(unsigned char *buff, unsigned i
+     unsigned int tlv_len;
+     em_bus_event_type_m2_tx_params_t   raw;
+ 
+-    const em_profile_type_t peer_profile = get_peer_profile_from_al_em();
++    const em_profile_type_t peer_profile = get_peer_profile_from_al_em(buff, len);
+     em_printfout("Received autoconfig wsc m1 msg len:%u AL MAC: %s radio id %s peer profile %d", len,
+         util::mac_to_string(get_peer_mac()).c_str(), util::mac_to_string(get_radio_interface_mac()).c_str(), peer_profile);
+     if (em_msg_t(em_msg_type_autoconf_wsc, peer_profile, buff, len).validate(errors) == 0) {
+@@ -6140,10 +6159,10 @@ int em_configuration_t::handle_autoconfig_wsc_m1(unsigned char *buff, unsigned i
+         return -1;
+     }
+ 
+-    em_printfout("Removing previous em_config command for radio " MACSTRFMT, MAC2STR(get_radio_interface_mac()));
+-    if (em_orch_t *orch = get_mgr()->get_orch()) {
+-	 orch->remove_em_config_cmd_for_em(get_radio_interface_mac());
+-    }
++    /* The stale em_config command for this radio is removed by the manager
++     * thread in em_ctrl_t::handle_m2_tx() when it processes the m2_tx event
++     * queued below. The orchestrator queues (m_pending/m_active) are only
++     * touched from that thread, so no access from this em thread here. */
+ 
+ 	set_state(em_state_ctrl_wsc_m2_sent);
+ 	em_printfout("autoconfig wsc m2 send, len:%u", sz);

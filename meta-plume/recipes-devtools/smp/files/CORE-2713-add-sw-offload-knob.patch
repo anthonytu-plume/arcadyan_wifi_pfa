@@ -1,0 +1,44 @@
+From 74b5268c4538b8410e525e9d21e61cf540e2940c Mon Sep 17 00:00:00 2001
+From: Iztok Blazinsek <iztok@plume.com>
+Date: Thu, 1 Oct 2026 15:23:37 +0200
+Subject: CORE-2713: smp: add SW_OFFLOAD knob for the software fast path
+
+The nft flowtable (or, with NFT_ENABLE=0, the equivalent iptables
+xt_FLOWOFFLOAD rules) installed by smp-mt76.sh short-circuits
+established TCP/UDP flows at port ingress (netfilter software fast
+path), bypassing brlan0 and the IP stack.
+
+Add a SW_OFFLOAD knob mirroring HW_OFFLOAD: with SW_OFFLOAD=0 no
+flow offload rules are installed at all. Default is 1, keeping the
+current behaviour (software fast path enabled). With SW_OFFLOAD=0,
+stale rules left over from a previous run are flushed immediately at
+startup, so cleanup does not depend on the WED/model call path.
+
+Signed-off-by: Iztok Blazinsek <iztok@plume.com>
+---
+diff --git a/smp-mt76.sh b/smp-mt76.sh
+--- a/smp-mt76.sh
++++ b/smp-mt76.sh
+@@ -18,9 +18,22 @@
+ WED_ENABLE=0
+ NFT_ENABLE=1
+ HW_OFFLOAD=0
++SW_OFFLOAD=1
+ 
+ WIFI_MODULE_LIST='mt7915e mt7996e'
+ 
++# CORE-2713: SW_OFFLOAD=0 does not install the nft/iptables flow
++# offload rules at all - the software fast path bypasses the bridge and
++# IP stack, freezing Device.IP.Interface / bridge statistics. Stale
++# rules left over from a previous run are flushed immediately so
++# cleanup does not depend on the WED/model call path.
++if [[ "$SW_OFFLOAD" -ne "1" ]]; then
++	nftables_flowoffload_disable
++	iptables_flowoffload_disable
++	nftables_flowoffload_enable() { dbg2 "flow offload disabled (SW_OFFLOAD=0)"; }
++	iptables_flowoffload_enable() { dbg2 "flow offload disabled (SW_OFFLOAD=0)"; }
++fi
++
+ get_if_info()
+ {
+ 	# try to get all wifi and eth net interface.

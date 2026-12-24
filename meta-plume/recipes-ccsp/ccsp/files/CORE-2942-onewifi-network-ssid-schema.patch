@@ -1,0 +1,40 @@
+From: Amalesh Nandh K R <anandhkr@plume.com>
+Subject: [PATCH] CORE-2942: Add NumberOfSSIDs and MFPConfig enum to OneWifi DE JSON schema
+
+onewifi_pre_start copies /usr/ccsp/wifi/Data_Elements_JSON_Schema_v3.0.json
+to /nvram, which onewifi_em_ctrl loads to register Data Elements on the bus.
+Without Network.NumberOfSSIDs, SSIDNumberOfEntries is not registered and
+ssid_table_add_row_handler is never called, so
+Device.WiFi.DataElements.Network.SSID.{i} stays empty.
+
+Also restrict NetworkSSID MFPConfig to Disabled/Optional/Required, matching
+the unified-wifi-mesh copy of the schema.
+
+--- a/config/Data_Elements_JSON_Schema_v3.0.json	2026-11-02 15:06:10.119534978 +0000
++++ b/config/Data_Elements_JSON_Schema_v3.0.json	2026-11-02 15:06:10.141534574 +0000
+@@ -664,7 +664,12 @@
+                     "type": "boolean"
+                 },
+                 "MFPConfig": {
+-                    "type": "string"
++                    "type": "string",
++                    "enum": [
++                        "Disabled",
++                        "Optional",
++                        "Required"
++                    ]
+                 },
+                 "MobilityDomain": {
+                     "$ref": "#/definitions/macaddr_t"
+@@ -1470,6 +1475,11 @@
+                     "type": "integer",
+                     "minimum": 0,
+                     "maximum": 65535
++                },
++                "NumberOfSSIDs": {
++                    "type": "integer",
++                    "minimum": 0,
++                    "maximum": 65535
+                 },
+                 "TimeStamp": {
+                     "$ref": "#/definitions/timestamp_t"

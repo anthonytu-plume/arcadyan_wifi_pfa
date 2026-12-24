@@ -1,0 +1,27 @@
+From bec37879bcb143321c7934a50bff93b5ba5dbfe8 Mon Sep 17 00:00:00 2001
+From: Amalesh Nandh KR <anandhkr@plume.com>
+Date: Sat, 5 Sep 2026 13:29:53 +0530
+Subject: [PATCH] CORE-2519: Client disconnected but entry is not removed in
+ Driver
+
+Kernel 6.6 does not have implementation to Handle STA INACTIVITY but the flag is enabled
+
+Signed-off-by: Amalesh Nandh KR <anandhkr@plume.com>
+---
+ platform/banana-pi/platform.c | 2 +-
+ src/wifi_hal_hostapd.c        | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/platform/banana-pi/platform.c b/platform/banana-pi/platform.c
+index c4120a1..628d9dc 100644
+--- a/platform/banana-pi/platform.c
++++ b/platform/banana-pi/platform.c
+@@ -468,7 +468,7 @@ int platform_pre_create_vap(wifi_radio_index_t index, wifi_vap_info_map_t *map)
+ int platform_flags_init(int *flags)
+ {
+     wifi_hal_dbg_print("%s:%d \n",__func__,__LINE__);
+-    *flags = PLATFORM_FLAGS_STA_INACTIVITY_TIMER | PLATFORM_FLAGS_CONTROL_PORT_FRAME;
++    *flags = PLATFORM_FLAGS_CONTROL_PORT_FRAME;
+     return 0;
+ }
+ 

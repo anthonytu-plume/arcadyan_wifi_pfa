@@ -1,0 +1,118 @@
+From: Amalesh Nandh K R <anandhkr@plume.com>
+Subject: [PATCH] CORE-2942: Switch extender radio to the backhaul candidate channel before connecting
+
+On mt7996 a band runs a single channel. Once the extender's AP VAPs are up on
+the radio (they now follow the bSTA channel), a bSTA authentication on a
+different channel is rejected by mac80211 with -EBUSY
+(wifi_supplicant_drv_authenticate failed ret=-16), so after the gateway moves
+its 5GHz channel the extender can neither follow the CSA nor reconnect on
+5GHz or 2.4GHz and stays disconnected.
+
+In ext_try_connecting(), when an AP VAP on the candidate's radio is beaconing
+on a different channel, set the radio operating parameters to the candidate
+channel/width (same call apply_pending_channel_change() uses after connect)
+and wait up to EXT_CSA_WAIT_TIMEOUT for the CSA to land before
+wifi_hal_connect(). No change when no AP on the radio is up or it already
+matches.
+
+--- a/source/core/services/vap_svc_mesh_ext.c	2026-11-05 21:09:31.198156476 +0000
++++ b/source/core/services/vap_svc_mesh_ext.c	2026-11-05 21:09:31.198156476 +0000
+@@ -1318,6 +1318,87 @@
+     }
+ }
+ 
++/* Current channel of a beaconing AP VAP on the radio via `iw dev <ifname> info`
++ * (same approach as the CORE-2490 helpers); 0 if no AP on the radio is up. */
++static unsigned int ext_radio_ap_channel(vap_svc_t *svc, unsigned int radio_index)
++{
++    wifi_mgr_t *mgr = (wifi_mgr_t *)get_wifimgr_obj();
++    wifi_vap_info_map_t *vap_map;
++    wifi_interface_name_t *ifname;
++    char cmd[96];
++    char line[256];
++    FILE *fp;
++    unsigned int i, channel;
++
++    if (mgr == NULL || radio_index >= getNumberRadios()) {
++        return 0;
++    }
++    vap_map = &mgr->radio_config[radio_index].vaps.vap_map;
++    for (i = 0; i < vap_map->num_vaps; i++) {
++        if (vap_map->vap_array[i].vap_mode != wifi_vap_mode_ap) {
++            continue;
++        }
++        ifname = get_interface_name_for_vap_index(vap_map->vap_array[i].vap_index, svc->prop);
++        if (ifname == NULL || ((const char *)ifname)[0] == '\0') {
++            continue;
++        }
++        snprintf(cmd, sizeof(cmd), "iw dev %s info 2>/dev/null", (const char *)ifname);
++        fp = popen(cmd, "r");
++        if (fp == NULL) {
++            continue;
++        }
++        channel = 0;
++        while (fgets(line, sizeof(line), fp) != NULL) {
++            if (sscanf(line, " channel %u", &channel) == 1) {
++                break;
++            }
++        }
++        pclose(fp);
++        if (channel != 0) {
++            return channel;
++        }
++    }
++    return 0;
++}
++
++/* The driver allows one channel per band, so a beaconing AP VAP on the radio pins it:
++ * authenticating on another channel is rejected with EBUSY. Move the radio to the
++ * candidate channel first and wait for the CSA to land. */
++static void ext_switch_radio_to_candidate_channel(vap_svc_t *svc, unsigned int radio_index,
++    wifi_radio_operationParam_t *candidate_params)
++{
++    unsigned int ap_channel, waited_ms = 0;
++
++    ap_channel = ext_radio_ap_channel(svc, radio_index);
++    if (ap_channel == 0 || ap_channel == candidate_params->channel) {
++        return;
++    }
++
++    wifi_util_info_print(WIFI_CTRL,
++        "%s:%d: radio %u APs on channel %u, switching to backhaul candidate channel %u "
++        "width %u before connect\n",
++        __func__, __LINE__, radio_index, ap_channel, candidate_params->channel,
++        candidate_params->channelWidth);
++
++    if (wifi_hal_setRadioOperatingParameters(radio_index, candidate_params) != RETURN_OK) {
++        wifi_util_error_print(WIFI_CTRL, "%s:%d: failed to switch radio %u to channel %u\n",
++            __func__, __LINE__, radio_index, candidate_params->channel);
++        return;
++    }
++
++    while (waited_ms < EXT_CSA_WAIT_TIMEOUT) {
++        usleep(200000);
++        waited_ms += 200;
++        if (ext_radio_ap_channel(svc, radio_index) == candidate_params->channel) {
++            wifi_util_info_print(WIFI_CTRL, "%s:%d: radio %u on channel %u after %u ms\n",
++                __func__, __LINE__, radio_index, candidate_params->channel, waited_ms);
++            return;
++        }
++    }
++    wifi_util_error_print(WIFI_CTRL, "%s:%d: radio %u did not reach channel %u within %u ms\n",
++        __func__, __LINE__, radio_index, candidate_params->channel, waited_ms);
++}
++
+ void ext_try_connecting(vap_svc_t *svc)
+ {
+     vap_svc_ext_t   *ext;
+@@ -1628,6 +1709,10 @@
+ 
+         candidate_valid = (candidate_channel != 0) &&
+             (wifi_radio_operationParam_validation(&mgr->hal_cap, candidate_params) == RETURN_OK);
++
++        if (candidate_valid) {
++            ext_switch_radio_to_candidate_channel(svc, radio_index, candidate_params);
++        }
+         free(candidate_params);
+         candidate_params = NULL;
+ 

@@ -1,0 +1,80 @@
+From: Somanath Bulusu <bsomanath@plume.com>
+Date: Fri, 10 Jul 2026 14:30:00 +0000
+Subject: [PATCH] CORE-2277: Fix USP DataElements Network get errors
+
+Exclude the controller DM from RBus Device.{i} table sizing and
+sync_table_rows so USP does not enumerate a phantom Device.N
+(INVALID_NAMESPACE). Align DeviceNumberOfEntries with the same
+agent-only count. Controller remains on Network.ControllerID.
+
+USP whitelist cleanup (AuthType / SetSSID-as-param) is in
+meta-plume usp-pa plume_extra_dm_params.conf.
+
+Signed-off-by: Somanath Bulusu <bsomanath@plume.com>
+
+Rebased onto a3f96c2d: upstream already skips the controller DM in
+DeviceNumberOfEntries; kept the upstream loop and added the get_id() >= 1
+guard. tr_181.cpp hunks unchanged.
+---
+ src/ctrl/dm_easy_mesh_ctrl.cpp            |  6 +++---
+ src/ctrl/tr_181/wfa_data_model/tr_181.cpp | 12 ++++++++++--
+ 2 files changed, 13 insertions(+), 5 deletions(-)
+
+diff --git a/src/ctrl/dm_easy_mesh_ctrl.cpp b/src/ctrl/dm_easy_mesh_ctrl.cpp
+--- a/src/ctrl/dm_easy_mesh_ctrl.cpp
++++ b/src/ctrl/dm_easy_mesh_ctrl.cpp
+@@ -7088,19 +7088,19 @@ bus_error_t dm_easy_mesh_ctrl_t::network_get_inner(char *event_name, raw_data_t
+         em_network_info_t *ni = dm_network->get_network_info();
+         rc = dm_ctrl->raw_data_set(p_data, ni->timestamp);
+     } else if (strcmp(param, "DeviceNumberOfEntries") == 0) {
++        /* CORE-2277: count TR-181 Device.{i} agents only (exclude controller). */
+         unsigned int dev_cnt = 0;
+         dm_easy_mesh_t *dm = dm_ctrl->get_first_dm();
+         while (dm != NULL) {
+-            if (dm->is_controller()) {
++            /* CORE-2277: skip controller DM and un-numbered DMs (get_id() < 1). */
++            if (dm->is_controller() || dm->get_id() < 1) {
+                 dm = dm_ctrl->get_next_dm(dm);
+                 continue;
+             }
+             dm_device_t *dev = dm->get_device();
+             if (dev != NULL) {
+                 em_device_info_t *di = dev->get_device_info();
+-                em_printfout("  ===>>> dev %d mac: %s", dev_cnt, util::mac_to_string(di->id.dev_mac).c_str());
+                 if (memcmp(di->id.dev_mac, ZERO_MAC_ADDR, sizeof(di->id.dev_mac)) != 0) {
+-                    em_printfout("  ===>>> dev %d mac: %s", dev_cnt, util::mac_to_string(di->id.dev_mac).c_str());
+                     ++dev_cnt;
+                 }
+             }
+diff --git a/src/ctrl/tr_181/wfa_data_model/tr_181.cpp b/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
+--- a/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
++++ b/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
+@@ -872,10 +872,15 @@ int tr_181_t::sync_table_rows(em_bus_table_type_t table_type, mac_address_t al_m
+     }
+ 
+     if(table_type == em_bus_table_type_device) {
++        /* CORE-2277: RBus Device.{i} rows are agents only. The controller
++         * DM is internal (ControllerID) and must not create Device.N rows,
++         * otherwise USP enumerates a phantom instance (e.g. Device.3). */
+         num_of_dms = 0;
+         dm = dm_ctrl->get_first_dm();
+         while(dm != NULL) {
+-            num_of_dms++;
++            if (!dm->is_controller() && dm->get_id() >= 1) {
++                num_of_dms++;
++            }
+             dm = dm_ctrl->get_next_dm(dm);
+         }
+ 
+@@ -1591,7 +1596,10 @@ bus_error_t tr_181_t::wifi_elem_num_of_table_row(char* event_name, uint32_t* tab
+ 
+     dm_easy_mesh_t *dm = first_dm;
+     while (dm != NULL) {
+-        dev_count++;
++        /* CORE-2277: exclude controller DM from Device.{i} table size. */
++        if (!dm->is_controller() && dm->get_id() >= 1) {
++            dev_count++;
++        }
+         dm = dm_ctrl->get_next_dm(dm);
+     }
+ 

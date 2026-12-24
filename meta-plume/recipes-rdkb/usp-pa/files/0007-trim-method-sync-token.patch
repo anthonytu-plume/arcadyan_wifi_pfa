@@ -1,0 +1,27 @@
+From: Bulusu Somanath <bsomanath@plume.com>
+Subject: [PATCH] Trim CR/LF from extra-conf method SYNC/ASYNC tokens
+
+RegisterRdkMethod compared the second token to "SYNC" without
+stripping the newline left by fgets, so a valid
+"Device.DNS.Relay.Config.{i}.FlushCache() SYNC" line aborted usp-pa
+with got 'SYNC\n'. Strip trailing CR/LF before the comparison.
+
+Signed-off-by: Bulusu Somanath <bsomanath@plume.com>
+
+--- a/src/vendor/vendor.c
++++ b/src/vendor/vendor.c
+@@ -1370,6 +1370,14 @@
+ 
+     path = line_tokens.vector[0];
+     sync_async = line_tokens.vector[1];
++    {
++        size_t sl = strlen(sync_async);
++
++        while (sl > 0 && (sync_async[sl - 1] == '\n' || sync_async[sl - 1] == '\r'))
++        {
++            sync_async[--sl] = '\0';
++        }
++    }
+ 
+     if (strcmp(sync_async, "ASYNC") == 0)
+     {

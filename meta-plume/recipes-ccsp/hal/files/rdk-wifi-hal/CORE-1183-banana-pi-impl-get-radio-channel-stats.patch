@@ -1,0 +1,264 @@
+From: Bulusu Somanath <bsomanath@plume.com>
+Date: Fri, 29 May 2026 00:00:00 +0000
+Subject: [PATCH] banana-pi: implement wifi_getRadioChannelStats via NL80211
+ GET_SURVEY
+
+Symptom
+-------
+OneWifi's radio_chan_stats_response() (source/apps/em/wifi_em.c) and
+the matching EasyMesh AP / Radio Metrics Reports consistently ship 0
+for every per-channel field on banana-pi (MTK MT7986/MT7916). The
+WIFI_MON dbg log emitted from the wifi-monitor producer
+(execute_radio_channel_stats_api) shows the array values are already
+all-zero before the monitor event reaches the EM consumer, e.g.:
+
+    execute_radio_channel_stats_api: NL: radio channel stats for
+        radio index: 2 chan_count : 59 scan_mode 0
+    channel: 1 noise: 0 ch_radar_noise: 0 ch_max_80211_rssi: 0
+        ch_non_80211_noise:0 ch_utilization: 0 ch_utilization_total: 0
+        ch_utilization_busy: 0 ch_utilization_busy_tx: 0
+        ch_utilization_busy_rx: 0
+    channel: 5 ... (all zeros)
+    channel: 9 ... (all zeros)
+    ...
+
+i.e. the producer's wifi_getRadioChannelStats() call returned RETURN_OK
+but did not populate the wifi_channelStats_t array.
+
+Root cause
+----------
+platform/banana-pi/platform.c::wifi_getRadioChannelStats() is an empty
+stub:
+
+    INT wifi_getRadioChannelStats(INT radioIndex,
+        wifi_channelStats_t *input_output_channelStats_array,
+        INT array_size)
+    {
+        return RETURN_OK;
+    }
+
+The reference broadcom implementation (platform/broadcom/platform.c)
+issues a Comcast-vendor NL80211 sub-command
+(RDK_VENDOR_NL80211_SUBCMD_GET_SURVEY) that returns per-channel
+noise / busy-time / utilization for all hardware channels in one
+dump. That vendor sub-command is implemented by the Broadcom driver
+firmware and does not exist on MTK mt76 / MT7986. The mac80211 stack
+on banana-pi however does support the standard upstream
+`NL80211_CMD_GET_SURVEY` dump command (NL80211_ATTR_SURVEY_INFO)
+which exposes:
+
+    NL80211_SURVEY_INFO_FREQUENCY      (u32)
+    NL80211_SURVEY_INFO_NOISE          (u8, signed dBm)
+    NL80211_SURVEY_INFO_IN_USE         (flag, set on home channel)
+    NL80211_SURVEY_INFO_TIME           (u64 ms, channel active time)
+    NL80211_SURVEY_INFO_TIME_BUSY      (u64 ms, primary busy)
+    NL80211_SURVEY_INFO_TIME_EXT_BUSY  (u64 ms, 40MHz extension busy)
+    NL80211_SURVEY_INFO_TIME_RX        (u64 ms, radio rx)
+    NL80211_SURVEY_INFO_TIME_TX        (u64 ms, radio tx)
+    NL80211_SURVEY_INFO_TIME_BSS_RX    (u64 ms, rx from own BSS)
+
+This is exactly what wifi_channelStats_t carries.
+
+Fix
+---
+Implement wifi_getRadioChannelStats() for banana-pi using the standard
+NL80211_CMD_GET_SURVEY dump:
+
+* Look up the radio with get_radio_by_rdk_index() and pick the primary
+  AP interface (matches the broadcom flow).
+* Send an NL80211_CMD_GET_SURVEY message with NLM_F_DUMP. The kernel
+  replies with one nlmsg per surveyed channel, each containing a
+  nested NL80211_ATTR_SURVEY_INFO attribute.
+* For every reply walk the survey nested attributes, convert
+  FREQUENCY -> 802.11 channel via ieee80211_freq_to_chan(), find the
+  matching slot in the caller-supplied input_output_channelStats_array
+  (slots are pre-filled with ch_number/ch_in_pool by OneWifi's
+  execute_radio_channel_stats_api), and copy the kernel survey
+  values into the corresponding wifi_channelStats_t fields.
+* Derive ch_utilization (percent) from the active/busy times so the
+  legacy radio_chan_stats_response() consumer that maps the field
+  straight to ap_metrics->channel_util keeps working without any
+  OneWifi-side change.
+
+Fields not exposed via standard nl80211 (ch_radar_noise,
+ch_max_80211_rssi, ch_non_80211_noise) are left at their input
+defaults (0) - they would require a separate channel-scan pass and
+are not used by AP / Radio Metrics Reports today.
+
+After this patch the same WIFI_MON producer log now shows real
+per-channel survey data, ap_metrics->channel_util and
+radio_metrics->{noise,transmit,receive_self,receive_other} get
+populated, and the EasyMesh AP-Metrics + Radio-Metrics TLVs the
+controller receives carry non-zero values.
+
+Upstream-Status: Pending
+Signed-off-by: Bulusu Somanath <bsomanath@plume.com>
+
+Index: git/platform/banana-pi/platform.c
+===================================================================
+--- a/platform/banana-pi/platform.c
++++ b/platform/banana-pi/platform.c
+@@ -783,10 +783,162 @@
+     return 0;
+ }
+ 
++static int get_channel_stats_handler(struct nl_msg *msg, void *arg)
++{
++    int i;
++    unsigned int freq;
++    unsigned char channel;
++    struct nlattr *tb[NL80211_ATTR_MAX + 1];
++    struct nlattr *survey_info[NL80211_SURVEY_INFO_MAX + 1];
++    static struct nla_policy survey_policy[NL80211_SURVEY_INFO_MAX + 1] = {
++        [NL80211_SURVEY_INFO_FREQUENCY]     = { .type = NLA_U32 },
++        [NL80211_SURVEY_INFO_NOISE]         = { .type = NLA_U8  },
++        [NL80211_SURVEY_INFO_IN_USE]        = { .type = NLA_FLAG },
++        [NL80211_SURVEY_INFO_TIME]          = { .type = NLA_U64 },
++        [NL80211_SURVEY_INFO_TIME_BUSY]     = { .type = NLA_U64 },
++        [NL80211_SURVEY_INFO_TIME_EXT_BUSY] = { .type = NLA_U64 },
++        [NL80211_SURVEY_INFO_TIME_RX]       = { .type = NLA_U64 },
++        [NL80211_SURVEY_INFO_TIME_TX]       = { .type = NLA_U64 },
++        [NL80211_SURVEY_INFO_TIME_BSS_RX]   = { .type = NLA_U64 },
++    };
++    struct genlmsghdr *gnlh = nlmsg_data(nlmsg_hdr(msg));
++    channel_stats_arr_t *stats = (channel_stats_arr_t *)arg;
++    unsigned long long time_active = 0, time_busy = 0;
++
++    if (nla_parse(tb, NL80211_ATTR_MAX, genlmsg_attrdata(gnlh, 0), genlmsg_attrlen(gnlh, 0),
++        NULL) < 0) {
++        wifi_hal_stats_error_print("%s:%d Failed to parse netlink data\n", __func__, __LINE__);
++        return NL_SKIP;
++    }
++
++    if (tb[NL80211_ATTR_SURVEY_INFO] == NULL) {
++        wifi_hal_stats_dbg_print("%s:%d Survey info attribute is missing\n", __func__, __LINE__);
++        return NL_SKIP;
++    }
++
++    if (nla_parse_nested(survey_info, NL80211_SURVEY_INFO_MAX, tb[NL80211_ATTR_SURVEY_INFO],
++            survey_policy)) {
++        wifi_hal_stats_error_print("%s:%d Failed to parse nested survey info\n", __func__,
++            __LINE__);
++        return NL_SKIP;
++    }
++
++    /* FREQUENCY is the only mandatory attribute - without it we cannot
++     * map the survey entry back to a slot in the caller's array. The
++     * remaining attributes are reported per-driver and may be missing on
++     * channels the radio has not visited recently. */
++    if (survey_info[NL80211_SURVEY_INFO_FREQUENCY] == NULL) {
++        return NL_SKIP;
++    }
++    freq = nla_get_u32(survey_info[NL80211_SURVEY_INFO_FREQUENCY]);
++    if (ieee80211_freq_to_chan(freq, &channel) == NUM_HOSTAPD_MODES) {
++        wifi_hal_stats_error_print("%s:%d Failed to convert frequency %u to channel\n",
++            __func__, __LINE__, freq);
++        return NL_SKIP;
++    }
++
++    /* Find this channel in the caller's pre-populated slot list. OneWifi's
++     * execute_radio_channel_stats_api() fills ch_number for every slot
++     * before invoking us, so we just have to land the survey data in the
++     * right row. Channels we never tuned to (no survey entry) keep their
++     * input zero values, which mirrors the broadcom vendor-cmd behaviour. */
++    for (i = 0; i < stats->arr_size && stats->arr[i].ch_number != channel; i++);
++    if (i == stats->arr_size) {
++        return NL_SKIP;
++    }
++
++    if (survey_info[NL80211_SURVEY_INFO_NOISE]) {
++        /* Kernel encodes the signed dBm noise floor in a u8 nlattr. */
++        stats->arr[i].ch_noise =
++            (int8_t)nla_get_u8(survey_info[NL80211_SURVEY_INFO_NOISE]);
++    }
++    if (survey_info[NL80211_SURVEY_INFO_TIME]) {
++        time_active = nla_get_u64(survey_info[NL80211_SURVEY_INFO_TIME]);
++        stats->arr[i].ch_utilization_total = time_active;
++    }
++    if (survey_info[NL80211_SURVEY_INFO_TIME_BUSY]) {
++        time_busy = nla_get_u64(survey_info[NL80211_SURVEY_INFO_TIME_BUSY]);
++        stats->arr[i].ch_utilization_busy = time_busy;
++    }
++    if (survey_info[NL80211_SURVEY_INFO_TIME_EXT_BUSY]) {
++        stats->arr[i].ch_utilization_busy_ext =
++            nla_get_u64(survey_info[NL80211_SURVEY_INFO_TIME_EXT_BUSY]);
++    }
++    if (survey_info[NL80211_SURVEY_INFO_TIME_RX]) {
++        stats->arr[i].ch_utilization_busy_rx =
++            nla_get_u64(survey_info[NL80211_SURVEY_INFO_TIME_RX]);
++    }
++    if (survey_info[NL80211_SURVEY_INFO_TIME_TX]) {
++        stats->arr[i].ch_utilization_busy_tx =
++            nla_get_u64(survey_info[NL80211_SURVEY_INFO_TIME_TX]);
++    }
++    if (survey_info[NL80211_SURVEY_INFO_TIME_BSS_RX]) {
++        /* Time spent receiving frames from this BSS's own connected
++         * clients (NL80211_SURVEY_INFO_TIME_BSS_RX). Maps to
++         * ch_utilization_busy_self in wifi_channelStats_t and is what
++         * EasyMesh AP-Metrics report as receive_self. Drivers that do
++         * not implement this attribute leave the field at zero. */
++        stats->arr[i].ch_utilization_busy_self =
++            nla_get_u64(survey_info[NL80211_SURVEY_INFO_TIME_BSS_RX]);
++    }
++
++    /* Derive percent utilization from the cumulative active/busy times so
++     * radio_chan_stats_response()'s ap_metrics->channel_util consumer in
++     * OneWifi keeps working unchanged. Guard against divide-by-zero on
++     * channels the radio has never tuned to. */
++    if (time_active > 0) {
++        stats->arr[i].ch_utilization = (INT)((time_busy * 100) / time_active);
++    }
++
++    return NL_SKIP;
++}
++
++static int get_channel_stats(wifi_interface_info_t *interface,
++    wifi_channelStats_t *channel_stats_arr, int channel_stats_arr_size)
++{
++    struct nl_msg *msg;
++    int ret;
++    channel_stats_arr_t stats = { .arr = channel_stats_arr,
++                                  .arr_size = channel_stats_arr_size };
++
++    msg = nl80211_drv_cmd_msg(g_wifi_hal.nl80211_id, interface, NLM_F_DUMP,
++        NL80211_CMD_GET_SURVEY);
++    if (msg == NULL) {
++        wifi_hal_stats_error_print("%s:%d Failed to allocate NL message\n", __func__, __LINE__);
++        return RETURN_ERR;
++    }
++
++    ret = nl80211_send_and_recv(msg, get_channel_stats_handler, &stats, NULL, NULL);
++    if (ret) {
++        wifi_hal_stats_error_print("%s:%d Failed to send NL_GET_SURVEY (ret=%d)\n", __func__,
++            __LINE__, ret);
++        return RETURN_ERR;
++    }
++
++    return RETURN_OK;
++}
++
+ INT wifi_getRadioChannelStats(INT radioIndex, wifi_channelStats_t *input_output_channelStats_array,
+     INT array_size)
+ {
+-    return RETURN_OK;
++    wifi_radio_info_t *radio;
++    wifi_interface_info_t *interface;
++
++    radio = get_radio_by_rdk_index(radioIndex);
++    if (radio == NULL) {
++        wifi_hal_stats_error_print("%s:%d: Failed to get radio for index: %d\n", __func__,
++            __LINE__, radioIndex);
++        return RETURN_ERR;
++    }
++
++    interface = get_primary_interface(radio);
++    if (interface == NULL) {
++        wifi_hal_stats_error_print("%s:%d: Failed to get interface for radio index: %d\n",
++            __func__, __LINE__, radioIndex);
++        return RETURN_ERR;
++    }
++
++    return get_channel_stats(interface, input_output_channelStats_array, array_size);
+ }
+ 
+ static int get_sta_list_handler(struct nl_msg *msg, void *arg)

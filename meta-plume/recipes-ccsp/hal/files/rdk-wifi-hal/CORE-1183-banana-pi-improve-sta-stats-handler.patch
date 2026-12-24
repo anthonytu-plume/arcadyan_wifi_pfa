@@ -1,0 +1,282 @@
+From: Bulusu Somanath <bsomanath@plume.com>
+Date: Mon, 1 Jun 2026 00:00:00 +0000
+Subject: [PATCH] banana-pi: read 64-bit byte counters, BITRATE16 fallback and
+ RX/TX duration in get_sta_stats_handler
+
+Symptom
+-------
+The Associated STA Traffic Stats TLV (EasyMesh 17.2.35), Associated
+STA Link Metrics TLV (17.2.24) and Associated STA Extended Link
+Metrics TLV (17.2.62) emitted by the EasyMesh agent for every
+associated client are mostly all-zero on the wire, e.g.:
+
+    Associated STA Traffic Stats
+        Associated STA MAC: 02:02:23:a1:c4:35
+        Bytes Sent: 0
+        Bytes Received: 0
+        Packets Sent: 0
+        Packets Received: 0
+        Tx Packet Errors: 0
+        Rx Packet Errors: 0
+        Retransmission Count: 0
+    Associated STA Link Metrics
+        BSS 0 STA BSSID: 02:02:21:be:bf:7c
+        Measurement time delta: 0
+        Downlink data rate: 0
+        Uplink data rate: 0
+        Measured uplink RCPI for STA: 144     <-- only RCPI is non-zero
+    Associated STA Extended Link Metrics
+        BSSID: 02:02:21:be:bf:7c
+        Last Data Downlink Rate: 0
+        Last Data Uplink Rate: 0
+        Utilization Receive: 0
+        Utilization Transmit: 0
+
+The fact that RCPI (derived from cli_RSSI = NL80211_STA_INFO_SIGNAL)
+is the only field that ships a real number proves the OneWifi -> agent
+-> controller plumbing on top of wifi_getApAssociatedDeviceDiagnosticResult3()
+is wired correctly. The data the agent serialises into these three
+TLVs comes from cli_BytesSent / cli_BytesReceived / cli_PacketsSent /
+cli_PacketsReceived / cli_ErrorsSent / cli_RxErrors / cli_RetransCount
+/ cli_LastDataDownlinkRate / cli_LastDataUplinkRate, all populated
+inside get_sta_stats_handler() from the kernel reply to
+NL80211_CMD_GET_STATION; the bytes / rate fields all read 0 because
+the parser does not handle the canonical / current-kernel attribute
+forms.
+
+Root cause
+----------
+platform/banana-pi/platform.c::get_sta_stats_handler() declares an
+incomplete stats_policy[] / rate_policy[] and only checks the legacy
+attributes when extracting per-STA counters and rates.
+
+  1. Byte counters
+
+     mac80211 (net/mac80211/sta_info.c::sta_set_sinfo) sets BOTH
+     BIT_ULL(NL80211_STA_INFO_RX_BYTES) and
+     BIT_ULL(NL80211_STA_INFO_RX_BYTES64) (and the matching pair for
+     TX) into sinfo->filled. nl80211_send_station emits the 32-bit
+     attribute only when the value still fits in 32 bits; the 64-bit
+     attribute (padded via nla_put_u64_64bit) is the canonical source
+     and the only one guaranteed to survive on long-lived /
+     high-traffic / MLO STAs. The banana-pi handler doesn't even
+     declare NL80211_STA_INFO_{RX,TX}_BYTES64 in stats_policy[], so
+     the U64 value is unreachable.
+
+  2. Per-rate bitrate
+
+     net/wireless/nl80211.c::nl80211_put_sta_rate emits the 16-bit
+     legacy NL80211_RATE_INFO_BITRATE attribute when the bitrate
+     fits in 16 bits (i.e. < 6.5536 Gbps; 100 kbps units) and emits
+     the 32-bit NL80211_RATE_INFO_BITRATE32 attribute otherwise. For
+     every present-day Wi-Fi 5/6/7 rate (well below 6.5 Gbps) the
+     attribute that actually appears in the message is the 16-bit
+     NL80211_RATE_INFO_BITRATE - which the banana-pi handler ignores
+     because rate_policy[] only declares BITRATE32. Result:
+     cli_LastDataDownlinkRate / cli_LastDataUplinkRate are always 0.
+
+  3. Per-STA TX / RX duration
+
+     mac80211 also publishes NL80211_STA_INFO_TX_DURATION and
+     NL80211_STA_INFO_RX_DURATION (u64 microseconds, padded). Those
+     are the natural source for the EasyMesh Extended Link Metrics
+     "Utilization Transmit" / "Utilization Receive" fields (TR-181
+     STA.UtilizationTransmit / .UtilizationReceive). They're not
+     read at all today.
+
+     The wifi_associated_dev3_t struct grows two new ULLONG fields
+     (cli_UtilizationTxMs and cli_UtilizationRxMs, milliseconds) in
+     companion patch 0001-add-sta-utilization-tx-rx-ms.patch on top of
+     rdk-wifi-halif. With those destinations in place this patch reads
+     NL80211_STA_INFO_{TX,RX}_DURATION, scales us -> ms and writes the
+     two fields so OneWifi's prepare_sta_lins_metrics_data() can finally
+     stop hard-coding utilization_transmit / utilization_receive to 0.
+
+Fix
+---
+Extend stats_policy[] / rate_policy[] in get_sta_stats_handler()
+with the missing attributes, then teach the byte-counter / rate
+extraction sites to prefer the 64-bit / 32-bit canonical attribute
+when available and fall back to the legacy variant. After this patch
+get_sta_stats_handler populates:
+
+    cli_BytesSent       = TX_BYTES64 (preferred) or TX_BYTES (fallback)
+    cli_BytesReceived   = RX_BYTES64 (preferred) or RX_BYTES (fallback)
+    cli_LastDataDownlinkRate = (BITRATE32 ? BITRATE32 : BITRATE) * 100
+    cli_LastDataUplinkRate   = same fallback applied to RX_BITRATE
+    cli_RetryCount      = NL80211_STA_INFO_TX_RETRIES (alias of
+                          cli_RetransCount; keeps both consistent so
+                          downstream WFA / TR-181 walkers that read
+                          either field see the same value)
+    cli_UtilizationTxMs = NL80211_STA_INFO_TX_DURATION / 1000
+    cli_UtilizationRxMs = NL80211_STA_INFO_RX_DURATION / 1000
+
+and dbg-prints the populated millisecond values per STA so the
+EasyMesh 17.2.62 UtilizationTransmit / UtilizationReceive coverage
+is observable from the device log too.
+
+Spec compliance after fix
+-------------------------
+* Associated STA Traffic Stats TLV (17.2.35) - Bytes Sent, Bytes
+  Received, Packets Sent / Received, Tx Packet Errors and Retrans
+  Count are now populated end-to-end (HAL counters -> sta_data_t ->
+  client_stats_map -> AP Metrics Report subdoc -> agent dm_sta_t ->
+  AP Metrics Response TLV -> controller dm_sta_t -> TR-181
+  Device.WiFi.DataElements...STA.{BytesSent,BytesReceived,
+  PacketsSent,PacketsReceived,ErrorsSent,RetransCount}). RxPacketErrors
+  is sourced from NL80211_STA_INFO_RX_DROP_MISC (already wired in the
+  existing handler).
+
+* Associated STA Link Metrics TLV (17.2.24) - EstMACDataRateDownlink /
+  Uplink (Mb/s) are now non-zero (the BITRATE16 fallback finally
+  picks them up and OneWifi's prepare_sta_lins_metrics_data()
+  divides by 1000 to convert kbps -> Mb/s before encoding the TLV).
+  RCPI was already populated.
+
+* Associated STA Extended Link Metrics TLV (17.2.62) - LastData
+  Downlink Rate / Uplink Rate (kbps) are now non-zero, and
+  UtilizationTransmit / UtilizationReceive (uint32 ms) ship the
+  per-STA cumulative airtime sourced from
+  NL80211_STA_INFO_{TX,RX}_DURATION via the new
+  cli_UtilizationTxMs / cli_UtilizationRxMs HAL fields. Last
+  remaining hop OneWifi-side: prepare_sta_lins_metrics_data() in
+  source/apps/em/wifi_em.c needs to assign those new fields into
+  per_sta_metrics_t.assoc_sta_ext_link_metrics
+  .assoc_sta_ext_link_metrics_data[0].utilization_{tx,rx} (handled
+  by companion patch 0017-em-sta-link-metrics-utilization-from-hal).
+
+Notes
+-----
+- We deliberately keep cli_BytesSent / cli_BytesReceived as ULONG
+  (their declared HAL type). On a 64-bit banana-pi build that's
+  already 64-bit so the cap is a no-op; we still cap explicitly so
+  the agent never receives a wrap from a kernel that emits only the
+  u64 attribute.
+- Same patchdir=.. rationale as 0005 / 0006: this recipe sets
+  S = ${WORKDIR}/git/src but the platform file lives one level up
+  at ${WORKDIR}/git/platform/banana-pi/platform.c.
+
+Signed-off-by: Bulusu Somanath <bsomanath@plume.com>
+---
+ platform/banana-pi/platform.c | 67 +++++++++++++++++++++++++++++++++--
+ 1 file changed, 65 insertions(+), 2 deletions(-)
+
+--- a/platform/banana-pi/platform.c
++++ b/platform/banana-pi/platform.c
+@@ -1022,10 +1022,21 @@
+                 [NL80211_STA_INFO_STA_FLAGS] = { .minlen = sizeof(struct nl80211_sta_flag_update) },
+                 [NL80211_STA_INFO_RX_DROP_MISC] = { .type = NLA_U64 },
+                 [NL80211_STA_INFO_SIGNAL] = { .type = NLA_U8 },
++                /* 64-bit canonical byte counters: mac80211 always sets
++                 * BIT_ULL(NL80211_STA_INFO_{RX,TX}_BYTES64) in sinfo->filled,
++                 * and on some kernels these are the only ones that survive
++                 * for long-lived / MLO stations. */
++                [NL80211_STA_INFO_RX_BYTES64] = { .type = NLA_U64 },
++                [NL80211_STA_INFO_TX_BYTES64] = { .type = NLA_U64 },
++                /* Per-STA cumulative TX / RX time (microseconds, padded u64).
++                 * Source for EasyMesh 17.2.62 UtilizationTx / UtilizationRx. */
++                [NL80211_STA_INFO_TX_DURATION] = { .type = NLA_U64 },
++                [NL80211_STA_INFO_RX_DURATION] = { .type = NLA_U64 },
+     };
+     struct nlattr *rate[NL80211_RATE_INFO_MAX + 1];
+     static struct nla_policy rate_policy[NL80211_RATE_INFO_MAX + 1] = {
+                 [NL80211_RATE_INFO_BITRATE32] = { .type = NLA_U32 },
++                [NL80211_RATE_INFO_BITRATE]   = { .type = NLA_U16 },
+     };
+     struct nl80211_sta_flag_update *sta_flags;
+ 
+@@ -1049,10 +1049,22 @@
+         return NL_SKIP;
+     }
+ 
+-    if (stats[NL80211_STA_INFO_RX_BYTES]) {
++    /* Prefer the 64-bit counters when the kernel emits them; fall back to
++     * the legacy 32-bit attributes. The ULONG destination caps the result
++     * at ULONG_MAX (no-op on the 64-bit cortexa53 ABI; explicit guard so
++     * any future 32-bit ABI build cannot wrap silently). */
++    if (stats[NL80211_STA_INFO_RX_BYTES64]) {
++        unsigned long long v = nla_get_u64(stats[NL80211_STA_INFO_RX_BYTES64]);
++        dev->cli_BytesReceived = (ULONG)((v > (unsigned long long)((ULONG)-1))
++            ? (ULONG)-1 : v);
++    } else if (stats[NL80211_STA_INFO_RX_BYTES]) {
+         dev->cli_BytesReceived = nla_get_u32(stats[NL80211_STA_INFO_RX_BYTES]);
+     }
+-    if (stats[NL80211_STA_INFO_TX_BYTES]) {
++    if (stats[NL80211_STA_INFO_TX_BYTES64]) {
++        unsigned long long v = nla_get_u64(stats[NL80211_STA_INFO_TX_BYTES64]);
++        dev->cli_BytesSent = (ULONG)((v > (unsigned long long)((ULONG)-1))
++            ? (ULONG)-1 : v);
++    } else if (stats[NL80211_STA_INFO_TX_BYTES]) {
+         dev->cli_BytesSent = nla_get_u32(stats[NL80211_STA_INFO_TX_BYTES]);
+     }
+     if (stats[NL80211_STA_INFO_RX_PACKETS]) {
+@@ -1071,6 +1071,7 @@
+ 
+     if (stats[NL80211_STA_INFO_TX_RETRIES]) {
+         dev->cli_RetransCount = nla_get_u32(stats[NL80211_STA_INFO_TX_RETRIES]);
++        dev->cli_RetryCount   = dev->cli_RetransCount;
+     }
+ 
+     if (stats[NL80211_STA_INFO_SIGNAL]) {
+@@ -1079,8 +1079,18 @@
+ 
+     if (stats[NL80211_STA_INFO_TX_BITRATE] &&
+         nla_parse_nested(rate, NL80211_RATE_INFO_MAX, stats[NL80211_STA_INFO_TX_BITRATE], rate_policy) == 0) {
++        /* Prefer NL80211_RATE_INFO_BITRATE32 (set by the kernel for rates
++         * that don't fit in 16 bits, i.e. > 6.55 Gbps); for everything
++         * below that threshold the kernel only emits the 16-bit
++         * NL80211_RATE_INFO_BITRATE. Without this fallback every Wi-Fi
++         * 5 / 6 / 7 rate currently in service silently reads as 0. The
++         * 100 scaling converts NL80211 bitrate units (100 kbps) into
++         * the kbps units expected by the HAL contract / TR-181
++         * STA.LastDataXxRate / EasyMesh 17.2.62 LastDataXxRate. */
+         if (rate[NL80211_RATE_INFO_BITRATE32]){
+             dev->cli_LastDataDownlinkRate = nla_get_u32(rate[NL80211_RATE_INFO_BITRATE32]) * 100;
++        } else if (rate[NL80211_RATE_INFO_BITRATE]) {
++            dev->cli_LastDataDownlinkRate = (UINT)nla_get_u16(rate[NL80211_RATE_INFO_BITRATE]) * 100;
+         }
+         set_wifi_standard_from_rate(rate, dev->cli_OperatingStandard);
+     }
+@@ -1089,6 +1089,8 @@
+         nla_parse_nested(rate, NL80211_RATE_INFO_MAX, stats[NL80211_STA_INFO_RX_BITRATE], rate_policy) == 0) {
+         if (rate[NL80211_RATE_INFO_BITRATE32]) {
+                 dev->cli_LastDataUplinkRate = nla_get_u32(rate[NL80211_RATE_INFO_BITRATE32]) * 100;
++        } else if (rate[NL80211_RATE_INFO_BITRATE]) {
++                dev->cli_LastDataUplinkRate = (UINT)nla_get_u16(rate[NL80211_RATE_INFO_BITRATE]) * 100;
+         }
+         // Wi-Fi Standard fallback from RX bitrate
+         if (dev->cli_OperatingStandard[0] == '\0') {
+@@ -1102,6 +1102,33 @@
+             sta_flags->set & (1 << NL80211_STA_FLAG_AUTHORIZED);
+     }
+ 
++    /* Per-STA cumulative TX / RX airtime: NL80211_STA_INFO_{TX,RX}_DURATION
++     * (u64, microseconds, padded). Drives EasyMesh 17.2.62 UtilizationTx /
++     * UtilizationRx (TR-181 STA.UtilizationTransmit / .UtilizationReceive,
++     * uint32 ms). Scale us -> ms here so cli_UtilizationTxMs /
++     * cli_UtilizationRxMs match the spec destination unit; the OneWifi
++     * consumer then copies them without rescaling (only an INT_MAX cap
++     * when narrowing into the int destination field). ULLONG keeps
++     * precision across long association lifetimes (uint32 ms ~ 49.7
++     * days). */
++    if (stats[NL80211_STA_INFO_TX_DURATION]) {
++        dev->cli_UtilizationTxMs =
++            nla_get_u64(stats[NL80211_STA_INFO_TX_DURATION]) / 1000ULL;
++    }
++    if (stats[NL80211_STA_INFO_RX_DURATION]) {
++        dev->cli_UtilizationRxMs =
++            nla_get_u64(stats[NL80211_STA_INFO_RX_DURATION]) / 1000ULL;
++    }
++    if (stats[NL80211_STA_INFO_TX_DURATION] || stats[NL80211_STA_INFO_RX_DURATION]) {
++        wifi_hal_stats_dbg_print(
++            "%s:%d STA %02x:%02x:%02x:%02x:%02x:%02x util_tx=%llu ms util_rx=%llu ms\n",
++            __func__, __LINE__, dev->cli_MACAddress[0], dev->cli_MACAddress[1],
++            dev->cli_MACAddress[2], dev->cli_MACAddress[3],
++            dev->cli_MACAddress[4], dev->cli_MACAddress[5],
++            (unsigned long long)dev->cli_UtilizationTxMs,
++            (unsigned long long)dev->cli_UtilizationRxMs);
++    }
++
+     return NL_OK;
+ }
+ 

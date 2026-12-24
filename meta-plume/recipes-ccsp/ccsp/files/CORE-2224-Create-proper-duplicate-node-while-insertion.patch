@@ -1,0 +1,181 @@
+From 996e4bbfabc91643a90fecb9c902e4acb90ea12d Mon Sep 17 00:00:00 2001
+From: Amalesh Nandh KR <anandhkr@plume.com>
+Date: Wed, 19 Aug 2026 23:56:17 +0530
+Subject: [PATCH] CORE-2224 Create proper duplicate node while inserting new
+ table row
+
+Reason for change: In the current implementation, siblings of table instances are pointing to {i}.
+If a table instance if deleted for a particular child, it is deleted for all the children
+
+Signed-off-by: Amalesh Nandh KR <anandhkr@plume.com>
+---
+ source/platform/common/bus_common.c | 116 ++++++++++++++++++++++++++--
+ source/platform/rdkb/bus.c          |   8 +-
+ 2 files changed, 112 insertions(+), 12 deletions(-)
+
+diff --git a/source/platform/common/bus_common.c b/source/platform/common/bus_common.c
+index 8f73b55..526c7fe 100644
+--- a/source/platform/common/bus_common.c
++++ b/source/platform/common/bus_common.c
+@@ -102,7 +102,8 @@
+         if(strcmp(next_node->name, node_name) == 0)
+         {
+             current_node = next_node;
+-            wifi_util_dbg_print(WIFI_BUS,"child name=[%s], Token = [%s] already present\r\n", next_node->name, node_name);
++            wifi_util_info_print(WIFI_BUS, "%s:%d REUSE existing row %s (full=%s) under %s\n", __func__, __LINE__, next_node->name, next_node->full_name,
++                table_root->full_name[0] ? table_root->full_name : table_root->name);
+             status = bus_error_success;
+             break;
+         }
+@@ -165,6 +166,105 @@
+     return true;
+ }
+ 
++static bool copy_node_elem_data(elem_node_map_t *dst, const elem_node_map_t *src)
++{
++    if (dst == NULL || src == NULL) {
++        wifi_util_error_print(WIFI_BUS, "%s:%d input is NULL\n", __func__, __LINE__);
++        return false;
++    }
++    if (src->node_elem_data == NULL || src->node_elem_data_len == 0) {
++        return true;
++    }
++    if (dst->node_elem_data != NULL) {
++        free(dst->node_elem_data);
++        dst->node_elem_data = NULL;
++        dst->node_elem_data_len = 0;
++    }
++    dst->node_elem_data = malloc(src->node_elem_data_len);
++    if (dst->node_elem_data == NULL) {
++        wifi_util_error_print(WIFI_BUS, "%s:%d failed to alloc data for dst node\n", __func__, __LINE__);
++        return false;
++    }
++
++    memcpy(dst->node_elem_data, src->node_elem_data, src->node_elem_data_len);
++    dst->node_elem_data_len = src->node_elem_data_len;
++    dst->node_data_type = src->node_data_type;
++    return true;
++}
++
++// Build a private child tree under a concrete table row from the "{i}" template
++static void clone_template_children_for_instance(elem_node_map_t *instance_node, elem_node_map_t *template_i_node)
++{
++    elem_node_map_t *tmpl_child;
++    elem_node_map_t *prev = NULL;
++    elem_node_map_t *tmpl_i;
++    elem_node_map_t *new_i;
++    char buff[256];
++
++    VERIFY_NULL(instance_node);
++    VERIFY_NULL(instance_node->full_name);
++    VERIFY_NULL(template_i_node);
++
++    for (tmpl_child = template_i_node->child; tmpl_child != NULL; tmpl_child = tmpl_child->nextSibling) {
++        elem_node_map_t *new_node = get_empty_elem_node();
++
++        VERIFY_NULL(new_node);
++        new_node->parent = instance_node;
++        new_node->type = tmpl_child->type;
++        strncpy(new_node->name, tmpl_child->name, sizeof(new_node->name) - 1);
++        snprintf(buff, sizeof(buff), "%s.%s", instance_node->full_name, tmpl_child->name);
++
++        snprintf(new_node->full_name, sizeof(new_node->full_name), "%s", buff);
++        if (!copy_node_elem_data(new_node, tmpl_child)) {
++            wifi_util_error_print(WIFI_BUS, "%s:%d failed to copy data for %s\n", __func__, __LINE__, new_node->full_name);
++            free(new_node);
++            continue;
++        }
++
++        //For child with type as table, create a node with "{i}" row template
++        if (tmpl_child->type == bus_element_type_table) {
++            tmpl_i = tmpl_child->child;
++            while (tmpl_i != NULL && strcmp(tmpl_i->name, "{i}") != 0) {
++                tmpl_i = tmpl_i->nextSibling;
++            }
++            new_i = get_empty_elem_node();
++            if (new_i == NULL) {
++                wifi_util_error_print(WIFI_BUS, "%s:%d failed to alloc {i} for %s\n", __func__, __LINE__, new_node->full_name);
++                free(new_node->node_elem_data);
++                free(new_node);
++                continue;
++            }
++            new_i->parent = new_node;
++            strncpy(new_i->name, "{i}", sizeof(new_i->name) - 1);
++            snprintf(buff, sizeof(buff), "%s.{i}", new_node->full_name);
++            snprintf(new_i->full_name, sizeof(new_i->full_name), "%s", buff);
++            if (tmpl_i != NULL) {
++                if (!copy_node_elem_data(new_i, tmpl_i)) {
++                    wifi_util_error_print(WIFI_BUS, "%s:%d failed to copy data for {i} node\n", __func__, __LINE__);
++                    free(new_i);
++                    continue;
++                }
++                new_i->child = tmpl_i->child;
++                new_i->reference_childs = reference_child_node;
++                new_i->type = tmpl_i->type;
++            }
++            new_node->child = new_i;
++            new_node->reference_childs = original_child_node;
++        } else if (tmpl_child->child != NULL) {
++            new_node->child = tmpl_child->child;
++            new_node->reference_childs = reference_child_node;
++        }
++
++        if (prev == NULL) {
++            instance_node->child = new_node;
++        } else {
++            prev->nextSibling = new_node;
++        }
++        prev = new_node;
++    }
++    instance_node->reference_childs = original_child_node;
++}
++
+ static elem_node_map_t* link_tables_with_node(elem_node_map_t* parent_node)
+ {
+     VERIFY_NULL_WITH_RETURN_ADDR(parent_node);
+@@ -173,8 +273,12 @@
+     elem_node_map_t* next_node = parent_node->nextSibling;
+     while(next_node) {
+         if (next_node->child == NULL && is_string_digit(next_node->name)) {
+-            next_node->child = child_node_reference;
+-            next_node->reference_childs = reference_child_node;
++            if (child_node_reference != NULL && strcmp(child_node_reference->name, "{i}") == 0) {
++                clone_template_children_for_instance(next_node, child_node_reference);
++            } else {
++                next_node->child = child_node_reference;
++                next_node->reference_childs = reference_child_node;
++            }
+             wifi_util_dbg_print(WIFI_BUS,"%s:%d Added duplicate node ref for=%s\r\n", __func__,
+                 __LINE__, next_node->full_name);
+         }
+@@ -207,10 +311,8 @@
+     }
+ 
+     if (child_table_node->child == NULL) {
+-        child_table_node->child = child_node->child;
+-        child_table_node->reference_childs = reference_child_node;
+-        wifi_util_info_print(WIFI_BUS,"%s:%d Added duplicate node ref for %s\r\n", __func__,
+-            __LINE__, child_table_node->full_name);
++        clone_template_children_for_instance(child_table_node, child_node);
++        wifi_util_info_print(WIFI_BUS,"%s:%d Cloned private child tree for %s\r\n", __func__, __LINE__, child_table_node->full_name);
+     }
+ }
+ 
+--- a/source/platform/rdkb/bus.c
++++ b/source/platform/rdkb/bus.c
+@@ -2103,12 +2103,10 @@
+ 
+     rbusHandle_t p_rbus_handle = handle->u.rbus_handle;
+ 
+-    rc = rbusTable_addRow(p_rbus_handle, name, alias, row_index);
+-    if (rc != RBUS_ERROR_SUCCESS) {
++    if (rbusTable_addRow(p_rbus_handle, name, alias, row_index) == RBUS_ERROR_SUCCESS) {
+         wifi_util_error_print(WIFI_BUS,
+-            "%s:%d bus: rbusTable_addRow failed for"
+-            " [%s] with error [%d]\n",
+-            __func__, __LINE__, name, rc);
++            "%s:%d bus: rbusTable_addRow success for",
++            __func__, __LINE__, name);
+     } else {
+         if (bus_table_add_row(get_bus_mux_reg_cb_map(), (char *)name, *row_index) !=
+             bus_error_success) {

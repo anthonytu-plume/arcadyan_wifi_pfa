@@ -1,0 +1,378 @@
+From: Mitja Plume <mitja@plume.com>
+Subject: [PATCH] CORE-1662: marshal composite InstallDU() args via USP-PA
+
+The timingila rbus provider's InstallDU() accepts four structured
+arguments in addition to the scalar ones:
+
+  HostObject     (list of object references)
+  NetworkConfig  (list of nested htables: bridges, port-forwards, ...)
+  EnvVariable    (list of {Name, Value} htables)
+  Data           (htable of arbitrary string keys)
+
+USP-PA had no way to forward them: its translator only handled flat
+rbusValueType_t scalars and returned "not supported" for RBUS_OBJECT.
+
+USP controllers naturally express these as flattened dotted keys in
+the operation's input kv-vector, for example:
+
+  NetworkConfig.1.AccessInterfaces.1.Reference = lcm0
+  NetworkConfig.1.PortForwarding.1.Protocol    = TCP
+  NetworkConfig.1.PortForwarding.1.ExternalPort = 8080
+  EnvVariable.1.Name  = LOG_LEVEL
+  EnvVariable.1.Value = info
+  Data.region         = eu-west
+  HostObject.1        = Device.Hosts.Host.5.
+
+Add a recursive marshaller (LCM_Build_Composite_Value) that walks the
+kv-vector under a given prefix and emits the rbusObject encoding that
+amxb-rbus on the provider side decodes back into an amxc_var_t list
+or htable. Specifically, mirroring amxb_rbus_lvar_to_robject() /
+amxb_rbus_htvar_to_robject():
+
+  - list   -> outer rbusObject whose Children is a chain of links
+              joined by rbusObject_SetNext, each link holding a
+              single "array_value" property
+  - htable -> outer rbusObject whose properties are the named keys
+
+A sub-tree is treated as a list iff all of its first sub-segments are
+numeric, otherwise as an htable. The leaf type is always RBUS_STRING;
+ambiorix on the provider side coerces to the ODL-declared type.
+
+LCM_Async_rbus_translate gains a dispatch on RBUS_OBJECT: it scans
+the input kv-vector for any keys beginning with "<arg_name>." and
+calls the marshaller. Composite args with no matching keys are
+silently skipped, leaving the provider to use its default. The
+scalar path is otherwise unchanged.
+
+Register the four composite arg names alongside the existing scalars
+in LCM_DeploymentUnit_InstallDU_inputArgs[] / arg_types[] so they
+appear in the USP-PA data model dump.
+
+Verified on BananaPi R4. Calling Device.SoftwareModules.InstallDU()
+with composite keys observes the structured arguments arriving on
+the cthulhu side via Cthulhu.Container.Instances.{i}.PluginsPrivate.
+NetworkConfig.* and the per-container environment.
+
+Signed-off-by: Mitja Plume <mitja@plume.com>
+---
+--- a/src/vendor/lcm_rbus_datamodel.c	2026-06-03 20:32:27.407418832 +0200
++++ b/src/vendor/lcm_rbus_datamodel.c	2026-06-03 21:15:00.016750444 +0200
+@@ -331,10 +331,8 @@
+     "Password",
+     "ExecutionEnvRef",
+     /* Additional scalar arguments exposed by the timingila rbus
+-     * provider (see odl-ambiorix/softwaremodules_definition.odl
+-     * InstallDU()). Composite arguments (HostObject, NetworkConfig,
+-     * EnvVariable as list, Data as htable) require RBUS_OBJECT
+-     * marshalling and are intentionally not added here. */
++     * provider (see timingila/odl-ambiorix/softwaremodules_definition.odl
++     * InstallDU()). */
+     "AllocatedMemory",
+     "AllocatedDiskSpace",
+     "AllocatedCPUPercent",
+@@ -343,6 +341,22 @@
+     "ModuleVersion",
+     "RequiredRoles",
+     "OptionalRoles",
++    /* Composite (structured) arguments. USP controllers send them as
++     * flattened, dotted keys in the input kv-vector, for example:
++     *   NetworkConfig.1.AccessInterfaces.1.Reference = lcm0
++     *   NetworkConfig.1.PortForwarding.1.Protocol   = TCP
++     *   NetworkConfig.1.PortForwarding.1.ExternalPort = 8080
++     *   EnvVariable.1.Name  = LOG_LEVEL
++     *   EnvVariable.1.Value = info
++     *   Data.region         = eu-west
++     *   HostObject.1        = Device.Hosts.Host.5.
++     * LCM_Async_rbus_translate marshals them into nested rbusObject
++     * lists / htables matching what amxb-rbus on the provider side
++     * decodes back into amxc_var_t list/htable arguments. */
++    "HostObject",
++    "NetworkConfig",
++    "EnvVariable",
++    "Data",
+ };
+ 
+ static int LCM_DeploymentUnit_InstallDU(dm_req_t *req, kv_vector_t *in, int instance)
+@@ -363,6 +377,10 @@
+         RBUS_STRING  /* ModuleVersion */,
+         RBUS_STRING  /* RequiredRoles (csv) */,
+         RBUS_STRING  /* OptionalRoles (csv) */,
++        RBUS_OBJECT  /* HostObject (list of refs) */,
++        RBUS_OBJECT  /* NetworkConfig (list of nested htables) */,
++        RBUS_OBJECT  /* EnvVariable (list of {Name,Value}) */,
++        RBUS_OBJECT  /* Data (htable<string,string>) */,
+     };
+     STATIC_ASSERT (arg_num == NUM_ELEM(arg_types), "these arrays must be the same size");
+     return LCM_Async_rbus_translate(req,in,instance,LCM_DeploymentUnit_InstallDU_inputArgs,arg_types,arg_num,LCM_Generic_callback);
+@@ -485,6 +503,236 @@
+     }
+ }
+ 
++/* Check that s[0..len) is a non-empty sequence of decimal digits. */
++static bool LCM_Seg_IsNumeric(const char *s, size_t len)
++{
++    if (len == 0) { return false; }
++    for (size_t i = 0; i < len; i++)
++    {
++        if (s[i] < '0' || s[i] > '9') { return false; }
++    }
++    return true;
++}
++
++/* True iff kv-vector key 'key' starts with 'prefix' followed by '.'. */
++static bool LCM_Key_HasPrefix(const char *key, const char *prefix, size_t plen)
++{
++    return strncmp(key, prefix, plen) == 0 && key[plen] == '.';
++}
++
++/* Build "<prefix>.<seg>" on the heap. Returns NULL on allocation or
++ * formatting failure. Caller frees. Used by LCM_Build_Composite_Value
++ * to compose child paths of arbitrary length without truncation. */
++static char *LCM_Build_Child_Prefix(const char *prefix, const char *seg)
++{
++    int n = snprintf(NULL, 0, "%s.%s", prefix, seg);
++    if (n < 0) { return NULL; }
++    char *out = malloc((size_t)n + 1);
++    if (out == NULL) { return NULL; }
++    snprintf(out, (size_t)n + 1, "%s.%s", prefix, seg);
++    return out;
++}
++
++/* Build an rbusValue_t for the sub-tree of 'in' rooted at 'prefix'.
++ *
++ * - If no keys under prefix exist but a key equal to prefix does,
++ *   return a string leaf value.
++ * - Else if every first sub-segment after prefix.* is numeric, the
++ *   sub-tree is a list. Build the amxb-rbus list encoding:
++ *     outer rbusObject
++ *       SetChildren(outer, chain)
++ *       chain = link1 -> link2 -> ... (rbusObject_SetNext)
++ *       each link has one property "array_value" = <sub-value>
++ *   matching amxb_rbus_lvar_to_robject() in mod-amxb-rbus.
++ * - Else the sub-tree is an htable. Build the amxb-rbus htable
++ *   encoding: one outer rbusObject whose properties are the sub-
++ *   segment names, matching amxb_rbus_htvar_to_robject().
++ *
++ * Returns a freshly Init'd rbusValue_t; caller is responsible for
++ * rbusValue_Release(). Leaf type is always RBUS_STRING; the provider
++ * (ambiorix) coerces to the ODL-declared type. */
++static rbusValue_t LCM_Build_Composite_Value(kv_vector_t *in, const char *prefix)
++{
++    rbusValue_t value;
++    rbusValue_Init(&value);
++
++    size_t plen = strlen(prefix);
++
++    /* Collect unique first sub-segments under prefix. */
++    char  *leaf_val = NULL;
++    bool   has_leaf = false;
++    bool   all_numeric = true;
++    bool   oom = false;
++    char **segs = NULL;
++    size_t *seg_lens = NULL;
++    int    nseg = 0;
++    int    seg_cap = 0;
++
++    for (int i = 0; i < in->num_entries; i++)
++    {
++        const char *k = in->vector[i].key;
++        if (strncmp(k, prefix, plen) != 0) { continue; }
++        if (k[plen] == '\0')
++        {
++            has_leaf = true;
++            leaf_val = in->vector[i].value;
++            continue;
++        }
++        if (k[plen] != '.') { continue; }
++
++        const char *seg = k + plen + 1;
++        size_t      sl  = strcspn(seg, ".");
++        if (sl == 0) { continue; }
++
++        /* Dedupe. */
++        bool dup = false;
++        for (int j = 0; j < nseg; j++)
++        {
++            if (seg_lens[j] == sl && strncmp(segs[j], seg, sl) == 0)
++            {
++                dup = true;
++                break;
++            }
++        }
++        if (dup) { continue; }
++
++        if (nseg == seg_cap)
++        {
++            int     new_cap = seg_cap ? seg_cap * 2 : 8;
++            char  **ns = realloc(segs,     new_cap * sizeof(*segs));
++            if (ns == NULL) { oom = true; break; }
++            segs = ns;
++            size_t *nl = realloc(seg_lens, new_cap * sizeof(*seg_lens));
++            if (nl == NULL) { oom = true; break; }
++            seg_lens = nl;
++            seg_cap  = new_cap;
++        }
++        segs[nseg] = strndup(seg, sl);
++        if (segs[nseg] == NULL) { oom = true; break; }
++        seg_lens[nseg] = sl;
++        if (!LCM_Seg_IsNumeric(seg, sl)) { all_numeric = false; }
++        nseg++;
++    }
++
++    if (oom)
++    {
++        /* OOM while collecting sub-segments: fail closed rather than
++         * marshalling a partial (silently truncated) structure. We only
++         * reach this branch after seeing a '.'-delimited sub-segment, so
++         * this node is a composite; return an empty rbusObject so the value
++         * type stays RBUS_OBJECT and the provider decodes an (empty) object
++         * instead of an unexpected RBUS_STRING. */
++        rbusObject_t empty = NULL;
++        for (int i = 0; i < nseg; i++) { free(segs[i]); }
++        free(segs); free(seg_lens);
++        rbusObject_Init(&empty, NULL);
++        rbusValue_SetObject(value, empty);
++        rbusObject_Release(empty);
++        return value;
++    }
++
++    if (nseg == 0)
++    {
++        /* Pure leaf (or nothing at all). */
++        rbusValue_SetString(value, has_leaf && leaf_val ? leaf_val : "");
++        free(segs); free(seg_lens);
++        return value;
++    }
++
++    if (all_numeric)
++    {
++        /* Sort segments numerically ascending (simple insertion sort;
++         * nseg is small in practice -- container row counts, port-
++         * forwards, env vars). */
++        for (int i = 1; i < nseg; i++)
++        {
++            long  ki = strtol(segs[i], NULL, 10);
++            char *st = segs[i]; size_t sl = seg_lens[i];
++            int   j  = i - 1;
++            while (j >= 0 && strtol(segs[j], NULL, 10) > ki)
++            {
++                segs[j+1] = segs[j]; seg_lens[j+1] = seg_lens[j];
++                j--;
++            }
++            segs[j+1] = st; seg_lens[j+1] = sl;
++        }
++
++        rbusObject_t outer = NULL;
++        rbusObject_t kids  = NULL;
++        rbusObject_Init(&outer, NULL);
++        rbusObject_Init(&kids,  NULL);
++
++        rbusObject_t cur     = kids;
++        rbusObject_t pending = NULL;
++
++        for (int i = 0; i < nseg; i++)
++        {
++            if (pending != NULL)
++            {
++                rbusObject_SetNext(cur, pending);
++                cur = pending;
++                rbusObject_Release(pending);
++                pending = NULL;
++            }
++
++            char *child_prefix = LCM_Build_Child_Prefix(prefix, segs[i]);
++            rbusValue_t cv;
++            if (child_prefix != NULL)
++            {
++                cv = LCM_Build_Composite_Value(in, child_prefix);
++                free(child_prefix);
++            }
++            else
++            {
++                /* OOM building child path: keep the list shape stable so we
++                 * don't silently drop later elements. Insert an empty leaf;
++                 * the provider sees a placeholder rather than a hole. */
++                rbusValue_Init(&cv);
++                rbusValue_SetString(cv, "");
++            }
++            rbusObject_SetValue(cur, "array_value", cv);
++            rbusValue_Release(cv);
++
++            if (i + 1 < nseg) { rbusObject_Init(&pending, NULL); }
++        }
++
++        rbusObject_SetChildren(outer, kids);
++        rbusObject_Release(kids);
++        rbusValue_SetObject(value, outer);
++        rbusObject_Release(outer);
++    }
++    else
++    {
++        rbusObject_t obj = NULL;
++        rbusObject_Init(&obj, NULL);
++        for (int i = 0; i < nseg; i++)
++        {
++            char *child_prefix = LCM_Build_Child_Prefix(prefix, segs[i]);
++            rbusValue_t cv;
++            if (child_prefix != NULL)
++            {
++                cv = LCM_Build_Composite_Value(in, child_prefix);
++                free(child_prefix);
++            }
++            else
++            {
++                /* OOM building child path: insert a placeholder so the
++                 * htable still has the expected key set. */
++                rbusValue_Init(&cv);
++                rbusValue_SetString(cv, "");
++            }
++            rbusObject_SetValue(obj, segs[i], cv);
++            rbusValue_Release(cv);
++        }
++        rbusValue_SetObject(value, obj);
++        rbusObject_Release(obj);
++    }
++
++    for (int i = 0; i < nseg; i++) { free(segs[i]); }
++    free(segs); free(seg_lens);
++    return value;
++}
++
+ //general handler for async rbus/USP functions, takes in expected arguments , parses them and runs the invoke async calls
+ static int LCM_Async_rbus_translate(dm_req_t *req, kv_vector_t *in, int instance,char * extra_args [],rbusValueType_t arg_types [], int num_extra_args,void (*ptr)(rbusHandle_t ,const char* , rbusError_t , rbusObject_t))
+ {
+@@ -504,6 +752,32 @@
+     
+     for (int i = 0 ; i < num_extra_args; i ++)
+     {
++        if (arg_types[i] == RBUS_OBJECT)
++        {
++            /* Composite argument: scan the kv-vector for any keys
++             * beginning with "<arg_name>." and build a list / htable
++             * encoding. If the controller sent no keys for this arg
++             * we skip it, leaving the provider to use its default. */
++            size_t plen = strlen(extra_args[i]);
++            bool   present = false;
++            for (int j = 0; j < in->num_entries; j++)
++            {
++                if (LCM_Key_HasPrefix(in->vector[j].key, extra_args[i], plen))
++                {
++                    present = true;
++                    break;
++                }
++            }
++            if (!present) { continue; }
++
++            value = LCM_Build_Composite_Value(in, extra_args[i]);
++            rbusProperty_Init(&prop, extra_args[i], value);
++            rbusObject_SetProperty(in_params, prop);
++            rbusValue_Release(value);
++            rbusProperty_Release(prop);
++            continue;
++        }
++
+         rbus_string = USP_ARG_Get(in,extra_args[i],NULL);
+         if (rbus_string != NULL)
+         {
+-- 
+2.45.0

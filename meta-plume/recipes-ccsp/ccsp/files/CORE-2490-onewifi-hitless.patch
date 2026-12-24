@@ -1,0 +1,848 @@
+From: CORE-2490 hitless consolidation
+Subject: [PATCH] CORE-2490: OneWifi hitless BH steer (consolidated)
+
+Single per-component patch for OneWifi hitless topology:
+- Cross-band keep peer STA up (connect-before-break)
+- Hitless STA teardown (mgr BSSID-only sync, no enabled=false clear)
+- Target-radio NR scan + mgr BSSID sync when apply skipped
+- Auth-wait: synthesize connect only after 4-way authorized; iw-only assoc/auth probe
+- Bridge enslave mesh STA to brlan0 after synthesize
+- (translator MAC lookup lives in CORE-2490-libwebconfig-hitless.patch)
+
+diff -ruN a/source/core/services/vap_svc_mesh_ext.c b/source/core/services/vap_svc_mesh_ext.c
+--- a/source/core/services/vap_svc_mesh_ext.c
++++ b/source/core/services/vap_svc_mesh_ext.c
+@@ -77,6 +77,28 @@
+ 
+ static const char *wifi_health_log = "/rdklogs/logs/wifihealth.txt";
+ 
++/* CORE-2490 hitless connect-event recovery */
++static bool ext_sta_iface_assoc_to_bssid(vap_svc_t *svc, unsigned int vap_index,
++    const bssid_t expect_bssid);
++static bool ext_sta_iface_authorized_to_bssid(vap_svc_t *svc, unsigned int vap_index,
++    const bssid_t expect_bssid);
++static bool ext_hitless_peer_carrying_bh(vap_svc_t *svc);
++static void ext_synthesize_sta_connected(vap_svc_t *svc, unsigned int vap_index,
++    const wifi_bss_info_t *bss);
++static void ext_enslave_mesh_sta_to_bridge(wifi_vap_info_t *vap);
++extern void sta_connection_handler(const char *vif_name, wifi_bss_info_t *bss_info,
++    wifi_station_stats_t *sta);
++int process_ext_sta_conn_status(vap_svc_t *svc, void *arg);
++
++/*
++ * librdk_wifihal exports used to mirror WPA_COMPLETED bridge enslave.
++ * Avoid including wifi_hal_priv.h (hostapd-heavy) from OneWifi.
++ */
++typedef struct wifi_interface_info_t wifi_interface_info_t;
++wifi_interface_info_t *get_interface_by_vap_index(unsigned int vap_index);
++int wifi_hal_configure_sta_4addr_to_bridge(wifi_interface_info_t *interface, int add);
++int wifi_hal_add_station_bridge(char *interface_name, char *bridge_name);
++
+ /* CORE-732: wait for target-radio scan (5G/6G) before falling back. */
+ #ifndef EXT_NR_SCAN_RESULT_WAIT_TIMEOUT
+ #define EXT_NR_SCAN_RESULT_WAIT_TIMEOUT        18000
+@@ -540,6 +562,8 @@
+ static int process_ext_connect_event_timeout(vap_svc_t *svc)
+ {
+     vap_svc_ext_t *ext = &svc->u.ext;
++    unsigned int nb_vap_index;
++    int nb_radio_index;
+ 
+     ext->ext_conn_status_ind_timeout_handler_id = 0;
+ 
+@@ -552,11 +576,61 @@
+         return 0;
+     }
+ 
++    /* CORE-2490: Filogic often associates without NL80211_CMD_CONNECT.
++     * Only synthesize after 4-way (authorized); assoc-only synthesize tore
++     * down the peer mid-handshake and GW never got EAPOL M4 (deauth 15). */
++    if (ext->conn_state == connection_state_connection_to_nb_in_progress &&
++            is_bssid_valid(ext->new_bss.external_ap.bssid) &&
++            convert_freq_band_to_radio_index(ext->new_bss.radio_freq_band,
++                &nb_radio_index) == RETURN_OK) {
++        nb_vap_index = get_sta_vap_index_for_radio(svc->prop, (unsigned int)nb_radio_index);
++        if (ext_sta_iface_authorized_to_bssid(svc, nb_vap_index,
++                ext->new_bss.external_ap.bssid)) {
++            wifi_util_info_print(WIFI_CTRL,
++                "%s:%d: [CORE-2490] hitless: driver authorized to target without "
++                "connect event — synthesize (vap=%u)\n",
++                __func__, __LINE__, nb_vap_index);
++            ext_synthesize_sta_connected(svc, nb_vap_index, &ext->new_bss.external_ap);
++            ext->conn_retry = 0;
++            return 0;
++        }
++        if (ext_sta_iface_assoc_to_bssid(svc, nb_vap_index,
++                ext->new_bss.external_ap.bssid)) {
++            wifi_ctrl_t *ctrl = svc->ctrl;
++
++            wifi_util_info_print(WIFI_CTRL,
++                "%s:%d: [CORE-2490] hitless: assoc without authorize yet (vap=%u); "
++                "re-arm connect timeout — wait for 4-way\n",
++                __func__, __LINE__, nb_vap_index);
++            /* Do not schedule_connect_sm / burn retries — 4-way still in flight. */
++            if (ctrl != NULL) {
++                scheduler_add_timer_task(ctrl->sched, FALSE,
++                    &ext->ext_conn_status_ind_timeout_handler_id,
++                    process_ext_connect_event_timeout, svc,
++                    EXT_CONN_STATUS_IND_TIMEOUT, 1, FALSE);
++            }
++            return 0;
++        }
++    }
++
+     if (ext->conn_retry >= STA_MAX_CONNECT_ATTEMPT) {
+         wifi_util_error_print(WIFI_CTRL, "%s:%d not received connection event\n", __func__,
+             __LINE__);
+         if (ext->conn_state == connection_state_connection_to_nb_in_progress &&
+             ext_nr_new_bss_pending(ext)) {
++            /* CORE-2490: hitless peer still carries BH — do not advance to next
++             * BH (would reconnect live 2.4 and leave dual-assoc ghost 5G). */
++            if (ext_hitless_peer_carrying_bh(svc)) {
++                wifi_util_info_print(WIFI_CTRL,
++                    "%s:%d: [CORE-2490] hitless connect-event timeout; keep peer BH "
++                    "(no advance-to-next)\n",
++                    __func__, __LINE__);
++                ext_set_conn_state(ext, connection_state_connected, __func__, __LINE__);
++                memset(&ext->new_bss, 0, sizeof(ext->new_bss));
++                schedule_connect_sm(svc);
++                ext->conn_retry = 0;
++                return 0;
++            }
+             /* CORE-732: do not rescan the same dead NR/6G target in a loop. */
+             wifi_util_info_print(WIFI_CTRL,
+                 "%s:%d: [CORE-732] NR/new_bss connect event timeout exhausted "
+@@ -893,9 +967,10 @@
+     int nr_target_radio = -1;
+     static unsigned int s_ext_boot_5g_scan_rounds = 0;
+ 
+-    /* CORE-732: concurrent radio0+radio1 startScan hits EBUSY (-16) on this platform;
+-     * for NR 5G/6G only scan the target radio so results are delivered. */
+-    if (ext_nr_new_bss_pending(ext) && !ext_nr_band_is_24g(ext->new_bss.radio_freq_band)) {
++    /* CORE-732/CORE-2490: concurrent radio0+radio1 startScan hits EBUSY (-16).
++     * For any NR/new_bss pending (including 2.4G hitless while 5G stays up),
++     * scan only the target radio so results are delivered. */
++    if (ext_nr_new_bss_pending(ext)) {
+         if (convert_freq_band_to_radio_index(ext->new_bss.radio_freq_band, &nr_target_radio) != RETURN_OK) {
+             if (ext_nr_band_is_5g(ext->new_bss.radio_freq_band)) {
+                 if (convert_freq_band_to_radio_index(WIFI_FREQUENCY_5_BAND, &nr_target_radio) != RETURN_OK &&
+@@ -903,10 +978,14 @@
+                     convert_freq_band_to_radio_index(WIFI_FREQUENCY_5H_BAND, &nr_target_radio) != RETURN_OK) {
+                     nr_target_radio = -1;
+                 }
++            } else if (ext_nr_band_is_24g(ext->new_bss.radio_freq_band)) {
++                if (convert_freq_band_to_radio_index(WIFI_FREQUENCY_2_4_BAND, &nr_target_radio) != RETURN_OK) {
++                    nr_target_radio = -1;
++                }
+             }
+         }
+         wifi_util_info_print(WIFI_CTRL,
+-            "%s:%d [CORE-732] NR pending: scan only target radio %d (band=%d freq=%d)\n",
++            "%s:%d [CORE-2490] NR/hitless pending: scan only target radio %d (band=%d freq=%d)\n",
+             __func__, __LINE__, nr_target_radio, (int)ext->new_bss.radio_freq_band,
+             (int)ext->new_bss.external_ap.freq);
+     } else if (!ext_nr_new_bss_pending(ext) && ext->nr_all_band_fallback) {
+@@ -1599,12 +1678,66 @@
+         // wifi-telemetry print
+         wifi_util_info_print(WIFI_CTRL,"%s:%d connecting to rssi:%d\n",
+                     __func__, __LINE__, candidate->external_ap.rssi);
+-        // Set to disabled in order to detect state change on connection retry
+-        reset_sta_state(svc, vap_index);
++        /* CORE-2490 hitless: only synthesize after 4-way authorized. */
++        if (ext->conn_state == connection_state_connection_to_nb_in_progress &&
++                ext_hitless_peer_carrying_bh(svc) &&
++                ext_sta_iface_authorized_to_bssid(svc, vap_index,
++                    candidate->external_ap.bssid)) {
++            wifi_util_info_print(WIFI_CTRL,
++                "%s:%d: [CORE-2490] hitless: vap %u already authorized to target; "
++                "synthesize connect event\n",
++                __func__, __LINE__, vap_index);
++            ext_synthesize_sta_connected(svc, vap_index, &candidate->external_ap);
++            return;
++        }
++        /* Set to disabled in order to detect state change on connection retry.
++         * Skip on hitless: peer BH stays up and target may already be assoc'd. */
++        if (!(ext->conn_state == connection_state_connection_to_nb_in_progress &&
++                ext_hitless_peer_carrying_bh(svc))) {
++            reset_sta_state(svc, vap_index);
++        } else {
++            wifi_util_info_print(WIFI_CTRL,
++                "%s:%d: [CORE-2490] hitless: skip reset_sta_state for vap %u "
++                "(peer vap %u stays up)\n",
++                __func__, __LINE__, vap_index, ext->connected_vap_index);
++        }
+         ext->conn_retry++;
+         if (wifi_hal_connect(vap_index, &candidate->external_ap) == RETURN_ERR) {
+             wifi_util_error_print(WIFI_CTRL, "%s:%d sta connect failed for vap index: %d, "
+                 "retry after timeout\n", __func__, __LINE__, vap_index);
++        } else if (ext->conn_state == connection_state_connection_to_nb_in_progress &&
++                ext_hitless_peer_carrying_bh(svc)) {
++            /* Filogic: assoc often completes without NL80211_CMD_CONNECT.
++             * Wait for authorized (4-way) before synthesize — assoc-only
++             * synthesize disables peer mid-handshake and drops M4. */
++            int poll_i;
++            bool authorized = false;
++            bool saw_assoc = false;
++
++            for (poll_i = 0; poll_i < 50; poll_i++) { /* ~5s */
++                if (ext_sta_iface_authorized_to_bssid(svc, vap_index,
++                        candidate->external_ap.bssid)) {
++                    authorized = true;
++                    break;
++                }
++                if (ext_sta_iface_assoc_to_bssid(svc, vap_index,
++                        candidate->external_ap.bssid)) {
++                    saw_assoc = true;
++                }
++                usleep(100000); /* 100ms */
++            }
++            if (authorized) {
++                wifi_util_info_print(WIFI_CTRL,
++                    "%s:%d: [CORE-2490] hitless: post-connect authorized; synthesize\n",
++                    __func__, __LINE__);
++                ext_synthesize_sta_connected(svc, vap_index, &candidate->external_ap);
++                return;
++            }
++            wifi_util_info_print(WIFI_CTRL,
++                "%s:%d: [CORE-2490] hitless: post-connect %s; wait event/timeout "
++                "(do not synthesize early)\n",
++                __func__, __LINE__,
++                saw_assoc ? "assoc but not authorized" : "no assoc yet");
+         }
+         if (ext->ext_conn_status_ind_timeout_handler_id != 0) {
+             wifi_util_dbg_print(WIFI_CTRL, "%s:%d connect status timer is in progress, cancel\n",
+@@ -2029,20 +2162,32 @@
+     }
+ 
+     // If BSSID changed on the same band need to initiate disconnection before connection to avoid
+-    // HAL error. On different band try to connect to new BSSID before disconnection.
+-    // disconnect will be executed if new bssid is found in the scan results
++    // HAL error. On different band try to connect to new BSSID before disconnection
++    // (hitless make-before-break); dual-STA teardown drops the old link after new is up.
+     if (ext->connected_vap_index == vap_info->vap_index) {
+         if (ext->conn_state != connection_state_connected_wait_for_csa) {
+             ext->go_to_channel = channel;
+         }
+         ext_set_conn_state(ext, connection_state_connected_scan_list, __func__, __LINE__);
+     } else {
+-        ext->is_radio_ignored = true;
+-        ext->ignored_radio_index = get_radio_index_for_vap_index(svc->prop,
+-            ext->connected_vap_index);
+-        ext->is_on_channel = true;
+-        ext->new_bss_delayed = true;
+-        ext_set_conn_state(ext, connection_state_disconnection_in_progress, __func__, __LINE__);
++        /* Hitless cross-band BH steer: connect new vap while old stays associated.
++         * If new_bss lacks scan IEs, run a target-radio-only scan SM first
++         * (connected_vap_index stays set so peer BH is not torn down). */
++        ext->is_radio_ignored = false;
++        ext->new_bss_delayed = false;
++        ext->new_bss_scan_retry = 0;
++        if ((ext->new_bss.external_ap.freq == 0) ||
++                (ext->new_bss.external_ap.ie_len == 0)) {
++            wifi_util_info_print(WIFI_CTRL,
++                "%s:%d: [CORE-2490] hitless nb missing IEs/freq — target-radio scan "
++                "(peer vap %u stays up)\n",
++                __func__, __LINE__, ext->connected_vap_index);
++            ext_set_conn_state(ext, connection_state_disconnected_scan_list_none, __func__,
++                __LINE__);
++        } else {
++            ext_set_conn_state(ext, connection_state_connection_to_nb_in_progress, __func__,
++                __LINE__);
++        }
+     }
+ 
+     schedule_connect_sm(svc);
+@@ -2050,6 +2195,76 @@
+     return 0;
+ }
+ 
++
++/* CORE-2490: True if another mesh STA (not skip_vap_index) remains enabled in
++ * the DB and/or stays enabled in this update map. Used so hitless tear-down can
++ * disable the old bSTA while the new BH STA stays up. */
++static bool mesh_ext_other_mesh_sta_enabled(wifi_vap_info_map_t *update_map,
++        unsigned int skip_vap_index)
++{
++    unsigned int r, j, u;
++    wifi_vap_info_map_t *vap_map;
++    wifi_vap_info_t *vap;
++
++    if (update_map != NULL) {
++        for (u = 0; u < update_map->num_vaps; u++) {
++            vap = &update_map->vap_array[u];
++            if (vap_svc_is_mesh_ext(vap->vap_index) != true) {
++                continue;
++            }
++            if (vap->vap_mode != wifi_vap_mode_sta) {
++                continue;
++            }
++            if (vap->vap_index == skip_vap_index) {
++                continue;
++            }
++            if (vap->u.sta_info.enabled || vap->u.sta_info.ignite_enabled) {
++                return true;
++            }
++        }
++    }
++
++    for (r = 0; r < getNumberRadios(); r++) {
++        vap_map = (wifi_vap_info_map_t *)get_wifidb_vap_map(r);
++        if (vap_map == NULL) {
++            continue;
++        }
++        for (j = 0; j < vap_map->num_vaps; j++) {
++            vap = &vap_map->vap_array[j];
++            if (vap_svc_is_mesh_ext(vap->vap_index) != true) {
++                continue;
++            }
++            if (vap->vap_mode != wifi_vap_mode_sta) {
++                continue;
++            }
++            if (vap->vap_index == skip_vap_index) {
++                continue;
++            }
++            /* Peer is being disabled in the same update — do not count it. */
++            if (update_map != NULL) {
++                bool peer_disabled = false;
++                for (u = 0; u < update_map->num_vaps; u++) {
++                    wifi_vap_info_t *uv = &update_map->vap_array[u];
++                    if (uv->vap_index != vap->vap_index) {
++                        continue;
++                    }
++                    if (!uv->u.sta_info.enabled && !uv->u.sta_info.ignite_enabled) {
++                        peer_disabled = true;
++                    }
++                    break;
++                }
++                if (peer_disabled) {
++                    continue;
++                }
++            }
++            if (vap->u.sta_info.enabled || vap->u.sta_info.ignite_enabled) {
++                return true;
++            }
++        }
++    }
++    return false;
++}
++
+ int vap_svc_mesh_ext_update(vap_svc_t *svc, unsigned int radio_index, wifi_vap_info_map_t *map,
+     rdk_wifi_vap_info_t *rdk_vap_info)
+ {
+@@ -2070,11 +2285,43 @@
+                     sizeof(wifi_vap_info_t));
+         tgt_vap_map->num_vaps = 1;
+ 
+-        // avoid disabling mesh sta in extender mode
+-        if ((tgt_vap_map->vap_array[0].u.sta_info.enabled == false) && (tgt_vap_map->vap_array[0].u.sta_info.ignite_enabled == false) && (is_sta_enabled())) {
+-            wifi_util_info_print(WIFI_CTRL, "%s:%d vap_index:%d skip disabling sta\n", __func__,
+-                    __LINE__, tgt_vap_map->vap_array[0].vap_index);
+-            tgt_vap_map->vap_array[0].u.sta_info.enabled = true;
++        /* CORE-2490: In extender mode is_sta_enabled() is always true, so the
++         * old "skip disabling sta" blocked hitless tear-down and left a ghost
++         * AP association. Allow disable when another mesh STA stays enabled;
++         * wifi_hal_disconnect first so the AP gets a clean deauth/disassoc.
++         * Still refuse to disable the last remaining mesh STA. */
++        if ((tgt_vap_map->vap_array[0].u.sta_info.enabled == false) &&
++                (tgt_vap_map->vap_array[0].u.sta_info.ignite_enabled == false) &&
++                (is_sta_enabled())) {
++            unsigned int vap_index = tgt_vap_map->vap_array[0].vap_index;
++
++            if (mesh_ext_other_mesh_sta_enabled(map, vap_index)) {
++                wifi_connection_status_t peer_conn =
++                    tgt_vap_map->vap_array[0].u.sta_info.conn_status;
++
++                wifi_util_info_print(WIFI_CTRL,
++                    "%s:%d vap_index:%d hitless: disable peer mesh sta "
++                    "(conn_status=%d)\n",
++                    __func__, __LINE__, vap_index, (int)peer_conn);
++                /* Deauth only while still associated — NL80211 disconnect on
++                 * an already-idle STA is a no-op and leaves a GW AP ghost. */
++                if (peer_conn == wifi_connection_status_connected) {
++                    if (wifi_hal_disconnect(vap_index) == RETURN_ERR) {
++                        wifi_util_error_print(WIFI_CTRL,
++                            "%s:%d vap_index:%d sta disconnect failed\n",
++                            __func__, __LINE__, vap_index);
++                    }
++                }
++                tgt_vap_map->vap_array[0].u.sta_info.conn_status =
++                    wifi_connection_status_disabled;
++                memset(tgt_vap_map->vap_array[0].u.sta_info.bssid, 0,
++                    sizeof(tgt_vap_map->vap_array[0].u.sta_info.bssid));
++            } else {
++                wifi_util_info_print(WIFI_CTRL,
++                    "%s:%d vap_index:%d skip disabling last mesh sta\n",
++                    __func__, __LINE__, vap_index);
++                tgt_vap_map->vap_array[0].u.sta_info.enabled = true;
++            }
+         }
+ 
+         if (wifi_hal_createVAP(radio_index, tgt_vap_map) != RETURN_OK) {
+@@ -2093,12 +2340,62 @@
+         update_vap_hal_prop_bridge_name(svc, tgt_vap_map);
+         wifi_util_info_print(WIFI_CTRL, "%s:%d RF-Status : %d Ignite-Enable : %d\n", __func__, __LINE__, ctrl->rf_status_down, map->vap_array[i].u.sta_info.ignite_enabled);
+         publish_endpoint_enable();
+-        if ((ctrl->rf_status_down) || (ctrl->multiap_sta_enabled)) {
+-            ext_set_conn_state(ext, connection_state_disconnected_scan_list_none, __func__,
+-                 __LINE__);
+-            wifi_util_info_print(WIFI_CTRL, "%s:%d sta is enabled starting the station vaps\n", __FUNCTION__, __LINE__);
+-            schedule_connect_sm(svc);
+-            ext->is_started = true;
++        /* Do not restart connect SM after disabling a peer mesh STA. */
++        if ((map->vap_array[i].u.sta_info.enabled || map->vap_array[i].u.sta_info.ignite_enabled) &&
++                ((ctrl->rf_status_down) || (ctrl->multiap_sta_enabled))) {
++            wifi_vap_info_t *en_vap = &map->vap_array[i];
++            bool hitless_enable = false;
++
++            /* CORE-2490: Hitless enable of target STA while peer carries BH.
++             * createVAP often associates without NL80211_CMD_CONNECT; do not
++             * kick disconnected_scan SM (that races/drops connection_to_nb).
++             * Poll iw and synthesize connect_status for the agent. */
++            if (is_bssid_valid(en_vap->u.sta_info.bssid) &&
++                    ext_hitless_peer_carrying_bh(svc) &&
++                    en_vap->vap_index != ext->connected_vap_index) {
++                int poll_i;
++                wifi_bss_info_t bss;
++                wifi_mgr_t *mgr = (wifi_mgr_t *)get_wifimgr_obj();
++                int freq;
++
++                hitless_enable = true;
++                memset(&bss, 0, sizeof(bss));
++                memcpy(bss.bssid, en_vap->u.sta_info.bssid, sizeof(bssid_t));
++                strncpy(bss.ssid, get_vap_ssid(en_vap), sizeof(bss.ssid) - 1);
++                freq = convert_channel_to_freq(
++                    mgr->radio_config[en_vap->radio_index].oper.band,
++                    mgr->radio_config[en_vap->radio_index].oper.channel);
++                if (freq > 0) {
++                    bss.freq = freq;
++                }
++                for (poll_i = 0; poll_i < 50; poll_i++) { /* ~5s for 4-way */
++                    if (ext_sta_iface_authorized_to_bssid(svc, en_vap->vap_index,
++                            en_vap->u.sta_info.bssid)) {
++                        wifi_util_info_print(WIFI_CTRL,
++                            "%s:%d: [CORE-2490] hitless createVAP: vap %u authorized; "
++                            "synthesize (skip reconnect SM)\n",
++                            __func__, __LINE__, en_vap->vap_index);
++                        ext_synthesize_sta_connected(svc, en_vap->vap_index, &bss);
++                        break;
++                    }
++                    usleep(100000);
++                }
++                if (poll_i >= 50) {
++                    wifi_util_info_print(WIFI_CTRL,
++                        "%s:%d: [CORE-2490] hitless createVAP: vap %u not authorized yet; "
++                        "leave to sta_bssid/connect SM\n",
++                        __func__, __LINE__, en_vap->vap_index);
++                }
++                ext->is_started = true;
++            }
++
++            if (!hitless_enable) {
++                ext_set_conn_state(ext, connection_state_disconnected_scan_list_none, __func__,
++                     __LINE__);
++                wifi_util_info_print(WIFI_CTRL, "%s:%d sta is enabled starting the station vaps\n", __FUNCTION__, __LINE__);
++                schedule_connect_sm(svc);
++                ext->is_started = true;
++            }
+         }
+     }
+     if (tgt_vap_map) {
+@@ -2239,13 +2536,29 @@
+                     is_bssid_valid(ext->new_bss.external_ap.bssid) &&
+                     ext->new_bss.external_ap.freq > 0 &&
+                     ext->new_bss.external_ap.ssid[0] != '\0') {
+-             /* Radio scan missed NR BSS (or EBUSY); connect with known BSSID/SSID/freq. */
+-             wifi_util_info_print(WIFI_CTRL,
+-                 "%s:%d: [CORE-732] NR wait done without target in scan; "
+-                 "nl80211_connect via connection_to_nb with known BSSID/freq\n",
+-                 __func__, __LINE__);
+-             ext_set_conn_state(ext, connection_state_connection_to_nb_in_progress,
+-                 __func__, __LINE__);
++             /* Empty scan is common when peer BH is up on another radio; rescan
++              * target radio before falling back to blind SAE without IEs. */
++             if (ext->candidates_list.scan_count == 0 &&
++                     ext->new_bss_scan_retry < EXT_NR_NEW_BSS_SCAN_RETRY_MAX) {
++                 ext->new_bss_scan_retry++;
++                 wifi_util_info_print(WIFI_CTRL,
++                     "%s:%d: [CORE-2490] NR wait empty scan; rescan target radio "
++                     "(attempt %u/%d)\n",
++                     __func__, __LINE__, ext->new_bss_scan_retry,
++                     EXT_NR_NEW_BSS_SCAN_RETRY_MAX);
++                 ext->scanned_radios = 0;
++                 ext->wait_scan_result = 0;
++                 ext_set_conn_state(ext, connection_state_disconnected_scan_list_none,
++                     __func__, __LINE__);
++             } else {
++                 /* Radio scan missed NR BSS (or EBUSY); connect with known BSSID/SSID/freq. */
++                 wifi_util_info_print(WIFI_CTRL,
++                     "%s:%d: [CORE-732] NR wait done without target in scan; "
++                     "nl80211_connect via connection_to_nb with known BSSID/freq\n",
++                     __func__, __LINE__);
++                 ext_set_conn_state(ext, connection_state_connection_to_nb_in_progress,
++                     __func__, __LINE__);
++             }
+          } else {
+              wifi_util_info_print(WIFI_CTRL, "%s:%d:Setting connection_state_disconnected_scan_list_all\n", __func__, __LINE__);
+ 
+@@ -2581,6 +2894,21 @@
+                     return 0;
+                 }
+             }
++            if (ext->candidates_list.scan_count == 0 &&
++                    ext->new_bss_scan_retry < EXT_NR_NEW_BSS_SCAN_RETRY_MAX) {
++                ext->new_bss_scan_retry++;
++                wifi_util_info_print(WIFI_CTRL,
++                    "%s:%d [CORE-2490] all radios done with empty scan; rescan "
++                    "target (attempt %u/%d)\n",
++                    __func__, __LINE__, ext->new_bss_scan_retry,
++                    EXT_NR_NEW_BSS_SCAN_RETRY_MAX);
++                ext->scanned_radios = 0;
++                ext->wait_scan_result = 0;
++                ext_set_conn_state(ext, connection_state_disconnected_scan_list_none,
++                    __func__, __LINE__);
++                schedule_connect_sm(svc);
++                return 0;
++            }
+             if (ext->new_bss.external_ap.freq > 0 &&
+                 ext->new_bss.external_ap.ssid[0] != '\0') {
+                 wifi_util_info_print(WIFI_CTRL,
+@@ -2654,6 +2982,264 @@
+     return 0;
+ }
+ 
++/* CORE-2490: true if a mesh STA still carries BH (prefer connected_vap_index;
++ * fall back to any other connected mesh STA — index can lag during hitless). */
++static bool ext_hitless_peer_carrying_bh(vap_svc_t *svc)
++{
++    vap_svc_ext_t *ext = &svc->u.ext;
++    unsigned int i, j;
++    wifi_vap_info_map_t *vap_map;
++    wifi_mgr_t *mgr = (wifi_mgr_t *)get_wifimgr_obj();
++    bool any_connected = false;
++
++    for (i = 0; i < getNumberRadios(); i++) {
++        vap_map = &mgr->radio_config[i].vaps.vap_map;
++        for (j = 0; j < vap_map->num_vaps; j++) {
++            wifi_vap_info_t *vap = &vap_map->vap_array[j];
++            if (!vap_svc_is_mesh_ext(vap->vap_index)) {
++                continue;
++            }
++            if (vap->u.sta_info.conn_status != wifi_connection_status_connected) {
++                continue;
++            }
++            if (!(vap->u.sta_info.enabled || vap->u.sta_info.ignite_enabled)) {
++                continue;
++            }
++            any_connected = true;
++            if (vap->vap_index == ext->connected_vap_index) {
++                return true;
++            }
++        }
++    }
++    return any_connected;
++}
++
++/* CORE-2490: parse `iw link` for STA BSSID (no OneWifi wireless ioctl). */
++static bool ext_iw_link_bssid(const char *ifname, bssid_t out_bssid)
++{
++    char cmd[96];
++    char line[256];
++    FILE *fp;
++    unsigned int b[6];
++    int n;
++
++    if (ifname == NULL || ifname[0] == '\0') {
++        return false;
++    }
++    /* Quote-free: VAP ifnames are wifiN.M */
++    snprintf(cmd, sizeof(cmd), "iw dev %s link 2>/dev/null", ifname);
++    fp = popen(cmd, "r");
++    if (fp == NULL) {
++        return false;
++    }
++    while (fgets(line, sizeof(line), fp) != NULL) {
++        n = sscanf(line, "Connected to %x:%x:%x:%x:%x:%x",
++            &b[0], &b[1], &b[2], &b[3], &b[4], &b[5]);
++        if (n == 6) {
++            out_bssid[0] = (unsigned char)b[0];
++            out_bssid[1] = (unsigned char)b[1];
++            out_bssid[2] = (unsigned char)b[2];
++            out_bssid[3] = (unsigned char)b[3];
++            out_bssid[4] = (unsigned char)b[4];
++            out_bssid[5] = (unsigned char)b[5];
++            pclose(fp);
++            return true;
++        }
++    }
++    pclose(fp);
++    return false;
++}
++
++/*
++ * CORE-2490: detect driver-level STA association via `iw` only.
++ * OneWifi must not call wireless ioctls (SIOCGIWAP etc.); those belong in HAL
++ * when netlink is unavailable. On Filogic, SIOCGIWAP is ENOTTY anyway - `iw
++ * link` matches the driver association state used for hitless auth-wait.
++ */
++static bool ext_sta_iface_assoc_to_bssid(vap_svc_t *svc, unsigned int vap_index,
++    const bssid_t expect_bssid)
++{
++    wifi_interface_name_t *ifname;
++    bssid_t iw_bssid = {0};
++
++    if (!is_bssid_valid(expect_bssid)) {
++        return false;
++    }
++    ifname = get_interface_name_for_vap_index(vap_index, svc->prop);
++    if (ifname == NULL || ((const char *)ifname)[0] == '\0') {
++        return false;
++    }
++    if (ext_iw_link_bssid((const char *)ifname, iw_bssid) &&
++            memcmp(iw_bssid, expect_bssid, sizeof(bssid_t)) == 0) {
++        return true;
++    }
++    return false;
++}
++
++/*
++ * CORE-2490: 4-way complete (port authorized). Assoc-only is not enough —
++ * synthesizing connected then tears down the peer BH and aborts EAPOL M4.
++ */
++static bool ext_sta_iface_authorized_to_bssid(vap_svc_t *svc, unsigned int vap_index,
++    const bssid_t expect_bssid)
++{
++    wifi_interface_name_t *ifname;
++    char cmd[112];
++    char line[256];
++    FILE *fp;
++    unsigned int b[6];
++    int n;
++    bool sta_match = false;
++    mac_addr_str_t expect_str;
++
++    if (!is_bssid_valid(expect_bssid)) {
++        return false;
++    }
++    if (!ext_sta_iface_assoc_to_bssid(svc, vap_index, expect_bssid)) {
++        return false;
++    }
++    ifname = get_interface_name_for_vap_index(vap_index, svc->prop);
++    if (ifname == NULL || ((const char *)ifname)[0] == '\0') {
++        return false;
++    }
++    uint8_mac_to_string_mac((unsigned char *)expect_bssid, expect_str);
++    snprintf(cmd, sizeof(cmd), "iw dev %s station dump 2>/dev/null", (char *)ifname);
++    fp = popen(cmd, "r");
++    if (fp == NULL) {
++        return false;
++    }
++    while (fgets(line, sizeof(line), fp) != NULL) {
++        n = sscanf(line, "Station %x:%x:%x:%x:%x:%x",
++            &b[0], &b[1], &b[2], &b[3], &b[4], &b[5]);
++        if (n == 6) {
++            sta_match = ((unsigned char)b[0] == expect_bssid[0] &&
++                (unsigned char)b[1] == expect_bssid[1] &&
++                (unsigned char)b[2] == expect_bssid[2] &&
++                (unsigned char)b[3] == expect_bssid[3] &&
++                (unsigned char)b[4] == expect_bssid[4] &&
++                (unsigned char)b[5] == expect_bssid[5]);
++            continue;
++        }
++        if (sta_match && strstr(line, "authorized:") != NULL) {
++            pclose(fp);
++            if (strstr(line, "yes") != NULL) {
++                wifi_util_dbg_print(WIFI_CTRL,
++                    "%s:%d: [CORE-2490] vap %u authorized to %s\n",
++                    __func__, __LINE__, vap_index, expect_str);
++                return true;
++            }
++            return false;
++        }
++    }
++    pclose(fp);
++    return false;
++}
++
++/*
++ * CORE-2490: Hitless synthesize marks the mesh STA connected without going
++ * through wpa_sm WPA_COMPLETED, so HAL never calls
++ * wifi_hal_configure_sta_4addr_to_bridge(). Without that, wifi0.3/wifi1.3
++ * stays out of brlan0 and mesh IP continuity fails after steer.
++ */
++static void ext_enslave_mesh_sta_to_bridge(wifi_vap_info_t *vap)
++{
++    wifi_mgr_t *mgr;
++    wifi_interface_name_t *vif;
++    wifi_interface_info_t *iface;
++    char bridge[WIFI_BRIDGE_NAME_LEN];
++    int ret;
++
++    if (vap == NULL || !vap_svc_is_mesh_ext(vap->vap_index)) {
++        return;
++    }
++
++    mgr = (wifi_mgr_t *)get_wifimgr_obj();
++    vif = get_interface_name_for_vap_index(vap->vap_index, &mgr->hal_cap.wifi_prop);
++    if (vif == NULL) {
++        wifi_util_error_print(WIFI_CTRL,
++            "%s:%d: [CORE-2490] bridge enslave: no ifname for vap %u\n",
++            __func__, __LINE__, vap->vap_index);
++        return;
++    }
++
++    iface = get_interface_by_vap_index(vap->vap_index);
++    if (iface != NULL) {
++        ret = wifi_hal_configure_sta_4addr_to_bridge(iface, 1);
++        if (ret == RETURN_OK) {
++            wifi_util_info_print(WIFI_CTRL,
++                "%s:%d: [CORE-2490] enslaved %s via 4addr_to_bridge (vap %u)\n",
++                __func__, __LINE__, (char *)vif, vap->vap_index);
++            return;
++        }
++        wifi_util_error_print(WIFI_CTRL,
++            "%s:%d: [CORE-2490] 4addr_to_bridge(%s) failed ret=%d; fallback\n",
++            __func__, __LINE__, (char *)vif, ret);
++    }
++
++    memset(bridge, 0, sizeof(bridge));
++    if (vap->bridge_name[0] != '\0') {
++        strncpy(bridge, vap->bridge_name, sizeof(bridge) - 1);
++    } else if (get_vap_interface_bridge_name(vap->vap_index, bridge) != RETURN_OK ||
++            bridge[0] == '\0') {
++        strncpy(bridge, "brlan0", sizeof(bridge) - 1);
++    }
++
++    ret = wifi_hal_add_station_bridge((char *)vif, bridge);
++    if (ret != RETURN_OK) {
++        wifi_util_error_print(WIFI_CTRL,
++            "%s:%d: [CORE-2490] add_station_bridge %s -> %s failed ret=%d\n",
++            __func__, __LINE__, (char *)vif, bridge, ret);
++    } else {
++        wifi_util_info_print(WIFI_CTRL,
++            "%s:%d: [CORE-2490] enslaved %s into %s (vap %u)\n",
++            __func__, __LINE__, (char *)vif, bridge, vap->vap_index);
++    }
++}
++
++static void ext_synthesize_sta_connected(vap_svc_t *svc, unsigned int vap_index,
++    const wifi_bss_info_t *bss)
++{
++    wifi_station_stats_t sta;
++    wifi_bss_info_t bss_copy;
++    wifi_interface_name_t *vif;
++    wifi_mgr_t *mgr = (wifi_mgr_t *)get_wifimgr_obj();
++    mac_addr_str_t bssid_str;
++
++    if (bss == NULL) {
++        return;
++    }
++    memset(&sta, 0, sizeof(sta));
++    memcpy(&bss_copy, bss, sizeof(bss_copy));
++    sta.vap_index = vap_index;
++    sta.connect_status = wifi_connection_status_connected;
++    if (bss_copy.freq > 0) {
++        /* best-effort channel from freq (2.4/5 common BH) */
++        if (bss_copy.freq >= 2412 && bss_copy.freq <= 2484) {
++            sta.channel = (unsigned int)((bss_copy.freq - 2407) / 5);
++        } else if (bss_copy.freq >= 5000) {
++            sta.channel = (unsigned int)(bss_copy.freq / 5 - 1000);
++        }
++    }
++    vif = get_interface_name_for_vap_index(vap_index, &mgr->hal_cap.wifi_prop);
++    uint8_mac_to_string_mac((unsigned char *)bss_copy.bssid, bssid_str);
++    wifi_util_info_print(WIFI_CTRL,
++        "%s:%d: [CORE-2490] synthesize connected vap=%u bssid=%s if=%s\n",
++        __func__, __LINE__, vap_index, bssid_str,
++        vif != NULL ? (char *)vif : "?");
++    if (vif != NULL) {
++        sta_connection_handler((char *)vif, &bss_copy, &sta);
++    } else {
++        rdk_sta_data_t sd;
++        memset(&sd, 0, sizeof(sd));
++        sd.stats = sta;
++        sd.bss_info = bss_copy;
++        process_ext_sta_conn_status(svc, &sd);
++        if (svc->ctrl != NULL) {
++            svc->ctrl->webconfig_state |= ctrl_webconfig_state_sta_conn_status_rsp_pending;
++        }
++    }
++}
++
+ static bool is_connected_to_bssid(vap_svc_ext_t *ext)
+ {
+     unsigned int i, j;
+@@ -3320,6 +3906,11 @@
+         memcpy(temp_vap_info->u.sta_info.bssid, sta_data->bss_info.bssid,
+             sizeof(temp_vap_info->u.sta_info.bssid));
+ 
++        /* CORE-2490: ensure mesh STA is in brlan0 even when connect was
++         * synthesized (no WPA_COMPLETED). Outside conn_state gate so hitless
++         * late events still enslave. */
++        ext_enslave_mesh_sta_to_bridge(temp_vap_info);
++
+         /* CORE-732: keep status-82 exclude across successful connect to a
+          * different BH so prefer-5G cannot reselect the blocked BSS. */
+         if (is_bssid_valid(ext->nr_exclude_bssid) &&
+@@ -3451,18 +4042,31 @@
+             for (i = 0; i < getNumberRadios(); i++) {
+                 vap_map = &mgr->radio_config[i].vaps.vap_map;
+                 for (j = 0; j< vap_map->num_vaps; j++) {
++                    wifi_vap_info_t *peer = &vap_map->vap_array[j];
++
+                     //Check for the station vaps and connect_status
+-                    if ((vap_svc_is_mesh_ext(vap_map->vap_array[j].vap_index) == true) &&
+-                            (vap_map->vap_array[j].vap_index != temp_vap_info->vap_index) &&
+-                            (vap_map->vap_array[j].u.sta_info.conn_status == wifi_connection_status_connected)) {
++                    if ((vap_svc_is_mesh_ext(peer->vap_index) == true) &&
++                            (peer->vap_index != temp_vap_info->vap_index) &&
++                            (peer->u.sta_info.conn_status == wifi_connection_status_connected)) {
++                        /* CORE-2490: Hitless make-before-break keeps the old
++                         * mesh STA enabled until TEARDOWN. Disconnecting it
++                         * here races finalize (ghost AP STA / OneWifi crash).
++                         * Only kick a peer that is already disabled. */
++                        if (peer->u.sta_info.enabled || peer->u.sta_info.ignite_enabled) {
++                            wifi_util_info_print(WIFI_CTRL,
++                                "%s:%d hitless: keep enabled peer sta associated "
++                                "(vap %d) until teardown\n",
++                                __func__, __LINE__, peer->vap_index);
++                            break;
++                        }
+                         //Send the disconnect for the other station vap_index
+                         wifi_util_info_print(WIFI_CTRL, "%s:%d more than one sta associated, "
+                             "execute sta disconnect for vap index: %d\n", __func__, __LINE__,
+-                            vap_map->vap_array[j].vap_index);
+-                        if (wifi_hal_disconnect(vap_map->vap_array[j].vap_index) == RETURN_ERR) {
++                            peer->vap_index);
++                        if (wifi_hal_disconnect(peer->vap_index) == RETURN_ERR) {
+                             wifi_util_error_print(WIFI_CTRL, "%s:%d sta disconnect failed for "
+                                 "vap index: %d\n", __func__, __LINE__,
+-                                vap_map->vap_array[j].vap_index);
++                                peer->vap_index);
+                         }
+                         break;
+                     }
+diff -ruN a/source/core/wifi_ctrl_webconfig.c b/source/core/wifi_ctrl_webconfig.c
+--- a/source/core/wifi_ctrl_webconfig.c
++++ b/source/core/wifi_ctrl_webconfig.c
+@@ -952,6 +952,21 @@
+         wifi_util_dbg_print(WIFI_CTRL,"%s:%d: Found vap map source and target for vap name: %s\n", __func__, __LINE__, vap_info->vap_name);
+         // STA BSSID change is handled by event to avoid disconnection.
+         webconfig_send_sta_bssid_change_event(ctrl, mgr_vap_info, vap_info);
++        /* CORE-2490 hitless: keep mgr BSSID in sync even when apply is skipped
++         * ("config is same"), otherwise a follow-up encode republishes 00:00 and
++         * clears the pending new_bss target. Do NOT copy enabled here — TEARDOWN
++         * pushes Enabled=false + BSSID=00:00 together; copying enabled first makes
++         * is_vap_param_config_changed() see no change and skip wifi_hal_disconnect,
++         * leaving a ghost assoc (DML BSSID cleared, iw still Connected). */
++        if (isVapSTAMesh(tgt_vap_index) &&
++                memcmp(mgr_vap_info->u.sta_info.bssid, vap_info->u.sta_info.bssid,
++                    sizeof(bssid_t)) != 0) {
++            wifi_util_info_print(WIFI_CTRL,
++                "%s:%d: [CORE-2490] sync mgr mesh STA BSSID only (no enabled) for %s\n",
++                __func__, __LINE__, vap_info->vap_name);
++            memcpy(mgr_vap_info->u.sta_info.bssid, vap_info->u.sta_info.bssid,
++                sizeof(bssid_t));
++        }
+ 
+         // WPS change is handled by event to avoid extra wifi_hal_createVAP()
+         webconfig_send_wps_change_event(tgt_vap_index, mgr_vap_info, vap_info);

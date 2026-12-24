@@ -1,0 +1,47 @@
+From c458b25aac36d9b3ac86415820ca3c5f01fcc16a Mon Sep 17 00:00:00 2001
+From: Amalesh Nandh KR <anandhkr@plume.com>
+Date: Fri, 4 Sep 2026 14:07:02 +0530
+Subject: [PATCH] CORE-2519: Client Association Control request fails in
+ OneWifi
+
+Client Assoc control is failing duje to incorrect size and bssid
+
+Signed-off-by: Amalesh Nandh KR <anandhkr@plume.com>
+---
+ src/agent/em_agent.cpp          | 2 +-
+ src/em/steering/em_steering.cpp | 4 ++--
+ 2 files changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/src/agent/em_agent.cpp b/src/agent/em_agent.cpp
+index c312392..e68340c 100644
+--- a/src/agent/em_agent.cpp
++++ b/src/agent/em_agent.cpp
+@@ -740,7 +740,7 @@ void em_agent_t::handle_client_assoc_ctrl_req(em_bus_event_t *evt)
+     memset(&raw, 0, sizeof(raw_data_t));
+     raw.data_type = bus_data_type_bytes;
+     raw.raw_data.bytes = static_cast<void *>(&req_data);
+-    raw.raw_data_len = sizeof(req_data);
++    raw.raw_data_len = sizeof(client_assoc_ctrl_req_t);
+ 
+     if (desc->bus_set_fn(&m_bus_hdl,WIFI_EM_CLIENT_ASSOC_CTRL_REQ, &raw) != 0) {
+         em_printfout("%s:%d Failed to send client assoc ctrl request to bus",__func__, __LINE__);
+diff --git a/src/em/steering/em_steering.cpp b/src/em/steering/em_steering.cpp
+index f977d9f..407a2a4 100644
+--- a/src/em/steering/em_steering.cpp
++++ b/src/em/steering/em_steering.cpp
+@@ -134,11 +134,11 @@ int em_steering_t::enforce_client_assoc_ctrl(em_sta_info_t *sta_info, bssid_t bs
+     assoc_ctrl_req = reinterpret_cast<em_client_assoc_ctrl_req_t *> (buff);
+     memset(assoc_ctrl_req, 0, sizeof(em_client_assoc_ctrl_req_t));
+ 
+-    memcpy(&assoc_ctrl_req->bssid, &bssid, sizeof(bssid_t));
++    memcpy(&assoc_ctrl_req->bssid, bssid, sizeof(bssid_t));
+     assoc_ctrl_req->assoc_control = 0x00;
+     assoc_ctrl_req->count = 1;
+     assoc_ctrl_req->validity_period = htons(EM_CAC_REQ_VALIDITY_PERIOD);
+-    memcpy(&assoc_ctrl_req->sta_mac, &sta->get_sta_info()->id, sizeof(mac_address_t));
++    memcpy(&assoc_ctrl_req->sta_mac, sta->get_sta_info()->id, sizeof(mac_address_t));
+ 
+     get_mgr()->io_process(em_bus_event_type_client_assoc_ctrl_req, reinterpret_cast<unsigned char *> (assoc_ctrl_req), sizeof(em_client_assoc_ctrl_req_t));
+ 
+-- 
+

@@ -1,0 +1,234 @@
+From: Mitja Horvat <mitja@plume.com>
+Subject: [PATCH] CORE-2374: expose all provider arguments for the LCM operations
+
+USP-PA offers far fewer arguments than the rbus provider accepts, so a USP
+controller cannot pass most of what prplLCM already supports:
+
+  InstallDU()   17 of 22 arguments
+  Update()       3 of 18
+  Uninstall()    0 of 1
+  AddExecEnv()   not exposed at all
+
+Nothing is missing on the provider side. timingila declares all of these in
+softwaremodules_definition.odl. prplOS exposes them because its agent reads that
+definition directly, while USP-PA carries a hand-written table naming each
+argument and its rbus type, so anything absent from the table is never offered.
+The table for InstallDU() grew from five to seventeen in CORE-1662 and the rest
+were not revisited.
+
+Make the tables match the provider:
+
+  InstallDU()   add NumRequiredUIDs, Privileged, RequiredUserRoles,
+                AutoRestart and ApplicationData
+  Update()      add the same resource, identity and structured arguments it has
+                always accepted, so an update no longer drops the settings the
+                install was given
+  Uninstall()   add RetainData, replacing the comment claiming it takes none
+  AddExecEnv()  register it with its twelve arguments
+
+No new marshalling is needed. Every scalar type used here is already handled,
+csv arguments are carried as strings like the ones already present, and the
+list and htable arguments use the generic composite path added in CORE-1662,
+which collects any input key beginning with "<argument>.".
+
+AddExecEnv() is registered flat on SoftwareModules because that is where the
+provider declares it, and therefore where an agent reading the provider
+definition would expose it. TR-181 2.20 places it on ExecEnvClass.{i}, but no
+such object exists in the provider or on the device, so following the standard
+here would mean inventing an object with nothing behind it and would not match
+prplLCM.
+
+NumRequiredUIDs and Privileged are the two required by container workloads such
+as the speed-test and flow-analyzer applications.
+
+Signed-off-by: Mitja Horvat <mitja@plume.com>
+
+diff --git a/src/vendor/lcm_rbus_datamodel.c b/src/vendor/lcm_rbus_datamodel.c
+index b3764882..c6a735a7 100644
+--- a/src/vendor/lcm_rbus_datamodel.c
++++ b/src/vendor/lcm_rbus_datamodel.c
+@@ -341,6 +341,13 @@ static char *LCM_DeploymentUnit_InstallDU_inputArgs[] =
+     "ModuleVersion",
+     "RequiredRoles",
+     "OptionalRoles",
++    /* Identity and privilege arguments. The provider has always accepted
++     * these; they were simply missed when the scalar list was extended.
++     * NumRequiredUIDs and Privileged are what container workloads such as
++     * the speed-test and flow-analyzer applications need. */
++    "RequiredUserRoles",
++    "Privileged",
++    "NumRequiredUIDs",
+     /* Composite (structured) arguments. USP controllers send them as
+      * flattened, dotted keys in the input kv-vector, for example:
+      *   NetworkConfig.1.AccessInterfaces.1.Reference = lcm0
+@@ -357,6 +364,13 @@ static char *LCM_DeploymentUnit_InstallDU_inputArgs[] =
+     "NetworkConfig",
+     "EnvVariable",
+     "Data",
++    "AutoRestart",
++    "ApplicationData",
++};
++
++static char *LCM_DeploymentUnit_Uninstall_inputArgs[] =
++{
++    "RetainData"
+ };
+ 
+ static int LCM_DeploymentUnit_InstallDU(dm_req_t *req, kv_vector_t *in, int instance)
+@@ -377,10 +391,15 @@ static int LCM_DeploymentUnit_InstallDU(dm_req_t *req, kv_vector_t *in, int inst
+         RBUS_STRING  /* ModuleVersion */,
+         RBUS_STRING  /* RequiredRoles (csv) */,
+         RBUS_STRING  /* OptionalRoles (csv) */,
++        RBUS_STRING  /* RequiredUserRoles (csv) */,
++        RBUS_BOOLEAN /* Privileged */,
++        RBUS_UINT32  /* NumRequiredUIDs */,
+         RBUS_OBJECT  /* HostObject (list of refs) */,
+         RBUS_OBJECT  /* NetworkConfig (list of nested htables) */,
+         RBUS_OBJECT  /* EnvVariable (list of {Name,Value}) */,
+         RBUS_OBJECT  /* Data (htable<string,string>) */,
++        RBUS_OBJECT  /* AutoRestart (list) */,
++        RBUS_OBJECT  /* ApplicationData (list) */,
+     };
+     STATIC_ASSERT (arg_num == NUM_ELEM(arg_types), "these arrays must be the same size");
+     return LCM_Async_rbus_translate(req,in,instance,LCM_DeploymentUnit_InstallDU_inputArgs,arg_types,arg_num,LCM_Generic_callback);
+@@ -388,8 +407,13 @@ static int LCM_DeploymentUnit_InstallDU(dm_req_t *req, kv_vector_t *in, int inst
+ 
+ static int LCM_DeploymentUnit_Uninstall(dm_req_t *req, kv_vector_t *in, int instance)
+ {
+-    //no input arguments to uninstall
+-    return LCM_Async_rbus_translate(req,in,instance,NULL,NULL,0,LCM_Generic_callback);
++    const int arg_num = NUM_ELEM(LCM_DeploymentUnit_Uninstall_inputArgs);
++    rbusValueType_t arg_types [] =
++    {
++        RBUS_BOOLEAN /* RetainData */
++    };
++    STATIC_ASSERT (arg_num == NUM_ELEM(arg_types), "these arrays must be the same size");
++    return LCM_Async_rbus_translate(req,in,instance,LCM_DeploymentUnit_Uninstall_inputArgs,arg_types,arg_num,LCM_Generic_callback);
+ }
+ 
+ //translates usp function arguments to rbus arguments. needs to know what type rbus is expecting ahead of time
+@@ -806,7 +830,44 @@ char * LCM_DeploymentUnit_Update_inputArgs[] =
+ {
+     "URL",
+     "Username",
+-    "Password"
++    "Password",
++    /* The provider has always accepted the same resource, identity and
++     * structured arguments here as it does for InstallDU(). Without them a
++     * controller can install a deployment unit with resource limits and
++     * privileges but loses every one of them on update. */
++    "RetainData",
++    "AllocatedMemory",
++    "AllocatedDiskSpace",
++    "AllocatedCPUPercent",
++    "ModuleVersion",
++    "RequiredRoles",
++    "OptionalRoles",
++    "RequiredUserRoles",
++    "Privileged",
++    "NumRequiredUIDs",
++    "HostObject",
++    "NetworkConfig",
++    "EnvVariable",
++    "ApplicationData",
++    "Data"
++};
++
++/* AddExecEnv() is declared flat on SoftwareModules by the provider, so it is
++ * registered at the same level as InstallDU(). */
++static char *LCM_SoftwareModules_AddExecEnv_inputArgs[] =
++{
++    "Name",
++    "Vendor",
++    "Version",
++    "ParentExecEnv",
++    "InitialRunLevel",
++    "AllocatedMemory",
++    "AllocatedDiskSpace",
++    "AllocatedCPUPercent",
++    "MaxBandwidthUpstream",
++    "MaxBandwidthDownstream",
++    "AvailableRoles",
++    "AvailableUserRoles"
+ };
+ 
+ //Note that the callback may need to be specialized in for some functions, but doesn't for any of the currently implemented ones
+@@ -831,14 +892,51 @@ static int LCM_DeploymentUnit_Update(dm_req_t *req, kv_vector_t *in, int instanc
+     const int arg_num = NUM_ELEM(LCM_DeploymentUnit_Update_inputArgs);
+     rbusValueType_t arg_types [] = 
+     {
+-        RBUS_STRING /* URL */,
+-        RBUS_STRING /* Username */,
+-        RBUS_STRING /* Password */
++        RBUS_STRING  /* URL */,
++        RBUS_STRING  /* Username */,
++        RBUS_STRING  /* Password */,
++        RBUS_BOOLEAN /* RetainData */,
++        RBUS_INT32   /* AllocatedMemory */,
++        RBUS_INT32   /* AllocatedDiskSpace */,
++        RBUS_INT32   /* AllocatedCPUPercent */,
++        RBUS_STRING  /* ModuleVersion */,
++        RBUS_STRING  /* RequiredRoles (csv) */,
++        RBUS_STRING  /* OptionalRoles (csv) */,
++        RBUS_STRING  /* RequiredUserRoles (csv) */,
++        RBUS_BOOLEAN /* Privileged */,
++        RBUS_UINT32  /* NumRequiredUIDs */,
++        RBUS_OBJECT  /* HostObject (list of refs) */,
++        RBUS_OBJECT  /* NetworkConfig (list of nested htables) */,
++        RBUS_OBJECT  /* EnvVariable (list of {Name,Value}) */,
++        RBUS_OBJECT  /* ApplicationData (list) */,
++        RBUS_OBJECT  /* Data (htable<string,string>) */
+     };
+     STATIC_ASSERT (arg_num == NUM_ELEM(arg_types), "these arrays must be the same size");
+     return LCM_Async_rbus_translate(req,in,instance,LCM_DeploymentUnit_Update_inputArgs,arg_types,arg_num,LCM_Generic_callback);
+ }
+ 
++static int LCM_SoftwareModules_AddExecEnv(dm_req_t *req, kv_vector_t *in, int instance)
++{
++    const int arg_num = NUM_ELEM(LCM_SoftwareModules_AddExecEnv_inputArgs);
++    rbusValueType_t arg_types [] =
++    {
++        RBUS_STRING /* Name */,
++        RBUS_STRING /* Vendor */,
++        RBUS_STRING /* Version */,
++        RBUS_STRING /* ParentExecEnv */,
++        RBUS_UINT32 /* InitialRunLevel */,
++        RBUS_INT32  /* AllocatedMemory */,
++        RBUS_INT32  /* AllocatedDiskSpace */,
++        RBUS_INT32  /* AllocatedCPUPercent */,
++        RBUS_INT32  /* MaxBandwidthUpstream */,
++        RBUS_INT32  /* MaxBandwidthDownstream */,
++        RBUS_STRING /* AvailableRoles (csv) */,
++        RBUS_STRING /* AvailableUserRoles (csv) */
++    };
++    STATIC_ASSERT (arg_num == NUM_ELEM(arg_types), "these arrays must be the same size");
++    return LCM_Async_rbus_translate(req,in,instance,LCM_SoftwareModules_AddExecEnv_inputArgs,arg_types,arg_num,LCM_Generic_callback);
++}
++
+ static int GetStringRbus(dm_req_t *req, char *buf, int len) 
+ {
+     rbusValue_t value = NULL;
+@@ -1097,6 +1195,13 @@ static void LCM_RegisterDataModel(void)
+     USP_REGISTER_OperationArguments(DEV_SM_ROOT "InstallDU()",
+         LCM_DeploymentUnit_InstallDU_inputArgs,NUM_ELEM(LCM_DeploymentUnit_InstallDU_inputArgs),NULL,0);
+ 
++    /* The provider declares AddExecEnv() flat on SoftwareModules, alongside
++     * InstallDU(), so register it at the same level to match what an agent
++     * reading the provider definition directly would expose. */
++    USP_REGISTER_AsyncOperation    (DEV_SM_ROOT "AddExecEnv()",LCM_SoftwareModules_AddExecEnv,NULL);
++    USP_REGISTER_OperationArguments(DEV_SM_ROOT "AddExecEnv()",
++        LCM_SoftwareModules_AddExecEnv_inputArgs,NUM_ELEM(LCM_SoftwareModules_AddExecEnv_inputArgs),NULL,0);
++
+     //
+     //ExecutionUnit table
+     //
+@@ -1132,7 +1237,8 @@ static void LCM_RegisterDataModel(void)
+ 
+     //must be registered after the table
+     USP_REGISTER_AsyncOperation    (DEV_SM_ROOT "DeploymentUnit.{i}.Uninstall()",LCM_DeploymentUnit_Uninstall,NULL);
+-    USP_REGISTER_OperationArguments(DEV_SM_ROOT "DeploymentUnit.{i}.Uninstall()",NULL,0,NULL,0);
++    USP_REGISTER_OperationArguments(DEV_SM_ROOT "DeploymentUnit.{i}.Uninstall()",
++        LCM_DeploymentUnit_Uninstall_inputArgs,NUM_ELEM(LCM_DeploymentUnit_Uninstall_inputArgs),NULL,0);
+ 
+     USP_REGISTER_AsyncOperation    (DEV_SM_ROOT "DeploymentUnit.{i}.Update()",LCM_DeploymentUnit_Update,NULL);
+     USP_REGISTER_OperationArguments(DEV_SM_ROOT "DeploymentUnit.{i}.Update()",LCM_DeploymentUnit_Update_inputArgs,NUM_ELEM(LCM_DeploymentUnit_Update_inputArgs),NULL,0);

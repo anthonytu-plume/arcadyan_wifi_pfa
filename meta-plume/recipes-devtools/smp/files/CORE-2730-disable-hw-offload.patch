@@ -1,0 +1,22 @@
+CORE-2730: disable MediaTek hardware flow offload by default
+
+Device.IP.Interface.{wan,lan}.Stats (erouter0/brlan0) stay near zero
+during large transfers because of hardware flow offloading - MediaTek
+mtk_ppe hardware PPE.
+
+Interim mitigation: flip smp-mt76.sh's effective HW_OFFLOAD default
+to 0, forcing the software flowtable fast path, which still uses the
+normal netdev transmit path. Re-enabling HW offload with accurate
+stats is follow-up work.
+
+--- a/smp-mt76.sh
++++ b/smp-mt76.sh
+@@ -17,7 +17,7 @@
+ WIFI_RADIO3=0
+ WED_ENABLE=0
+ NFT_ENABLE=1
+-HW_OFFLOAD=1
++HW_OFFLOAD=0
+ 
+ WIFI_MODULE_LIST='mt7915e mt7996e'
+ 

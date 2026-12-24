@@ -1,0 +1,103 @@
+From: Amalesh Nandh KR <anandhkr@plume.com>
+Date: Fri, 24 Jul 2026 01:41:34 +0530
+Subject: [PATCH] Update Topo discovery to send as unicast to ctrl
+
+Fall back to SDU delivery for Topology Discovery (same pattern as
+Topology Notification/Query) so EasyMesh can observe Discovery RX.
+
+Applies cleanly on ieee1905-rs SRCREV 9856eb9.
+
+--- a/ieee1905-core/src/cmdu_handler.rs
++++ b/ieee1905-core/src/cmdu_handler.rs
+@@ -149,9 +149,14 @@
+ 
+         let handled = match cmdu_type {
+             CMDUType::TopologyDiscovery => {
+-                self.handle_topology_discovery(&tlvs, message_id, source_mac, local_interface_mac)
+-                    .await;
+-                true
++                self
++                    .handle_topology_discovery(
++                        &tlvs,
++                        message_id,
++                        source_mac,
++                        local_interface_mac,
++                    )
++                    .await
+             }
+             CMDUType::TopologyNotification => {
+                 self.handle_topology_notification(
+@@ -224,6 +229,7 @@
+     }
+ 
+     /// Handles and logs TLVs from the CMDU payload for Topology Discovery.
++    /// Returns `true` when the CMDU is fully consumed; `false` to fall back to SDU delivery.
+     #[instrument(skip_all, name = "discovery")]
+     async fn handle_topology_discovery(
+         &self,
+@@ -231,7 +237,7 @@
+         message_id: u16,
+         source_mac: MacAddr,
+         local_interface_mac: MacAddr,
+-    ) {
++    ) -> bool {
+         debug!(
+             source = %source_mac,
+             msg_id = message_id,
+@@ -240,17 +246,22 @@
+         );
+ 
+         if EndOfMessage::find(tlvs).is_none() {
+-            return error!(
++            error!(
+                 "Topology Discovery CMDU is missing the required End of Message TLV. Ignoring CMDU."
+             );
++            return true;
+         }
+ 
+         let Some(remote_al_mac) = AlMacAddress::find(tlvs) else {
+-            return warn!("Topology Discovery failed: Missing AL MAC Address TLV");
++            warn!("Topology Discovery failed: Missing AL MAC Address TLV → fallback to SDU.");
++            return false;
+         };
+ 
+         let Some(remote_interface_mac) = MacAddress::find(tlvs) else {
+-            return warn!("Topology Discovery failed: Missing Neighbor Interface MAC TLV");
++            warn!(
++                "Topology Discovery failed: Missing Neighbor Interface MAC TLV → fallback to SDU."
++            );
++            return false;
+         };
+ 
+         let remote_al_mac = remote_al_mac.al_mac_address;
+@@ -283,6 +294,7 @@
+             "Topology Discovery Processed",
+         );
+ 
++        let mut handled = false;
+         for transmission_event in transmission_events {
+             match transmission_event {
+                 TransmissionEvent::SendTopologyQuery(destination_al_mac) => {
+@@ -298,6 +310,7 @@
+                             forwarding_interface_mac,
+                         ),
+                     );
++                    handled = true;
+                 }
+                 TransmissionEvent::StartHigherLayerQueryWorker((destination, token)) => {
+                     let forwarding_interface_mac = topology_db.get_forwarding_interface_mac().await;
+@@ -312,12 +325,14 @@
+                             token,
+                         ),
+                     );
++                    handled = true;
+                 }
+                 _ => {
+                     warn!("Unexpected TransmissionEvent in handle_topology_discovery");
+                 }
+             }
+         }
++        handled
+     }
+ 
+     /// Handles and logs TLVs for Topology Query.

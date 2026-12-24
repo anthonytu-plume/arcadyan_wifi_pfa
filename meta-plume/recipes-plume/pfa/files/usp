@@ -1,0 +1,37 @@
+#!/bin/sh
+
+OBUSPA_DB="/etc/obuspa.db"
+USPPA_DB="/nvram/usp-pa.db"
+
+# RDK-B now ships BOTH a standalone `obuspa` binary (upstream
+# meta-rdk-broadband split obuspa into its own recipe) AND the `UspPa`
+# wrapper (obuspa --plugin usp-pa-vendor-rdk.so ... --dbfile
+# /nvram/usp-pa.db). The original detection probed `obuspa` first and
+# assumed it meant prplOS (/etc/obuspa.db), so on RDK-B `usp` pointed at
+# the wrong DB and failed with "no DB found on: /etc/obuspa.db".
+#
+# Prefer `UspPa` (RDK-B) so we target /nvram/usp-pa.db and load the RDK
+# vendor plugin; fall back to a bare `obuspa` (prplOS) with
+# /etc/obuspa.db only when UspPa is absent. Use POSIX `command -v`
+# rather than `which`, which may be missing or emit diagnostics on
+# minimal images.
+USP_BIN=$(command -v UspPa 2>/dev/null)
+if [ -n "${USP_BIN}" ] && [ -x "${USP_BIN}" ]; then
+	USP_DB="${USPPA_DB}"
+else
+	USP_BIN=$(command -v obuspa 2>/dev/null)
+	if [ -n "${USP_BIN}" ] && [ -x "${USP_BIN}" ]; then
+		USP_DB="${OBUSPA_DB}"
+	fi
+fi
+
+if [ -n "${USP_BIN}" ] && [ -x "${USP_BIN}" ] && [ -n "${USP_DB}" ] && [ -f "${USP_DB}" ]; then
+	exec "${USP_BIN}" -f "${USP_DB}" -c "$@"
+fi
+
+if [ -z "${USP_BIN}" ] || [ ! -x "${USP_BIN}" ]; then
+	echo "Error: no USP agent binary found (looked for UspPa, obuspa)" >&2
+else
+	echo "Error: no DB found on: ${USP_DB:-<unset>}" >&2
+fi
+exit 1

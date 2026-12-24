@@ -1,0 +1,136 @@
+From: Bulusu Somanath <bsomanath@plume.com>
+Subject: [PATCH] Release the data models the agent allocates per report
+
+onewifi_em_agent grows ~2.2 MB of address space for every event that
+builds a data model: measured at 13 MB/min / 780 MB/h on an extender
+servicing Device.WiFi.LinkReport every 10 s, and ~400 MB per 15 min on a
+gateway running AP metrics reports. Instrumenting the sole
+webconfig_subdoc_data_t allocation showed 18 allocations and 0 frees.
+
+dm_easy_mesh_t::operator= is the reason. It deep-copies the station
+entries into the destination's m_sta_map and copies every other member
+by value, but it never copies m_wifi_data or any of the four map
+pointers. So a command initialised through em_cmd_t::init(dm) owns its
+own maps and its own subdoc buffer, and the caller's dm owns a wholly
+separate set. Each side has to release its own; neither did.
+
+Three things were leaking:
+
+  - The agent's analyze_sta_list, analyze_sta_link_metrics,
+    analyze_beacon_report and analyze_link_report each build a local
+    dm_easy_mesh_agent_t, call init() on it (four hash maps plus a
+    2,273,872-byte webconfig_subdoc_data_t) and hand its contents to a
+    command. dm_easy_mesh_t has an empty destructor, so the local's
+    allocations were stranded on every single report. Deinit them before
+    returning. This is safe because the commands hold deep copies:
+    operator= duplicates the sta entries, analyze_sta_list inserts
+    "new dm_sta_t(*sta)", and clone_hash_maps only re-registers sta
+    objects that outlive the map itself (deinit destroys maps, never
+    their values).
+
+  - Commands deleted directly rather than through
+    em_orch_t::destroy_command never ran deinit(), stranding the
+    command's own maps and subdoc buffer. Call deinit() from
+    ~em_cmd_t() so ownership no longer depends on the caller picking the
+    right teardown path.
+
+  - AP-metrics commands called init(dm), allocating and copying a complete
+    data model that was never read. send_ap_metrics_response() runs on an
+    em_t and reads em_t::m_data_model, not the command copy. Drop init(dm)
+    from this one-shot carrier. This removes the residual allocation and
+    avoids trying to distinguish deep-copied station values from borrowed
+    values installed by clone_hash_maps.
+
+  - dm_easy_mesh_t::deinit() was neither idempotent nor null-safe, which
+    the above needs since destroy_command calls deinit() explicitly and
+    then deletes. Skip maps that are already gone and clear each pointer
+    after destroying it, matching what the m_wifi_data branch already
+    did. The constructors now null the four map pointers too; previously
+    only m_wifi_data was initialised, so a dm that was never init()ed
+    carried garbage.
+
+The same reports also dominate the log. mgmt_action_frame_cb prints an
+INFO line for every received management action frame, which arrive
+continuously on a live mesh, and report_cb dumps the entire LinkReport
+JSON payload once every ten seconds per link. Comment both out, matching
+how beacon_report_cb and the top of report_cb already carry their
+equivalent lines.
+
+Signed-off-by: Bulusu Somanath <bsomanath@plume.com>
+
+Rebased onto a3f96c2d: the NULL-safe dm_easy_mesh_t::deinit(), the dm.deinit()
+calls in the agent analyze_* paths and the deinit() in ~em_cmd_t are already
+upstream; only the remaining pieces are carried.
+---
+ src/agent/dm_easy_mesh_agent.cpp     | 5 +++++
+ src/agent/em_agent.cpp               | 2 +-
+ src/cmd/em_cmd_ap_metrics_report.cpp | 6 +++++-
+ src/dm/dm_easy_mesh.cpp              | 6 ++++--
+ 4 files changed, 15 insertions(+), 4 deletions(-)
+
+diff --git a/src/agent/dm_easy_mesh_agent.cpp b/src/agent/dm_easy_mesh_agent.cpp
+--- a/src/agent/dm_easy_mesh_agent.cpp
++++ b/src/agent/dm_easy_mesh_agent.cpp
+@@ -1528,6 +1528,11 @@ int dm_easy_mesh_agent_t::analyze_link_report(em_bus_event_t *evt, em_cmd_t *pcm
+         dm.m_bss[i] = m_bss[i];
+     }
+ 
++    /* Everything below hands dm's contents to the command by value or by deep
++     * copy, so this local owns its maps and its ~2.2 MB webconfig_subdoc_data_t
++     * outright and must release them before returning. dm_easy_mesh_t has an
++     * empty destructor, so without the deinit() at the end of this function
++     * every link report strands one subdoc buffer. */
+     dm.translate_and_decode_onewifi_subdoc(reinterpret_cast<char *> (evt->u.raw_buff), type,
+         "Link Stats Report");
+ 
+diff --git a/src/agent/em_agent.cpp b/src/agent/em_agent.cpp
+--- a/src/agent/em_agent.cpp
++++ b/src/agent/em_agent.cpp
+@@ -2255,7 +2255,7 @@ int em_agent_t::beacon_report_cb(char *event_name, bus_data_prop_t *data, void *
+ int em_agent_t::mgmt_action_frame_cb(char *event_name, bus_data_prop_t *data, void *userData)
+ {
+     (void)userData;
+-    em_printfout("Received Frame data for event [%s] and data of len: %d",event_name, data->value.raw_data_len);
++    //em_printfout("Received Frame data for event [%s] and data of len: %d",event_name, data->value.raw_data_len);
+ 
+     EM_ASSERT_MSG_TRUE(data != NULL && data->value.raw_data.bytes != NULL && data->value.raw_data_len > 0, -1,
+                    "Invalid data in mgmt_action_frame_cb");
+diff --git a/src/cmd/em_cmd_ap_metrics_report.cpp b/src/cmd/em_cmd_ap_metrics_report.cpp
+--- a/src/cmd/em_cmd_ap_metrics_report.cpp
++++ b/src/cmd/em_cmd_ap_metrics_report.cpp
+@@ -50,7 +50,11 @@ em_cmd_ap_metrics_report_t::em_cmd_ap_metrics_report_t(em_cmd_params_t param, dm
+ 
+     strncpy(m_name, "ap_metrics_report", strlen("ap_metrics_report") + 1);
+     m_svc = em_service_type_agent;
+-    init(dm);
++    /* This command is only a one-shot event carrier. proto_process() invokes
++     * send_ap_metrics_response() on em_t, whose get_data_model() returns the
++     * radio's live m_data_model; the command copy is never read. Avoid a full
++     * data-model allocation and station-map deep copy for every report. */
++    (void)dm;
+ 
+     memset(&ctx, 0, sizeof(em_cmd_ctx_t));
+     ctx.type = m_orch_desc[0].op;
+diff --git a/src/dm/dm_easy_mesh.cpp b/src/dm/dm_easy_mesh.cpp
+--- a/src/dm/dm_easy_mesh.cpp
++++ b/src/dm/dm_easy_mesh.cpp
+@@ -3942,7 +3942,8 @@ void dm_easy_mesh_t::reset()
+ }
+ 
+ dm_easy_mesh_t::dm_easy_mesh_t(const dm_network_t& net)
+-    : m_wifi_data(nullptr)
++    : m_wifi_data(nullptr), m_scan_result_map(NULL), m_sta_map(NULL),
++      m_sta_assoc_map(NULL), m_sta_dassoc_map(NULL)
+ {
+     m_instance_num = 0;
+     memcpy(&m_device.m_device_info.id, &net.m_net_info.ctrl_id, sizeof(em_interface_t));
+@@ -3955,7 +3956,8 @@ dm_easy_mesh_t::dm_easy_mesh_t(const dm_network_t& net)
+ }
+ 
+ dm_easy_mesh_t::dm_easy_mesh_t()
+-    : m_wifi_data(nullptr)
++    : m_wifi_data(nullptr), m_scan_result_map(NULL), m_sta_map(NULL),
++      m_sta_assoc_map(NULL), m_sta_dassoc_map(NULL)
+ {
+     m_instance_num = 0;
+     m_num_preferences = 0;

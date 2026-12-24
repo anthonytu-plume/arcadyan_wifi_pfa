@@ -1,0 +1,307 @@
+#!/usr/bin/env bash
+##########################################################################
+# meta-plume/scripts/setup-environment-refboard-rdkb
+#
+# Plume-managed bitbake environment bring-up for the BananaPi BPI-R4
+# RDK-B builds. Source it (do NOT execute) from the project root:
+#
+#     MACHINE=bananapi4-rdk-broadband FEATURE_TYPE=EasyMesh \
+#         source meta-plume/scripts/setup-environment-refboard-rdkb
+#
+# The script replaces (and supersedes) two older pieces:
+#
+#   1. The upstream meta-cmf-bananapi/setup-environment-refboard-rdkb,
+#      which it inlines below with one Plume edit (kernel-version-aware
+#      BL2/FIP availability check).
+#
+#   2. The retired scripts/rdkb_build.sh wrapper, whose orchestration
+#      (snapshot the source tree into build_dir/ and wire up meta-plume,
+#      meta-lcm and meta-amx in bblayers.conf) is folded in here so that
+#      the source tree on the host stays untouched and any bitbake-side
+#      mutations land only under build_dir/.
+#
+# Phases run by this script (in order):
+#
+#   Phase 1: stage build_dir/
+#       - mkdir build_dir/ at the project root if it doesn't exist
+#       - tar-pipe every top-level meta layer into build_dir/ (incremental
+#         after the first pass via the .timestamp marker; matches the
+#         old rdkb_build.sh behaviour exactly)
+#       - symlink build_dir/downloads -> ../downloads so the bitbake
+#         download cache stays at the project root
+#       - cd into build_dir/
+#
+#   Phase 2: upstream env bring-up (inlined, with the kernel-version
+#       Plume edit). Sources meta-cmf-filogic/setup-environment-release
+#       (which calls oe-init-build-env) and applies the existing in-tree
+#       sed adjustments to bbappends, distro includes and image excludes.
+#
+#   Phase 3: Plume layer wiring
+#       - append BBLAYERS entries for meta-plume and meta-lcm to
+#         conf/bblayers.conf if missing (meta-amx is auto-added by
+#         meta-cmf-filogic/setup-environment-release when the directory
+#         exists, which Phase 1 guarantees)
+#       - require conf/distro/include/plume-distro.inc in conf/local.conf
+#         if missing (BB_GIT_SHALLOW, BB_NO_NETWORK overrides, ...).
+##########################################################################
+
+# Refuse to run if not sourced (we set env vars and cd around).
+if [ "${BASH_SOURCE[0]:-$0}" = "${0}" ]; then
+    echo "ERROR: source this script, do not execute it." >&2
+    echo "    MACHINE=bananapi4-rdk-broadband FEATURE_TYPE=EasyMesh \\" >&2
+    echo "        source meta-plume/scripts/setup-environment-refboard-rdkb" >&2
+    exit 1
+fi
+
+##########################################################################
+# Phase 1 — stage build_dir/ (snapshot of the meta layers)
+##########################################################################
+
+# Locate the project root. The script may be sourced from one of two
+# places: the project root (first invocation) or build_dir/ (subsequent
+# invocations / iteration). In both cases we want _PROJECT_ROOT to point
+# at the host project root that owns the git/repo workspace.
+if [ -d "$PWD/manifests" ] && [ -d "$PWD/meta-plume" ]; then
+    _PROJECT_ROOT="$PWD"
+elif [ -f "$PWD/.timestamp" ] && [ -d "$PWD/meta-plume" ] && [ -L "$PWD/downloads" ]; then
+    # We were sourced from inside an already-staged build_dir/.
+    _PROJECT_ROOT="$(cd .. && pwd)"
+else
+    echo "ERROR: source from the project root (containing meta-plume/ and manifests/)" >&2
+    echo "       or from an already-staged build_dir/." >&2
+    return 1
+fi
+
+_BUILD_DIR="${_PROJECT_ROOT}/build_dir"
+
+# Top-level entries to stage into build_dir/. Matches the old
+# rdkb_build.sh RDKB_DIRS list, plus meta-rdk-broadband-apps which the
+# upstream env script expects to find next to meta-cmf-bananapi.
+_STAGED_DIRS=(
+    .repo
+    components
+    meta-clang
+    meta-cmf
+    meta-cmf-bananapi
+    meta-cmf-broadband
+    meta-cmf-filogic
+    meta-cmf-mesh
+    meta-filogic
+    meta-gplv2
+    meta-jz-mips
+    meta-openembedded
+    meta-rdk
+    meta-rdk-broadband
+    meta-rdk-broadband-apps
+    meta-rdk-ext
+    meta-rdk-iot
+    meta-rdk-opensync
+    meta-rdk-wan
+    meta-plume
+    meta-amx
+    meta-lcm
+    meta-lts-mixins
+    meta-virtualization
+    openembedded-core
+    rdk
+    rdkb
+)
+
+_stage_build_dir() {
+    if [ ! -e "${_BUILD_DIR}/.timestamp" ]; then
+        mkdir -p "${_BUILD_DIR}"
+        touch -t 197001010000 "${_BUILD_DIR}/.timestamp"
+    fi
+
+    touch "${_BUILD_DIR}/.timestamp.new"
+
+    # Incremental copy: for layers already snapshotted, only re-tar files
+    # newer than .timestamp; for layers that have never been copied (e.g.
+    # a fresh entry in _STAGED_DIRS, or a layer whose mtime is older than
+    # .timestamp), do a full copy so it can never silently disappear.
+    local dir
+    for dir in "${_STAGED_DIRS[@]}"; do
+        if [ ! -e "${_PROJECT_ROOT}/${dir}" ]; then
+            continue
+        fi
+        if [ -d "${_BUILD_DIR}/${dir}" ]; then
+            ( cd "${_PROJECT_ROOT}" && \
+              tar --newer "${_BUILD_DIR}/.timestamp" --create "${dir}/" ) \
+                | tar --directory="${_BUILD_DIR}" --extract
+        else
+            ( cd "${_PROJECT_ROOT}" && tar --create "${dir}/" ) \
+                | tar --directory="${_BUILD_DIR}" --extract
+        fi
+    done
+
+    # downloads/ is shared with the host workspace via a symlink so the
+    # multi-GB Git LFS cache isn't duplicated into build_dir/.
+    ln -sfrn "${_PROJECT_ROOT}/downloads" "${_BUILD_DIR}/downloads"
+
+    mv "${_BUILD_DIR}/.timestamp.new" "${_BUILD_DIR}/.timestamp"
+}
+
+# Skip Phase 1 if we're already inside a staged build_dir/.
+if [ "${PWD}" != "${_BUILD_DIR}" ]; then
+    _stage_build_dir
+    cd "${_BUILD_DIR}" || return 1
+fi
+
+##########################################################################
+# Phase 2 — upstream env bring-up (inlined from
+# meta-cmf-bananapi/setup-environment-refboard-rdkb, with the Plume
+# kernel-version BL2/FIP availability check).
+##########################################################################
+
+# Save _TOPDIR for the rest of this script (it must point at the
+# snapshot's meta-layer root, i.e. the build_dir/ we just staged).
+_TOPDIR=`pwd`
+
+export RDK_BSP_LAYER=none
+
+#select filogic880-bpi-r4.conf for BPI R4
+if [ -e "${_TOPDIR}/meta-cmf-filogic/setup-environment-release" ]; then
+	source meta-cmf-filogic/setup-environment-release
+fi
+
+if [[ -z $(grep 'meta-rdk-broadband-apps' conf/bblayers.conf) ]] && [[ -d  ../meta-rdk-broadband-apps ]]
+then
+    cat >> conf/bblayers.conf <<EOF
+BBLAYERS =+ "\${RDKROOT}/meta-rdk-broadband-apps"
+EOF
+fi
+
+if [[ -z $(grep 'meta-cmf-bananapi' conf/bblayers.conf) ]] && [[ -d  ../meta-cmf-bananapi ]]
+then
+    cat >> conf/bblayers.conf <<EOF
+BBLAYERS =+ "\${RDKROOT}/meta-cmf-bananapi"
+EOF
+fi
+
+# default BSP layer is meta-cmf-bananapi for B-PI builds
+export RDK_BSP_LAYER=meta-cmf-bananapi
+
+if [ ! -e ${_TOPDIR}/meta-cmf-filogic/recipes-ccsp/util/utopia_changes_applied ]; then
+sed -i '19 s/^/#/' ${_TOPDIR}/meta-cmf-filogic/recipes-ccsp/util/utopia.bbappend
+sed -i '39 s/^/#/' ${_TOPDIR}/meta-cmf-filogic/recipes-ccsp/util/utopia.bbappend
+sed -i '40 s/^/#/' ${_TOPDIR}/meta-cmf-filogic/recipes-ccsp/util/utopia.bbappend
+sed -i '8 s/^/#/' ${_TOPDIR}/meta-cmf-filogic/recipes-ccsp/util/utopia.bbappend
+sed -i '42 s/^/#/' ${_TOPDIR}/meta-cmf-filogic/recipes-ccsp/util/utopia.bbappend
+sed -i '43 s/^/#/' ${_TOPDIR}/meta-cmf-filogic/recipes-ccsp/util/utopia.bbappend
+sed -i '21 s/^/#/' ${_TOPDIR}/meta-cmf-filogic/recipes-ccsp/util/utopia.bbappend
+sed -i '170 s/^/#/' ${_TOPDIR}/meta-cmf-filogic/recipes-ccsp/util/utopia.bbappend
+sed -i '171 s/^/#/' ${_TOPDIR}/meta-cmf-filogic/recipes-ccsp/util/utopia.bbappend
+sed -i '172 s/^/#/' ${_TOPDIR}/meta-cmf-filogic/recipes-ccsp/util/utopia.bbappend
+sed -i '179 s/^/#/' ${_TOPDIR}/meta-cmf-filogic/recipes-ccsp/util/utopia.bbappend
+sed -i '180 s/^/#/' ${_TOPDIR}/meta-cmf-filogic/recipes-ccsp/util/utopia.bbappend
+sed -i '199 s/^/#/' ${_TOPDIR}/meta-cmf-filogic/recipes-ccsp/util/utopia.bbappend
+sed -i '200 s/^/#/' ${_TOPDIR}/meta-cmf-filogic/recipes-ccsp/util/utopia.bbappend
+sed -i '201 s/^/#/' ${_TOPDIR}/meta-cmf-filogic/recipes-ccsp/util/utopia.bbappend
+sed -i '202 s/^/#/' ${_TOPDIR}/meta-cmf-filogic/recipes-ccsp/util/utopia.bbappend
+sed -i '203 s/^/#/' ${_TOPDIR}/meta-cmf-filogic/recipes-ccsp/util/utopia.bbappend
+touch ${_TOPDIR}/meta-cmf-filogic/recipes-ccsp/util/utopia_changes_applied
+fi
+
+# commenting removing dbus.service from meta-cmf-filogic
+if [ ! -e ${_TOPDIR}/meta-cmf-filogic/recipes-core/dbus/dbus_change ]; then
+sed -i '19 s/^/#/' ${_TOPDIR}/meta-cmf-filogic/recipes-core/dbus/dbus_%.bbappend
+touch ${_TOPDIR}/meta-cmf-filogic/recipes-core/dbus/dbus_change
+fi
+
+if [ ! -e ${_TOPDIR}/meta-cmf-filogic/recipes-core/images/python_binary_removed ];then
+sed -i '/python/d' ${_TOPDIR}/meta-cmf-filogic/recipes-core/images/image-exclude-files.inc
+touch ${_TOPDIR}/meta-cmf-filogic/recipes-core/images/python_binary_removed
+fi
+
+if [ ! -e ${_TOPDIR}/meta-filogic/recipes-wifi/hal/mt76_hal_change ];then
+echo "DEPENDS += \"rdk-wifi-halif\"" >> ${_TOPDIR}/meta-filogic/recipes-wifi/hal/hal-wifi-mt76.bb
+echo "DEPENDS += \"rdk-wifi-halif\"" >> ${_TOPDIR}/meta-cmf-broadband/recipes-ccsp/hal/hal-wifi-cfg80211_git.bb
+touch ${_TOPDIR}/meta-filogic/recipes-wifi/hal/mt76_hal_change
+fi
+
+if [ ! -e ${_TOPDIR}/meta-rdk/recipes-common/rdm-agent/rdm_hal_change ]; then
+sed -i '77 s/^/#/' ${_TOPDIR}/meta-rdk/recipes-common/rdm-agent/rdm-agent.bb
+sed -i '78 s/^/#/' ${_TOPDIR}/meta-rdk/recipes-common/rdm-agent/rdm-agent.bb
+sed -i '79 s/^/#/' ${_TOPDIR}/meta-rdk/recipes-common/rdm-agent/rdm-agent.bb
+sed -i '80 s/^/#/' ${_TOPDIR}/meta-rdk/recipes-common/rdm-agent/rdm-agent.bb
+touch ${_TOPDIR}/meta-rdk/recipes-common/rdm-agent/rdm_hal_change
+fi
+
+
+if [ "X$FEATURE_TYPE" == "XEasyMesh" ]; then
+    sed -i '/EasyMesh/s/^#//' ${_TOPDIR}/meta-cmf-bananapi/conf/distro/include/rdk-bpi.inc
+    sed -i '/with_alsap/s/^#//' ${_TOPDIR}/meta-cmf-bananapi/conf/distro/include/rdk-bpi.inc
+    sed -i '/generic_mlo/s/^#//' ${_TOPDIR}/meta-cmf-bananapi/conf/distro/include/rdk-bpi.inc
+    if [ "X$EM_UNITTEST" == "Xyes" ]; then
+    	sed -i '/Em_Unittest/s/^#//' ${_TOPDIR}/meta-cmf-bananapi/conf/distro/include/rdk-bpi.inc
+    fi	
+fi
+
+if [ "X$FEATURE_TYPE" == "XEasyMesh" ] && [ "X$WITHOUT_ALSAP" == "Xyes" ]; then
+    sed -i '/with_alsap/s/^/#/' ${_TOPDIR}/meta-cmf-bananapi/conf/distro/include/rdk-bpi.inc
+    sed -i '/with_alsap/s/^/#/' ${_TOPDIR}/meta-cmf-bananapi/conf/distro/include/rdk-bpi-ap-extender.inc
+    sed -i 's/$al_mac/$br_mac/g' ${_TOPDIR}/meta-cmf-broadband/recipes-ccsp/unified-wifi-mesh/files/setup_mysql_db_post.sh
+    if [ "X$EM_UNITTEST" == "Xyes" ]; then
+    	sed -i '/Em_Unittest/s/^#//' ${_TOPDIR}/meta-cmf-bananapi/conf/distro/include/rdk-bpi.inc
+    fi	
+fi
+
+    sed -i 's|SYSTEMD_SERVICE:${PN}:remove_broadband = "dropbear.service"|SYSTEMD_SERVICE:${PN}:remove_broadband = "${@bb.utils.contains('\''DISTRO_FEATURES'\'', '\''em_extender'\'', '\'' '\'','\''dropbear.service'\'', d)}"|' \
+${_TOPDIR}/meta-cmf-filogic/recipes-rdkb/sysint-broadband/sysint-broadband.bbappend
+
+echo 'RDEPENDS:${PN}-dev = ""' >> ${_TOPDIR}/meta-filogic/recipes-kernel/linux6-6-libc-headers/linux-libc-headers.inc
+
+if [ "X$BPI_IMG_TYPE" == "Xnand" ]; then
+    sed -i '/sdmmc/s/^/#/' ${_TOPDIR}/meta-cmf-bananapi/conf/distro/include/rdk-bpi.inc
+else # SD card image is default
+    mkdir -p ${_TOPDIR}/downloads
+    # Plume edit: branch on kernel version selected in rdk-bpi.inc so
+    # that 5.4 builds don't fail looking for *_6-6.img / *_6-6.bin.
+    if grep -q '^DISTRO_FEATURES_append = " kernel6-6"' ${_TOPDIR}/meta-cmf-bananapi/conf/distro/include/rdk-bpi.inc; then
+        if [ -f ${_TOPDIR}/downloads/bpi-r4_sdmmc_bl2_6-6.img ] && [ -f ${_TOPDIR}/downloads/bpi-r4_sdmmc_fip_6-6.bin ] && [ -f ${_TOPDIR}/downloads/bpi-r4_sdmmc_bl2_B_6-6.img ] && [ -f ${_TOPDIR}/downloads/bpi-r4_sdmmc_fip_B_6-6.bin ]; then
+	        echo "Both bl2 and fip binaries are present in local workspace for 6.6 kernel."
+        else
+	        echo "**********************************************************************"
+	        echo "> Missing files are preventing the build from starting:"
+	        echo "> The BL2 and FIP binaries for kernel-6.6 aren't in the downloads directory. Copy these binaries into the directory and then restart the build. You can find instructions for creating the necessary binaries on the RDK-B Code Releases page: (https://wiki.rdkcentral.com/display/CMF/RDK-B+Code+Releases)"
+	        echo "**********************************************************************"
+	        return 1
+        fi
+    else
+        if [ -f ${_TOPDIR}/downloads/bpi-r4_sdmmc_bl2.img ] && [ -f ${_TOPDIR}/downloads/bpi-r4_sdmmc_fip.bin ] && [ -f ${_TOPDIR}/downloads/bpi-r4_sdmmc_bl2_B.img ] && [ -f ${_TOPDIR}/downloads/bpi-r4_sdmmc_fip_B.bin ]; then
+	        echo "Both bl2 and fip binaries are present in local workspace for 5.4 kernel."
+        else
+	        echo "**********************************************************************"
+	        echo "> Missing files are preventing the build from starting:"
+	        echo "> The BL2 and FIP binaries for kernel-5.4 aren't in the downloads directory. Copy these binaries into the directory and then restart the build. You can find instructions for creating the necessary binaries on the RDK-B Code Releases page: (https://wiki.rdkcentral.com/display/CMF/RDK-B+Code+Releases)"
+	        echo "**********************************************************************"
+	        return 1
+        fi
+    fi
+fi
+
+##########################################################################
+# Phase 3 — Plume layer wiring (meta-plume + meta-lcm + meta-amx)
+#
+# Runs after meta-cmf-filogic/setup-environment-release has created
+# conf/bblayers.conf and conf/local.conf via oe-init-build-env. PWD is
+# now $_TOPDIR/build-<machine>/ (Yocto's per-machine build dir).
+##########################################################################
+
+if [ -f conf/bblayers.conf ]; then
+    if ! grep -q 'meta-plume' conf/bblayers.conf; then
+        echo 'BBLAYERS =+ "${RDKROOT}/meta-plume"' >> conf/bblayers.conf
+    fi
+    # meta-amx is auto-added by meta-cmf-filogic/setup-environment-release
+    # when ../meta-amx exists (Phase 1 ensures it). meta-lcm has no such
+    # auto-detection upstream, so wire it in here.
+    if ! grep -q 'meta-lcm' conf/bblayers.conf; then
+        echo 'BBLAYERS =+ "${RDKROOT}/meta-lcm"' >> conf/bblayers.conf
+    fi
+else
+    echo "WARNING: conf/bblayers.conf not found - bitbake env may not be set up correctly." >&2
+fi
+
+if [ -f conf/local.conf ] && ! grep -q 'plume-distro.inc' conf/local.conf; then
+    echo 'require conf/distro/include/plume-distro.inc' >> conf/local.conf
+fi

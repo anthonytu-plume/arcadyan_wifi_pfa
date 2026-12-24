@@ -1,0 +1,274 @@
+From: Amalesh Nandh K R <anandhkr@plume.com>
+Subject: [PATCH] CORE-3171: uwm: encode and parse AP MLD TLV with a variable SSID
+
+EasyMesh 17.2.96 puts SSID Length octets of SSID between the flags and
+the AP MLD MAC. em_ap_mld_t stored a fixed 32-byte SSID, so a
+spec-compliant TLV (the extender Topology Response) was walked at the
+wrong offset and the BSS SSID was dropped. The bounds patch only
+rejected that TLV.
+
+Keep the fixed fields after the SSID in em_ap_mld_tail_t, step by
+ssid_len on decode and encode, and pass the real TLV length into the
+AP MLD config request handler.
+
+Signed-off-by: Amalesh Nandh K R <anandhkr@plume.com>
+---
+--- a/inc/em_base.h
++++ b/inc/em_base.h
+@@ -3113,11 +3113,15 @@
+     unsigned char reserved2[18];
+ } __attribute__((__packed__)) em_affiliated_ap_mld_t;
+ 
++/* 17.2.96: ssid[] is ssid_len octets, then em_ap_mld_tail_t. */
+ typedef struct {
+     unsigned char reserved1 : 7;
+     unsigned char ap_mld_mac_addr_valid : 1;
+     unsigned char ssid_len;
+-    ssid_t ssid;
++    char ssid[0];
++} __attribute__((__packed__)) em_ap_mld_t;
++
++typedef struct {
+     mac_addr_t ap_mld_mac_addr;
+     unsigned char reserved2 : 4;
+     unsigned char emlmr : 1;
+@@ -3127,7 +3131,7 @@
+     unsigned char reserved3[20];
+     unsigned char num_affiliated_ap;
+     em_affiliated_ap_mld_t affiliated_ap_mld[0];
+-} __attribute__((__packed__)) em_ap_mld_t;
++} __attribute__((__packed__)) em_ap_mld_tail_t;
+ 
+ typedef struct {
+     unsigned char num_ap_mld;
+--- a/src/em/em_msg.cpp
++++ b/src/em/em_msg.cpp
+@@ -748,7 +748,7 @@
+     m_tlv_member[m_num_tlv++] = em_tlv_member_t(em_tlv_type_associated_clients, optional, "17.2.5 of Wi-Fi Easy Mesh 5.0", 20);
+     m_tlv_member[m_num_tlv++] = em_tlv_member_t(em_tlv_type_profile, (m_profile > em_profile_type_1) ? mandatory:bad, "17.2.47 of Wi-Fi Easy Mesh 5.0", 4);
+     m_tlv_member[m_num_tlv++] = em_tlv_member_t(em_tlv_type_bss_conf_rep, (m_profile > em_profile_type_2) ? mandatory:bad, "17.2.75 of Wi-Fi Easy Mesh 5.0", 17);
+-    m_tlv_member[m_num_tlv++] = em_tlv_member_t(em_tlv_type_ap_mld_config, optional, "17.2.96 of Wi-Fi Easy Mesh 6.0", 64);
++    m_tlv_member[m_num_tlv++] = em_tlv_member_t(em_tlv_type_ap_mld_config, optional, "17.2.96 of Wi-Fi Easy Mesh 6.0", 4);
+     m_tlv_member[m_num_tlv++] = em_tlv_member_t(em_tlv_type_bsta_mld_config, optional, "17.2.97 of Wi-Fi Easy Mesh 6.0", 64);
+     m_tlv_member[m_num_tlv++] = em_tlv_member_t(em_tlv_type_assoc_sta_mld_conf_rep, optional, "17.2.98 of Wi-Fi Easy Mesh 6.0", 64);
+     m_tlv_member[m_num_tlv++] = em_tlv_member_t(em_tlv_type_tid_to_link_map_policy, optional, "17.2.97 of Wi-Fi Easy Mesh 6.0", 64);
+--- a/src/em/config/em_configuration.cpp
++++ b/src/em/config/em_configuration.cpp
+@@ -1149,12 +1150,14 @@
+ {
+     em_ap_mld_config_t *ap_mld_conf;
+     em_ap_mld_t *ap_mld;
++    em_ap_mld_tail_t *ap_mld_tail;
+     em_affiliated_ap_mld_t *affiliated_ap_mld;
+     dm_easy_mesh_t  *dm;
+     unsigned int i, j;
+     unsigned short ap_mld_len = 0;
+     unsigned short affiliated_ap_len = 0;
+     unsigned short tlv_len = 0;
++    size_t ssid_len;
+ 
+     dm = get_data_model();
+ 
+@@ -1164,28 +1167,36 @@
+     tlv_len = static_cast<short unsigned int> (sizeof(em_ap_mld_config_t));
+ 
+     ap_mld = ap_mld_conf->ap_mld;
+-    memset(ap_mld, 0, sizeof(em_ap_mld_t));
+ 
+     ap_mld_conf->num_ap_mld = static_cast<unsigned char> (dm->get_num_ap_mld());
+ 
+     for (i = 0; i < dm->get_num_ap_mld(); i++) {
+         em_ap_mld_info_t& ap_mld_info = dm->m_ap_mld[i].m_ap_mld_info;
++        ssid_len = sizeof(ssid_t);
++        for (size_t n = 0; n < sizeof(ssid_t); n++) {
++            if (ap_mld_info.ssid[n] == '\0') {
++                ssid_len = n;
++                break;
++            }
++        }
++        memset(ap_mld, 0, sizeof(em_ap_mld_t) + ssid_len);
+         ap_mld->ap_mld_mac_addr_valid = ap_mld_info.mac_addr_valid;
++        ap_mld->ssid_len = static_cast<unsigned char> (ssid_len);
++        memcpy(ap_mld->ssid, ap_mld_info.ssid, ssid_len);
+ 
+-        ap_mld->ssid_len = static_cast<unsigned char>(sizeof(ssid_t));
+-        strncpy(ap_mld->ssid, ap_mld_info.ssid, ap_mld->ssid_len);
+-
+-        memcpy(ap_mld->ap_mld_mac_addr, ap_mld_info.mac_addr, sizeof(mac_address_t));
+-        ap_mld->str = ap_mld_info.str;
+-        ap_mld->nstr = ap_mld_info.nstr;
+-        ap_mld->emlsr = ap_mld_info.emlsr;
+-        ap_mld->emlmr = ap_mld_info.emlmr;
++        ap_mld_tail = reinterpret_cast<em_ap_mld_tail_t *> (reinterpret_cast<unsigned char *> (ap_mld) + sizeof(em_ap_mld_t) + ssid_len);
++        memset(ap_mld_tail, 0, sizeof(em_ap_mld_tail_t));
++        memcpy(ap_mld_tail->ap_mld_mac_addr, ap_mld_info.mac_addr, sizeof(mac_address_t));
++        ap_mld_tail->str = ap_mld_info.str;
++        ap_mld_tail->nstr = ap_mld_info.nstr;
++        ap_mld_tail->emlsr = ap_mld_info.emlsr;
++        ap_mld_tail->emlmr = ap_mld_info.emlmr;
+ 
+-        ap_mld->num_affiliated_ap = ap_mld_info.num_affiliated_ap;
+-        affiliated_ap_mld = ap_mld->affiliated_ap_mld;
++        ap_mld_tail->num_affiliated_ap = ap_mld_info.num_affiliated_ap;
++        affiliated_ap_mld = ap_mld_tail->affiliated_ap_mld;
+         affiliated_ap_len = 0;
+ 
+-        for (j = 0; j < ap_mld->num_affiliated_ap; j++) {
++        for (j = 0; j < ap_mld_tail->num_affiliated_ap; j++) {
+             em_affiliated_ap_info_t& affiliated_ap_info = dm->m_ap_mld[i].m_ap_mld_info.affiliated_ap[j];
+             memset(affiliated_ap_mld, 0, sizeof(em_affiliated_ap_mld_t));
+             affiliated_ap_mld->affiliated_mac_addr_valid = affiliated_ap_info.mac_addr_valid;
+@@ -1198,8 +1209,8 @@
+             affiliated_ap_len += static_cast<short unsigned int> (sizeof(em_affiliated_ap_mld_t));
+         }
+ 
+-        ap_mld = reinterpret_cast<em_ap_mld_t *>(reinterpret_cast<unsigned char *> (ap_mld) + sizeof(em_ap_mld_t) + affiliated_ap_len);
+-        ap_mld_len += static_cast<short unsigned int> (sizeof(em_ap_mld_t) + affiliated_ap_len);
++        ap_mld = reinterpret_cast<em_ap_mld_t *> (reinterpret_cast<unsigned char *> (ap_mld) + sizeof(em_ap_mld_t) + ssid_len + sizeof(em_ap_mld_tail_t) + affiliated_ap_len);
++        ap_mld_len += static_cast<short unsigned int> (sizeof(em_ap_mld_t) + ssid_len + sizeof(em_ap_mld_tail_t) + affiliated_ap_len);
+     }
+ 
+     tlv_len += ap_mld_len;
+@@ -2798,46 +2809,89 @@
+ 
+ int em_configuration_t::handle_ap_mld_config_tlv(unsigned char *buff, unsigned int len)
+ {
+-    em_ap_mld_config_t *ap_mld_conf = reinterpret_cast<em_ap_mld_config_t *> (buff);
+     em_ap_mld_t *ap_mld;
++    em_ap_mld_tail_t *ap_mld_tail;
+     em_affiliated_ap_mld_t *affiliated_ap_mld;
+     dm_easy_mesh_t  *dm;
+     unsigned int i, j;
+-    unsigned short ap_mld_len = 0;
+-    unsigned short affiliated_ap_len = 0;
++    unsigned int offset;
++    unsigned int ssid_len;
++    unsigned int num_affiliated;
++    unsigned int affiliated_bytes;
++    unsigned char num_ap_mld;
+     dm_bss_t *dm_bss;
+ 
+-    dm = get_data_model();
++    if ((buff == NULL) || (len < sizeof(em_ap_mld_config_t))) {
++        em_printfout("Invalid AP MLD TLV: len=%u", len);
++        return -1;
++    }
+ 
+-    if(ap_mld_conf->num_ap_mld == 0) {
++    num_ap_mld = buff[0];
++    if (num_ap_mld == 0) {
+         em_printfout("Zero AP MLD data");
+         return 0;
+     }
+-    dm->set_num_ap_mld(ap_mld_conf->num_ap_mld);
+-
+-    em_printfout("No of AP MLDs: %d", ap_mld_conf->num_ap_mld);
+-    ap_mld = ap_mld_conf->ap_mld;
++    if (num_ap_mld > EM_MAX_AP_MLD) {
++        em_printfout("Malformed AP MLD TLV: count=%u exceeds maximum=%u",
++            num_ap_mld, static_cast<unsigned int> (EM_MAX_AP_MLD));
++        return -1;
++    }
+ 
+-    for (i = 0; i < ap_mld_conf->num_ap_mld; i++) {
+-        em_ap_mld_info_t* ap_mld_info = &dm->m_ap_mld[i].m_ap_mld_info;
+-        if (ap_mld_info == NULL) {
+-           em_printfout("NULL pointer detected in ap_mld_info");
+-           return 0;
++    offset = static_cast<unsigned int> (sizeof(em_ap_mld_config_t));
++    for (i = 0; i < num_ap_mld; i++) {
++        if (len - offset < sizeof(em_ap_mld_t)) {
++            em_printfout("Malformed AP MLD TLV: truncated AP MLD header index=%u", i);
++            return -1;
+         }
++        ssid_len = buff[offset + 1];
++        if (ssid_len > sizeof(ssid_t)) {
++            em_printfout("Malformed AP MLD TLV: invalid SSID length=%u index=%u", ssid_len, i);
++            return -1;
++        }
++        if (len - offset < sizeof(em_ap_mld_t) + ssid_len + sizeof(em_ap_mld_tail_t)) {
++            em_printfout("Malformed AP MLD TLV: truncated AP MLD index=%u", i);
++            return -1;
++        }
++        num_affiliated = buff[offset + sizeof(em_ap_mld_t) + ssid_len + sizeof(em_ap_mld_tail_t) - 1];
++        if (num_affiliated > static_cast<unsigned int> (EM_MAX_AP_MLD)) {
++            em_printfout("Malformed AP MLD TLV: affiliated count=%u index=%u",
++                num_affiliated, i);
++            return -1;
++        }
++        affiliated_bytes = num_affiliated * static_cast<unsigned int> (sizeof(em_affiliated_ap_mld_t));
++        if (affiliated_bytes > len - offset - sizeof(em_ap_mld_t) - ssid_len - sizeof(em_ap_mld_tail_t)) {
++            em_printfout("Malformed AP MLD TLV: truncated affiliated AP list index=%u", i);
++            return -1;
++        }
++        offset += static_cast<unsigned int> (sizeof(em_ap_mld_t)) + ssid_len +
++            static_cast<unsigned int> (sizeof(em_ap_mld_tail_t)) + affiliated_bytes;
++    }
+ 
+-        ap_mld_info->mac_addr_valid = ap_mld->ap_mld_mac_addr_valid;
+-        strncpy(ap_mld_info->ssid, ap_mld->ssid, ap_mld->ssid_len);
++    dm = get_data_model();
++    dm->set_num_ap_mld(num_ap_mld);
+ 
+-        memcpy(ap_mld_info->mac_addr, ap_mld->ap_mld_mac_addr, sizeof(mac_address_t));
+-        ap_mld_info->str = ap_mld->str;
+-        ap_mld_info->nstr = ap_mld->nstr;
+-        ap_mld_info->emlsr = ap_mld->emlsr;
+-        ap_mld_info->emlmr = ap_mld->emlmr;
++    em_printfout("No of AP MLDs: %d", num_ap_mld);
++    offset = static_cast<unsigned int> (sizeof(em_ap_mld_config_t));
+ 
+-        ap_mld_info->num_affiliated_ap = ap_mld->num_affiliated_ap;
+-        affiliated_ap_mld = ap_mld->affiliated_ap_mld;
++    for (i = 0; i < num_ap_mld; i++) {
++        em_ap_mld_info_t* ap_mld_info = &dm->m_ap_mld[i].m_ap_mld_info;
++        ap_mld = reinterpret_cast<em_ap_mld_t *> (buff + offset);
++        ap_mld_tail = reinterpret_cast<em_ap_mld_tail_t *> (reinterpret_cast<unsigned char *> (ap_mld) + sizeof(em_ap_mld_t) + ap_mld->ssid_len);
+ 
+-        for (j = 0; j < ap_mld->num_affiliated_ap; j++) {
++        ap_mld_info->mac_addr_valid = ap_mld->ap_mld_mac_addr_valid;
++        memset(ap_mld_info->ssid, 0, sizeof(ap_mld_info->ssid));
++        memcpy(ap_mld_info->ssid, ap_mld->ssid, ap_mld->ssid_len);
++
++        memcpy(ap_mld_info->mac_addr, ap_mld_tail->ap_mld_mac_addr, sizeof(mac_address_t));
++        ap_mld_info->str = ap_mld_tail->str;
++        ap_mld_info->nstr = ap_mld_tail->nstr;
++        ap_mld_info->emlsr = ap_mld_tail->emlsr;
++        ap_mld_info->emlmr = ap_mld_tail->emlmr;
++
++        ap_mld_info->num_affiliated_ap = ap_mld_tail->num_affiliated_ap;
++        affiliated_ap_mld = ap_mld_tail->affiliated_ap_mld;
++
++        for (j = 0; j < ap_mld_tail->num_affiliated_ap; j++) {
+             em_affiliated_ap_info_t* affiliated_ap_info = &dm->m_ap_mld[i].m_ap_mld_info.affiliated_ap[j];
+             affiliated_ap_info->mac_addr_valid = affiliated_ap_mld->affiliated_mac_addr_valid;
+             affiliated_ap_info->link_id_valid = affiliated_ap_mld->link_id_valid;
+@@ -2846,7 +2900,6 @@
+             memcpy(&affiliated_ap_info->link_id, &affiliated_ap_mld->link_id, sizeof(unsigned char));
+ 
+             affiliated_ap_mld = reinterpret_cast<em_affiliated_ap_mld_t *> (reinterpret_cast<unsigned char *> (affiliated_ap_mld) + sizeof(em_affiliated_ap_mld_t));
+-            affiliated_ap_len += sizeof(em_affiliated_ap_mld_t);
+ 
+             dm_bss = dm->get_bss(affiliated_ap_info->ruid.mac, affiliated_ap_info->mac_addr);
+             if (dm_bss != NULL) {
+@@ -2855,8 +2908,9 @@
+ 
+         }
+ 
+-        ap_mld = reinterpret_cast<em_ap_mld_t *> (reinterpret_cast<unsigned char *> (ap_mld) + sizeof(em_ap_mld_t) + affiliated_ap_len);
+-        ap_mld_len += static_cast<short unsigned int> (sizeof(em_ap_mld_t) + affiliated_ap_len);
++        offset += static_cast<unsigned int> (sizeof(em_ap_mld_t)) + ap_mld->ssid_len +
++            static_cast<unsigned int> (sizeof(em_ap_mld_tail_t)) +
++            static_cast<unsigned int> (ap_mld_tail->num_affiliated_ap) * static_cast<unsigned int> (sizeof(em_affiliated_ap_mld_t));
+     }
+ 
+     return 0;
+@@ -2873,7 +2927,7 @@
+ 
+     while ((tlv->type != em_tlv_type_eom) && (len > 0)) {
+         if (tlv->type == em_tlv_type_ap_mld_config) {
+-            handle_ap_mld_config_tlv(tlv->value, sizeof(em_ap_mld_config_t));
++            handle_ap_mld_config_tlv(tlv->value, htons(tlv->len));
+         }
+         if (tlv->type == em_tlv_eht_operations) {
+             handle_eht_operations_tlv(tlv->value, htons(tlv->len));

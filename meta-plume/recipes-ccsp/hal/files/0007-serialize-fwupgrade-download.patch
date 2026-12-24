@@ -1,0 +1,249 @@
+From: Mitja Horvat <mitja@plume.com>
+Date: Mon, 1 Jun 2026 10:30:00 +0200
+Subject: [PATCH] CORE-1869: Serialize concurrent fwupgrade_hal_download invocations
+
+Race observed in the field: when both
+  Device.DeviceInfo.X_RDKCENTRAL-COM_FirmwareDownloadAndFactoryReset=1
+  Device.DeviceInfo.X_RDKCENTRAL-COM_FirmwareDownloadNow=true
+are set on the same trigger, the upstream CCSP manager
+(rdk-fwupgrade-manager) fires two parallel calls into
+fwupgrade_hal_download() without serialization on its side.
+
+The second call enters download_image_from_server() while the first
+is still running curl, runs `umount /mnt/bootpart` (which silently
+"succeeds" while the FS is busy due to the open curl fd), then runs
+`mkfs.ext4 -F /dev/mmcblk0p14` which fails with:
+
+    /dev/mmcblk0p14 is mounted; will not make a filesystem here!
+
+The HAL continues past that mkfs failure, the first call's curl
+eventually finishes writing into the now half-formatted FS, and the
+subsequent bzip2 decompress in download_reboot_now fails with EACCES
+because /mnt/bootpart is in an inconsistent state.
+
+Changes in this patch:
+
+1. Process-wide flock on /var/run/fwupgrade.lock at the entry of
+   fwupgrade_hal_download().  LOCK_EX | LOCK_NB makes the second
+   invocation return RETURN_ERR immediately with a clear log line
+   instead of corrupting the staging partition.  Kernel auto-releases
+   the lock on process exit, so a crashed/restarted manager cannot
+   deadlock subsequent attempts.  Inlined into the function (rather
+   than abstracted into helpers) because it is the only call site.
+
+2. Mountpoint guard in download_image_from_server() right before
+   mkfs.ext4: if /mnt/bootpart is still a mountpoint after the umount
+   attempt, refuse to mkfs.  This catches any future code path that
+   bypasses the per-process lock.
+
+3. Re-raise CapEff = CapPrm at the start of fwupgrade_hal_download(),
+   mirroring the same block already in fwupgrade_hal_download_reboot_now()
+   (shared helper reraise_cap_effective() introduced in 0005).
+   CCSP's FwDl_ThreadFunc runs the HAL as uid 950 with CapEff=0, so
+   mkdir("/mnt/bootpart", 0755) on a freshly-rebooted device (where
+   the directory does not exist in the rootfs and /mnt is mode 0755
+   owned by root) fails with EACCES.  Restoring CapEff from CapPrm
+   grants CAP_DAC_OVERRIDE and lets the staging setup proceed.
+
+4. Check the transport (curl/tftp) exit status immediately after
+   run_command() returns, instead of falling through to the misleading
+   "MD5 verified successfully / Download successful" prints and only
+   noticing the failure at the bottom of the function.  The shell
+   wrapper stores the curl/tftp rc in /mnt/bootpart/dload_status (echo
+   always succeeds, so run_command() itself returns 0 even on failure),
+   so we read it back and return RETURN_ERR up front.  Three distinct
+   log lines for the three failure modes (status file missing,
+   status file unreadable, status file present with non-zero rc).
+   Also unlink HTTP_DWNLD_CONFIG_FILE so the next trigger does not
+   skip set_download_url on the "HTTP URL and file name is same as
+   previous!" path.
+---
+--- a/fwupgrade_hal.c
++++ b/fwupgrade_hal.c
+@@ -51,6 +51,7 @@
+ #include "cJSON.h"
+ #include <unistd.h>
+ #include <fcntl.h>
++#include <sys/file.h>
+ #include <sys/syscall.h>
+ #include <linux/reboot.h>
+ #include <linux/capability.h>
+@@ -337,8 +338,21 @@
+ 	}
+ 	/* Unmount the staging partition if it was left mounted by a
+ 	 * previous run — cleanup_mount() removes files but does not umount,
+-	 * and mkfs.ext4 fails immediately on a busy block device. */
++	 * and mkfs.ext4 fails immediately on a busy block device.
++	 *
++	 * Defence-in-depth: refuse to mkfs if the partition is still mounted
++	 * after the umount attempt.  This protects against a sibling HAL call
++	 * that holds an open fd into /mnt/bootpart (e.g. an in-progress curl)
++	 * which would make umount succeed silently while the FS is still busy,
++	 * and the subsequent mkfs would either fail mid-run or — worse — leave
++	 * the existing mount pointing at a freshly-formatted block device. */
+ 	run_command("umount " MOUNT_POINT_1 " 2>/dev/null", NULL, 0);
++	if (run_command("mountpoint -q " MOUNT_POINT_1, NULL, 0) == 0) {
++		fprintf(stderr, "%s: " MOUNT_POINT_1 " still mounted after umount; "
++		                "refusing to mkfs to avoid corrupting active staging\n",
++		        __func__);
++		return RETURN_ERR;
++	}
+ 	snprintf(cmd, sizeof(cmd), "mkfs.ext4 -F -L staging %s", partition_path);
+ 	ret = run_command(cmd, NULL, 0);
+ 	if (ret != 0) {
+@@ -453,5 +467,49 @@
+ 	}
+         run_command(cmd, NULL, 0);
+ 
++        /* CORE-1869: bail out immediately if the transport (curl/tftp) failed.
++         * The shell wrapper above captures the transport's exit status in
++         * /mnt/bootpart/dload_status, then `echo` always succeeds so
++         * run_command() itself returns 0 even on failure.  Without this
++         * early check the code below would print a misleading
++         * "MD5 verified successfully / Download successful" before the
++         * status-file check at the end of the function returns ERR, leaving
++         * confusing journal lines and risking the daemon being torn down by
++         * the next phase that expects a usable file in /mnt/bootpart.
++         *
++         * Three outcomes, kept distinct in the logs:
++         *   - status file missing       : transport never wrote status; treat as failure.
++         *   - status file present, rc=0 : transport succeeded; continue.
++         *   - status file present, rc!=0: transport failed; log rc and abort. */
++        {
++                FILE *sfp = fopen("/mnt/bootpart/dload_status", "r");
++                int   xfer_rc = -1; /* sentinel: unknown / status file unreadable */
++                int   xfer_ok = 0;
++                if (sfp == NULL) {
++                        fprintf(stderr,
++                                "%s: /mnt/bootpart/dload_status missing after transport, "
++                                "treating as transport failure\n", __func__);
++                } else {
++                        char b[32] = {0};
++                        if (fgets(b, sizeof(b) - 1, sfp)) {
++                                xfer_rc = atoi(b);
++                                xfer_ok = (xfer_rc == 0);
++                        } else {
++                                fprintf(stderr,
++                                        "%s: dload_status present but unreadable, "
++                                        "treating as transport failure\n", __func__);
++                        }
++                        fclose(sfp);
++                }
++                if (!xfer_ok) {
++                        fprintf(stderr,
++                                "%s: transport failed for '%s' (dload_status=%d), aborting download\n",
++                                __func__, fileName, xfer_rc);
++                        unlink(HTTP_DWNLD_CONFIG_FILE);
++                        cleanup_mount(MOUNT_POINT_1);
++                        return RETURN_ERR;
++                }
++        }
++
+ 	g_xconf_flag = get_xconf_flag();
+ 	if (g_xconf_flag == 1) {
+@@ -700,6 +758,12 @@
+ 		fprintf(stderr, "capset failed: %s\n", strerror(errno));
+ }
+ 
++/* Lock file path used to serialize concurrent OTA invocations.  Lives on
++ * tmpfs (/var/run); the kernel releases the flock automatically on process
++ * exit so a crashed/restarted manager cannot deadlock subsequent attempts.
++ */
++#define FWUPGRADE_LOCK_PATH "/var/run/fwupgrade.lock"
++
+ /**
+ Description: Start FW Download
+ Parameters: <None>
+@@ -710,7 +774,6 @@
+ */
+ INT fwupgrade_hal_download ()
+ {
+-    fprintf(stderr,"Entering %s\n", __func__);
++    int op_lock = -1;
++    INT rc = RETURN_ERR;
+-    struct hostent *host;
+-    struct in_addr **addr_list;
+     char hostname[1024] = {0};
+@@ -721,15 +784,52 @@
+     char dlFilename[256] = {0};
+-    unsigned char ipAddrInt[4] = {0};
+     char cmd[512] = {0};
++
++    fprintf(stderr,"Entering %s\n", __func__);
++
++    /* Serialize concurrent OTA invocations.  See block comment above
++     * fwupgrade_hal_download_reboot_now() for the race scenario.  Inlined
++     * (rather than abstracted into a helper) because this is the only call
++     * site; the lock/unlock pattern is short enough to read in place. */
++    op_lock = open(FWUPGRADE_LOCK_PATH,
++                   O_CREAT | O_RDWR | O_CLOEXEC, 0600);
++    if (op_lock < 0) {
++        fprintf(stderr, "%s: cannot open %s: %s\n",
++                __func__, FWUPGRADE_LOCK_PATH, strerror(errno));
++        return RETURN_ERR;
++    }
++    /* Defensive: never let the lock fd alias stdin (0).  If a future caller
++     * grows code that reads from fd 0 it must not accidentally read the
++     * lock file; the kernel guarantees open() returns the lowest free fd,
++     * which is 0 only if this process was started with stdin closed. */
++    if (op_lock == 0) {
++        int nfd = fcntl(op_lock, F_DUPFD_CLOEXEC, 3);
++        if (nfd < 0) {
++            fprintf(stderr, "%s: fcntl(F_DUPFD_CLOEXEC) failed: %s\n",
++                    __func__, strerror(errno));
++            close(op_lock);
++            return RETURN_ERR;
++        }
++        close(op_lock);
++        op_lock = nfd;
++    }
++    if (flock(op_lock, LOCK_EX | LOCK_NB) != 0) {
++        fprintf(stderr, "%s: another firmware upgrade operation is in "
++                        "progress (lock busy), refusing re-entry\n", __func__);
++        close(op_lock);
++        return RETURN_ERR;
++    }
++
++    reraise_cap_effective();
++
+     g_protocol = PROTOCOL_UNKNOWN;
+     if( fwupgrade_hal_get_download_url(dlHttpUrl, dlFilename) != RETURN_OK)
+     {
+-        return RETURN_ERR;
++        goto out;
+     }
+     if( strstr(dlHttpUrl, "http://") == NULL && strstr(dlHttpUrl, "https://") == NULL && strstr(dlHttpUrl, "www.") == NULL  && strstr(dlHttpUrl, "tftp://") == NULL)
+ 
+     {
+-        return RETURN_ERR;
++        goto out;
+     }
+ 
+     if((pstr = strstr(dlHttpUrl, "http://")))
+@@ -770,7 +870,7 @@
+         if (tftp_host == NULL) {
+             fprintf(stderr, "Failed on gethostbyname() for TFTP host: %s\n",
+                     hostname);
+-            return RETURN_ERR;
++            goto out;
+         }
+         snprintf(g_server_ip, sizeof(g_server_ip), "%s",
+                  inet_ntoa(*(struct in_addr *)tftp_host->h_addr_list[0]));
+@@ -781,9 +881,15 @@
+     if(RETURN_OK != download_image_from_server(dlHttpUrl, dlFilename))
+     {
+         fprintf(stderr,"failed download the image to CPE_1\n");
+-        return RETURN_ERR;
++        goto out;
++    }
++    rc = RETURN_OK;
++out:
++    if (op_lock >= 0) {
++        flock(op_lock, LOCK_UN);
++        close(op_lock);
+     }
+-    return RETURN_OK;
++    return rc;
+ }
+ 
+ 

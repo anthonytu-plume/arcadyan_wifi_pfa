@@ -1,0 +1,237 @@
+From: Mitja Horvat <mitja@plume.com>
+Date: Mon, 20 Apr 2026 10:00:00 +0200
+Subject: [PATCH] CORE-1325: Fix staging partition creation for firmware upgrade
+
+The download_image_from_server() function in rdkb-hal-bpi used fdisk to
+create a new partition followed by sgdisk to rename it. fdisk always
+creates the next available partition number (p5 on a 4-partition BPI-R4)
+rather than the hardcoded p14, so the subsequent sgdisk rename of p14
+fails, /dev/mmcblk0p14 is never created, and curl ends up writing the
+~700 MB sysupgrade image onto the rootfs overlay instead, filling the
+784 MB root partition.
+
+Fix has three parts:
+
+1. Call "sgdisk -e" first to move the GPT backup header to the physical
+   end of the eMMC.  When the disk image is written at flash time the GPT
+   backup header is placed right after the last partition, leaving no free
+   space visible to sgdisk even though the eMMC has gigabytes of space.
+   Return value is checked; a failure aborts with a clear error rather
+   than proceeding to partition creation with an unexpected disk layout.
+
+2. Replace the fdisk + sgdisk rename sequence with a single "sgdisk -n"
+   command that atomically creates partition 14 at the first free sector,
+   sets the Linux filesystem type (8300), and applies the "staging" label.
+
+3. notify_kernel_of_partition() registers the new partition with the
+   running kernel via the BLKPG ioctl (BLKPG_ADD_PARTITION).  "partprobe"
+   is not present on the target and "blockdev --rereadpt" fails with
+   EBUSY whenever any partition of the same disk is mounted (root always
+   lives on mmcblk0p4).
+
+   The logical sector size is queried via BLKSSZGET.  Both the ioctl
+   return value and the resulting sector_size are validated (must be > 0);
+   failure is treated as a hard error so bpart.start/length are never
+   computed with a wrong block size.
+
+   sgdisk --info output is parsed for the sector offsets.  sscanf return
+   values are checked; the function fails explicitly if the expected
+   fields cannot be found.  All open()/ioctl() return values are checked
+   with errno logged via strerror().
+
+   wait_for_partition_node() polls access(part_path, F_OK) with
+   exponential backoff (up to 5 attempts, 1-4s delays) and fails
+   explicitly if the node never appears.
+
+Also bump SRCREV_fwupgradehal to the current valid HEAD (2d25cbb) as the
+previously pinned commit (0c1948d) did not exist in the upstream
+repository.  Use SRCREV_fwupgradehal (matching name=fwupgradehal in
+SRC_URI) rather than plain SRCREV so the revision is actually pinned.
+
+Signed-off-by: Mitja Horvat <mitja@plume.com>
+---
+--- a/fwupgrade_hal.c
++++ b/fwupgrade_hal.c
+@@ -47,6 +47,11 @@
+ #include <errno.h>
+ #include "cJSON.h"
+ #include <unistd.h>
++#include <fcntl.h>
++#include <sys/ioctl.h>
++#include <sys/wait.h>
++#include <linux/blkpg.h>
++#include <linux/fs.h>
+ #define CMD_BUF 512
+ #define PATH_LEN 128
+ #define MAX_RETRIES 5
+@@ -156,6 +161,136 @@
+ 	return RETURN_ERR;
+ }
+ 
++/*
++ * Use the BLKPG ioctl to register a freshly-created GPT partition with
++ * the running kernel without re-reading the whole disk.
++ * blockdev --rereadpt and partprobe both fail with EBUSY when any
++ * partition of the disk is mounted (root always lives on mmcblk0p4).
++ *
++ * disk     - block device path, e.g. "/dev/mmcblk0"
++ * part_num - GPT partition number to add
++ *
++ * Returns 0 on success, -1 on any error.
++ */
++static int notify_kernel_of_partition(const char *disk, int part_num)
++{
++	FILE *info_fp;
++	char info_cmd[256];
++	char info_line[256];
++	long long first_sec = 0, last_sec = 0;
++	struct blkpg_partition bpart;
++	struct blkpg_ioctl_arg barg;
++	int disk_fd;
++	int sector_size;
++
++	snprintf(info_cmd, sizeof(info_cmd),
++		 "sgdisk --info=%d %s", part_num, disk);
++	info_fp = popen(info_cmd, "r");
++	if (info_fp == NULL) {
++		fprintf(stderr, "popen(\"%s\") failed: %s\n",
++			info_cmd, strerror(errno));
++		return -1;
++	}
++	while (fgets(info_line, sizeof(info_line), info_fp)) {
++		if (sscanf(info_line, " First sector: %lld", &first_sec) == 1)
++			continue;
++		if (sscanf(info_line, " Last sector: %lld", &last_sec) == 1)
++			continue;
++	}
++	{
++		int info_status = pclose(info_fp);
++
++		if (info_status != 0) {
++			if (WIFEXITED(info_status))
++				fprintf(stderr,
++					"sgdisk --info=%d exited with status %d\n",
++					part_num, WEXITSTATUS(info_status));
++			else
++				fprintf(stderr,
++					"sgdisk --info=%d failed with wait status %d\n",
++					part_num, info_status);
++			return -1;
++		}
++	}
++	if (first_sec <= 0 || last_sec <= 0) {
++		fprintf(stderr, "Failed to parse partition %d sector offsets "
++			"from sgdisk --info output\n", part_num);
++		return -1;
++	}
++	if (last_sec < first_sec) {
++		fprintf(stderr, "Partition %d: last sector (%lld) < first sector (%lld)\n",
++			part_num, last_sec, first_sec);
++		return -1;
++	}
++
++	disk_fd = open(disk, O_RDWR);
++	if (disk_fd < 0) {
++		fprintf(stderr, "Failed to open %s: %s\n", disk, strerror(errno));
++		return -1;
++	}
++	sector_size = 0;
++	if (ioctl(disk_fd, BLKSSZGET, &sector_size) < 0) {
++		fprintf(stderr, "Failed to get sector size for %s: %s\n",
++			disk, strerror(errno));
++		close(disk_fd);
++		return -1;
++	}
++	if (sector_size <= 0) {
++		fprintf(stderr, "Invalid sector size %d for %s\n",
++			sector_size, disk);
++		close(disk_fd);
++		return -1;
++	}
++
++	memset(&bpart, 0, sizeof(bpart));
++	bpart.start  = first_sec * (long long)sector_size;
++	bpart.length = (last_sec - first_sec + 1) * (long long)sector_size;
++	bpart.pno    = part_num;
++
++	memset(&barg, 0, sizeof(barg));
++	barg.op      = BLKPG_ADD_PARTITION;
++	barg.datalen = (int)sizeof(bpart);
++	barg.data    = &bpart;
++
++	if (ioctl(disk_fd, BLKPG, &barg) < 0) {
++		fprintf(stderr, "BLKPG_ADD_PARTITION ioctl failed: %s\n",
++			strerror(errno));
++		close(disk_fd);
++		return -1;
++	}
++	close(disk_fd);
++	return 0;
++}
++
++/*
++ * Poll for a partition device node to appear after BLKPG_ADD_PARTITION.
++ * Uses exponential backoff: checks immediately, then waits 1s, 2s, 4s
++ * before each retry (MAX_RETRIES attempts total, max ~11s wait).
++ *
++ * part_path - device node to wait for, e.g. "/dev/mmcblk0p14"
++ *
++ * Returns 0 once the node exists, -1 if it never appears.
++ */
++static int wait_for_partition_node(const char *part_path)
++{
++	int attempt;
++	int wait_seconds = 1;
++
++	for (attempt = 0; attempt < MAX_RETRIES; attempt++) {
++		if (access(part_path, F_OK) == 0)
++			return 0;
++		if (attempt < MAX_RETRIES - 1) {
++			sleep(wait_seconds);
++			if (wait_seconds < 4)
++				wait_seconds *= 2;
++		}
++	}
++	fprintf(stderr,
++		"Partition device node %s did not appear after "
++		"BLKPG_ADD_PARTITION: %s\n",
++		part_path, strerror(errno));
++	return -1;
++}
+ 
+ /*
+     download the image from httpserver and store in /tmp
+@@ -178,14 +289,25 @@
+         if (access(partition_path, F_OK) == 0) {
+                 fprintf(stderr,"Partition %s already exists. Skipping creation.\n", partition_path);
+         } else {
+-		ret = run_command("echo -e \"n\n\n\n+3G\nw\" | fdisk /dev/mmcblk0", NULL, 0);
+-        	if (ret != 0) {
+-                	fprintf(stderr, "Failed to create new partition\n");
+-                	return -1;
+-        	}
+-	
+-	snprintf(cmd, sizeof(cmd), "sgdisk -c 14:\"staging\" /dev/mmcblk0");
+-	run_command(cmd, NULL, 0);
++		ret = run_command("sgdisk -e /dev/mmcblk0", NULL, 0);
++		if (ret != 0) {
++			fprintf(stderr, "Failed to relocate GPT backup header\n");
++			return -1;
++		}
++
++		ret = run_command("sgdisk -n 14:0:+3G -t 14:8300 -c 14:staging /dev/mmcblk0", NULL, 0);
++		if (ret != 0) {
++			fprintf(stderr, "Failed to create staging partition\n");
++			return -1;
++		}
++
++		ret = notify_kernel_of_partition("/dev/mmcblk0", 14);
++		if (ret != 0)
++			return -1;
++
++		ret = wait_for_partition_node(partition_path);
++		if (ret != 0)
++			return -1;
+ 	snprintf(cmd, sizeof(cmd), "mkfs.ext4 -F -L staging %s", partition_path);
+         ret = run_command(cmd, NULL, 0);
+         if (ret != 0) {

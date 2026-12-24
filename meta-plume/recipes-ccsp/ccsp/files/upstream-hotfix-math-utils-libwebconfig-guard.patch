@@ -1,0 +1,46 @@
+From: Amalesh Nandh KR <anandhkr@plume.com>
+Subject: [PATCH] upstream-hotfix: build libwifi_math_utils unconditionally
+
+source/core/Makefile.am links -lwifi_math_utils unconditionally (see
+OneWifi_LDFLAGS, outside any if/endif block) -- every ccsp-one-wifi
+build needs this library regardless of --enable/--disable-libwebconfig.
+
+But source/utils/math_utils/Makefile.am wraps its ENTIRE contents,
+including the lib_LTLIBRARIES declaration itself, in `if LIBWEBCONFIG
+... endif`. This bbappend pins OneWifi to a develop-branch commit
+where that conditional evaluates false for the plain (non-libwebconfig)
+ccsp-one-wifi build, so `make` in source/utils/math_utils silently does
+nothing ("Nothing to be done for 'all'") and source/core then fails at
+link time with "cannot find -lwifi_math_utils".
+
+The library's own sources (equation/matrix/vector/statistics/etc, all
+generic math helpers) have nothing to do with libwebconfig -- the `if
+LIBWEBCONFIG` wrapper around this whole file looks like it was
+copy-pasted from source/platform/Makefile.am (which legitimately needs
+it) when this utility library was split out. Drop the wrapper so this
+file's own targets always build, matching what source/core actually
+requires.
+
+Upstream-Status: Pending
+
+DROP when upstream OneWifi either makes source/core's math_utils link
+conditional on the same flag, or stops wrapping this file's content in
+`if LIBWEBCONFIG`.
+
+Signed-off-by: Amalesh Nandh KR <anandhkr@plume.com>
+---
+diff --git a/source/utils/math_utils/Makefile.am b/source/utils/math_utils/Makefile.am
+@@ -19,7 +19,6 @@
+
+ # Enable if PLATFORM_BANANAPI or LIBWEBCONFIG is set
+
+-if LIBWEBCONFIG
+ AM_CFLAGS = -D_ANSC_LINUX
+ AM_CFLAGS += -D_ANSC_USER
+ if CCSP_ARCH_ARM
+@@ -60,4 +59,3 @@
+ libwifi_math_utils_la_CPPFLAGS += -I${PKG_CONFIG_SYSROOT_DIR}${includedir}/opensync_headers
+ #include_HEADERS =  $(top_srcdir)/source/utils/wifi_util.h
+ noinst_HEADERS = $(top_srcdir)/source/utils/wifi_util.h
+-endif
+

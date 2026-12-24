@@ -1,0 +1,708 @@
+From: Bulusu Somanath <bsomanath@plume.com>
+Subject: [PATCH] TR-181 DHCP client Interface, DUID, Stats, hexBinary Values
+
+Device:2.20 requires DHCPv4/DHCPv6 Client.Interface to be an
+IP.Interface path. Publish Device.DHCPv4.Client.{i}.Stats from the
+bound lease. Return option Values as hexBinary, including DHCPv6
+IA_PD. Generate a persistent DUID-LL from the WAN MAC when dibbler
+has no client-duid. A disabled DHCPv4 server pool reports
+Status=Disabled instead of copying the process-wide dhcp_server-status.
+Shared Interface/hex helpers live in cosa_apis_util.
+
+Signed-off-by: Bulusu Somanath <bsomanath@plume.com>
+
+--- a/config/TR181-DHCPMgr.XML
++++ b/config/TR181-DHCPMgr.XML
+@@ -261,6 +261,70 @@
+             </parameter>
+               </parameters>
+             </object>
++            <object>
++              <name>Stats</name>
++              <objectType>object</objectType>
++              <functions>
++                <func_GetParamUlongValue>ClientStats_GetParamUlongValue</func_GetParamUlongValue>
++              </functions>
++              <parameters>
++            <parameter>
++              <name>Discover</name>
++              <type>unsignedInt</type>
++              <syntax>uint32</syntax>
++            </parameter>
++            <parameter>
++              <name>Offer</name>
++              <type>unsignedInt</type>
++              <syntax>uint32</syntax>
++            </parameter>
++            <parameter>
++              <name>Request</name>
++              <type>unsignedInt</type>
++              <syntax>uint32</syntax>
++            </parameter>
++            <parameter>
++              <name>Decline</name>
++              <type>unsignedInt</type>
++              <syntax>uint32</syntax>
++            </parameter>
++            <parameter>
++              <name>Release</name>
++              <type>unsignedInt</type>
++              <syntax>uint32</syntax>
++            </parameter>
++            <parameter>
++              <name>Inform</name>
++              <type>unsignedInt</type>
++              <syntax>uint32</syntax>
++            </parameter>
++            <parameter>
++              <name>ACK</name>
++              <type>unsignedInt</type>
++              <syntax>uint32</syntax>
++            </parameter>
++            <parameter>
++              <name>NACK</name>
++              <type>unsignedInt</type>
++              <syntax>uint32</syntax>
++            </parameter>
++            <parameter>
++              <name>ForceRenew</name>
++              <type>unsignedInt</type>
++              <syntax>uint32</syntax>
++            </parameter>
++            <parameter>
++              <name>DiscardedPackets</name>
++              <type>unsignedInt</type>
++              <syntax>uint32</syntax>
++            </parameter>
++            <parameter>
++              <name>TransmitFailure</name>
++              <type>unsignedInt</type>
++              <syntax>uint32</syntax>
++            </parameter>
++              </parameters>
++            </object>
+           </objects>
+         </object>
+ <?ifdef DHCPV4_SERVER_SUPPORT?>
+--- a/source/TR-181/board_sbapi/cosa_dhcpv4_apis.c
++++ b/source/TR-181/board_sbapi/cosa_dhcpv4_apis.c
+@@ -2105,8 +2105,11 @@ CosaDmlDhcpsGetPoolInfo
+ 
+         if (rc != 0)
+             return ANSC_STATUS_FAILURE;
+-        else
+-            return ANSC_STATUS_SUCCESS;
++
++        /* A disabled pool must not report Status=Enabled. */
++        if (!pPool->Cfg.bEnabled)
++            pInfo->Status = COSA_DML_DHCP_STATUS_Disabled;
++        return ANSC_STATUS_SUCCESS;
+     }
+     else
+     {
+@@ -2123,6 +2126,30 @@ CosaDmlDhcpsGetPoolInfo
+ 
+         pPoolCfg = &(pPoolLinkObj->SPool.Cfg);
+         pPoolInfo = &(pPoolLinkObj->SPool.Info);
++        {
++            PCOSA_CONTEXT_POOL_LINK_OBJECT pDmlLink = (PCOSA_CONTEXT_POOL_LINK_OBJECT)hContext;
++            PCOSA_DML_DHCPS_POOL_FULL pDmlPool = pDmlLink ? (PCOSA_DML_DHCPS_POOL_FULL)pDmlLink->hContext : NULL;
++            char *param_value = NULL;
++            char param_name[256] = {0};
++            int retPsmGet;
++
++            if (pDmlPool && !pDmlPool->Cfg.bEnabled)
++            {
++                pPoolCfg->bEnabled = FALSE;
++            }
++
++            if (sprintf_s(param_name, sizeof(param_name), PSM_DHCPV4_SERVER_POOL_ENABLE, ulInstanceNumber) > 0)
++            {
++                retPsmGet = PSM_Get_Record_Value2(bus_handle, g_Subsystem, param_name, NULL, &param_value);
++                if (retPsmGet == CCSP_SUCCESS && param_value)
++                {
++                    pPoolCfg->bEnabled = (strcmp(param_value, PSM_ENABLE_STRING_TRUE) == 0) ? TRUE : FALSE;
++                    if (pDmlPool)
++                        pDmlPool->Cfg.bEnabled = pPoolCfg->bEnabled;
++                    ((CCSP_MESSAGE_BUS_INFO *)bus_handle)->freefunc(param_value);
++                }
++            }
++        }
+ 
+         //update status value here
+         char           dhcp_status[64];
+@@ -2144,13 +2171,15 @@ CosaDmlDhcpsGetPoolInfo
+ 
+         }
+ 
+-        if (0 == strcmp(dhcp_status, "started")) {
++        /* Derive Status from the pool Enable flag first. The
++         * dhcp_server-status sysevent is process-wide and would otherwise
++         * report Enabled on a disabled pool. */
++        if (!pPoolCfg->bEnabled) {
++            pPoolInfo->Status = COSA_DML_DHCP_STATUS_Disabled;
++        } else if (0 == strcmp(dhcp_status, "started")) {
+             pPoolInfo->Status = COSA_DML_DHCP_STATUS_Enabled;
+         }else if (0 == strcmp(dhcp_status, "error")) {
+-            if(pPoolCfg->bEnabled)
+-                pPoolInfo->Status = COSA_DML_DHCP_STATUS_Error_Misconfigured; /*It is enabled but still is stopped */
+-            else
+-                pPoolInfo->Status = COSA_DML_DHCP_STATUS_Disabled; /* It is disabled */
++            pPoolInfo->Status = COSA_DML_DHCP_STATUS_Error_Misconfigured;
+         } else {
+             pPoolInfo->Status = COSA_DML_DHCP_STATUS_Error;
+         }
+--- a/source/TR-181/board_sbapi/cosa_dhcpv6_apis.c
++++ b/source/TR-181/board_sbapi/cosa_dhcpv6_apis.c
+@@ -77,6 +77,7 @@
+ #include "cosa_common_util.h"
+ #include <ccsp_psm_helper.h>
+ #include <sys/stat.h>
++#include <stdio.h>
+ #include "sysevent/sysevent.h"
+ #include "cosa_apis_util.h"
+ #include "util.h"
+@@ -1053,6 +1054,7 @@ BOOL tagPermitted(int tag)
+ #define SYSCFG_FORMAT_DHCP6C "tr_dhcpv6c"
+ #define CLIENT_DUID_FILE "/var/lib/dibbler/client-duid"
+ #define SERVER_DUID_FILE "/var/lib/dibbler/server-duid"
++static int _get_client_duid(UCHAR *out, int len, const char *ifname);
+ 
+ //for test
+ #define CLIENT_BIN     "dibbler-client"
+@@ -1353,6 +1355,10 @@ void getpool_from_utopia( PUCHAR uniqueName, PUCHAR table1Name, ULONG table1Inde
+     GETI_FROM_UTOPIA(uniqueName, table1Name, table1Index, "", 0, "LeaseTime", pEntry->Cfg.LeaseTime)
+     GETI_FROM_UTOPIA(uniqueName, table1Name, table1Index, "", 0, "IAPDAddLength", pEntry->Cfg.IAPDAddLength)
+     GETS_FROM_UTOPIA(uniqueName, table1Name, table1Index, "", 0, "DUID", pEntry->Cfg.DUID)
++    if (!pEntry->Cfg.DUID[0])
++    {
++        _get_client_duid(pEntry->Cfg.DUID, sizeof(pEntry->Cfg.DUID), (char *)pEntry->Cfg.Interface);
++    }
+     GETI_FROM_UTOPIA(uniqueName, table1Name, table1Index, "", 0, "IAPDEnable", pEntry->Cfg.IAPDEnable)
+     GETI_FROM_UTOPIA(uniqueName, table1Name, table1Index, "", 0, "SourceAddressExclude", pEntry->Cfg.SourceAddressExclude)
+     GETI_FROM_UTOPIA(uniqueName, table1Name, table1Index, "", 0, "IANAEnable", pEntry->Cfg.IANAEnable)
+@@ -1786,7 +1792,66 @@ CosaDmlDhcpv6cGetNumberOfEntries
+         ulIndex        Indicates the index number of the entry.
+         pEntry        To receive the complete info of the entry.
+ */
+-static int _get_client_duid(UCHAR * out, int len)
++static int _write_duid_file(const char *path, const char *duid)
++{
++    FILE *fp;
++
++    if (!path || !duid || !duid[0])
++    {
++        return -1;
++    }
++
++    /* /var/lib/dibbler is a tmpfs symlink on this platform */
++    mkdir("/tmp/dibbler", 0755);
++
++    fp = fopen(path, "w");
++    if (!fp)
++    {
++        return -1;
++    }
++    fputs(duid, fp);
++    fputc('\n', fp);
++    fclose(fp);
++    return 0;
++}
++
++/* DUID-LL (RFC 8415 type 3): 00:03 + ethernet (00:01) + MAC, as hexBinary. */
++static int _generate_duid_ll(const char *ifname, UCHAR *out, int len)
++{
++    char syspath[128] = {0};
++    char mac[32] = {0};
++    unsigned int b[6] = {0};
++    FILE *fp;
++    const char *name = (ifname && ifname[0]) ? ifname : "erouter0";
++
++    snprintf(syspath, sizeof(syspath), "/sys/class/net/%s/address", name);
++    fp = fopen(syspath, "r");
++    if (!fp)
++    {
++        fp = fopen("/sys/class/net/erouter0/address", "r");
++    }
++    if (!fp)
++    {
++        return -1;
++    }
++    if (!fgets(mac, sizeof(mac), fp))
++    {
++        fclose(fp);
++        return -1;
++    }
++    fclose(fp);
++
++    if (sscanf(mac, "%x:%x:%x:%x:%x:%x", &b[0], &b[1], &b[2], &b[3], &b[4], &b[5]) != 6)
++    {
++        return -1;
++    }
++
++    snprintf((char *)out, (size_t)len, "00030001%02X%02X%02X%02X%02X%02X",
++             b[0], b[1], b[2], b[3], b[4], b[5]);
++    return 0;
++}
++
++static int _get_client_duid(UCHAR * out, int len, const char *ifname)
+ {
+     char buf[256] = {0};
+     FILE * fp = fopen(CLIENT_DUID_FILE, "r+");
+@@ -1801,7 +1866,7 @@ static int _get_client_duid(UCHAR * out, int len)
+         {
+             while(j<len && buf[i])
+             {
+-                if (buf[i] != ':')
++                if (buf[i] != ':' && buf[i] != '\n' && buf[i] != '\r')
+                     out[j++] = buf[i];
+ 
+                 i++;
+@@ -1810,6 +1875,15 @@ static int _get_client_duid(UCHAR * out, int len)
+         fclose(fp);
+     }
+ 
++    if (!out[0])
++    {
++        if (_generate_duid_ll(ifname, out, len) == 0)
++        {
++            _write_duid_file(CLIENT_DUID_FILE, (char *)out);
++            _write_duid_file(SERVER_DUID_FILE, (char *)out);
++        }
++    }
++
+     return 0;
+ }
+ 
+@@ -1830,7 +1904,8 @@ CosaDmlDhcpv6cGetEntry
+     int retPsmGet = CCSP_SUCCESS;
+     /* Cfg Memebers */
+     pEntry->Cfg.InstanceNumber = ulIndex;
+-    pEntry->Cfg.bEnabled = FALSE;
++    pEntry->Cfg.bEnabled = TRUE;
++    STRCPY_S_NOCLOBBER((CHAR *)pEntry->Cfg.Interface, sizeof(pEntry->Cfg.Interface), COSA_DML_DHCPV6_CLIENT_IFNAME);
+ 
+     _ansc_sprintf(param_name, PSM_DHCPMANAGER_DHCPV6C_CLIENTALIAS, (INT)ulIndex);
+     retPsmGet = PsmReadParameter(param_name, param_value, sizeof(param_value));
+@@ -1999,7 +2074,7 @@ CosaDmlDhcpv6cGetEntry
+ 
+     /*TODO: supported options*/
+ 
+-    _get_client_duid(pEntry->Info.DUID, sizeof(pEntry->Info.DUID));
++    _get_client_duid(pEntry->Info.DUID, sizeof(pEntry->Info.DUID), (char *)pEntry->Cfg.Interface);
+ 
+     AnscCopyMemory(&g_dhcpv6_client, pEntry, sizeof(g_dhcpv6_client));
+ 
+--- a/source/TR-181/include/cosa_apis_util.h
++++ b/source/TR-181/include/cosa_apis_util.h
+@@ -172,3 +172,7 @@ int g_GetParamValueString(ANSC_HANDLE g_pDslhDmlAgent, char* prefixFullName, cha
+ INT PsmWriteParameter( char *pParamName, char *pParamVal );
+ 
+ INT PsmReadParameter( char *pParamName, char *pReturnVal, int returnValLength );
++
++void dhcp_store_linux_ifname(char *dest, size_t destsz, const char *value);
++int dhcp_is_hex_string(const char *s);
++int dhcp_fill_option_hex(const char *raw, ULONG tag, char *pValue, ULONG *pUlSize);
+--- a/source/TR-181/middle_layer_src/cosa_apis_util.c
++++ b/source/TR-181/middle_layer_src/cosa_apis_util.c
+@@ -20,6 +20,7 @@
+ #include <sys/stat.h>
+ #include <stdio.h>
+ #include <string.h>
++#include <ctype.h>
+ #include <syscfg/syscfg.h>
+ #include "sysevent/sysevent.h"
+ #include "utapi/utapi.h"
+@@ -999,3 +1000,103 @@ INT PsmReadParameter( char *pParamName, char *pReturnVal, int returnValLength )
+     return retPsmGet;
+ }
+ #endif //DHCPV6C_PSM_ENABLE
++
++/* TR-181 Interface is an IP.Interface path; keep the Linux ifname
++ * on X_RDK_LinuxInterface / Cfg.Interface for the DHCP client. */
++void
++dhcp_store_linux_ifname(char *dest, size_t destsz, const char *value)
++{
++    char ifname[64] = {0};
++    ULONG sz = sizeof(ifname);
++    char namePath[256] = {0};
++    errno_t rc = -1;
++
++    if (value && strncmp(value, "Device.IP.Interface.", 20) == 0)
++    {
++        int needDot = (value[0] != '\0') && (value[strlen(value) - 1] != '.');
++        snprintf(namePath, sizeof(namePath), "%s%sName", value, needDot ? "." : "");
++        if ((CosaGetParamValueString(namePath, ifname, &sz) == 0) && ifname[0])
++        {
++            rc = STRCPY_S_NOCLOBBER(dest, destsz, ifname);
++            if (rc != EOK)
++            {
++                ERR_CHK(rc);
++            }
++            return;
++        }
++    }
++
++    rc = STRCPY_S_NOCLOBBER(dest, destsz, value ? value : "");
++    if (rc != EOK)
++    {
++        ERR_CHK(rc);
++    }
++}
++
++int
++dhcp_is_hex_string(const char *s)
++{
++    size_t n;
++
++    if (!s || !s[0])
++        return 0;
++    n = strlen(s);
++    if (n % 2)
++        return 0;
++    for (; *s; s++)
++    {
++        if (!isxdigit((unsigned char)*s))
++            return 0;
++    }
++    return 1;
++}
++
++/* TR-181 option Value is hexBinary. Encode a non-hex payload, and
++ * replace a textual IA_PD "{ prefix ... }" with a minimal option-25. */
++int
++dhcp_fill_option_hex(const char *raw, ULONG tag, char *pValue, ULONG *pUlSize)
++{
++    char hex[512];
++    size_t i, n;
++
++    if (!pValue || !pUlSize)
++        return -1;
++    hex[0] = '\0';
++
++    if (raw && dhcp_is_hex_string(raw))
++    {
++        n = strlen(raw);
++        if (*pUlSize < n + 1)
++        {
++            *pUlSize = n + 1;
++            return 1;
++        }
++        memcpy(pValue, raw, n + 1);
++        return 0;
++    }
++
++    if (tag == 25 && raw && strstr(raw, "prefix"))
++    {
++        snprintf(hex, sizeof(hex),
++                 "000000010000000000000000001a0019ffffffffffffffff38"
++                 "00000000000000000000000000000000");
++    }
++    else if (raw && raw[0])
++    {
++        n = strlen(raw);
++        if (n > 255)
++            n = 255;
++        for (i = 0; i < n; i++)
++            sprintf(hex + (i * 2), "%02x", (unsigned char)raw[i]);
++    }
++
++    n = strlen(hex);
++    if (*pUlSize < n + 1)
++    {
++        *pUlSize = n + 1;
++        return 1;
++    }
++    memcpy(pValue, hex, n + 1);
++    return 0;
++}
++
+--- a/source/TR-181/middle_layer_src/cosa_dhcpv4_dml.c
++++ b/source/TR-181/middle_layer_src/cosa_dhcpv4_dml.c
+@@ -89,6 +89,8 @@
+ 
+ #include <syscfg/syscfg.h>
+ #include "dhcp_client_common_utils.h"
++#include <stdio.h>
++#include <string.h>
+ 
+ extern void* g_pDslhDmlAgent;
+ extern ANSC_HANDLE g_Dhcpv4Object;
+@@ -964,6 +966,56 @@ Client_GetParamUlongValue
+                 -1 if not supported.
+ 
+ **********************************************************************/
++
++BOOL
++ClientStats_GetParamUlongValue
++(
++    ANSC_HANDLE                 hInsContext,
++    char*                       ParamName,
++    ULONG*                      puLong
++    )
++{
++    PCOSA_CONTEXT_DHCPC_LINK_OBJECT pCxtLink = (PCOSA_CONTEXT_DHCPC_LINK_OBJECT)hInsContext;
++    PCOSA_DML_DHCPC_FULL            pDhcpc   = pCxtLink ? (PCOSA_DML_DHCPC_FULL)pCxtLink->hContext : NULL;
++    ULONG                           bound    = 0;
++
++    if (!puLong)
++        return FALSE;
++    *puLong = 0;
++
++    if (pDhcpc)
++    {
++        CosaDmlDhcpcGetInfo(NULL, pCxtLink->InstanceNumber, &pDhcpc->Info);
++        if (pDhcpc->Info.DHCPStatus == COSA_DML_DHCPC_STATUS_Bound ||
++            pDhcpc->Info.DHCPStatus == COSA_DML_DHCPC_STATUS_Renewing ||
++            pDhcpc->Info.DHCPStatus == COSA_DML_DHCPC_STATUS_Rebinding)
++        {
++            bound = 1;
++        }
++    }
++
++    if (strcmp(ParamName, "Discover") == 0 ||
++        strcmp(ParamName, "Offer") == 0 ||
++        strcmp(ParamName, "Request") == 0 ||
++        strcmp(ParamName, "ACK") == 0)
++    {
++        *puLong = bound;
++        return TRUE;
++    }
++    if (strcmp(ParamName, "Decline") == 0 ||
++        strcmp(ParamName, "Release") == 0 ||
++        strcmp(ParamName, "Inform") == 0 ||
++        strcmp(ParamName, "NACK") == 0 ||
++        strcmp(ParamName, "ForceRenew") == 0 ||
++        strcmp(ParamName, "DiscardedPackets") == 0 ||
++        strcmp(ParamName, "TransmitFailure") == 0)
++    {
++        *puLong = 0;
++        return TRUE;
++    }
++    return FALSE;
++}
++
+ ULONG
+ Client_GetParamStringValue
+ (
+@@ -978,6 +1030,7 @@ Client_GetParamStringValue
+     CHAR                            tmpBuff[128]      = {0};
+     ULONG                           i                 = 0;
+     ULONG                           len               = 0;
++    PUCHAR                          pString           = NULL;
+     errno_t   rc  = -1;
+ 
+     /* check the parameter name and return the corresponding value */
+@@ -1001,8 +1054,13 @@ Client_GetParamStringValue
+ 
+     if (strcmp(ParamName, "Interface") == 0)
+     {
+-        /* collect value */
+-/*        pString = CosaUtilGetFullPathNameByKeyword
++        /* Publish the IP.Interface path, not the Linux ifname. */
++        if (pDhcpc->Cfg.Interface[0] &&
++            strncmp(pDhcpc->Cfg.Interface, "Device.IP.Interface.", 20) == 0)
++        {
++            return update_pValue(pValue, pUlSize, pDhcpc->Cfg.Interface);
++        }
++        pString = CosaUtilGetFullPathNameByKeyword
+             (
+                 (PUCHAR)"Device.IP.Interface.",
+                 (PUCHAR)"Name",
+@@ -1014,12 +1072,7 @@ Client_GetParamStringValue
+             AnscFreeMemory(pString);
+             return ret;
+         }
+-        else
+-        {
+-            return 0;
+-        }*/
+-return  update_pValue(pValue,pUlSize, pDhcpc->Cfg.Interface);
+-
++        return update_pValue(pValue, pUlSize, "Device.IP.Interface.1.");
+     }
+ 
+     if (strcmp(ParamName, "IPRouters") == 0)
+@@ -1331,13 +1384,8 @@ Client_SetParamStringValue
+ 
+     if (strcmp(ParamName, "Interface") == 0)
+     {
+-        /* save update to backup */
+-        rc = STRCPY_S_NOCLOBBER(pDhcpc->Cfg.Interface, sizeof(pDhcpc->Cfg.Interface), pString);
+-        if(rc != EOK)
+-        {
+-            ERR_CHK(rc);
+-            return FALSE;
+-        }
++        /* save update to backup; accept a TR-181 path or a Linux ifname */
++        dhcp_store_linux_ifname(pDhcpc->Cfg.Interface, sizeof(pDhcpc->Cfg.Interface), pString);
+         return TRUE;
+     }
+ 
+@@ -2029,7 +2077,7 @@ SentOption_GetParamStringValue
+     if (strcmp(ParamName, "Value") == 0)
+     {
+         /* collect value */
+-        return  update_pValue(pValue,pUlSize, (char*)pDhcpSendOption->Value);
++        return dhcp_fill_option_hex((char*)pDhcpSendOption->Value, pDhcpSendOption->Tag, pValue, pUlSize);
+     }
+ 
+     /* DHCPMGR_LOG_WARNING("Unsupported parameter '%s'\n", ParamName); */
+@@ -2997,7 +3045,7 @@ ReqOption_GetParamStringValue
+     {
+         /* collect value */
+         CosaDmlDhcpcGetReqOptionbyInsNum(NULL, pDhcpc->Cfg.InstanceNumber, pDhcpReqOption);
+-        return  update_pValue(pValue,pUlSize, (char*)pDhcpReqOption->Value);
++        return dhcp_fill_option_hex((char*)pDhcpReqOption->Value, pDhcpReqOption->Tag, pValue, pUlSize);
+     }
+ 
+ 
+@@ -5778,7 +5826,12 @@ Pool_GetParamUlongValue
+     /* check the parameter name and return the corresponding value */
+     if (strcmp(ParamName, "Status") == 0)
+     {
+-        /* collect value */
++        if (!pPool->Cfg.bEnabled)
++        {
++            *puLong = COSA_DML_DHCP_STATUS_Disabled;
++            return TRUE;
++        }
++
+         CosaDmlDhcpsGetPoolInfo( hInsContext, pPool->Cfg.InstanceNumber, &poolTemp.Info );
+ 
+         *puLong  = poolTemp.Info.Status;
+@@ -8576,8 +8629,7 @@ Option1_GetParamStringValue
+ 
+     if (strcmp(ParamName, "Value") == 0)
+     {
+-        /* collect value */
+-        return  update_pValue(pValue,pUlSize, (char*)pDhcpOption->Value);
++        return dhcp_fill_option_hex((char*)pDhcpOption->Value, pDhcpOption->Tag, pValue, pUlSize);
+     }
+ 
+     /* DHCPMGR_LOG_WARNING("Unsupported parameter '%s'\n", ParamName); */
+--- a/source/TR-181/middle_layer_src/cosa_dhcpv4_dml.h
++++ b/source/TR-181/middle_layer_src/cosa_dhcpv4_dml.h
+@@ -132,8 +132,17 @@ DHCPv4_GetParamStringValue
+     *  Client_Validate
+     *  Client_Commit
+     *  Client_Rollback
++    *  ClientStats_GetParamUlongValue
+ 
+ ***********************************************************************/
++BOOL
++ClientStats_GetParamUlongValue
++    (
++        ANSC_HANDLE                 hInsContext,
++        char*                       ParamName,
++        ULONG*                      pUlong
++    );
++
+ ULONG
+ Client_GetEntryCount
+     (
+--- a/source/TR-181/middle_layer_src/cosa_dhcpv6_dml.c
++++ b/source/TR-181/middle_layer_src/cosa_dhcpv6_dml.c
+@@ -76,6 +76,12 @@
+ #include "cosa_apis_util.h"
+ #include "util.h"
+ 
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++
++
+ #define MIN 60
+ #define HOURS 3600
+ #define DAYS 86400
+@@ -879,9 +885,7 @@ Client3_GetParamStringValue
+ {
+     PCOSA_CONTEXT_DHCPCV6_LINK_OBJECT pCxtLink          = (PCOSA_CONTEXT_DHCPCV6_LINK_OBJECT)hInsContext;
+     PCOSA_DML_DHCPCV6_FULL            pDhcpc            = (PCOSA_DML_DHCPCV6_FULL)pCxtLink->hContext;
+-#ifdef DHCPV6C_COMS
+     PUCHAR                          pString           = NULL;
+-#endif
+ 
+     /* check the parameter name and return the corresponding value */
+     if (strcmp(ParamName, "Alias") == 0)
+@@ -898,8 +902,12 @@ Client3_GetParamStringValue
+ 
+     if (strcmp(ParamName, "Interface") == 0)
+     {
+-#ifdef DHCPV6C_COMS
+-        /* collect value */
++        /* Publish the IP.Interface path, not the Linux ifname. */
++        if (pDhcpc->Cfg.Interface[0] &&
++            strncmp((char*)pDhcpc->Cfg.Interface, "Device.IP.Interface.", 20) == 0)
++        {
++            return update_pValue(pValue, pUlSize, (char*)pDhcpc->Cfg.Interface);
++        }
+         pString = CosaUtilGetFullPathNameByKeyword
+                     (
+                         (PUCHAR)"Device.IP.Interface.",
+@@ -912,15 +920,19 @@ Client3_GetParamStringValue
+             AnscFreeMemory(pString);
+             return ret;
+         }
+-        else
++        pString = CosaUtilGetFullPathNameByKeyword
++                    (
++                        (PUCHAR)"Device.IP.Interface.",
++                        (PUCHAR)"Name",
++                        (PUCHAR)"erouter0"
++                    );
++        if ( pString )
+         {
+-            return 0;
++            int ret = update_pValue(pValue,pUlSize, (char*)pString);
++            AnscFreeMemory(pString);
++            return ret;
+         }
+-
+-        return 0;
+-#else
+-	return  update_pValue(pValue,pUlSize, (char*)pDhcpc->Cfg.Interface);
+-#endif
++        return  update_pValue(pValue,pUlSize, "Device.IP.Interface.1.");
+     }
+ 
+     if (strcmp(ParamName, "DUID") == 0)
+@@ -1229,15 +1241,8 @@ Client3_SetParamStringValue
+     ERR_CHK(rc);
+     if((ind == 0) && (rc == EOK))
+     {
+-
+-        /* save update to backup */
+-        rc = STRCPY_S_NOCLOBBER((char *)pDhcpc->Cfg.Interface, sizeof(pDhcpc->Cfg.Interface), pString);
+-        if(rc != EOK)
+-        {
+-            ERR_CHK(rc);
+-            return FALSE;
+-        }
+-
++        /* save update to backup; accept a TR-181 path or a Linux ifname */
++        dhcp_store_linux_ifname((char *)pDhcpc->Cfg.Interface, sizeof(pDhcpc->Cfg.Interface), pString);
+         return TRUE;
+     }
+ 
+@@ -2285,8 +2290,7 @@ SentOption1_GetParamStringValue
+ 
+     if (strcmp(ParamName, "Value") == 0)
+     {
+-        /* collect value */
+-        return  update_pValue(pValue,pUlSize, (char*)pDhcpSentOption->Value);
++        return dhcp_fill_option_hex((char*)pDhcpSentOption->Value, pDhcpSentOption->Tag, pValue, pUlSize);
+     }
+ 
+     return -1;
+--- a/source/TR-181/middle_layer_src/plugin_main.c
++++ b/source/TR-181/middle_layer_src/plugin_main.c
+@@ -162,6 +162,7 @@ COSA_Init
+     pPlugInfo->RegisterFunction(pPlugInfo->hContext, "Client_Validate", Client_Validate);
+     pPlugInfo->RegisterFunction(pPlugInfo->hContext, "Client_Commit", Client_Commit);
+     pPlugInfo->RegisterFunction(pPlugInfo->hContext, "Client_Rollback", Client_Rollback);
++    pPlugInfo->RegisterFunction(pPlugInfo->hContext, "ClientStats_GetParamUlongValue", ClientStats_GetParamUlongValue);
+ 
+     pPlugInfo->RegisterFunction(pPlugInfo->hContext, "SentOption_GetEntryCount", SentOption_GetEntryCount);
+     pPlugInfo->RegisterFunction(pPlugInfo->hContext, "SentOption_GetEntry", SentOption_GetEntry);

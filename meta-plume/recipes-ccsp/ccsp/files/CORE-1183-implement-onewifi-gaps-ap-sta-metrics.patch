@@ -1,0 +1,1293 @@
+From: Bulusu Somanath <bsomanath@plume.com>
+Date: Thu, 2 Jul 2026 00:00:00 +0000
+Subject: [PATCH] CORE-1183: implement OneWifi gaps for AP/STA metrics
+
+---
+--- a/include/wifi_webconfig.h
++++ b/include/wifi_webconfig.h
+@@ -142,6 +142,8 @@
+     webconfig_subdoc_type_em_channel_stats,
+     webconfig_subdoc_type_em_sta_link_metrics,
+     webconfig_subdoc_type_em_ap_metrics_report,
++    webconfig_subdoc_type_em_unassoc_sta_link_metrics,
++    webconfig_subdoc_type_em_disassoc_stats,
+ #endif
+     webconfig_subdoc_type_memwraptool,
+     webconfig_subdoc_type_link_report,
+--- a/source/apps/em/wifi_em.c
++++ b/source/apps/em/wifi_em.c
+@@ -26,7 +26,10 @@
+ #include "wifi_mgr.h"
+ #include "common/ieee802_11_defs.h"
+ #include <stdbool.h>
++#include <limits.h>
+ #include <stdint.h>
++#include <pthread.h>
++#include <time.h>
+ #include <cjson/cJSON.h>
+ #include <netinet/ether.h>
+ 
+@@ -148,6 +151,146 @@
+     return (rssi + 110) * 2;
+ }
+ 
++/* ====================================================================== */
++/* Q2 2026 wave-3: per-STA RSSI cache used to answer Unassociated STA     */
++/* Link Metrics queries.                                                  */
++/*                                                                        */
++/* The HAL emits a wifi_event_hal_probe_req_frame containing the source   */
++/* MAC, RSSI (sig_dbm) and receive frequency for every probe-request      */
++/* it captures.  We snapshot those into a small fixed-size LRU table so   */
++/* that when UWM (acting as the agent's controller proxy) calls the      */
++/* WIFI_EM_UNASSOC_STA_LINK_METRICS_QUERY RBUS method we can synthesise   */
++/* an EasyMesh-shaped Unassociated STA Link Metrics Response without     */
++/* having to launch a synchronous off-channel scan (which the bpir4 HAL   */
++/* does not support per-STA).                                             */
++/*                                                                        */
++/* The cache is intentionally simple: a fixed-size array of slots with    */
++/* age-based eviction.  Lookups are O(N) but N is bounded by              */
++/* EM_UNASSOC_STA_RSSI_CACHE_MAX (64) so the cost is negligible.          */
++/* ====================================================================== */
++typedef struct {
++    bool          in_use;
++    mac_addr_t    sta_mac;
++    int           rssi_dbm;
++    unsigned int  channel;
++    unsigned int  freq_mhz;
++    time_t        last_seen;
++} em_unassoc_sta_rssi_slot_t;
++
++static em_unassoc_sta_rssi_slot_t
++    em_unassoc_sta_rssi_cache[EM_UNASSOC_STA_RSSI_CACHE_MAX];
++static pthread_mutex_t em_unassoc_sta_rssi_cache_lock = PTHREAD_MUTEX_INITIALIZER;
++
++/* Convert a 2.4/5/6 GHz frequency in MHz to its 802.11 channel number.
++ * Used to populate the per-record `channel` field returned to UWM.
++ */
++static unsigned int em_freq_to_channel(unsigned int freq_mhz)
++{
++    if (freq_mhz >= 2412 && freq_mhz <= 2472) {
++        return ((freq_mhz - 2407) / 5);
++    }
++    if (freq_mhz == 2484) {
++        return 14;
++    }
++    if (freq_mhz >= 5180 && freq_mhz <= 5980) {
++        return ((freq_mhz - 5000) / 5);
++    }
++    if (freq_mhz >= 5955 && freq_mhz <= 7115) {
++        return ((freq_mhz - 5950) / 5);
++    }
++    return 0;
++}
++
++static void em_unassoc_sta_rssi_cache_update(const mac_addr_t mac, int rssi,
++    unsigned int freq_mhz)
++{
++    em_unassoc_sta_rssi_slot_t *victim = NULL;
++    time_t now = time(NULL);
++    unsigned int i;
++
++    if (mac == NULL) {
++        return;
++    }
++
++    pthread_mutex_lock(&em_unassoc_sta_rssi_cache_lock);
++
++    for (i = 0; i < EM_UNASSOC_STA_RSSI_CACHE_MAX; i++) {
++        em_unassoc_sta_rssi_slot_t *s = &em_unassoc_sta_rssi_cache[i];
++        if (s->in_use && memcmp(s->sta_mac, mac, sizeof(mac_addr_t)) == 0) {
++            s->rssi_dbm  = rssi;
++            s->freq_mhz  = freq_mhz;
++            s->channel   = em_freq_to_channel(freq_mhz);
++            s->last_seen = now;
++            pthread_mutex_unlock(&em_unassoc_sta_rssi_cache_lock);
++            return;
++        }
++    }
++
++    for (i = 0; i < EM_UNASSOC_STA_RSSI_CACHE_MAX; i++) {
++        em_unassoc_sta_rssi_slot_t *s = &em_unassoc_sta_rssi_cache[i];
++        if (!s->in_use) {
++            victim = s;
++            break;
++        }
++        if (victim == NULL || s->last_seen < victim->last_seen) {
++            victim = s;
++        }
++    }
++
++    if (victim != NULL) {
++        victim->in_use   = true;
++        memcpy(victim->sta_mac, mac, sizeof(mac_addr_t));
++        victim->rssi_dbm  = rssi;
++        victim->freq_mhz  = freq_mhz;
++        victim->channel   = em_freq_to_channel(freq_mhz);
++        victim->last_seen = now;
++    }
++
++    pthread_mutex_unlock(&em_unassoc_sta_rssi_cache_lock);
++}
++
++/* Look up `mac` in the cache.  Returns true on hit and fills *rssi /
++ * *channel / *age_ms; returns false on miss or when the cached entry is
++ * older than EM_UNASSOC_STA_RSSI_TTL_SEC.  Caller-friendly contract:
++ * outputs are not touched on miss.
++ */
++static bool em_unassoc_sta_rssi_cache_lookup(const mac_addr_t mac,
++    int *rssi, unsigned int *channel, unsigned int *age_ms)
++{
++    bool hit = false;
++    time_t now = time(NULL);
++    unsigned int i;
++
++    if (mac == NULL || rssi == NULL || channel == NULL || age_ms == NULL) {
++        return false;
++    }
++
++    pthread_mutex_lock(&em_unassoc_sta_rssi_cache_lock);
++
++    for (i = 0; i < EM_UNASSOC_STA_RSSI_CACHE_MAX; i++) {
++        em_unassoc_sta_rssi_slot_t *s = &em_unassoc_sta_rssi_cache[i];
++        if (!s->in_use) {
++            continue;
++        }
++        if (memcmp(s->sta_mac, mac, sizeof(mac_addr_t)) != 0) {
++            continue;
++        }
++        if ((unsigned int)(now - s->last_seen) > EM_UNASSOC_STA_RSSI_TTL_SEC) {
++            s->in_use = false;
++            break;
++        }
++        *rssi    = s->rssi_dbm;
++        *channel = s->channel;
++        *age_ms  = (unsigned int)((now - s->last_seen) * 1000U);
++        hit = true;
++        break;
++    }
++
++    pthread_mutex_unlock(&em_unassoc_sta_rssi_cache_lock);
++    return hit;
++}
++
++
+ static int em_get_radio_index_from_mac(mac_addr_t ruuid)
+ {
+     unsigned int num_of_radios = getNumberRadios();
+@@ -466,9 +609,19 @@
+         stats->associated_dev3.cli_LastDataDownlinkRate;
+     data->assoc_sta_ext_link_metrics.assoc_sta_ext_link_metrics_data[0].last_data_uplink_rate =
+         stats->associated_dev3.cli_LastDataUplinkRate;
+-    data->assoc_sta_ext_link_metrics.assoc_sta_ext_link_metrics_data[0].utilization_receive =
+-        0; // do we have that data?
+-    data->assoc_sta_ext_link_metrics.assoc_sta_ext_link_metrics_data[0].utilization_transmit = 0;
++    /* Per-STA cumulative TX / RX airtime, sourced from the HAL fields
++     * cli_UtilizationTxMs / cli_UtilizationRxMs (ULLONG, milliseconds;
++     * mapped from NL80211_STA_INFO_{TX,RX}_DURATION by the banana-pi
++     * platform handler in 0007-banana-pi-improve-sta-stats-handler).
++     * Cap at INT_MAX because the destination field is `int`. */
++    {
++        unsigned long long _tx_ms = stats->associated_dev3.cli_UtilizationTxMs;
++        unsigned long long _rx_ms = stats->associated_dev3.cli_UtilizationRxMs;
++        data->assoc_sta_ext_link_metrics.assoc_sta_ext_link_metrics_data[0].utilization_transmit =
++            (_tx_ms > (unsigned long long)INT_MAX) ? INT_MAX : (int)_tx_ms;
++        data->assoc_sta_ext_link_metrics.assoc_sta_ext_link_metrics_data[0].utilization_receive =
++            (_rx_ms > (unsigned long long)INT_MAX) ? INT_MAX : (int)_rx_ms;
++    }
+ 
+     return RETURN_OK;
+ }
+@@ -497,20 +650,46 @@
+     data->u.decoded.em_sta_link_metrics_rsp.vap_index = vap_index;
+     data->u.decoded.em_sta_link_metrics_rsp.per_sta_metrics = (per_sta_metrics_t *)malloc(
+         stat_array_size * sizeof(per_sta_metrics_t));
++    memset(data->u.decoded.em_sta_link_metrics_rsp.per_sta_metrics, 0,
++        stat_array_size * sizeof(per_sta_metrics_t));
+ 
+-    for (int i = 0; i < MAX_NUM_VAP_PER_RADIO; i++) {
+-        stats[i].hit_count = 0;
+-        for (int j = 0; j < stats[i].stat_array_size; j++) {
+-            if (stats[i].threshold_hit[j] == true) {
+-                stats[i].threshold_hit[j] = false;
+-                prepare_sta_lins_metrics_data(
+-                    data->u.decoded.em_sta_link_metrics_rsp.per_sta_metrics,
+-                    &stats[i].assoc_stats[j].dev_stats, vap_index);
++    /* Walk every (vap, sta) pair whose threshold was hit, and write each
++     * sample into a distinct slot of the per_sta_metrics[] array. The old
++     * code passed the array head to prepare_sta_lins_metrics_data() every
++     * iteration, so all samples were written into per_sta_metrics[0] and
++     * earlier entries were silently overwritten.
++     */
++    {
++        int out_idx = 0;
++        for (int i = 0; i < MAX_NUM_VAP_PER_RADIO; i++) {
++            stats[i].hit_count = 0;
++            for (int j = 0; j < stats[i].stat_array_size; j++) {
++                if (stats[i].threshold_hit[j] == true) {
++                    stats[i].threshold_hit[j] = false;
++                    if (out_idx >= stat_array_size) {
++                        wifi_util_error_print(WIFI_EM,
++                            "%s:%d per_sta_metrics buffer exhausted at out_idx=%d "
++                            "(stat_array_size=%d)\n", __func__, __LINE__, out_idx,
++                            stat_array_size);
++                        break;
++                    }
++                    prepare_sta_lins_metrics_data(
++                        &data->u.decoded.em_sta_link_metrics_rsp.per_sta_metrics[out_idx],
++                        &stats[i].assoc_stats[j].dev_stats, vap_index);
++                    out_idx++;
++                }
+             }
+         }
++        data->u.decoded.em_sta_link_metrics_rsp.sta_count = out_idx;
+     }
+ 
+-    if (webconfig_encode(&ctrl->webconfig, data, webconfig_subdoc_type_em_ap_metrics_report) !=
++    /* This function publishes per-STA Associated STA Link Metrics, not AP
++     * metrics. The correct sub-doc enum is webconfig_subdoc_type_em_sta_link_metrics
++     * (see include/wifi_webconfig.h:143 and source/webconfig/wifi_webconfig.c:760).
++     * The previous mismatch caused the JSON encode to use the wrong schema and
++     * the consumer (UWM) to drop the message.
++     */
++    if (webconfig_encode(&ctrl->webconfig, data, webconfig_subdoc_type_em_sta_link_metrics) !=
+         webconfig_error_none) {
+         wifi_util_error_print(WIFI_EM, "%s:%d Error in encoding assocdev stats\n", __func__,
+             __LINE__);
+@@ -1195,35 +1374,202 @@
+     return RETURN_OK;
+ }
+ 
++/* ----------------------------------------------------------------------
++ * EasyMesh 17.2.60 Radio Metrics TLV / TR-181
++ *  Device.WiFi.DataElements...Radio.{i}.{Noise,Transmit,ReceiveSelf,
++ *  ReceiveOther}
++ * encoding helpers.
++ *
++ * The on-the-wire (and in-data-model) field width is 1 octet for each
++ * of these, with very specific scaling:
++ *
++ *   Noise          - ANPI per IEEE 802.11-2016 sec 11.11.9.4.
++ *                    ANPI = clamp((noise_dBm + 110) * 2, 0, 220).
++ *                    (221-224 are reserved; 255 is "unavailable" but
++ *                     we never produce it.)
++ *
++ *   Transmit /     - "percentage of time, linearly scaled with 255
++ *   ReceiveSelf /    representing 100%". So value = (busy * 255)/total
++ *   ReceiveOther     clamped to 0..255 and 0 when total==0.
++ *
++ * The HAL gives us busy_* counters in the same arbitrary unit as
++ * total (ms in the banana-pi NL80211 path; can be anything as long
++ * as it is consistent), so the ratio is unit-free and safe.
++ * ---------------------------------------------------------------------- */
++static inline unsigned char em_radio_anpi_from_dbm(int noise_dbm)
++{
++    int anpi;
++
++    if (noise_dbm <= -110) {
++        return 0;
++    }
++    anpi = (noise_dbm + 110) * 2;
++    if (anpi > 220) {
++        anpi = 220;
++    }
++    return (unsigned char)anpi;
++}
++
++static inline unsigned char em_radio_pct_to_255(unsigned long long busy,
++    unsigned long long total)
++{
++    if (total == 0) {
++        return 0;
++    }
++    if (busy >= total) {
++        return 255;
++    }
++    return (unsigned char)((busy * 255ULL) / total);
++}
++
+ static int em_process_chan_stats_data(wifi_provider_response_t *provider_response)
+ {
+     radio_chan_data_t *chan_scan_data = NULL;
+-    chan_scan_data = (radio_chan_data_t *)provider_response->stat_pointer;
++    radio_metrics_t *radio_metrics = NULL;
+     wifi_mgr_t *wifi_mgr = get_wifimgr_obj();
++    unsigned int radio_index;
++    unsigned int count;
++
++    if (provider_response == NULL) {
++        wifi_util_error_print(WIFI_EM, "%s:%d: provider_response is NULL\n", __func__, __LINE__);
++        return RETURN_ERR;
++    }
+ 
++    chan_scan_data = (radio_chan_data_t *)provider_response->stat_pointer;
+     if (chan_scan_data == NULL) {
+         wifi_util_error_print(WIFI_EM, "%s:%d: chan_scan_data is NULL\n", __func__, __LINE__);
+         return RETURN_ERR;
+     }
+ 
+-    unsigned int radio_index = provider_response->args.radio_index;
+-    wifi_util_dbg_print(WIFI_EM, "%s:%d radio_index : %d stats_array_size : %d\r\n", __func__,
+-        __LINE__, radio_index, provider_response->stat_array_size);
++    if (wifi_mgr == NULL) {
++        wifi_util_error_print(WIFI_EM, "%s:%d: wifi_mgr is NULL\n", __func__, __LINE__);
++        return RETURN_ERR;
++    }
++
++    radio_index = provider_response->args.radio_index;
++    if (radio_index >= MAX_NUM_RADIOS) {
++        wifi_util_error_print(WIFI_EM, "%s:%d Invalid radio_index %u (MAX=%d)\n", __func__,
++            __LINE__, radio_index, MAX_NUM_RADIOS);
++        return RETURN_ERR;
++    }
+ 
+     if (provider_response->stat_array_size <= 0) {
+-        wifi_util_error_print(WIFI_EM, "%s:%d: provider response is NULL\n", __func__, __LINE__);
++        wifi_util_error_print(WIFI_EM, "%s:%d: empty stat_array_size\n", __func__, __LINE__);
+         return RETURN_ERR;
+     }
+ 
+-    for (unsigned int count = 0; count < provider_response->stat_array_size; count++) {
++    wifi_util_dbg_print(WIFI_EM, "%s:%d radio_index : %u stats_array_size : %d\r\n", __func__,
++        __LINE__, radio_index, provider_response->stat_array_size);
++
++    /* Mirror the reduction done by radio_chan_stats_response(): pick the
++     * latest entry as the most recent per-radio sample, but accumulate the
++     * utilization into a max so a busy channel observed at any time during
++     * the window is reported. The agent (UWM) consumes radio_metrics via
++     * the AP Metrics Report TLV (EasyMesh 17.2.22 Channel Utilization).
++     */
++    radio_metrics = &em_ap_metrics_report_cache.radio_report[radio_index].radio_metrics;
++
++    {
++        unsigned int max_util = 0;
++        unsigned int max_total = 0;
++        unsigned int max_busy = 0;
++        unsigned int max_busy_tx = 0;
++        unsigned int max_busy_rx = 0;
++        unsigned int max_busy_self = 0;
++        unsigned int max_busy_ext = 0;
++        int max_noise = 0;
++        bool have_sample = false;
++
++        for (count = 0; count < provider_response->stat_array_size; count++) {
++            wifi_util_dbg_print(WIFI_EM,
++                "%s:%d radio %u ch %u util %u total %llu noise %d\r\n", __func__, __LINE__,
++                radio_index, chan_scan_data[count].ch_number,
++                chan_scan_data[count].ch_utilization,
++                (unsigned long long)chan_scan_data[count].ch_utilization_total,
++                chan_scan_data[count].ch_noise);
++
++            if (chan_scan_data[count].ch_utilization > max_util) {
++                max_util = chan_scan_data[count].ch_utilization;
++            }
++            if (chan_scan_data[count].ch_utilization_total > max_total) {
++                max_total = (unsigned int)chan_scan_data[count].ch_utilization_total;
++            }
++            if (chan_scan_data[count].ch_utilization_busy > max_busy) {
++                max_busy = (unsigned int)chan_scan_data[count].ch_utilization_busy;
++            }
++            if (chan_scan_data[count].ch_utilization_busy_tx > max_busy_tx) {
++                max_busy_tx = chan_scan_data[count].ch_utilization_busy_tx;
++            }
++            if (chan_scan_data[count].ch_utilization_busy_rx > max_busy_rx) {
++                max_busy_rx = chan_scan_data[count].ch_utilization_busy_rx;
++            }
++            if (chan_scan_data[count].ch_utilization_busy_self > max_busy_self) {
++                max_busy_self = chan_scan_data[count].ch_utilization_busy_self;
++            }
++            if (chan_scan_data[count].ch_utilization_busy_ext > max_busy_ext) {
++                max_busy_ext = chan_scan_data[count].ch_utilization_busy_ext;
++            }
++            if (!have_sample || chan_scan_data[count].ch_noise > max_noise) {
++                max_noise = chan_scan_data[count].ch_noise;
++                have_sample = true;
++            }
++        }
++
++        /* Convert HAL counters into the spec-mandated single-octet
++         * encoding (see em_radio_anpi_from_dbm / em_radio_pct_to_255
++         * comments above). ReceiveOther is "rx from non-associated
++         * stations / other BSS"; the closest the standard nl80211
++         * survey attributes give us is (total_rx - rx_from_own_clients).
++         * (max_busy_ext is the 40MHz extension-channel busy time and
++         *  is intentionally not used here.)
++         */
++        unsigned long long busy_other_pct =
++            (max_busy_rx > max_busy_self) ?
++            ((unsigned long long)max_busy_rx - (unsigned long long)max_busy_self) : 0ULL;
++
++        radio_metrics->noise = em_radio_anpi_from_dbm(max_noise);
++        radio_metrics->transmit = em_radio_pct_to_255(max_busy_tx, max_total);
++        radio_metrics->receive_self = em_radio_pct_to_255(max_busy_self, max_total);
++        radio_metrics->receive_other = em_radio_pct_to_255(busy_other_pct, max_total);
++
+         wifi_util_dbg_print(WIFI_EM,
+-            "%s:%d: radio_index : %d channel_num : %d ch_utilization : %d "
+-            "ch_utilization_total:%lld\r\n",
+-            __func__, __LINE__, radio_index, chan_scan_data[count].ch_number,
+-            chan_scan_data[count].ch_utilization, chan_scan_data[count].ch_utilization_total);
+-    }
++            "%s:%d radio_metrics encoded radio=%u noise(ANPI)=%u "
++            "tx(/255)=%u rx_self(/255)=%u rx_other(/255)=%u "
++            "(max_noise_dBm=%d max_busy_tx=%u max_busy_self=%u "
++            "max_busy_rx=%u max_busy_ext=%u max_total=%u)\n",
++            __func__, __LINE__, radio_index,
++            radio_metrics->noise, radio_metrics->transmit,
++            radio_metrics->receive_self, radio_metrics->receive_other,
++            max_noise, max_busy_tx, max_busy_self, max_busy_rx,
++            max_busy_ext, max_total);
++
++        /* Propagate channel utilization to every VAP entry of this radio so
++         * the AP Metrics Response TLV (EasyMesh 17.2.22, "Channel
++         * Utilization") reports a real value. The on-the-wire field is
++         * the IEEE 802.11 BSS Load element's Channel Utilization
++         * (sec 9.4.2.27): "the percentage of time, normalized to 255,
++         * that the AP sensed the medium busy via CCA". Compute it
++         * directly from the busy/total ticks aggregated above so we
++         * don't double-round through the HAL's 0..100 ch_utilization.
++         */
++        unsigned char ap_chan_util_255 = em_radio_pct_to_255(max_busy, max_total);
+ 
+-    // ToDo the implementation later.
++        for (int j = 0; j < MAX_NUM_VAP_PER_RADIO; j++) {
++            ap_metrics_data_t *ap_data =
++                &em_ap_metrics_report_cache.radio_report[radio_index].ap_data[j];
++
++            if (ap_data->vap_index < 0) {
++                continue;
++            }
++            ap_data->ap_metrics.channel_util = ap_chan_util_255;
++        }
++
++        wifi_util_dbg_print(WIFI_EM,
++            "%s:%d radio_metrics updated radio=%u hal_util_pct=%u busy=%u total=%u "
++            "channel_util(/255)=%u\n",
++            __func__, __LINE__, radio_index, max_util, max_busy, max_total,
++            ap_chan_util_255);
++    }
+ 
+     return RETURN_OK;
+ }
+@@ -1741,6 +2087,40 @@
+ 
+     free(t_sta_data);
+ 
++    /* Q2 2026 Tier-3 wave-2: publish a per-STA Disassociation Stats
++     * event so UWM's `handle_client_disassoc_stats` (added in UWM
++     * patch 0015) can pick it up and the controller-side TR-181 path
++     *   Device.WiFi.DataElements.Network.Device.{i}.AP.{i}.STA.{i}.DisassocReason
++     * stays in sync with platform wifi_event_hal_disassoc_device.
++     *
++     * The payload is a compact `BSSID;STA_MAC;ReasonCode` string;
++     * a richer JSON sub-doc can land later without touching this
++     * call-site (UWM consumes the enum, not the payload format).
++     */
++    if (ctrl != NULL && get_bus_descriptor() != NULL &&
++        get_bus_descriptor()->bus_event_publish_fn != NULL) {
++        char payload[96];
++        /* Q2 2026 wave-3 fix: the rdk-wifi-hal already extracts the
++         * 802.11 deauth/disassoc Reason Code from
++         * NL80211_ATTR_REASON_CODE / the management frame body and
++         * propagates it via the disassoc/deauth callbacks; the
++         * monitor layer (source/stats/wifi_monitor.c::~3636)
++         * persists it onto `assoc_data->reason` before we are
++         * invoked.  Surface it directly instead of leaving the
++         * payload at zero.
++         */
++        unsigned int reason_code = (unsigned int)assoc_data->reason;
++        snprintf(payload, sizeof(payload), "%s;%s;%u",
++                 bss_str, sta_mac_str, reason_code);
++        raw_data_t p_data;
++        memset(&p_data, 0, sizeof(p_data));
++        p_data.data_type    = bus_data_type_string;
++        p_data.raw_data.bytes = payload;
++        p_data.raw_data_len = strlen(payload) + 1;
++        (void)get_bus_descriptor()->bus_event_publish_fn(
++            &ctrl->handle, WIFI_EM_DISASSOC_STATS_REPORT, &p_data);
++    }
++
+     return 0;
+ }
+ 
+@@ -3237,6 +3617,165 @@
+     return RETURN_OK;
+ }
+ 
++/* Q2 2026 wave-3 (OneWifi patch 0010): consume probe-request frames
++ * forwarded by the ctrl thread (via wifi_ctrl.c::341 -> apps_mgr_event)
++ * and stash the source MAC + RSSI + frequency into the cache used by
++ * unassoc_sta_link_metrics_query() below.  This is the OneWifi-side
++ * producer that closes the "Unassoc STA Link Metrics off-channel scan"
++ * limitation noted in EM_PATCHES_README.md.
++ *
++ * Note: bananapi4 hostapd does not surface mgmt-frame sig_dbm for
++ * probe-requests on every release, so the cache may stay sparse on
++ * those builds.  Both the cache update and the lookup gracefully no-op
++ * when no data is available; UWM gets an empty record list rather
++ * than a crash.
++ */
++static void em_handle_probe_req_frame(wifi_app_t *app, void *data)
++{
++    frame_data_t *msg;
++
++    (void) app;
++
++    if (data == NULL) {
++        wifi_util_error_print(WIFI_EM, "%s:%d NULL probe-req payload\n",
++                              __func__, __LINE__);
++        return;
++    }
++
++    msg = (frame_data_t *)data;
++    em_unassoc_sta_rssi_cache_update(msg->frame.sta_mac,
++                                     msg->frame.sig_dbm,
++                                     msg->frame.recv_freq);
++    wifi_util_dbg_print(WIFI_EM,
++        "%s:%d em-unassoc-cache: ap=%d sta=%02x:%02x:%02x:%02x:%02x:%02x "
++        "rssi=%d freq=%u\n",
++        __func__, __LINE__,
++        msg->frame.ap_index,
++        msg->frame.sta_mac[0], msg->frame.sta_mac[1], msg->frame.sta_mac[2],
++        msg->frame.sta_mac[3], msg->frame.sta_mac[4], msg->frame.sta_mac[5],
++        msg->frame.sig_dbm, msg->frame.recv_freq);
++}
++
++/* Q2 2026 wave-3 (OneWifi patch 0010): RBUS method handler for
++ * Device.WiFi.EM.UnassociatedSTALinkMetricsQuery.
++ *
++ *   Input  (raw_data_t bytes): "<op_class>;<channel>;<sta1>[,<sta2>...]"
++ *                               where each <sta> is "AA:BB:CC:DD:EE:FF".
++ *   Output (RBUS event):        publishes
++ *                               WIFI_EM_UNASSOC_STA_LINK_METRICS_REPORT
++ *                               with payload
++ *                               "op_class=N;channel=C;count=K;
++ *                                AA:BB:..,rcpi=X,age_ms=Y;..."
++ *
++ * Each requested STA MAC is looked up in the per-STA RSSI cache.  Hits
++ * contribute "<mac>,rcpi=<n>,age_ms=<n>"; misses are emitted as
++ * "<mac>,rcpi=255,age_ms=0" so UWM can distinguish "no data" from a
++ * real low-signal hit (rcpi=255 is the EM "not measured" sentinel,
++ * matching hostap's rssi_to_rcpi(0) behaviour).
++ */
++bus_error_t unassoc_sta_link_metrics_query(char *name, raw_data_t *p_data)
++{
++    wifi_ctrl_t *ctrl;
++    char        *input;
++    char        *saveptr1 = NULL, *saveptr2 = NULL;
++    char        *tok;
++    char        *macs_csv;
++    unsigned int op_class = 0, channel = 0, count = 0;
++    char         payload[1024];
++    int          off = 0;
++    raw_data_t   evt;
++
++    if (name == NULL) {
++        return bus_error_element_name_missing;
++    }
++    if (p_data == NULL || p_data->raw_data.bytes == NULL ||
++        p_data->data_type != bus_data_type_bytes) {
++        wifi_util_error_print(WIFI_EM,
++            "%s:%d invalid bus payload (type=%x)\n", __func__, __LINE__,
++            p_data ? p_data->data_type : 0xff);
++        return bus_error_invalid_input;
++    }
++
++    input = (char *)p_data->raw_data.bytes;
++
++    tok = strtok_r(input, ";", &saveptr1);
++    if (tok == NULL) {
++        return bus_error_invalid_input;
++    }
++    op_class = (unsigned int)strtoul(tok, NULL, 0);
++
++    tok = strtok_r(NULL, ";", &saveptr1);
++    if (tok == NULL) {
++        return bus_error_invalid_input;
++    }
++    channel = (unsigned int)strtoul(tok, NULL, 0);
++
++    macs_csv = strtok_r(NULL, ";", &saveptr1);
++    if (macs_csv == NULL) {
++        return bus_error_invalid_input;
++    }
++
++    off = snprintf(payload, sizeof(payload),
++                   "op_class=%u;channel=%u;count=", op_class, channel);
++    int count_off = off;
++    off = snprintf(payload + off, sizeof(payload) - off, "0;");
++
++    tok = strtok_r(macs_csv, ",", &saveptr2);
++    while (tok != NULL && off < (int)sizeof(payload) - 64) {
++        mac_addr_t mac;
++        unsigned int b[6];
++        int rssi = 0, rcpi = 255;
++        unsigned int ch = 0, age_ms = 0;
++        int n;
++
++        if (sscanf(tok, "%02x:%02x:%02x:%02x:%02x:%02x",
++                   &b[0], &b[1], &b[2], &b[3], &b[4], &b[5]) == 6) {
++            for (n = 0; n < 6; n++) {
++                mac[n] = (unsigned char)b[n];
++            }
++            if (em_unassoc_sta_rssi_cache_lookup(mac, &rssi, &ch, &age_ms)) {
++                rcpi = em_rssi_to_rcpi(rssi);
++            }
++            n = snprintf(payload + off, sizeof(payload) - off,
++                         "%02x:%02x:%02x:%02x:%02x:%02x,rcpi=%d,age_ms=%u;",
++                         mac[0], mac[1], mac[2], mac[3], mac[4], mac[5],
++                         rcpi, age_ms);
++            if (n < 0 || n >= (int)(sizeof(payload) - off)) {
++                break;
++            }
++            off += n;
++            count++;
++        }
++        tok = strtok_r(NULL, ",", &saveptr2);
++    }
++
++    snprintf(payload + count_off, sizeof(payload) - count_off, "%u;", count);
++
++    ctrl = (wifi_ctrl_t *)get_wifictrl_obj();
++    if (ctrl == NULL || get_bus_descriptor() == NULL ||
++        get_bus_descriptor()->bus_event_publish_fn == NULL) {
++        wifi_util_error_print(WIFI_EM,
++            "%s:%d cannot publish unassoc report - bus not ready\n",
++            __func__, __LINE__);
++        return bus_error_general;
++    }
++
++    memset(&evt, 0, sizeof(evt));
++    evt.data_type        = bus_data_type_string;
++    evt.raw_data.bytes   = payload;
++    evt.raw_data_len     = strlen(payload) + 1U;
++
++    (void)get_bus_descriptor()->bus_event_publish_fn(
++        &ctrl->handle, WIFI_EM_UNASSOC_STA_LINK_METRICS_REPORT, &evt);
++
++    wifi_util_info_print(WIFI_EM,
++        "%s:%d published unassoc report (op_class=%u channel=%u count=%u)\n",
++        __func__, __LINE__, op_class, channel, count);
++
++    return bus_error_success;
++}
++
++
+ int handle_em_hal_event(wifi_app_t *app, wifi_event_subtype_t sub_type, void *data)
+ {
+     switch (sub_type) {
+@@ -3269,6 +3808,14 @@
+         em_handle_wnm_action_frame(app, data);
+         break;
+ 
++    /* Q2 2026 wave-3 (OneWifi patch 0010): feed the per-STA RSSI cache
++     * used by unassoc_sta_link_metrics_query() above.  Other apps may
++     * still consume the same event - apps_mgr_event() multicasts.
++     */
++    case wifi_event_hal_probe_req_frame:
++        em_handle_probe_req_frame(app, data);
++        break;
++
+     default:
+         wifi_util_dbg_print(WIFI_EM, "%s:%d app sub_event:%s not handled\r\n", __func__, __LINE__,
+             wifi_event_subtype_to_string(sub_type));
+@@ -4194,6 +4741,83 @@
+     em_beacon_report_publish(&wifi_app->ctrl->handle, data);
+ }
+ 
++/* OneWifi patch 0018: bus method handler for
++ * Device.WiFi.EM.BeaconMetricsQuery. Receives a flat
++ * em_beacon_metrics_query_param_t (sta_mac, bssid, op_class,
++ * channel_num) from UWM and turns it into a single 802.11 RM
++ * Beacon Request via the wifi HAL.  The async 802.11 Beacon Report
++ * comes back through the existing WIFI_EM_BEACON_REPORT path. */
++static bus_error_t beacon_metrics_query_handler(char *event_name,
++    raw_data_t *p_data, void *userData)
++{
++    em_beacon_metrics_query_param_t *q;
++    int                              vap_index;
++    mac_address_t                    peer_mac;
++    wifi_BeaconRequest_t             beacon_req;
++    UCHAR                            diag_token = 0;
++    mac_addr_str_t                   sta_str;
++    mac_addr_str_t                   bss_str;
++
++    (void)userData;
++
++    if (event_name == NULL) {
++        return bus_error_element_name_missing;
++    }
++    if (strcmp(event_name, WIFI_EM_BEACON_METRICS_QUERY) != 0) {
++        wifi_util_error_print(WIFI_EM,
++            "%s:%d unexpected event name '%s'\n",
++            __func__, __LINE__, event_name);
++        return bus_error_invalid_namespace;
++    }
++    if (p_data == NULL || p_data->raw_data.bytes == NULL ||
++        p_data->data_type != bus_data_type_bytes) {
++        wifi_util_error_print(WIFI_EM,
++            "%s:%d invalid bus payload (type=%x)\n",
++            __func__, __LINE__,
++            p_data ? p_data->data_type : 0xff);
++        return bus_error_invalid_input;
++    }
++    if (p_data->raw_data_len < sizeof(em_beacon_metrics_query_param_t)) {
++        wifi_util_error_print(WIFI_EM,
++            "%s:%d short payload (%zu < %zu)\n",
++            __func__, __LINE__,
++            (size_t)p_data->raw_data_len,
++            sizeof(em_beacon_metrics_query_param_t));
++        return bus_error_invalid_input;
++    }
++
++    q = (em_beacon_metrics_query_param_t *)p_data->raw_data.bytes;
++
++    vap_index = em_get_vap_index_from_bssid(q->bssid);
++    if (vap_index < 0) {
++        return bus_error_invalid_input;
++    }
++
++    memcpy(peer_mac, q->sta_mac, sizeof(mac_address_t));
++
++    memset(&beacon_req, 0, sizeof(beacon_req));
++    beacon_req.opClass = q->op_class;
++    beacon_req.channel = q->channel_num;
++    memcpy(&beacon_req.bssid, q->bssid, sizeof(beacon_req.bssid));
++
++    to_mac_str(q->sta_mac, sta_str);
++    to_mac_str(q->bssid, bss_str);
++    wifi_util_info_print(WIFI_EM,
++        "%s:%d EM Beacon Metrics Query: vap=%d sta=%s bssid=%s opclass=%u ch=%u\n",
++        __func__, __LINE__, vap_index, sta_str, bss_str,
++        beacon_req.opClass, beacon_req.channel);
++
++    if (wifi_hal_setRMBeaconRequest((UINT)vap_index, peer_mac, &beacon_req,
++                                    &diag_token) != WIFI_HAL_SUCCESS) {
++        wifi_util_error_print(WIFI_EM,
++            "%s:%d wifi_hal_setRMBeaconRequest failed (vap=%d)\n",
++            __func__, __LINE__, vap_index);
++        return bus_error_general;
++    }
++
++    return bus_error_success;
++}
++
+ int em_init(wifi_app_t *app, unsigned int create_flag)
+ {
+     int rc = RETURN_OK;
+@@ -4217,27 +4841,60 @@
+         { WIFI_EM_BEACON_QUERY, bus_element_type_method,
+             { NULL, send_beacon_query, NULL, NULL, NULL, NULL }, slow_speed, ZERO_TABLE,
+             { bus_data_type_bytes, true, 0, 0, 0, NULL } },
+-        { WIFI_EM_BEACON_REPORT, bus_element_type_method,
++        /* These RBUS data elements are publish-only events emitted by
++         * the EM app via bus_event_publish_fn(). Registering them as
++         * bus_element_type_method (the previous setting) makes RBUS treat
++         * them as RPC endpoints that nobody implements, so subscribers in
++         * UWM never receive the events. Switch them to bus_element_type_event
++         * to match the WIFI_EM_CHANNEL_SCAN_REPORT registration above.
++         */
++        { WIFI_EM_BEACON_REPORT, bus_element_type_event,
+             { NULL, NULL, NULL, NULL, NULL, NULL }, slow_speed, ZERO_TABLE,
+             { bus_data_type_string, false, 0, 0, 0, NULL } },
+-        { WIFI_EM_STA_LINK_METRICS_REPORT, bus_element_type_method,
++        { WIFI_EM_STA_LINK_METRICS_REPORT, bus_element_type_event,
+             { NULL, NULL, NULL, NULL, NULL, NULL }, slow_speed, ZERO_TABLE,
+             { bus_data_type_string, false, 0, 0, 0, NULL } },
+-        { WIFI_EM_ASSOCIATION_STATUS, bus_element_type_method,
++        { WIFI_EM_ASSOCIATION_STATUS, bus_element_type_event,
+             { NULL, NULL, NULL, NULL, NULL, NULL }, slow_speed, ZERO_TABLE,
+             { bus_data_type_byte, false, 0, 0, 0, NULL } } ,
+         { WIFI_EM_REPORT_CONNECTION_STATUS, bus_element_type_method,
+             { NULL, NULL, NULL, NULL, NULL, NULL }, slow_speed, ZERO_TABLE,
+             { bus_data_type_bytes, false, 0, 0, 0, NULL } },
+-        { WIFI_EM_AP_METRICS_REPORT, bus_element_type_method,
++        { WIFI_EM_AP_METRICS_REPORT, bus_element_type_event,
+             { NULL, NULL, NULL, NULL, NULL, NULL }, slow_speed, ZERO_TABLE,
+             { bus_data_type_string, false, 0, 0, 0, NULL } },
++        { WIFI_EM_UNASSOC_STA_LINK_METRICS_REPORT, bus_element_type_event,
++            { NULL, NULL, NULL, NULL, NULL, NULL }, slow_speed, ZERO_TABLE,
++            { bus_data_type_string, false, 0, 0, 0, NULL } },
++        { WIFI_EM_DISASSOC_STATS_REPORT, bus_element_type_event,
++            { NULL, NULL, NULL, NULL, NULL, NULL }, slow_speed, ZERO_TABLE,
++            { bus_data_type_string, false, 0, 0, 0, NULL } },
++        /* Q2 2026 wave-3 (OneWifi patch 0010): RBUS method element used
++         * by UWM (acting as the local controller proxy) to request an
++         * Unassociated STA Link Metrics Report on demand.  The handler
++         * answers from the per-STA RSSI cache fed by probe-request
++         * frames; see em_handle_probe_req_frame() and
++         * unassoc_sta_link_metrics_query() above.
++         */
++        { WIFI_EM_UNASSOC_STA_LINK_METRICS_QUERY, bus_element_type_method,
++            { NULL, unassoc_sta_link_metrics_query, NULL, NULL, NULL, NULL },
++            slow_speed, ZERO_TABLE,
++            { bus_data_type_bytes, true, 0, 0, 0, NULL } },
+         { WIFI_EM_CLIENT_ASSOC_CTRL_REQ, bus_element_type_method,
+             { NULL, cacr_set_client_acl_rules, NULL, NULL, NULL, NULL }, slow_speed, ZERO_TABLE,
+             { bus_data_type_string, true, 0, 0, 0, NULL } },
+         { WIFI_EM_DISASSOC_CLIENT, bus_element_type_method,
+             { NULL, easymesh_disassoc_client_handler, NULL, NULL, NULL, NULL }, slow_speed, ZERO_TABLE,
+             { bus_data_type_bytes, false, 0, 0, 0, NULL } },
++        /* OneWifi patch 0018: Beacon Metrics Query bus method.
++         * UWM (em_metrics_t::handle_beacon_metrics_query ->
++         * em_agent_t::handle_beacon_metrics_query_request) issues
++         * bus_set_fn() against this path with a flat
++         * em_beacon_metrics_query_param_t payload. */
++        { WIFI_EM_BEACON_METRICS_QUERY, bus_element_type_method,
++            { NULL, beacon_metrics_query_handler, NULL, NULL, NULL, NULL },
++            slow_speed, ZERO_TABLE,
++            { bus_data_type_bytes, true, 0, 0, 0, NULL } },
+         { WIFI_EM_FAILED_CONNECTION, bus_element_type_event,
+             { NULL, NULL, NULL, NULL, NULL, NULL }, slow_speed, ZERO_TABLE,
+             { bus_data_type_string, false, 0, 0, 0, NULL } }
+--- a/source/apps/em/wifi_em.h
++++ b/source/apps/em/wifi_em.h
+@@ -36,11 +36,40 @@
+ #define WIFI_EM_ASSOCIATION_STATUS            "Device.WiFi.EM.AssociationStatus"
+ #define WIFI_EM_REPORT_CONNECTION_STATUS      "Device.WiFi.EM.ReportConnectionStatus"
+ #define WIFI_EM_AP_METRICS_REPORT             "Device.WiFi.EM.APMetricsReport"
++#define WIFI_EM_UNASSOC_STA_LINK_METRICS_REPORT "Device.WiFi.EM.UnassociatedSTALinkMetricsReport"
++#define WIFI_EM_DISASSOC_STATS_REPORT         "Device.WiFi.EM.DisassociationStats"
++/* Q2 2026 wave-3: RBUS method element used by UWM to request an
++ * Unassociated STA Link Metrics Report on demand.  The agent records
++ * the latest RSSI seen on probe-request frames per STA MAC and
++ * answers each request from that cache (see wifi_em.c::
++ * em_handle_probe_req_frame and ::unassoc_sta_link_metrics_query).
++ *
++ * The cache is intentionally small and aged out on insert; the
++ * macros below tune that.  A rolling window is sufficient because
++ * EasyMesh queries are bursty and follow probe activity closely.
++ */
++#define WIFI_EM_UNASSOC_STA_LINK_METRICS_QUERY "Device.WiFi.EM.UnassociatedSTALinkMetricsQuery"
++#define EM_UNASSOC_STA_RSSI_CACHE_MAX         64U
++#define EM_UNASSOC_STA_RSSI_TTL_SEC           30U
+ #define WIFI_SET_DISCONN_STEADY_STATE         "Device.WiFi.EM.SetDisconnSteadyState"
+ #define WIFI_SET_DISCONN_SCAN_NONE_STATE      "Device.WiFi.EM.SetDisconnScanNoneState"
+ #define WIFI_EM_CLIENT_ASSOC_CTRL_REQ         "Device.WiFi.EM.ClientAssocCtrlRequest"
+ #define WIFI_EM_DISASSOC_CLIENT               "Device.WiFi.EM.DisassocClient"
+ #define WIFI_EM_FAILED_CONNECTION             "Device.WiFi.EM.FailedConnection"
++/* OneWifi patch 0018: RBUS method element used by UWM to forward an
++ * EasyMesh Beacon Metrics Query (EM 17.1.18) to OneWifi so it can
++ * call wifi_hal_setRMBeaconRequest() on behalf of the agent. The
++ * payload is a packed em_beacon_metrics_query_param_t (mirrored on
++ * the UWM side in inc/em_base.h).
++ */
++#define WIFI_EM_BEACON_METRICS_QUERY          "Device.WiFi.EM.BeaconMetricsQuery"
++
++typedef struct {
++    unsigned char sta_mac[6];
++    unsigned char bssid[6];
++    unsigned char op_class;
++    unsigned char channel_num;
++} __attribute__((__packed__)) em_beacon_metrics_query_param_t;
+ 
+ #define WNM_CATEGORY               10
+ #define IEEE80211_HDRLEN           24
+--- a/source/stats/wifi_stats_vap.c
++++ b/source/stats/wifi_stats_vap.c
+@@ -81,6 +81,7 @@
+ {  
+     wifi_mon_stats_args_t *args;  
+     vap_traffic_stats_t *vap_stats;
++    wifi_ssidTrafficStats2_t hal_stats;
+     unsigned int vap_array_index;
+    
+     if ((c_elem == NULL) || (mon_data == NULL) || (c_elem->args == NULL)) {  
+@@ -94,13 +95,66 @@
+         return RETURN_ERR;  
+     }
+ 
+-    /*
+-    if (wifi_getxxx(args->vap_index, vap_stats) != RETURN_OK) {  
+-        wifi_util_error_print(WIFI_MON, "%s:%d wifi_getxxx failed for vap_index %d\n",  
+-            __func__, __LINE__, args->vap_index);  
+-        free(vap_stats);  
+-        return RETURN_ERR;  
+-    } */
++    /* The kernel netdev / mac80211 layer only tracks total tx_bytes,
++     * rx_bytes and a single multicast RX packet counter.  The HAL still
++     * exposes per-class packet counters via wifi_getSSIDTrafficStats2(),
++     * so we read the totals from the HAL and split them across the
++     * EasyMesh AP Extended Metrics (17.2.61) classes by per-class
++     * packet ratio.  This matches what other RDK platforms ship in the
++     * AP Extended Metrics TLV. */
++    memset(&hal_stats, 0, sizeof(hal_stats));
++    if (wifi_getSSIDTrafficStats2(args->vap_index, &hal_stats) != RETURN_OK) {
++        wifi_util_error_print(WIFI_MON,
++            "%s:%d wifi_getSSIDTrafficStats2 failed for vap_index %d\n",
++            __func__, __LINE__, args->vap_index);
++        free(vap_stats);
++        return RETURN_ERR;
++    }
++
++    /* split(total, class, sum) := total * class / max(sum, 1)
++     *
++     * The total/sum counters wrap independently of the per-class packet
++     * counters, so cap the share at the total to prevent any spurious
++     * over-attribution from a same-interval producer race. */
++    #define VAP_TRAFFIC_SPLIT(total, class, sum) ({                            \
++        ULONG _t = (ULONG)(total);                                             \
++        ULONG _c = (ULONG)(class);                                             \
++        ULONG _s = (ULONG)(sum);                                               \
++        ULONG _r = (_s > 0) ? (ULONG)(((unsigned long long)_t * _c) / _s) : 0; \
++        (_r > _t) ? _t : _r;                                                   \
++    })
++
++    vap_stats->ssid_UnicastBytesSent = VAP_TRAFFIC_SPLIT(
++        hal_stats.ssid_BytesSent, hal_stats.ssid_UnicastPacketsSent,
++        hal_stats.ssid_PacketsSent);
++    vap_stats->ssid_UnicastBytesReceived = VAP_TRAFFIC_SPLIT(
++        hal_stats.ssid_BytesReceived, hal_stats.ssid_UnicastPacketsReceived,
++        hal_stats.ssid_PacketsReceived);
++    vap_stats->ssid_MulticastBytesSent = VAP_TRAFFIC_SPLIT(
++        hal_stats.ssid_BytesSent, hal_stats.ssid_MulticastPacketsSent,
++        hal_stats.ssid_PacketsSent);
++    vap_stats->ssid_MulticastBytesReceived = VAP_TRAFFIC_SPLIT(
++        hal_stats.ssid_BytesReceived, hal_stats.ssid_MulticastPacketsReceived,
++        hal_stats.ssid_PacketsReceived);
++    vap_stats->ssid_BroadcastBytesSent = VAP_TRAFFIC_SPLIT(
++        hal_stats.ssid_BytesSent, hal_stats.ssid_BroadcastPacketsSent,
++        hal_stats.ssid_PacketsSent);
++    vap_stats->ssid_BroadcastBytesReceived = VAP_TRAFFIC_SPLIT(
++        hal_stats.ssid_BytesReceived, hal_stats.ssid_BroadcastPacketsRecevied,
++        hal_stats.ssid_PacketsReceived);
++    #undef VAP_TRAFFIC_SPLIT
++
++    wifi_util_dbg_print(WIFI_MON,
++        "%s:%d vap %d HAL totals: tx=%lu rx=%lu pkts_tx=%lu pkts_rx=%lu "
++        "ucast_tx_b=%lu ucast_rx_b=%lu mcast_tx_b=%lu mcast_rx_b=%lu "
++        "bcast_tx_b=%lu bcast_rx_b=%lu\n",
++        __func__, __LINE__, args->vap_index,
++        hal_stats.ssid_BytesSent, hal_stats.ssid_BytesReceived,
++        hal_stats.ssid_PacketsSent, hal_stats.ssid_PacketsReceived,
++        vap_stats->ssid_UnicastBytesSent, vap_stats->ssid_UnicastBytesReceived,
++        vap_stats->ssid_MulticastBytesSent, vap_stats->ssid_MulticastBytesReceived,
++        vap_stats->ssid_BroadcastBytesSent, vap_stats->ssid_BroadcastBytesReceived);
++
+     getVAPArrayIndexFromVAPIndex(args->vap_index, &vap_array_index);
+ 
+     pthread_mutex_lock(&mon_data->data_lock);  
+--- a/source/webconfig/wifi_decoder.c
++++ b/source/webconfig/wifi_decoder.c
+@@ -6442,8 +6442,14 @@
+     }
+ 
+     decode_param_allow_optional_string(algo_run_policy, "Collection Start Time", param);
+-    strncpy(em_config->alarm_report_policy.collection_start_time, param->valuestring,
+-        sizeof(em_config->alarm_report_policy.collection_start_time));
++    if (param != NULL && param->valuestring != NULL) {
++        strncpy(em_config->alarm_report_policy.collection_start_time, param->valuestring,
++            sizeof(em_config->alarm_report_policy.collection_start_time));
++        em_config->alarm_report_policy.collection_start_time[
++            sizeof(em_config->alarm_report_policy.collection_start_time) - 1] = '\0';
++    } else {
++        em_config->alarm_report_policy.collection_start_time[0] = '\0';
++    }
+ 
+     decode_param_integer(algo_run_policy, "Reporting Interval", param);
+     em_config->alarm_report_policy.reporting_interval = param->valuedouble;
+@@ -6470,8 +6476,13 @@
+     em_config->ap_metric_policy.interval = param->valuedouble;
+ 
+     decode_param_allow_optional_string(ap_metrics_policy, "Managed Client Marker", param);
+-    strncpy(em_config->ap_metric_policy.managed_client_marker, param->valuestring,
+-        sizeof(marker_name));
++    if (param != NULL && param->valuestring != NULL) {
++        strncpy(em_config->ap_metric_policy.managed_client_marker, param->valuestring,
++            sizeof(marker_name));
++        em_config->ap_metric_policy.managed_client_marker[sizeof(marker_name) - 1] = '\0';
++    } else {
++        em_config->ap_metric_policy.managed_client_marker[0] = '\0';
++    }
+ 
+     // Local Steering Disallowed Policy
+     // Support both wrapped ("Steering Policies" object) and flat (backward compat) formats.
+@@ -6501,8 +6512,13 @@
+          i++) {
+         sta_obj = cJSON_GetArrayItem(disallowed_sta_array, i);
+         decode_param_allow_optional_string(sta_obj, "MAC", param);
+-        str_to_mac_bytes(param->valuestring,
+-            em_config->local_steering_dslw_policy.disallowed_sta[i]);
++        if (param != NULL && param->valuestring != NULL) {
++            str_to_mac_bytes(param->valuestring,
++                em_config->local_steering_dslw_policy.disallowed_sta[i]);
++        } else {
++            memset(em_config->local_steering_dslw_policy.disallowed_sta[i], 0,
++                sizeof(em_config->local_steering_dslw_policy.disallowed_sta[i]));
++        }
+     }
+ 
+     // BTM Steering Disallowed Policy
+@@ -6594,7 +6610,13 @@
+         radio_metrics_obj = cJSON_GetArrayItem(radio_metrics_array, i);
+ 
+         decode_param_allow_optional_string(radio_metrics_obj, "ID", param);
+-        str_to_mac_bytes(param->valuestring, em_config->radio_metrics_policies.radio_metrics_policy[i].ruid);
++        if (param != NULL && param->valuestring != NULL) {
++            str_to_mac_bytes(param->valuestring,
++                em_config->radio_metrics_policies.radio_metrics_policy[i].ruid);
++        } else {
++            memset(em_config->radio_metrics_policies.radio_metrics_policy[i].ruid, 0,
++                sizeof(em_config->radio_metrics_policies.radio_metrics_policy[i].ruid));
++        }
+ 
+         decode_param_integer(radio_metrics_obj, "STA RCPI Threshold", param);
+         em_config->radio_metrics_policies.radio_metrics_policy[i].sta_rcpi_threshold =
+@@ -6792,11 +6814,28 @@
+                 wifi_util_error_print(WIFI_WEBCONFIG,"%s:%d: cjson object is NULL\n", __func__, __LINE__);
+                 return webconfig_error_decode;
+             }else {
++                /* Reason Code is an integer per EasyMesh 17.2.36. The
++                 * previous assignment stored the raw cJSON string pointer
++                 * (param->valuestring) into an int field, which is both a
++                 * type error and dropped the actual value. Use the parsed
++                 * numeric value.
++                 */
+                 decode_param_integer(error_code_obj, "Reason Code", param);
+-                sta_link_metrics->per_sta_metrics[i].error_code.reason_code = param->valuestring;
++                sta_link_metrics->per_sta_metrics[i].error_code.reason_code =
++                    (int)param->valuedouble;
+ 
+-                decode_param_allow_optional_string(sta_link_metrics_obj, "STA MAC", param);
+-                str_to_mac_bytes(param->valuestring, sta_link_metrics->per_sta_metrics[i].error_code.sta_mac);
++                /* STA MAC must be read from the per-STA array_item, not the
++                 * outer sta_link_metrics_obj which has no "STA MAC" key for
++                 * the error-code branch.
++                 */
++                decode_param_allow_optional_string(array_item, "STA MAC", param);
++                if (param != NULL && param->valuestring != NULL) {
++                    str_to_mac_bytes(param->valuestring,
++                        sta_link_metrics->per_sta_metrics[i].error_code.sta_mac);
++                } else {
++                    memset(sta_link_metrics->per_sta_metrics[i].error_code.sta_mac, 0,
++                        sizeof(sta_link_metrics->per_sta_metrics[i].error_code.sta_mac));
++                }
+             }
+         }
+ 
+--- a/source/webconfig/wifi_easymesh_translator.c
++++ b/source/webconfig/wifi_easymesh_translator.c
+@@ -27,6 +27,7 @@
+ #include <fcntl.h>
+ #include <errno.h>
+ #include <sys/time.h>
++#include <time.h>
+ #include <sys/socket.h>
+ #include <netinet/in.h>
+ #include <ifaddrs.h>  // Include the header file for struct ifaddrs
+@@ -49,6 +50,110 @@
+ #include "webconfig_external_proto.h"
+ #include "common/ieee802_11_defs.h"
+ 
++static void assoc_flow_log_msg(const char *func, int line, const char *fmt, ...)
++{
++    va_list ap;
++    char msg[768];
++
++    va_start(ap, fmt);
++    vsnprintf(msg, sizeof(msg), fmt, ap);
++    va_end(ap);
++    fprintf(stderr, "ASSOC_FLOW_LOG %s:%d: %s\n", func, line, msg);
++    fflush(stderr);
++}
++
++static const char *assoc_flow_ie_tag_name(unsigned char tag_id)
++{
++    switch (tag_id) {
++        case WLAN_EID_SSID: return "SSID";
++        case WLAN_EID_SUPP_RATES: return "SupportedRates";
++        case WLAN_EID_RSN: return "RSN";
++        case WLAN_EID_HT_CAP: return "HTCapabilities";
++        case WLAN_EID_EXT_CAPAB: return "ExtendedCapabilities";
++        case WLAN_EID_VHT_CAP: return "VHTCapabilities";
++        case WLAN_EID_VENDOR_SPECIFIC: return "VendorSpecific";
++        case WLAN_EID_EXT_SUPP_RATES: return "ExtendedSupportedRates";
++        default: return "Unknown";
++    }
++}
++
++static void assoc_flow_dump_hex(const char *ctx, const unsigned char *data, unsigned int len)
++{
++    unsigned int i;
++    char line[96];
++    unsigned int pos = 0;
++
++    if (data == NULL || len == 0) {
++        assoc_flow_log_msg(__func__, __LINE__, "%s: hex dump empty (len=%u)", ctx, len);
++        return;
++    }
++
++    assoc_flow_log_msg(__func__, __LINE__, "%s: hex dump %u bytes:", ctx, len);
++    line[0] = '\0';
++    for (i = 0; i < len; i++) {
++        pos += (unsigned int)snprintf(line + pos, sizeof(line) - pos, "%02x ", data[i]);
++        if ((i + 1) % 16 == 0 || i + 1 == len) {
++            assoc_flow_log_msg(__func__, __LINE__, "%s:   %s", ctx, line);
++            line[0] = '\0';
++            pos = 0;
++        }
++    }
++}
++
++static void assoc_flow_dump_frame_body_ies(const char *ctx,
++    const unsigned char *frame_body, unsigned int frame_body_len, unsigned int ie_offset)
++{
++    unsigned int offset;
++
++    if (frame_body == NULL || frame_body_len == 0) {
++        assoc_flow_log_msg(__func__, __LINE__, "%s: frame_body empty", ctx);
++        return;
++    }
++
++    assoc_flow_log_msg(__func__, __LINE__, "%s: frame_body len=%u ie_offset=%u", ctx, frame_body_len, ie_offset);
++    assoc_flow_dump_hex(ctx, frame_body, frame_body_len);
++
++    if (frame_body_len >= 4 && ie_offset >= 4) {
++        assoc_flow_log_msg(__func__, __LINE__,
++            "%s: fixed body cap_info=0x%02x%02x listen_interval=0x%02x%02x",
++            ctx, frame_body[0], frame_body[1], frame_body[2], frame_body[3]);
++    }
++
++    offset = ie_offset;
++    while (offset + 2 <= frame_body_len) {
++        unsigned char tag_id = frame_body[offset];
++        unsigned char tag_len = frame_body[offset + 1];
++        const unsigned char *tag_val = &frame_body[offset + 2];
++
++        if (offset + 2 + tag_len > frame_body_len) {
++            assoc_flow_log_msg(__func__, __LINE__,
++                "%s: IE parse stop at offset=%u tag=0x%02x(%s) len=%u exceeds frame",
++                ctx, offset, tag_id, assoc_flow_ie_tag_name(tag_id), tag_len);
++            break;
++        }
++
++        if (tag_id == WLAN_EID_SSID && tag_len > 0 && tag_len < 33) {
++            char ssid[33];
++            memcpy(ssid, tag_val, tag_len);
++            ssid[tag_len] = '\0';
++            assoc_flow_log_msg(__func__, __LINE__,
++                "%s: IE[%u] id=0x%02x(%s) len=%u ssid=\"%s\"",
++                ctx, offset, tag_id, assoc_flow_ie_tag_name(tag_id), tag_len, ssid);
++        } else if (tag_id == WLAN_EID_VENDOR_SPECIFIC && tag_len >= 3) {
++            assoc_flow_log_msg(__func__, __LINE__,
++                "%s: IE[%u] id=0x%02x(%s) len=%u oui=%02x:%02x:%02x",
++                ctx, offset, tag_id, assoc_flow_ie_tag_name(tag_id), tag_len,
++                tag_val[0], tag_val[1], tag_val[2]);
++        } else {
++            assoc_flow_log_msg(__func__, __LINE__,
++                "%s: IE[%u] id=0x%02x(%s) len=%u",
++                ctx, offset, tag_id, assoc_flow_ie_tag_name(tag_id), tag_len);
++        }
++
++        offset += 2 + tag_len;
++    }
++}
++
+ // static member to store the subdoc
+ static webconfig_subdoc_data_t  webconfig_easymesh_data;
+ /* global pointer to webconfig subdoc encoded data to avoid memory loss when passing data to  */
+@@ -1600,6 +1705,15 @@
+                     em_sta_dev_info->last_dl_rate = assoc_dev_data->dev_stats.cli_LastDataDownlinkRate;
+                     em_sta_dev_info->retrans_count = assoc_dev_data->dev_stats.cli_RetransCount;
+                     em_sta_dev_info->signal_strength=assoc_dev_data->dev_stats.cli_SignalStrength;
++                    if (assoc_dev_data->dev_stats.cli_SignalStrength != 0) {
++                        int rcpi = (assoc_dev_data->dev_stats.cli_SignalStrength + 110) * 2;
++                        if (rcpi < 0) {
++                            rcpi = 0;
++                        } else if (rcpi > 255) {
++                            rcpi = 255;
++                        }
++                        em_sta_dev_info->rcpi = (unsigned char) rcpi;
++                    }
+                     em_sta_dev_info->pkts_tx=assoc_dev_data->dev_stats.cli_PacketsSent;
+                     em_sta_dev_info->pkts_rx=assoc_dev_data->dev_stats.cli_PacketsReceived;
+                     em_sta_dev_info->bytes_tx=assoc_dev_data->dev_stats.cli_BytesSent;
+@@ -1622,8 +1736,23 @@
+                     memcpy(em_sta_dev_info->frame_body, &mgmt->u.assoc_req, fixed_len + tag_len);
+                     em_sta_dev_info->frame_body_len = fixed_len + tag_len;
+ 
++                    {
++                        char sta_mac_str[32] = {0};
++                        char bssid_str[32] = {0};
++                        to_mac_str(em_sta_dev_info->id, sta_mac_str);
++                        to_mac_str(em_sta_dev_info->bssid, bssid_str);
++                        assoc_flow_log_msg(__func__, __LINE__,
++                            "OneWifi->agent assoc frame sta=%s bssid=%s client_state=%d raw_frame_len=%u frame_body_len=%u",
++                            sta_mac_str, bssid_str, assoc_dev_data->client_state,
++                            assoc_dev_data->sta_data.msg_data.frame.len,
++                            em_sta_dev_info->frame_body_len);
++                        assoc_flow_dump_frame_body_ies("OneWifi assoc frame_body",
++                            em_sta_dev_info->frame_body, em_sta_dev_info->frame_body_len, 4);
++                    }
++
+                     if (assoc_dev_data->client_state == 0) {
+                         em_sta_dev_info->associated = true;
++                        em_sta_dev_info->last_conn_time = (unsigned int) time(NULL);
+                         proto->put_sta_info(proto->data_model, em_sta_dev_info, em_target_sta_map_assoc);
+                     } else {
+                         em_sta_dev_info->associated = false;
+@@ -1718,8 +1847,17 @@
+             em_sta_dev_info->est_ul_rate              = client_stats[count].cli_LastDataUplinkRate;
+             em_sta_dev_info->est_dl_rate              = client_stats[count].cli_LastDataDownlinkRate;
+             em_sta_dev_info->retrans_count            = client_stats[count].cli_RetransCount;
+-            //TODO: formulae derivation pending
+-            em_sta_dev_info->rcpi                     = 0;
++            if (client_stats[count].cli_SignalStrength != 0) {
++                int rcpi = (client_stats[count].cli_SignalStrength + 110) * 2;
++                if (rcpi < 0) {
++                    rcpi = 0;
++                } else if (rcpi > 255) {
++                    rcpi = 255;
++                }
++                em_sta_dev_info->rcpi = (unsigned char) rcpi;
++            } else {
++                em_sta_dev_info->rcpi = 0;
++            }
+             em_sta_dev_info->signal_strength          = client_stats[count].cli_SignalStrength;
+             //TODO: formulae derivation pending
+             em_sta_dev_info->util_tx                  = client_stats[count].cli_BytesSent;
+--- a/source/webconfig/wifi_webconfig.c
++++ b/source/webconfig/wifi_webconfig.c
+@@ -794,6 +794,43 @@
+     config->subdocs[webconfig_subdoc_type_em_ap_metrics_report].translate_to_subdoc = translate_to_em_ap_metrics_report_subdoc;
+     config->subdocs[webconfig_subdoc_type_em_ap_metrics_report].translate_from_subdoc = translate_from_em_ap_metrics_report_subdoc;
+ 
++    config->subdocs[webconfig_subdoc_type_em_unassoc_sta_link_metrics].type =
++        webconfig_subdoc_type_em_unassoc_sta_link_metrics;
++    strcpy(config->subdocs[webconfig_subdoc_type_em_unassoc_sta_link_metrics].name,
++        "Easymesh Unassociated STA Link Metrics");
++    config->subdocs[webconfig_subdoc_type_em_unassoc_sta_link_metrics].major = 1;
++    config->subdocs[webconfig_subdoc_type_em_unassoc_sta_link_metrics].minor = 0;
++    config->subdocs[webconfig_subdoc_type_em_unassoc_sta_link_metrics].init_subdoc =
++        init_em_ap_metrics_report_subdoc;
++    config->subdocs[webconfig_subdoc_type_em_unassoc_sta_link_metrics].init_subdoc(
++        &config->subdocs[webconfig_subdoc_type_em_unassoc_sta_link_metrics]);
++    config->subdocs[webconfig_subdoc_type_em_unassoc_sta_link_metrics].access_check_subdoc =
++        access_check_em_ap_metrics_report_subdoc;
++    config->subdocs[webconfig_subdoc_type_em_unassoc_sta_link_metrics].encode_subdoc =
++        encode_em_ap_metrics_report_subdoc;
++    config->subdocs[webconfig_subdoc_type_em_unassoc_sta_link_metrics].decode_subdoc =
++        decode_em_ap_metrics_report_subdoc;
++    config->subdocs[webconfig_subdoc_type_em_unassoc_sta_link_metrics].translate_to_subdoc =
++        translate_to_em_ap_metrics_report_subdoc;
++    config->subdocs[webconfig_subdoc_type_em_unassoc_sta_link_metrics].translate_from_subdoc =
++        translate_from_em_ap_metrics_report_subdoc;
++
++    config->subdocs[webconfig_subdoc_type_em_disassoc_stats].type = webconfig_subdoc_type_em_disassoc_stats;
++    strcpy(config->subdocs[webconfig_subdoc_type_em_disassoc_stats].name, "Easymesh Disassociation Stats");
++    config->subdocs[webconfig_subdoc_type_em_disassoc_stats].major = 1;
++    config->subdocs[webconfig_subdoc_type_em_disassoc_stats].minor = 0;
++    config->subdocs[webconfig_subdoc_type_em_disassoc_stats].init_subdoc = init_em_ap_metrics_report_subdoc;
++    config->subdocs[webconfig_subdoc_type_em_disassoc_stats].init_subdoc(
++        &config->subdocs[webconfig_subdoc_type_em_disassoc_stats]);
++    config->subdocs[webconfig_subdoc_type_em_disassoc_stats].access_check_subdoc =
++        access_check_em_ap_metrics_report_subdoc;
++    config->subdocs[webconfig_subdoc_type_em_disassoc_stats].encode_subdoc = encode_em_ap_metrics_report_subdoc;
++    config->subdocs[webconfig_subdoc_type_em_disassoc_stats].decode_subdoc = decode_em_ap_metrics_report_subdoc;
++    config->subdocs[webconfig_subdoc_type_em_disassoc_stats].translate_to_subdoc =
++        translate_to_em_ap_metrics_report_subdoc;
++    config->subdocs[webconfig_subdoc_type_em_disassoc_stats].translate_from_subdoc =
++        translate_from_em_ap_metrics_report_subdoc;
++
+ #endif //EM_APP Support
+     //webconfig_subdoc_type_link_report 
+     config->subdocs[webconfig_subdoc_type_link_report].type = webconfig_subdoc_type_link_report;

@@ -1,0 +1,150 @@
+From: Amalesh Nandh KR <anandhkr@plume.com>
+Date: Mon, 2 Nov 2026 21:30:00 +0000
+Subject: [PATCH] CORE-3081: follow the backhaul STA channel in hostapd config and guard set_ap against NULL freq
+
+On the EasyMesh extender OneWifi crashed (SIGSEGV in nl80211_set_channel()
+called from wifi_drv_set_ap()) every time the private 5 GHz VAP was
+re-applied after the backhaul STA had followed the gateway to a new
+channel (36 -> 149):
+
+ - The MediaTek driver reports the STA-side channel move as
+   NL80211_CMD_RADAR_DETECT with sub-event NL80211_RADAR_STA_CAC_SKIPPED,
+   not as NL80211_CMD_CH_SWITCH_NOTIFY. nl80211_ch_switch_notify_event()
+   treats it as a DFS radar event, so neither the radio operating params
+   nor the hostapd radio config (iconf channel / center segment) are
+   updated, and OneWifi drops it as a "Wrong radar".
+ - nl80211_connect_event() then writes oper_param.channel from the
+   backhaul frequency and oper_param.operatingClass from
+   ieee80211_freq_to_channel_ext(freq, 0, 0, ...), i.e. always the 20 MHz
+   class (125 for 5745 MHz) although channelWidth is still 80 MHz.
+ - On the next wifi_hal_createVAP() for that radio update_hostap_iface()
+   derives the 80 MHz center (seg0 155) from the new channel while
+   hostapd's iconf->channel is still 36. hostapd_set_freq_params() fails
+   with "Wrong coupling between HT and VHT/HE channel setting",
+   __ieee802_11_set_beacon() leaves params->freq NULL and, under
+   CONFIG_GENERIC_MLO, wifi_drv_set_ap() dereferences it.
+
+Fix:
+ - nl80211_ch_switch_notify_event(): a radar event with sub-event
+   STA_CAC_SKIPPED/STA_CAC_EXPIRED received on a STA interface is handled
+   as WIFI_EVENT_CHANNELS_CHANGED: radio oper params and hostapd config are
+   updated and OneWifi is notified of a channel change.
+ - nl80211_connect_event(): set the channel from the backhaul frequency and
+   derive the operating class with get_op_class_from_radio_params() using
+   the radio's current channel width.
+
+Signed-off-by: Amalesh Nandh K R <anandhkr@plume.com>
+---
+--- a/src/wifi_hal_nl80211_events.c
++++ b/src/wifi_hal_nl80211_events.c
+@@ -865,6 +865,50 @@
+     }
+ }
+
++static void ch_switch_update_hostap_config(wifi_radio_info_t *radio, u8 channel, int op_class,
++    int freq, int cf1, int cf2, int hostap_channel_width, int hal_channel_width);
++
++/* Keep the shared hostapd radio config on the backhaul channel so the AP VAPs
++ * of this radio are brought up with a coupled primary/center channel. */
++static void bsta_sync_hostap_config(wifi_radio_info_t *radio, int freq)
++{
++    wifi_radio_operationParam_t *param = &radio->oper_param;
++    char country[8];
++    int cf1 = freq, hostap_width = CHANWIDTH_USE_HT;
++
++    get_coutry_str_from_code(param->countryCode, country);
++    switch (param->channelWidth) {
++    case WIFI_CHANNELBANDWIDTH_20MHZ:
++        break;
++    case WIFI_CHANNELBANDWIDTH_40MHZ:
++        cf1 = freq + get_sec_channel_offset(radio, freq) * 10;
++        break;
++    case WIFI_CHANNELBANDWIDTH_80MHZ:
++        cf1 = get_bw80_center_freq(param, country);
++        hostap_width = CHANWIDTH_80MHZ;
++        break;
++    case WIFI_CHANNELBANDWIDTH_160MHZ:
++        cf1 = get_bw160_center_freq(param, country);
++        hostap_width = CHANWIDTH_160MHZ;
++        break;
++    default:
++        wifi_hal_error_print("%s:%d: unsupported width %d for freq %d, hostapd config not synced\n",
++            __func__, __LINE__, param->channelWidth, freq);
++        return;
++    }
++    if (cf1 <= 0) {
++        wifi_hal_error_print("%s:%d: no center freq for channel %d width %d\n", __func__,
++            __LINE__, param->channel, param->channelWidth);
++        return;
++    }
++
++    wifi_hal_info_print("%s:%d: radio %d hostapd config channel %d op class %d freq %d cf1 %d width %d\n",
++        __func__, __LINE__, radio->index, param->channel, param->operatingClass, freq, cf1,
++        param->channelWidth);
++    ch_switch_update_hostap_config(radio, param->channel, param->operatingClass, freq, cf1, 0,
++        hostap_width, param->channelWidth);
++}
++
+ static void nl80211_connect_event(wifi_interface_info_t *interface, struct nlattr **tb)
+ {
+     mac_address_t mac;
+@@ -927,10 +971,29 @@
+ 
+     }
+ 
+-    if (ieee80211_freq_to_channel_ext(backhaul->freq,0,0,(unsigned char*)&radio_param->operatingClass,
+-        (unsigned char*)&radio_param->channel) == NUM_HOSTAPD_MODES) {
+-        wifi_hal_error_print("%s:%d Failed to get op class for freq : %d\n", __func__, __LINE__, backhaul->freq);
+-        return;
++    /* CORE-3081: derive the channel from the backhaul frequency but keep the
++     * radio's channel width and compute the operating class from both.
++     * ieee80211_freq_to_channel_ext(freq, 0, 0, ...) always returns the
++     * 20 MHz class (e.g. 125 for 5745 MHz) even when the radio runs 80 MHz,
++     * which left oper_param inconsistent (op class 125, width 80 MHz). */
++    {
++        u8 bh_channel = 0;
++        int bh_op_class;
++
++        if (ieee80211_freq_to_chan(backhaul->freq, &bh_channel) == NUM_HOSTAPD_MODES ||
++            bh_channel == 0) {
++            wifi_hal_error_print("%s:%d Failed to get channel for freq : %d\n", __func__, __LINE__, backhaul->freq);
++            return;
++        }
++        radio_param->channel = bh_channel;
++        bh_op_class = get_op_class_from_radio_params(radio_param);
++        if (bh_op_class > 0) {
++            radio_param->operatingClass = bh_op_class;
++        } else {
++            wifi_hal_error_print("%s:%d Failed to get op class for ch:%d width:%d, keeping %d\n",
++                __func__, __LINE__, radio_param->channel, radio_param->channelWidth,
++                radio_param->operatingClass);
++        }
+     }
+
+     if (tb[NL80211_ATTR_REQ_IE] == NULL) {
+@@ -959,6 +1066,8 @@
+         memcpy(assoc_req, nla_data(tb[NL80211_ATTR_REQ_IE]), nla_len(tb[NL80211_ATTR_REQ_IE]));
+     }
+
++    bsta_sync_hostap_config(radio, backhaul->freq);
++
+     if (tb[NL80211_ATTR_RESP_IE] == NULL) {
+         wifi_hal_dbg_print("%s:%d: resp ie attribute absent\n", __func__, __LINE__);
+     } else {
+--- a/src/wifi_hal_nl80211.c
++++ b/src/wifi_hal_nl80211.c
+@@ -17574,6 +17574,14 @@
+
+ #ifdef CONFIG_GENERIC_MLO
+     if (!beacon_set) {
++        /* CORE-3081: hostapd leaves params->freq NULL when
++         * hostapd_set_freq_params() rejects the channel configuration.
++         * Fail the set_ap instead of dereferencing it in nl80211_set_channel(). */
++        if (params->freq == NULL) {
++            wifi_hal_error_print("%s:%d: interface:%s no freq params from hostapd, "
++                "channel config rejected - not starting AP\n", __func__, __LINE__, interface->name);
++            return -1;
++        }
+         nl80211_set_channel(interface, params->freq, 1);
+     }
+ #endif // CONFIG_GENERIC_MLO

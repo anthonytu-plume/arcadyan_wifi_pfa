@@ -1,0 +1,953 @@
+From: Amalesh Nandh KR <anandhkr@plume.com>
+Subject: [PATCH] CORE-2758: RDKB Extender left in broken state after (retarget a3f96c2)
+
+Retargeted against a3f96c2 + series through CORE-2462.
+find_em_for_msg_type topo_resp/ap_cap_rprt/channel_pref_rprt routing already upstream; not duplicated.
+
+Re-applied on top of CORE-2408/CORE-2689: the radio row remove handler already
+resolves the radio instance there, so only the BSS/STA counter reset is added.
+---
+ inc/dm_easy_mesh.h                        |  19 +++
+ inc/dm_easy_mesh_ctrl.h                   |   2 +
+ inc/em_base.h                             |   2 +
+ inc/em_network_topo.h                     |  21 +++
+ src/ctrl/dm_easy_mesh_ctrl.cpp            |  83 ++++++++--
+ src/ctrl/em_ctrl.cpp                      |   7 +-
+ src/ctrl/em_network_topo.cpp              | 243 +++++++++++++++++++++++++-----
+ src/ctrl/tr_181/wfa_data_model/tr_181.cpp |  35 +++--
+ src/dm/dm_easy_mesh.cpp                   | 111 ++++++++++++++
+ src/em/config/em_configuration.cpp        |  61 ++++----
+ src/em/em_msg.cpp                         |   7 +-
+ src/orch/em_orch_ctrl.cpp                 |  30 +++-
+ 12 files changed, 527 insertions(+), 94 deletions(-)
+
+diff --git a/inc/dm_easy_mesh.h b/inc/dm_easy_mesh.h
+--- a/inc/dm_easy_mesh.h
++++ b/inc/dm_easy_mesh.h
+@@ -1420,6 +1420,25 @@ public:
+ 	 * @param[in] num The number of BSS to set.
+ 	 */
+ 	void set_num_bss(unsigned int num) { m_num_bss = num; }
++
++	/**!
++	 * @brief Recompute each radio's number_of_bss from m_bss[] (same RUID match as Topology).
++	 *
++	 * Keeps DE BSSNumberOfEntries / TR-181 BSS table sync aligned with Topology BSSList.
++	 *
++	 * @returns true if any radio's number_of_bss changed.
++	 */
++	bool sync_radio_number_of_bss();
++
++	/**!
++	 * @brief Ensure Device.Radio.{i} DM entries exist for each RUID seen on operational BSS (topology).
++	 *
++	 * Operational BSS can arrive before AP Radio Basic Capability; without radio rows DE Radio table
++	 * stays empty while BSS/topology lists radios.
++	 *
++	 * @returns true if any radio was added or radio id fields were backfilled.
++	 */
++	bool sync_radios_from_bss();
+     
+ 	/**!
+ 	 * @brief Sets the number of BSS (Basic Service Set) for the given mesh instance.
+diff --git a/inc/dm_easy_mesh_ctrl.h b/inc/dm_easy_mesh_ctrl.h
+--- a/inc/dm_easy_mesh_ctrl.h
++++ b/inc/dm_easy_mesh_ctrl.h
+@@ -36,6 +36,7 @@
+ #include "dm_easy_mesh_list.h"
+ #include "em_network_topo.h"
+ #include "dm_easy_mesh.h"
++#include <pthread.h>
+ 
+ class em_cmd_t;
+ class dm_easy_mesh_t;
+@@ -227,6 +228,7 @@ private:
+ 
+     dm_easy_mesh_list_t	m_data_model_list;
+ 	em_network_topo_t   *m_topology;
++    pthread_mutex_t m_dm_topo_mutex;
+ 
+ 	/**!
+ 	 * @brief Sets the device list.
+diff --git a/inc/em_base.h b/inc/em_base.h
+--- a/inc/em_base.h
++++ b/inc/em_base.h
+@@ -435,6 +435,8 @@ static const mac_address_t EM_GLOBAL_MAC_ADDRESS = {0xff, 0xff, 0xff, 0xff, 0xff
+ #define ASSOC_CONTROL_BLOCK 0x00
+ #define ASSOC_CONTROL_UNBLOCK 0x01
+ 
++#define EM_TOPO_DISC_REMOVE_THRESH    180
++
+ typedef char em_interface_name_t[32];
+ typedef unsigned char em_nonce_t[16];
+ typedef unsigned char em_dh5_key_t[192];    // because this is DH group 5 (1536 bits)
+diff --git a/inc/em_network_topo.h b/inc/em_network_topo.h
+--- a/inc/em_network_topo.h
++++ b/inc/em_network_topo.h
+@@ -80,6 +80,27 @@ public:
+ 	 */
+ 	em_network_topo_t *find_topology_by_bss_mac(mac_address_t bss_mac);
+ 
++	/**!
++	 * @brief Parent topology node under which @p dm should be attached.
++	 *
++	 * Uses upstream AP BSSID / bSTA, else STA seen on a parent's BH BSS.
++	 * Returns NULL when parent is still unknown (do not treat as Ethernet root).
++	 * Returns the root topology only for true Ethernet / colocated fallbacks.
++	 */
++	em_network_topo_t *resolve_parent_topology_for(dm_easy_mesh_t *dm);
++
++	/**!
++	 * @brief Parent topology whose BH BSS lists @p child_dm's backhaul STA.
++	 *
++	 * Used when @p child_dm has no local bSTA BSS row yet (common on L2+).
++	 */
++	em_network_topo_t *find_topology_by_bh_sta_on_parent(dm_easy_mesh_t *child_dm);
++
++	/**!
++	 * @brief Direct parent of @p child in this tree, or NULL if not a descendant.
++	 */
++	em_network_topo_t *find_immediate_parent(em_network_topo_t *child);
++
+ 	/**!
+ 	 * @brief Prints the network topology tree.
+ 	 *
+diff --git a/src/ctrl/dm_easy_mesh_ctrl.cpp b/src/ctrl/dm_easy_mesh_ctrl.cpp
+--- a/src/ctrl/dm_easy_mesh_ctrl.cpp
++++ b/src/ctrl/dm_easy_mesh_ctrl.cpp
+@@ -6350,6 +6350,11 @@ void dm_easy_mesh_ctrl_t::handle_dirty_dm()
+ 
+     dm = m_data_model_list.get_first_dm();
+     while (dm != NULL) {
++		/* Teardown owns update_tables for this DM; skip in-flight dirty flushes. */
++		if (dm->get_topo_disc_timer_count() >= EM_TOPO_DISC_REMOVE_THRESH) {
++			dm = m_data_model_list.get_next_dm(dm);
++			continue;
++		}
+ 		if (dm->db_cfg_type_is_set()) {
+ 	    	set_config(dm);		
+ 		}
+@@ -6442,6 +6447,7 @@ int dm_easy_mesh_ctrl_t::update_tables(dm_easy_mesh_t *dm)
+     em_string_t haul_str;
+     bool at_least_one_failed = false;
+ 	char *criteria;
++    mac_address_t zero_mac = {0};
+ 
+     //printf("%s:%d: Database Config Bitmask: 0x%08x\n", __func__, __LINE__, dm->get_db_cfg_type());
+ 
+@@ -6519,6 +6525,10 @@ int dm_easy_mesh_ctrl_t::update_tables(dm_easy_mesh_t *dm)
+     if (dm->db_cfg_type_is_set(db_cfg_type_bss_list_update)) {
+         for (i = 0; i < dm->get_num_bss(); i++) {
+             bss = dm->get_bss_by_ref(i);
++            if ((memcmp(bss.m_bss_info.bssid.mac, zero_mac, sizeof(mac_address_t)) == 0) ||
++                (memcmp(bss.m_bss_info.ruid.mac, zero_mac, sizeof(mac_address_t)) == 0)) {
++                continue;
++            }
+     		dm_easy_mesh_t::macbytes_to_string(dm->m_device.m_device_info.intf.mac, dev_mac_str);
+     		dm_easy_mesh_t::macbytes_to_string(bss.m_bss_info.ruid.mac, radio_mac_str);
+ 			dm_easy_mesh_t::macbytes_to_string(bss.m_bss_info.bssid.mac, bssid_str);
+@@ -11513,11 +11523,14 @@ void dm_easy_mesh_ctrl_t::remove_device_and_sync(dm_easy_mesh_t *dm)
+     dm_sta_t *sta = NULL, *tmp_sta = NULL;
+     mac_addr_str_t sta_mac_str, bssid_str, radio_mac_str;
+     em_2xlong_string_t key;
++    mac_address_t zero_mac = {0};
+ 
+     if (dm == NULL) {
+         return;
+     }
+ 
++    pthread_mutex_lock(&m_dm_topo_mutex);
++
+     dev_info = dm->get_device()->get_device_info();
+     memcpy(al_mac, dm->get_agent_al_interface_mac(), sizeof(mac_address_t));
+     if (memcmp(dev_info->id.dev_mac, ZERO_MAC_ADDR, sizeof(mac_address_t)) == 0) {
+@@ -11571,7 +11584,9 @@ void dm_easy_mesh_ctrl_t::remove_device_and_sync(dm_easy_mesh_t *dm)
+     sync_table_rows(em_bus_table_type_radio, al_mac);
+ 
+     delete_data_model(dev_info->id.net_id, dev_info->id.dev_mac);
+-    sync_table_rows(em_bus_table_type_device, NULL);
++    sync_table_rows(em_bus_table_type_device, al_mac);
++
++    pthread_mutex_unlock(&m_dm_topo_mutex);
+ }
+ 
+ /* Rbus runs callbacks from a different thread. Accessing data in controller
+@@ -11619,32 +11634,72 @@ void dm_easy_mesh_ctrl_t::update_network_topology()
+ {
+     dm_easy_mesh_t *dm;
+ 
+-    assert(g_network_topology != NULL);
++    if (g_network_topology == NULL) {
++        em_printfout("Network topology not initialized, skip update");
++        return;
++    }
++    pthread_mutex_lock(&m_dm_topo_mutex);
+     em_printfout("-----Updating network topology <start>-------");
+     dm = get_first_dm();
+     while (dm != NULL) {
++        std::string dev_mac_str = util::mac_to_string(dm->m_device.m_device_info.intf.mac);
++        em_network_topo_t *existing = g_network_topology->find_topology(dm);
++        em_network_topo_t *desired_parent = g_network_topology->resolve_parent_topology_for(dm);
++
++        if (dm->sync_radios_from_bss() || dm->sync_radio_number_of_bss()) {
++            dm->set_db_cfg_param(db_cfg_type_radio_list_update, "");
++            sync_table_rows(em_bus_table_type_bss, dm->m_device.m_device_info.intf.mac);
++            sync_table_rows(em_bus_table_type_radio, dm->m_device.m_device_info.intf.mac);
++        }
++
+         if (dm->is_controller() == false) {
+-            std::string dev_mac_str = util::mac_to_string(dm->m_device.m_device_info.intf.mac);
+-            if (g_network_topology->find_topology(dm) == NULL) {
+-                em_printfout("New dev_mac:%s num_bss:%d added in topology.",
+-                    dev_mac_str.c_str(), dm->get_num_bss());
+-                g_network_topology->add(dm);
+-            } else {
+-                //Update the existing topology with the latest information.
+-                em_printfout("Update dev_mac:%s num_bss:%d already in topology.",
+-                    dev_mac_str.c_str(), dm->get_num_bss());
++            if (dm->get_topo_disc_timer_count() > EM_TOPO_DISC_REMOVE_THRESH) {
++                em_printfout("Skip topology update for removing dev_mac:%s",
++                    util::mac_to_string(dm->m_device.m_device_info.intf.mac).c_str());
++                dm = get_next_dm(dm);
++                continue;
++            }
++
++            /*
++             * desired_parent == NULL: BH still unknown. Keep provisional placement;
++             * do NOT treat root as the "correct" parent (that froze L2 forever).
++             */
++            if (desired_parent == NULL) {
++                if (existing == NULL) {
++                    em_printfout("dev_mac:%s BH unresolved — provisional add under root", dev_mac_str.c_str());
++                    g_network_topology->add(dm);
++                } else {
++                    em_printfout("dev_mac:%s BH unresolved — keep placement, wait for bSTA/STA", dev_mac_str.c_str());
++                }
++                dm = get_next_dm(dm);
++                continue;
++            }
++
++            if (existing != NULL) {
++                em_network_topo_t *current_parent = g_network_topology->find_immediate_parent(existing);
++                if (current_parent == desired_parent) {
++                    em_printfout("dev_mac:%s num_bss:%d unchanged topology parent, skip reattach", dev_mac_str.c_str(), dm->get_num_bss());
++                    dm = get_next_dm(dm);
++                    continue;
++                }
++                em_printfout("Reparent dev_mac:%s num_bss:%d to parent %s", dev_mac_str.c_str(), dm->get_num_bss(), util::mac_to_string(
++                        desired_parent->get_data_model()->m_device.m_device_info.intf.mac).c_str());
+                 em_network_topo_t *child_topos[EM_MAX_NETWORKS];
+                 unsigned int num_child_topos = 0;
+                 memset(child_topos, 0, sizeof(child_topos));
+                 g_network_topology->remove(dm, child_topos, &num_child_topos);
+-                g_network_topology->add(dm, child_topos, num_child_topos);
++                desired_parent->add_network_topo(dm, child_topos, num_child_topos);
++            } else {
++                em_printfout("New dev_mac:%s num_bss:%d add under resolved parent", dev_mac_str.c_str(), dm->get_num_bss());
++                desired_parent->add_network_topo(dm, NULL, 0);
+             }
+         }
+         dm = get_next_dm(dm);
+     }
+     em_printfout("-----Updating network topology <end>-------");
+-    this->sync_table_rows(em_bus_table_type_device, NULL);
+     g_network_topology->print_topology();
++    pthread_mutex_unlock(&m_dm_topo_mutex);
++    this->sync_table_rows(em_bus_table_type_device, NULL);
+ }
+ 
+ void dm_easy_mesh_ctrl_t::init_network_topology()
+@@ -11718,6 +11773,7 @@ dm_easy_mesh_ctrl_t::dm_easy_mesh_ctrl_t()
+     m_nb_pipe_wr = 0;
+     m_nb_evt_id = 0;
+     m_topology = nullptr;
++    pthread_mutex_init(&m_dm_topo_mutex, NULL);
+ }
+ 
+ dm_easy_mesh_ctrl_t::~dm_easy_mesh_ctrl_t()
+@@ -11728,4 +11784,5 @@ dm_easy_mesh_ctrl_t::~dm_easy_mesh_ctrl_t()
+     if (m_nb_pipe_wr != 0) {
+         close(m_nb_pipe_wr);
+     }
++    pthread_mutex_destroy(&m_dm_topo_mutex);
+ }
+diff --git a/src/ctrl/em_ctrl.cpp b/src/ctrl/em_ctrl.cpp
+--- a/src/ctrl/em_ctrl.cpp
++++ b/src/ctrl/em_ctrl.cpp
+@@ -722,7 +722,7 @@ void em_ctrl_t::update_topo_disc_timer_count()
+         next_dm = m_data_model.get_next_dm(dm);
+         if (dm->is_controller() == false) {
+             count = dm->get_topo_disc_timer_count();
+-            if (count > 180) {
++            if (count >= EM_TOPO_DISC_REMOVE_THRESH) {
+                 handle_topo_disc_timer_expired(dm);
+             } else {
+                 dm->set_topo_disc_timer_count(count + 5);
+@@ -935,7 +935,10 @@ void em_ctrl_t::handle_event(em_event_t *evt)
+ 
+ void em_ctrl_t::publish_network_topology()
+ {
+-    assert(g_network_topology != NULL);
++    if (g_network_topology == NULL) {
++        em_printfout("Network topology not initialized, skip publish");
++        return;
++    }
+ 
+ 	wifi_bus_desc_t *desc = NULL;
+     cJSON *parent = NULL;
+diff --git a/src/ctrl/em_network_topo.cpp b/src/ctrl/em_network_topo.cpp
+--- a/src/ctrl/em_network_topo.cpp
++++ b/src/ctrl/em_network_topo.cpp
+@@ -31,6 +31,49 @@
+ 
+ extern em_network_topo_t *g_network_topology;
+ 
++
++static bool agent_device_id_matches_sta_mac(const mac_address_t sta_mac, dm_easy_mesh_t *agent_dm)
++{
++	unsigned int i;
++	const unsigned char *agent_al_mac = agent_dm->m_device.m_device_info.intf.mac;
++
++	if (memcmp(&sta_mac[3], &agent_al_mac[3], 2) == 0) {
++		return true;
++	}
++	for (i = 0; i < agent_dm->get_num_radios(); i++) {
++		const unsigned char *radio_ruid = agent_dm->m_radio[i].m_radio_info.id.ruid;
++		if (memcmp(&sta_mac[3], &radio_ruid[3], 2) == 0) {
++			return true;
++		}
++	}
++	for (i = 0; i < agent_dm->get_num_bss(); i++) {
++		em_bss_info_t *bss_info = agent_dm->get_bss_info(i);
++		if (bss_info == NULL) {
++			continue;
++		}
++		if ((bss_info->vap_mode == em_vap_mode_sta) &&
++				(memcmp(&sta_mac[3], &bss_info->id.bssid[3], 2) == 0)) {
++			return true;
++		}
++		if ((memcmp(bss_info->sta_mac, ZERO_MAC_ADDR, sizeof(mac_address_t)) != 0) &&
++				(memcmp(&sta_mac[3], &bss_info->sta_mac[3], 2) == 0)) {
++			return true;
++		}
++	}
++	return false;
++}
++
++static bool sta_bssid_matches_bh_bss(const mac_address_t sta_bssid, const em_bss_info_t *bh_bss)
++{
++	if (memcmp(sta_bssid, bh_bss->bssid.mac, sizeof(mac_address_t)) == 0) {
++		return true;
++	}
++	if (memcmp(sta_bssid, bh_bss->id.bssid, sizeof(mac_address_t)) == 0) {
++		return true;
++	}
++	return false;
++}
++
+ void em_network_topo_t::encode(cJSON *parent)
+ {
+ 	cJSON *dev_obj, *child_obj, *radio_list_obj, *radio_obj, *bss_list_obj, *bss_obj, *bh_obj, *sta_list_obj;
+@@ -105,16 +148,25 @@ em_network_topo_t *em_network_topo_t::find_topology_by_bh_associated(mac_address
+ 	sta_mac_str = util::mac_to_string(sta_mac);
+ 	dev_mac_str = util::mac_to_string(m_data_model->m_device.m_device_info.intf.mac);
+ 	for (i = 0; i < m_data_model->m_num_bss; i++) {
+-		if (m_data_model->m_bss[i].m_bss_info.id.haul_type == em_haul_type_backhaul) {
+-			sta = static_cast<dm_sta_t *> (hash_map_get_first(m_data_model->m_sta_map));
+-			while (sta != NULL) {
+-				if ((memcmp(sta->m_sta_info.id, sta_mac, sizeof(mac_address_t)) == 0) && 
+-					(memcmp(sta->m_sta_info.bssid, m_data_model->m_bss[i].m_bss_info.id.bssid, sizeof(mac_address_t)) == 0)) {
+-					em_printfout("Found topology of sta mac: %s dev_mac:%s", sta_mac_str.c_str(), dev_mac_str.c_str());
+-					return this;
+-				}
+-				sta = static_cast<dm_sta_t *> (hash_map_get_next(m_data_model->m_sta_map, sta));
+-			}	
++		em_bss_info_t *bh_bss = &m_data_model->m_bss[i].m_bss_info;
++
++		if (bh_bss->id.haul_type != em_haul_type_backhaul) {
++			continue;
++		}
++		if (bh_bss->vap_mode != em_vap_mode_ap) {
++			continue;
++		}
++		sta = static_cast<dm_sta_t *> (hash_map_get_first(m_data_model->m_sta_map));
++		while (sta != NULL) {
++			if ((memcmp(sta->m_sta_info.id, sta_mac, sizeof(mac_address_t)) == 0) &&
++					sta_bssid_matches_bh_bss(sta->m_sta_info.bssid, bh_bss)) {
++				em_printfout("Found topology of sta mac: %s on BH AP %s (parent %s)",
++					sta_mac_str.c_str(),
++					util::mac_to_string(sta->m_sta_info.bssid).c_str(),
++					dev_mac_str.c_str());
++				return this;
++			}
++			sta = static_cast<dm_sta_t *> (hash_map_get_next(m_data_model->m_sta_map, sta));
+ 		}
+ 	}
+ 
+@@ -127,6 +179,52 @@ em_network_topo_t *em_network_topo_t::find_topology_by_bh_associated(mac_address
+ 	return NULL;
+ }
+ 
++em_network_topo_t *em_network_topo_t::find_topology_by_bh_sta_on_parent(dm_easy_mesh_t *child_dm)
++{
++	unsigned int i;
++	dm_sta_t *sta;
++	em_network_topo_t *topo;
++
++	if (child_dm == NULL || m_data_model == NULL) {
++		return NULL;
++	}
++
++	for (i = 0; i < m_data_model->m_num_bss; i++) {
++		em_bss_info_t *bh_bss = &m_data_model->m_bss[i].m_bss_info;
++
++		if (bh_bss->id.haul_type != em_haul_type_backhaul) {
++			continue;
++		}
++		if (bh_bss->vap_mode != em_vap_mode_ap) {
++			continue;
++		}
++		if (memcmp(bh_bss->bssid.mac, ZERO_MAC_ADDR, sizeof(mac_address_t)) == 0 && memcmp(bh_bss->id.bssid, ZERO_MAC_ADDR, sizeof(mac_address_t)) == 0) {
++			continue;
++		}
++		sta = static_cast<dm_sta_t *>(hash_map_get_first(m_data_model->m_sta_map));
++		while (sta != NULL) {
++			if (sta_bssid_matches_bh_bss(sta->m_sta_info.bssid, bh_bss) &&
++					agent_device_id_matches_sta_mac(sta->m_sta_info.id, child_dm)) {
++				em_printfout("Found parent of child %s via BH STA %s on AP %s (parent %s)",
++					util::mac_to_string(child_dm->m_device.m_device_info.intf.mac).c_str(), util::mac_to_string(sta->m_sta_info.id).c_str(),
++					util::mac_to_string(sta->m_sta_info.bssid).c_str(), util::mac_to_string(m_data_model->m_device.m_device_info.intf.mac).c_str());
++				memcpy(child_dm->m_device.m_device_info.backhaul_mac.mac, sta->m_sta_info.bssid, sizeof(mac_address_t));
++				child_dm->m_device.m_device_info.backhaul_mac.media = em_media_type_ieee80211ac_5;
++				memcpy(child_dm->m_device.m_device_info.backhaul_alid.mac, m_data_model->m_device.m_device_info.intf.mac, sizeof(mac_address_t));
++				return this;
++			}
++			sta = static_cast<dm_sta_t *>(hash_map_get_next(m_data_model->m_sta_map, sta));
++		}
++	}
++
++	for (i = 0; i < m_num_topologies; i++) {
++		if ((topo = m_topology[i]->find_topology_by_bh_sta_on_parent(child_dm)) != NULL) {
++			return topo;
++		}
++	}
++	return NULL;
++}
++
+ em_network_topo_t *em_network_topo_t::find_topology_by_bh_associated(dm_easy_mesh_t *dm)
+ {
+ 	if (dm == NULL)	{
+@@ -135,34 +233,104 @@ em_network_topo_t *em_network_topo_t::find_topology_by_bh_associated(dm_easy_mes
+ 	}
+ 
+ 	std::string dev_mac_str = util::mac_to_string(dm->m_device.m_device_info.intf.mac);
+-	// Obtain the mesh_sta information of this dm.
+ 	em_bss_info_t *bss = dm->get_bsta_bss_info();
+-	if (bss == NULL) {
+-		em_printfout("Backhaul sta bss not found for dev_mac:%s, return NULL", dev_mac_str.c_str());
+-		dm->m_device.m_device_info.backhaul_mac.media = em_media_type_ieee8023ab;
+-		return NULL;
++	em_network_topo_t *topo = NULL;
++
++	if (dm->get_colocated() == true) {
++		/* Colocated agent sits directly under the controller root. */
++		return g_network_topology;
+ 	}
+-	// From the bss info obtained, find the appropriate em_network_topo_t containing this bss
+-	// and return that topology object.
+-	// bss->id.bssid  = local bSTA interface MAC (used to locate the parent topology node)
+-	// bss->bssid.mac = upstream AP BSSID the bSTA is associated to (shown in Backhaul.MACAddress)
+-	mac_address_t bss_mac;
+-	memcpy(bss_mac, bss->id.bssid, sizeof(mac_address_t));
+-	if (dm->is_controller() == false) {
+-		// Set BackhaulMACAddress to the upstream AP BSSID, not the local bSTA MAC
+-		memcpy(dm->m_device.m_device_info.backhaul_mac.mac, bss->bssid.mac, sizeof(mac_address_t));
+-		dm->m_device.m_device_info.backhaul_mac.media = em_media_type_ieee80211ac_5;
+-		if (memcmp(bss->bssid.mac, ZERO_MAC_ADDR, sizeof(mac_address_t)) == 0) {
+-			dm->m_device.m_device_info.backhaul_mac.media = em_media_type_ieee8023ab;
++
++	if (bss != NULL) {
++		/* bss->id.bssid = local bSTA MAC; bss->bssid.mac = upstream AP BSSID */
++		if (memcmp(bss->bssid.mac, ZERO_MAC_ADDR, sizeof(mac_address_t)) != 0) {
++			memcpy(dm->m_device.m_device_info.backhaul_mac.mac, bss->bssid.mac, sizeof(mac_address_t));
++			dm->m_device.m_device_info.backhaul_mac.media = em_media_type_ieee80211ac_5;
++			em_printfout("Find topology for dev_mac:%s by upstream AP BSSID: %s",
++				dev_mac_str.c_str(), util::mac_to_string(bss->bssid.mac).c_str());
++			topo = g_network_topology->find_topology_by_bss_mac(bss->bssid.mac);
++			if (topo != NULL) {
++				memcpy(dm->m_device.m_device_info.backhaul_alid.mac,
++					topo->get_data_model()->m_device.m_device_info.intf.mac, sizeof(mac_address_t));
++				return topo;
++			}
+ 		}
++
++		if (memcmp(bss->id.bssid, ZERO_MAC_ADDR, sizeof(mac_address_t)) != 0) {
++			em_printfout("Find topology for dev_mac:%s by bSTA MAC: %s",
++				dev_mac_str.c_str(), util::mac_to_string(bss->id.bssid).c_str());
++			topo = g_network_topology->find_topology_by_bh_associated(bss->id.bssid);
++			if (topo != NULL) {
++				dm_sta_t *sta;
++				dm_easy_mesh_t *parent_dm = topo->get_data_model();
++
++				memcpy(dm->m_device.m_device_info.backhaul_alid.mac,
++					parent_dm->m_device.m_device_info.intf.mac, sizeof(mac_address_t));
++				sta = static_cast<dm_sta_t *>(hash_map_get_first(parent_dm->m_sta_map));
++				while (sta != NULL) {
++					if (memcmp(sta->m_sta_info.id, bss->id.bssid, sizeof(mac_address_t)) == 0) {
++						memcpy(dm->m_device.m_device_info.backhaul_mac.mac,
++							sta->m_sta_info.bssid, sizeof(mac_address_t));
++						dm->m_device.m_device_info.backhaul_mac.media =
++							em_media_type_ieee80211ac_5;
++						break;
++					}
++					sta = static_cast<dm_sta_t *>(hash_map_get_next(parent_dm->m_sta_map, sta));
++				}
++				return topo;
++			}
++		}
++	} else {
++		em_printfout("Backhaul sta bss not found for dev_mac:%s, try parent STA map",
++			dev_mac_str.c_str());
++	}
++
++	/* No usable local bSTA assoc — parent STA map (GW sees extender bSTA on mesh_backhaul). */
++	topo = g_network_topology->find_topology_by_bh_sta_on_parent(dm);
++	if (topo != NULL) {
++		return topo;
++	}
++
++	em_printfout("No upstream AP or bSTA MAC for dev_mac:%s, cannot resolve BH parent",
++		dev_mac_str.c_str());
++	return NULL;
++}
++
++em_network_topo_t *em_network_topo_t::resolve_parent_topology_for(dm_easy_mesh_t *dm)
++{
++	em_network_topo_t *topo;
++
++	if (dm == NULL || g_network_topology == NULL) {
++		return NULL;
+ 	}
+-	em_printfout("Find topology associated with bss mac: %s", util::mac_to_string(bss_mac).c_str());
+-	if (memcmp(bss_mac, ZERO_MAC_ADDR, sizeof(mac_address_t)) == 0) {
+-		em_printfout("bss mac is zero, return NULL");
++	if (dm->get_colocated() == true) {
++		return g_network_topology;
++	}
++	topo = g_network_topology->find_topology_by_bh_associated(dm);
++	if (topo != NULL) {
++		return topo;
++	}
++	return NULL;
++}
++
++em_network_topo_t *em_network_topo_t::find_immediate_parent(em_network_topo_t *child)
++{
++	unsigned int i;
++	em_network_topo_t *parent;
++
++	if (child == NULL) {
+ 		return NULL;
+ 	}
+-	// Now search for the topology containing this bss mac address.
+-	return g_network_topology->find_topology_by_bss_mac(bss_mac);
++	for (i = 0; i < m_num_topologies; i++) {
++		if (m_topology[i] == child) {
++			return this;
++		}
++		parent = m_topology[i]->find_immediate_parent(child);
++		if (parent != NULL) {
++			return parent;
++		}
++	}
++	return NULL;
+ }
+ 
+ em_network_topo_t *em_network_topo_t::find_topology_by_bss_mac(mac_address_t bss_mac)
+@@ -266,13 +434,16 @@ void em_network_topo_t::add(dm_easy_mesh_t *dm, em_network_topo_t **child_topos,
+ 		return;
+ 	}
+ 
+-	// find the BH bss where al_mac of this device of data model is attached to.
+ 	if ((topo = find_topology_by_bh_associated(dm)) != NULL) {
+ 		em_printfout("Found topology in backhaul association tree, adding to it");
+ 		topo->add_network_topo(dm, child_topos, num_child_topos);
+-	}
+-	else {
+-		em_printfout("Could not find topology in backhaul association tree, must be ethernet");
++	} else {
++		/*
++		 * Provisional under root until BH STA appears — not permanent Ethernet.
++		 * update_network_topology must reparent when resolve succeeds later.
++		 */
++		em_printfout("BH parent unresolved for %s — provisional attach under root",
++			util::mac_to_string(dm->m_device.m_device_info.intf.mac).c_str());
+ 		this->add_network_topo(dm, child_topos, num_child_topos);
+ 	}
+ }
+diff --git a/src/ctrl/tr_181/wfa_data_model/tr_181.cpp b/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
+--- a/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
++++ b/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
+@@ -732,6 +732,17 @@ bus_error_t tr_181_t::device_table_remove_row_handler(char const *rowName)
+         return bus_error_invalid_input;
+     }
+ 
++    const char *pDevID = strstr(rowName, DATAELEMS_NETWORK "Device.");
++    if (pDevID != NULL) {
++        int dev_id = atoi(pDevID + strlen(DATAELEMS_NETWORK "Device."));
++        if ((dev_id >= 1) && (dev_id <= EM_MAX_DEVICES)) {
++            unsigned int dev_idx = static_cast<unsigned int>(dev_id - 1);
++            bus_row_counters.radio[dev_idx] = 0;
++            memset(bus_row_counters.bss[dev_idx], 0, sizeof(bus_row_counters.bss[dev_idx]));
++            memset(bus_row_counters.sta[dev_idx], 0, sizeof(bus_row_counters.sta[dev_idx]));
++        }
++    }
++
+     if (num_of_devices > 0) {
+         num_of_devices--;
+     }
+@@ -753,8 +764,11 @@ bus_error_t tr_181_t::radio_table_remove_row_handler(char const *rowName)
+     }
+ 
+     if (radio_id >= 1 && radio_id <= EM_MAX_RADIO_PER_AGENT) {
+-        bus_row_counters.curr_op[dev_id - 1][radio_id - 1] = 0;
+-        cap_op_rows[dev_id - 1][radio_id - 1] = 0;
++        unsigned int radio_idx = static_cast<unsigned int>(radio_id - 1);
++        bus_row_counters.curr_op[dev_id - 1][radio_idx] = 0;
++        cap_op_rows[dev_id - 1][radio_idx] = 0;
++        bus_row_counters.bss[dev_id - 1][radio_idx] = 0;
++        memset(bus_row_counters.sta[dev_id - 1][radio_idx], 0, sizeof(bus_row_counters.sta[dev_id - 1][radio_idx]));
+     }
+ 
+     if (bus_row_counters.radio[dev_id - 1] > 0) {
+@@ -951,7 +965,7 @@ int tr_181_t::sync_table_rows(em_bus_table_type_t table_type, mac_address_t al_m
+         return RETURN_ERR;
+     }
+ 
+-    if(table_type != em_bus_table_type_device) {
++    if(al_mac != NULL) {
+         dm = dm_ctrl->get_data_model(GLOBAL_NET_ID, al_mac);
+         if (dm == NULL) {
+             em_printfout("%s:%d: DM not found for given AL MAC", __func__, __LINE__);
+@@ -994,16 +1008,13 @@ int tr_181_t::sync_table_rows(em_bus_table_type_t table_type, mac_address_t al_m
+                 em_printfout("%s:%d: added device row instNum:%u", __func__, __LINE__, inst_num);
+             }
+         } else {
+-            for(device_num = num_of_devices; device_num > num_of_dms; --device_num) {
+-                memset(row_path, 0, sizeof(row_path));
+-                snprintf(row_path, sizeof(row_path), "%sDevice.%u", DATAELEMS_NETWORK, device_num);
+-                rc = desc->bus_remove_table_row_fn(&m_bus_handle, row_path);
+-                if(rc != bus_error_success) {
+-                    em_printfout("%s:%d: device bus_remove_table_row_fn failed (rc=%d)", __func__, __LINE__, rc);
+-                    continue;
+-                }
+-                em_printfout("%s:%d: removed device row %s", __func__, __LINE__, row_path);
++            memset(row_path, 0, sizeof(row_path));
++            snprintf(row_path, sizeof(row_path), "%sDevice.%u", DATAELEMS_NETWORK, dev_id);
++            rc = desc->bus_remove_table_row_fn(&m_bus_handle, row_path);
++            if(rc != bus_error_success) {
++                em_printfout("%s:%d: device bus_remove_table_row_fn failed (rc=%d)", __func__, __LINE__, rc);
+             }
++            em_printfout("%s:%d: removed device row %s", __func__, __LINE__, row_path);
+         }
+     } else if (table_type == em_bus_table_type_radio) {
+         snprintf(table_path, sizeof(table_path), DATAELEMS_NETWORK "Device.%d.Radio.", dev_id);
+diff --git a/src/dm/dm_easy_mesh.cpp b/src/dm/dm_easy_mesh.cpp
+--- a/src/dm/dm_easy_mesh.cpp
++++ b/src/dm/dm_easy_mesh.cpp
+@@ -3184,6 +3184,117 @@ bool dm_easy_mesh_t::is_sta_mld(mac_address_t sta_mac)
+     return false;
+ }
+ 
++static bool radio_matches_bss_ruid(const em_radio_info_t *radio_info, const mac_address_t bss_ruid)
++{
++    if (radio_info == NULL) {
++        return false;
++    }
++    if (memcmp(bss_ruid, radio_info->intf.mac, sizeof(mac_address_t)) == 0) {
++        return true;
++    }
++    if (memcmp(bss_ruid, radio_info->id.ruid, sizeof(mac_address_t)) == 0) {
++        return true;
++    }
++    return false;
++}
++
++bool dm_easy_mesh_t::sync_radios_from_bss()
++{
++    bool changed = false;
++    unsigned int bss_idx;
++    mac_address_t zero_mac = {};
++
++    for (bss_idx = 0; bss_idx < get_num_bss(); bss_idx++) {
++        em_bss_info_t *bss_info = get_bss_info(bss_idx);
++        mac_address_t ruid;
++        dm_radio_t *radio;
++
++        if (bss_info == NULL) {
++            continue;
++        }
++        memcpy(ruid, bss_info->id.ruid, sizeof(mac_address_t));
++        if (memcmp(ruid, zero_mac, sizeof(mac_address_t)) == 0) {
++            memcpy(ruid, bss_info->ruid.mac, sizeof(mac_address_t));
++        }
++        if (memcmp(ruid, zero_mac, sizeof(mac_address_t)) == 0) {
++            continue;
++        }
++
++        radio = get_radio(ruid);
++        if (radio != NULL) {
++            if (memcmp(radio->m_radio_info.intf.mac, ruid, sizeof(mac_address_t)) != 0) {
++                memcpy(radio->m_radio_info.intf.mac, ruid, sizeof(mac_address_t));
++                changed = true;
++            }
++            if (memcmp(radio->m_radio_info.id.ruid, ruid, sizeof(mac_address_t)) != 0) {
++                memcpy(radio->m_radio_info.id.ruid, ruid, sizeof(mac_address_t));
++                changed = true;
++            }
++            continue;
++        }
++
++        if (get_num_radios() >= EM_MAX_BANDS) {
++            em_printfout("%s: max radios (%u), skip RUID %s", __func__, EM_MAX_BANDS, util::mac_to_string(ruid).c_str());
++            continue;
++        }
++
++        em_printfout("%s: add radio RUID %s from topology BSS", __func__, util::mac_to_string(ruid).c_str());
++        radio = get_radio(get_num_radios());
++        radio->init();
++        memcpy(radio->m_radio_info.intf.mac, ruid, sizeof(mac_address_t));
++        memcpy(radio->m_radio_info.id.ruid, ruid, sizeof(mac_address_t));
++        memcpy(radio->m_radio_info.id.dev_mac, m_device.m_device_info.intf.mac, sizeof(mac_address_t));
++        strncpy(radio->m_radio_info.id.net_id, m_device.m_device_info.id.net_id, sizeof(radio->m_radio_info.id.net_id) - 1);
++        radio->m_radio_info.id.net_id[sizeof(radio->m_radio_info.id.net_id) - 1] = '\0';
++        radio->m_radio_info.enabled = true;
++        set_num_radios(get_num_radios() + 1);
++        changed = true;
++    }
++
++    return changed;
++}
++
++bool dm_easy_mesh_t::sync_radio_number_of_bss()
++{
++    bool changed = false;
++    unsigned int radio_idx, bss_idx;
++
++    for (radio_idx = 0; radio_idx < get_num_radios(); radio_idx++) {
++        dm_radio_t *radio = get_radio(radio_idx);
++        unsigned int bss_count = 0;
++        mac_address_t zero_mac = {};
++
++        if (radio == NULL) {
++            continue;
++        }
++
++        for (bss_idx = 0; bss_idx < get_num_bss(); bss_idx++) {
++            em_bss_info_t *bss_info = get_bss_info(bss_idx);
++
++            if (bss_info == NULL) {
++                continue;
++            }
++            if (radio_matches_bss_ruid(&radio->m_radio_info, bss_info->id.ruid)) {
++                bss_count++;
++            }
++        }
++
++        if (radio->m_radio_info.number_of_bss != bss_count) {
++            const mac_address_t *log_ruid = &radio->m_radio_info.intf.mac;
++
++            if (memcmp(radio->m_radio_info.intf.mac, zero_mac, sizeof(mac_address_t)) == 0) {
++                log_ruid = &radio->m_radio_info.id.ruid;
++            }
++            em_printfout("Radio %s number_of_bss %u -> %u (from BSS list)", util::mac_to_string(*log_ruid).c_str(),
++                radio->m_radio_info.number_of_bss, bss_count);
++            radio->m_radio_info.number_of_bss = bss_count;
++            changed = true;
++        }
++    }
++
++    return changed;
++}
++
+ void dm_easy_mesh_t::clone_hash_maps(dm_easy_mesh_t& obj)
+ {
+     mac_addr_str_t  sta_mac_str, bss_mac_str, radio_mac_str;
+diff --git a/src/em/config/em_configuration.cpp b/src/em/config/em_configuration.cpp
+--- a/src/em/config/em_configuration.cpp
++++ b/src/em/config/em_configuration.cpp
+@@ -2027,6 +2027,21 @@ int em_configuration_t::handle_ap_operational_bss(unsigned char *buff, unsigned
+ 	util::get_date_time_rfc3399(time_date, sizeof(time_date));
+ 
+     for (i = 0; i < ap->radios_num; i++) {
++        if (dm->get_radio(radio->ruid) == NULL && dm->get_num_radios() < EM_MAX_BANDS) {
++            dm_radio_t *new_radio = dm->get_radio(dm->get_num_radios());
++
++            new_radio->init();
++            memcpy(new_radio->m_radio_info.intf.mac, radio->ruid, sizeof(mac_address_t));
++            memcpy(new_radio->m_radio_info.id.ruid, radio->ruid, sizeof(mac_address_t));
++            memcpy(new_radio->m_radio_info.id.dev_mac, dm->m_device.m_device_info.intf.mac, sizeof(mac_address_t));
++            strncpy(new_radio->m_radio_info.id.net_id, dm->m_device.m_device_info.id.net_id, sizeof(new_radio->m_radio_info.id.net_id) - 1);
++            new_radio->m_radio_info.id.net_id[sizeof(new_radio->m_radio_info.id.net_id) - 1] = '\0';
++            new_radio->m_radio_info.enabled = true;
++            dm->set_num_radios(dm->get_num_radios() + 1);
++            dm->set_db_cfg_param(db_cfg_type_radio_list_update, "");
++            em_printfout("%s:%d: added radio RUID %s from operational BSS TLV", __func__, __LINE__, util::mac_to_string(radio->ruid).c_str());
++        }
++
+         bss = radio->bss;
+         all_bss_len = 0;
+         for (j = 0; j < radio->bss_num; j++) {
+@@ -2074,6 +2089,9 @@ int em_configuration_t::handle_ap_operational_bss(unsigned char *buff, unsigned
+ 
+     }
+ 
++	if (dm->sync_radios_from_bss() || dm->sync_radio_number_of_bss()) {
++		dm->set_db_cfg_param(db_cfg_type_radio_list_update, "");
++	}
+ 	if (updated_at_least_one_bss == true) {
+ 		dm->set_db_cfg_param(db_cfg_type_bss_list_update, "");
+ 	}
+@@ -2452,7 +2470,7 @@ int em_configuration_t::handle_topology_response(unsigned char *buff, unsigned i
+         if (rc != 0) {
+             if (rc == -2) {
+                 em_printfout("Failed to handle operational BSS due to SSID misconfiguration.");
+-                static_cast<em_t*>(this)->set_ssid_mismatch(true);
++                static_cast<em_t *>(this)->set_ssid_mismatch(true);
+             } else {
+                 em_printfout("Operational BSS handling failed rc=%d", rc);
+             }
+@@ -2538,40 +2556,29 @@ int em_configuration_t::handle_topology_response(unsigned char *buff, unsigned i
+ 
+     if (dm->get_colocated() == true) {
+         memset(dm->m_device.m_device_info.backhaul_alid.mac, 0, sizeof(mac_address_t));
+-    } else {
+-        //backhaul_alid is the alid of the Agent on the network that is providing the backhaul for this EasyMesh Agent.
+-        //This would be the colocated AL interface mac for extenders connected in star topology.
+-        //For daisy chain topology, this would be the AL interface mac of the agent that is providing backhaul connectivity.
+-        // Obtain the mesh_sta information of this dm.
+-	    em_bss_info_t *bss = dm->get_bsta_bss_info();
+-        dm_device_t *backhaul_dev = NULL;
+-        if (bss != NULL) {
+-            //TODO: Get backhaul_dev matching bss->id.bssid and al_mac not matching src_al_mac
+-            //from the list of dm.
+-            /*
+-            backhaul_dev = em_mgr()->get_dm_dev(src_al_mac, bss->id.bssid);
+-            dm_easy_mesh_ctrl_t *dm_ctrl = em_ctrl_t::get_em_ctrl_instance()->get_dm_ctrl();
+-            if (dm_ctrl) {
+-                backhaul_dev = dm_ctrl->get_dm_dev(src_al_mac, bss->id.bssid);
+-            }*/
+-        } else {
+-            em_printfout("Backhaul STA not found in any bss for this device:%s",
++    } else if (get_service_type() == em_service_type_ctrl) {
++        /*
++         * Controller-only: backhaul_alid is filled when update_network_topology()
++         * resolves the parent (bSTA or parent BH STA map). Do not reference
++         * g_network_topology here — this file is also linked into the agent.
++         */
++        em_bss_info_t *bss = dm->get_bsta_bss_info();
++        if (bss == NULL) {
++            em_printfout("Backhaul STA not found in any bss for this device:%s (parent via topo later)",
+                 util::mac_to_string(src_al_mac).c_str());
+         }
+-        if (backhaul_dev != NULL) {
+-            em_device_info_t *bhdi = backhaul_dev->get_device_info();
+-            memcpy(dm->m_device.m_device_info.backhaul_alid.mac, bhdi->id.dev_mac, sizeof(mac_address_t));
+-            em_printfout("Backhaul ALID mac address:%s updated from agent dm: %s",
+-                    util::mac_to_string(bhdi->id.dev_mac).c_str(), util::mac_to_string(src_al_mac).c_str());
+-        } else {
+-            memset(dm->m_device.m_device_info.backhaul_alid.mac, 0, sizeof(mac_address_t));
+-        }
++    } else {
++        memset(dm->m_device.m_device_info.backhaul_alid.mac, 0, sizeof(mac_address_t));
+     }
+ 
+     em_printfout("updated dm dev_info's colocated: %d backhaul_mac: %s and backhaul_alid: %s", dm->get_colocated(),
+         util::mac_to_string(dm->m_device.m_device_info.backhaul_mac.mac).c_str(),
+         util::mac_to_string(dm->m_device.m_device_info.backhaul_alid.mac).c_str());
+ 
++    if (dm->sync_radios_from_bss() || dm->sync_radio_number_of_bss()) {
++        dm->set_db_cfg_param(db_cfg_type_radio_list_update, "");
++    }
++
+ 	return ret;
+ }
+ 
+diff --git a/src/em/em_msg.cpp b/src/em/em_msg.cpp
+--- a/src/em/em_msg.cpp
++++ b/src/em/em_msg.cpp
+@@ -712,8 +712,11 @@ void em_msg_t::autoconfig_wsc_m2() //M2 from MAP Controller
+ {
+     m_tlv_member[m_num_tlv++] = em_tlv_member_t(em_tlv_type_radio_id, mandatory, "17.2.3 of Wi-Fi Easy Mesh 5.0", 4);
+     m_tlv_member[m_num_tlv++] = em_tlv_member_t(em_tlv_type_wsc, mandatory, "table 9 of WSC v2.0.7", 264);
+-    m_tlv_member[m_num_tlv++] = em_tlv_member_t(em_tlv_type_dflt_8021q_settings, (m_profile > em_profile_type_1) ? optional:bad, "17.2.49 of Wi-Fi Easy Mesh 5.0", 2);
+-    m_tlv_member[m_num_tlv++] = em_tlv_member_t(em_tlv_type_traffic_separation_policy, (m_profile > em_profile_type_1) ? optional:bad, "17.2.50 of Wi-Fi Easy Mesh 5.0", 2);
++    /* Always optional: ctrl may send Profile-2 TLVs while agent m_peer_profile
++     * is still reserved/Profile-1 (e.g. renew skips autoconfig_resp). Marking
++     * them "bad" for profile<=1 rejects a valid M2 forever. */
++    m_tlv_member[m_num_tlv++] = em_tlv_member_t(em_tlv_type_dflt_8021q_settings, optional, "17.2.49 of Wi-Fi Easy Mesh 5.0", 2);
++    m_tlv_member[m_num_tlv++] = em_tlv_member_t(em_tlv_type_traffic_separation_policy, optional, "17.2.50 of Wi-Fi Easy Mesh 5.0", 2);
+ 
+ }
+ 
+diff --git a/src/orch/em_orch_ctrl.cpp b/src/orch/em_orch_ctrl.cpp
+--- a/src/orch/em_orch_ctrl.cpp
++++ b/src/orch/em_orch_ctrl.cpp
+@@ -99,6 +99,14 @@ void em_orch_ctrl_t::orch_transient(em_cmd_t *pcmd, em_t *em)
+                         // ssid_mismatch_check_time records the time when the mismatch was first detected
+                         dm->set_ssid_mismatch_check_time(stats->time);
+                         em_printfout("SSID mismatch detected, starting %ds timer at time: %ds",EM_SSID_MISMATCH_TTL, stats->time);
++                        for (em_t *radio : all_em_radios) {
++                            em_configuration_t *cfg = static_cast<em_configuration_t *>(radio);
++                            radio->set_state(em_state_ctrl_misconfigured);
++                            em_printfout("Operational BSS SSID not in policy; sending Autoconfig Renew on radio:%s", util::mac_to_string(radio->get_radio_interface_mac()).c_str());
++                            if (cfg->send_autoconfig_renew_msg() < 0) {
++                                em_printfout("Autoconfig Renew send failed for radio:%s", util::mac_to_string(radio->get_radio_interface_mac()).c_str());
++                            }
++                        }
+                     }
+ 
+                     // Transition to misconfigured if mismatch persists
+@@ -606,8 +614,14 @@ unsigned int em_orch_ctrl_t::build_candidates(em_cmd_t *pcmd)
+     if (pcmd->m_type == em_cmd_type_em_config) {
+         em = static_cast<em_t *>(hash_map_get(m_mgr->m_em_map, pcmd->m_param.u.args.args[0]));
+         if (em != NULL) {
+-            queue_push(pcmd->m_em_candidates, em);
+-            count++;
++            dm = em->get_data_model();
++            if ((dm == NULL) ||
++                (dm->get_topo_disc_timer_count() < EM_TOPO_DISC_REMOVE_THRESH)) {
++                queue_push(pcmd->m_em_candidates, em);
++                count++;
++            } else {
++                em_printfout("em_config skipped for ineligible agent radio %s", util::mac_to_string(em->get_radio_interface_mac()).c_str());
++            }
+         }
+         return count;
+     }
+@@ -615,6 +629,13 @@ unsigned int em_orch_ctrl_t::build_candidates(em_cmd_t *pcmd)
+     if (pcmd->m_type == em_cmd_type_set_policy) {
+         dm = pcmd->get_data_model();
+         std::vector<em_t *> em_radios;
++
++        if ((dm != NULL) &&
++            (dm->get_topo_disc_timer_count() >= EM_TOPO_DISC_REMOVE_THRESH)) {
++            em_printfout("set_policy skipped for ineligible agent %s", util::mac_to_string(dm->get_agent_al_interface_mac()).c_str());
++            return 0;
++        }
++
+         pthread_mutex_lock(&m_mgr->m_mutex);
+         m_mgr->get_all_em_for_al_mac(dm->get_agent_al_interface_mac(), em_radios);
+         /* CORE-1430: match any radio of this device; the sender is picked in
+@@ -639,6 +660,11 @@ unsigned int em_orch_ctrl_t::build_candidates(em_cmd_t *pcmd)
+     pthread_mutex_lock(&m_mgr->m_mutex);
+     em = static_cast<em_t *>(hash_map_get_first(m_mgr->m_em_map));
+     while (em != NULL) {
++        dm = em->get_data_model();
++        if ((dm != NULL) && (dm->get_topo_disc_timer_count() >= EM_TOPO_DISC_REMOVE_THRESH) && (pcmd->m_type != em_cmd_type_sta_disassoc)) {
++            em = static_cast<em_t *>(hash_map_get_next(m_mgr->m_em_map, em));
++            continue;
++        }
+         switch (pcmd->m_type) {
+             case em_cmd_type_set_ssid:
+                 if (em->is_al_interface_em() == false) {

@@ -1,0 +1,44 @@
+[PATCH] Makefile.am: serialise codegen stamp targets to fix parallel build race
+
+The four stamp targets (runtime_spec_stamp, image_spec_stamp,
+image_manifest_stamp, basic-test_stamp) all write generated .c/.h files
+into the same build/src/ directory and each call os.makedirs() on that
+directory via generate.py.  Under make -j they are scheduled in parallel
+because they share the same prerequisites (json_common.h/c).  The first
+job to run creates src/; any subsequent parallel job then hits:
+
+  FileExistsError: [Errno 17] File exists: '.../build/src'
+
+and the build fails non-deterministically depending on scheduling order.
+
+Fix: chain the stamp targets so they run sequentially, keeping
+runtime_spec_stamp as the anchor (it creates src/) and making each
+subsequent stamp depend on the previous one.
+
+Upstream: https://github.com/containers/libocispec
+---
+ Makefile.am | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/Makefile.am b/Makefile.am
+index 1111111..2222222 100644
+--- a/Makefile.am
++++ b/Makefile.am
+@@ -46,15 +46,15 @@
+ 	$(PYTHON) $(srcdir)/src/generate.py --gen-ref --root=${srcdir} --out=${builddir}/src ${srcdir}/runtime-spec/schema
+ 	@touch $@
+ 
+-src/image_spec_stamp: src/json_common.h src/json_common.c
++src/image_spec_stamp: src/json_common.h src/json_common.c src/runtime_spec_stamp
+ 	$(PYTHON) $(srcdir)/src/generate.py --gen-ref --root=${srcdir} --out=${builddir}/src ${srcdir}/image-spec/schema
+ 	@touch $@
+ 
+-src/image_manifest_stamp: src/json_common.h src/json_common.c
++src/image_manifest_stamp: src/json_common.h src/json_common.c src/image_spec_stamp
+ 	$(PYTHON) $(srcdir)/src/generate.py --gen-ref --root=${srcdir}/tests/test-spec --out=${builddir}/src ${srcdir}/tests/test-spec/imageManifestItems
+ 	@touch $@
+ 
+-src/basic-test_stamp: src/json_common.h src/json_common.c
++src/basic-test_stamp: src/json_common.h src/json_common.c src/image_manifest_stamp
+ 	$(PYTHON) $(srcdir)/src/generate.py --gen-ref --root=${srcdir}/tests/test-spec --out=${builddir}/src ${srcdir}/tests/test-spec/basic
+ 	@touch $@

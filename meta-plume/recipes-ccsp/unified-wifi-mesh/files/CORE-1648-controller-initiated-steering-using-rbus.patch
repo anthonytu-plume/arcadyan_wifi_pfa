@@ -1,0 +1,2836 @@
+From 5605c6ef4be2175978c4ea6acb4157752c29c7bc Mon Sep 17 00:00:00 2001
+From: Amalesh Nandh KR <anandhkr@plume.com>
+Date: Mon, 19 Oct 2026 16:27:07 +0530
+Subject: [PATCH] RDKBWIFI-446 Controller initiated Steeering using Rbus Method
+ Implemented code changes needed for controller initiated steering. Includes
+ Steering Mandate and Steering Opportunity for both 11v and non 11v Clients.
+
+Test Procedure: Trigger Client Steering using Rbus Method, and check Client is steered across Band/Device
+    rbuscli method_values Device.WiFi.DataElements.Network.Device.{i}.Radio.{i}.BSS.{i}.STA.{i}.ClientSteer
+
+Signed-off-by: Amalesh Nandh K R <anandhkr@plume.com>
+---
+ inc/dm_easy_mesh.h               |  15 +
+ inc/dm_easy_mesh_agent.h         |  29 ++
+ inc/dm_easy_mesh_ctrl.h          |  15 +
+ inc/em_agent.h                   |  93 +++++
+ inc/em_base.h                    |  87 ++++-
+ inc/em_cmd_btm_report.h          |   4 +-
+ inc/em_cmd_sta_steer.h           |  13 +
+ inc/em_steering.h                |  79 +++-
+ inc/ieee80211.h                  |  24 +-
+ inc/util.h                       |  10 +
+ src/agent/dm_easy_mesh_agent.cpp | 387 ++++++++++++++++---
+ src/agent/em_agent.cpp           | 347 ++++++++++++++++-
+ src/cmd/em_cmd.cpp               |   9 +
+ src/cmd/em_cmd_sta_steer.cpp     |  23 ++
+ src/ctrl/dm_easy_mesh_ctrl.cpp   |  96 ++++-
+ src/ctrl/em_ctrl.cpp             |  25 +-
+ src/dm/dm_easy_mesh.cpp          |  41 +++
+ src/dm/dm_sta.cpp                |   9 +-
+ src/em/em.cpp                    |  16 +-
+ src/em/steering/em_steering.cpp  | 614 ++++++++++++++++++++++++++++---
+ src/orch/em_orch.cpp             |   4 +-
+ src/orch/em_orch_agent.cpp       |  18 +
+ src/orch/em_orch_ctrl.cpp        |   1 +
+ src/utils/util.cpp               |  17 +
+ tests/test_l1_em_sm.cpp          |   6 +-
+ 25 files changed, 1815 insertions(+), 167 deletions(-)
+
+diff --git a/inc/dm_easy_mesh.h b/inc/dm_easy_mesh.h
+--- a/inc/dm_easy_mesh.h
++++ b/inc/dm_easy_mesh.h
+@@ -95,7 +95,10 @@ public:
+ 
+     unsigned int m_num_unassoc_sta_metrics;
+     em_unassoc_sta_metric_entry_t  m_unassoc_sta_metrics[EM_MAX_UNASSOC_STA];
++	unsigned int dialog_token;
+ 
++	em_sta_timer_t  **m_sta_timers;
++	unsigned int      m_sta_timer_count;
+ public:
+ 
+ 	bool get_topo_state() { return m_topo_changed; }
+@@ -106,6 +109,7 @@ public:
+ 	unsigned int get_ssid_mismatch_check_time() const { return ssid_mismatch_check_time; }
+ 	void set_last_topo_query_sent_time(unsigned int time) { last_topo_query_sent_time = time; }
+ 	unsigned int get_last_topo_query_sent_time() const { return last_topo_query_sent_time; }
++	bool is_sta_timer_pending() const { return m_sta_timer_count > 0;}
+         static em_e4_table_t m_e4_table[];
+         static const size_t m_e4_table_size;
+ 
+@@ -224,6 +228,17 @@ public:
+ 	em_op_class_info_t* get_opclass_info_for_bss(mac_address_t bssid, unsigned int* op_class = NULL);
+ 	
+ 	/**!
++	 * @brief Retrieves the PHY type for a given BSS.
++	 *
++	 * This function retrieves the PHY type for a given BSS based on the radio capabilities.
++	 *
++	 * @param[in] target_bssid The MAC address of the BSS for which the PHY type is requested.
++	 *
++	 * @returns The PHY type for the given BSS.
++	 */
++	unsigned char get_phy_type_for_bss(mac_address_t target_bssid);
++
++	/**!
+ 	 * @brief Retrieves the BSS information associated with a given MAC address.
+ 	 *
+ 	 * This function searches for and returns the BSS (Basic Service Set) information
+diff --git a/inc/dm_easy_mesh_agent.h b/inc/dm_easy_mesh_agent.h
+--- a/inc/dm_easy_mesh_agent.h
++++ b/inc/dm_easy_mesh_agent.h
+@@ -262,6 +262,35 @@ public:
+ 	int analyze_btm_response_action_frame(em_bus_event_t *evt, em_cmd_t *pcmd[]);
+     
+ 	/**!
++	 * @brief Analyzes the BTM query action frame.
++	 *
++	 * This function processes the BTM (BSS Transition Management) query action frame
++	 * and performs necessary actions based on the event and command parameters provided.
++	 *
++	 * @param[in] evt Pointer to the bus event structure containing event details.
++	 * @param[in] pcmd Array of pointers to command structures for processing.
++	 *
++	 * @returns int Status code indicating success or failure of the analysis.
++	 */
++    int analyze_btm_query_action_frame(em_bus_event_t *evt, em_cmd_t *pcmd[], bus_handle_t *bus_hdl);
++
++    /**!
++	 * @brief Analyzes the steering window expired event.
++	 *
++	 * This function processes the steering window expired event.
++	 *
++	 * @param[in] evt Pointer to the event structure containing the steering window expired event.
++	 * @param[out] pcmd Array of command structures to be populated based on the steering window expired event.
++	 *
++	 * @returns int Status code indicating success or failure of the analysis.
++	 * @retval 0 on success.
++	 * @retval Non-zero error code on failure.
++	 *
++	 * @note Ensure that the event and command structures are properly initialized before calling this function.
++	 */
++    int analyze_steering_window_expired(em_bus_event_t *evt, em_cmd_t *pcmd[]);
++
++   /**!
+ 	 * @brief Analyzes the scan result from the event bus.
+ 	 *
+ 	 * This function processes the scan results encapsulated in the event bus event and populates the command structure accordingly.
+diff --git a/inc/dm_easy_mesh_ctrl.h b/inc/dm_easy_mesh_ctrl.h
+--- a/inc/dm_easy_mesh_ctrl.h
++++ b/inc/dm_easy_mesh_ctrl.h
+@@ -204,6 +204,8 @@ public:
+     static bus_error_t bstamld_get_inner(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data);
+     static bus_error_t bstacfg_get_inner(char *event_name, raw_data_t *p_data, bus_user_data_t *user_data);
+ 
++	static bus_error_t ctrl_cmd_client_steer_inner(const char *method_name, bus_data_prop_t *input_data, bus_data_prop_t *output_data, void *async_handle);
++
+ private:
+     db_client_t m_db_client;
+     bool	m_initialized;
+diff --git a/inc/em_agent.h b/inc/em_agent.h
+--- a/inc/em_agent.h
++++ b/inc/em_agent.h
+@@ -231,6 +231,18 @@ class em_agent_t : public em_mgr_t {
+ 	void handle_btm_response_action_frame(em_bus_event_t *evt);
+     
+ 	/**!
++	 * @brief Handles the BTM query action frame.
++	 *
++	 * This function processes the BTM (BSS Transition Management) query action frame
++	 * received in the event.
++	 *
++	 * @param[in] evt Pointer to the em_bus_event_t structure containing the event data.
++	 *
++	 * @note Ensure that the evt parameter is not null before calling this function.
++	 */
++	void handle_btm_query_action_frame(em_bus_event_t *evt);
++
++	/**!
+ 	 * @brief Handles the result of a channel scan.
+ 	 *
+ 	 * This function processes the event data received from a channel scan.
+@@ -798,6 +810,25 @@ public:
+ 	 */
+ 	void handle_steer_sta(em_bus_event_t *evt);
+ 
++	/**!
++	 * @brief Handles the disassociation timer expired event.
++	 *
++	 * Called from handle_bus_event when em_bus_event_type_disassoc_timer_expired
++	 * is received. Constructs a disassoc command and submits it to the orchestrator.
++	 *
++	 * @param[in] evt Bus event carrying em_disassoc_timer_t in raw_buff.
++	 */
++	void handle_disassoc_timer_expired(em_bus_event_t *evt);
++
++	/**!
++	 * @brief Handles disassociation of a client from a BSS.
++	 *
++	 * Sends em_disassoc_params_t to OneWifi via bus so that OneWifi
++	 * can issue a disassociation frame (wifi_steering_clientDisconnect).
++	 *
++	 * @param[in] evt Bus event carrying em_disassoc_params_t in raw_buff.
++	 */
++	void handle_disassoc_client(em_bus_event_t *evt);
+     
+ 	/**!
+ 	 * @brief Retrieves the command associated with the given input.
+@@ -1111,6 +1142,68 @@ public:
+ 	void *get_assoc(void*);
+     
+ 	/**!
++	* @brief Arms the station timer from a bus event.
++	*
++	* Called when em_bus_event_type_start_sta_timer is received.
++	* Copies parameters from the event into m_sta_timers and sets
++	* the m_sta_timer_pending flag so handle_1s_tick will begin counting.
++	*
++	* @param[in] evt Bus event carrying em_sta_timer_t in raw_buff.
++	*/
++	void add_sta_timer(em_sta_timer_t *sta_timer_params);
++
++	/**!
++	 * @brief Removes the station timer from the list.
++	 *
++	 * Called when the station timer expires.
++	 * Removes the station timer from the list and frees the memory.
++	 *
++	 * @param[in] idx Index of the station timer to remove.
++	 */
++	void remove_sta_timer(unsigned int idx);
++
++	/**!
++	 * @brief Cancels the station timer from the list.
++	 *
++	 * Called when the station timer is cancelled.
++	 * Removes the station timer from the list and frees the memory.
++	 *
++	 * @param[in] type Type of the station timer to cancel.
++	 * @param[in] sta_mac MAC address of the station.
++	 */
++	void cancel_sta_timer(em_sta_timer_type_t type, mac_address_t sta_mac);
++
++	/**!
++	 * @brief Arms the station timer from a bus event.
++	 *
++	 * Called when em_bus_event_type_start_sta_timer is received.
++	 * Copies parameters from the event into m_sta_timers and sets
++	 * the m_disassoc_timer_pending flag so handle_1s_tick will begin counting.
++	 *
++	 * @param[in] evt Bus event carrying em_disassoc_timer_t in raw_buff.
++	 */
++	void start_sta_timer(em_bus_event_t *evt);
++
++	/**!
++	 * @brief Processes the running station timer.
++	 *
++	 * Called from handle_1s_tick when m_disassoc_timer_pending is true.
++	 * Decrements remaining_ticks each second. When it reaches zero, pushes
++	 * an em_bus_event_type_disassoc_timer_expired event to the main queue
++	 * and clears the pending flag.
++	 */
++	void process_sta_timer();
++
++	/**!
++	 * @brief Handles Steering Expired bus event (triggered after successful BTM steering).
++	 *
++	 * set_state(em_state_agent_configured) on all em_t instances.
++	 *
++	 * @param[in] evt Bus event.
++	 */
++	void handle_steering_window_expired(em_bus_event_t *evt);
++
++	/**!
+ 	 * @brief 
+ 	 *
+ 	 * This function handles input/output operations.
+diff --git a/inc/em_base.h b/inc/em_base.h
+--- a/inc/em_base.h
++++ b/inc/em_base.h
+@@ -36,6 +36,7 @@ extern "C"
+ #include <sys/socket.h>
+ #include <netinet/in.h>
+ #include "ec_base.h"
++#include <time.h>
+ 
+ #define EM_MAX_NETWORKS	5
+ #define EM_MAX_NET_SSIDS 5
+@@ -120,6 +121,8 @@ extern "C"
+ 
+ #define EM_CLI_MAX_ARGS 5
+ 
++#define EM_MAX_BTM_REQ_COUNT  5
++
+ /* Authentication Type Flags */
+ #define EM_AUTH_OPEN 0x0001
+ #define EM_AUTH_WPAPSK 0x0002
+@@ -278,6 +281,23 @@ static const mac_address_t EM_GLOBAL_MAC
+ #define EM_MSCS_DISALLOWED_STA      10
+ #define EM_SCS_DISALLOWED_STA       10
+ 
++#define EM_BSS_TRANSITION_TERMINATION_INC 0
++#define EM_BSS_TRANSITION_VALIDITY_INTERVAL 10
++#define EM_BSS_TRANS_CAND_PREF_SUBELEM_ID   3
++#define EM_BSS_TRANS_CAND_PREF_SUBELEM_LEN  1
++#define EM_BSS_TRANS_CAND_PREF_VALUE        255
++#define EM_BSS_TRANS_CAND_PREF_SIZE         3
++#define EM_BSS_TRANS_ESS_DISASSOC_IMMINENT  0
++#define EM_BSS_TRANS_ABRIDGED  0
++#define EM_BSS_TRANS_DISASSOC_TIMER  0
++#define EM_BSS_TRANS_CAND_PREF_ELEM_ID  52
++
++#define EM_BSS_TRANS_BSSID_INFO  0x1c03
++
++#define EM_CAC_REQ_VALIDITY_PERIOD 300
++#define EM_NSEC_TO_SEC 1000000000L
++#define EM_SEC_TO_MSEC 1000
++
+ #define EM_MIN_OP_CLASS_24 81
+ #define EM_MAX_OP_CLASS_24 84
+ #define EM_MIN_OP_CLASS_5 112
+@@ -333,6 +353,10 @@ static const mac_address_t EM_GLOBAL_MAC
+ #define WIFI_EM_CLIENT_ASSOC_CTRL_REQ        "Device.WiFi.EM.ClientAssocCtrlRequest"
+ #endif
+ 
++#ifndef WIFI_EM_DISASSOC_CLIENT
++#define WIFI_EM_DISASSOC_CLIENT              "Device.WiFi.EM.DisassocClient"
++#endif
++
+ #ifndef WIFI_EC_SEND_TRIG_STA_SCAN
+ #define WIFI_EC_SEND_TRIG_STA_SCAN          "Device.WiFi.EC.TriggerStaScan"
+ #endif
+@@ -350,6 +374,19 @@ static const mac_address_t EM_GLOBAL_MAC
+ #define WIFI_SET_DISCONN_SCAN_NONE_STATE      "Device.WiFi.EM.SetDisconnScanNoneState"
+ #endif
+ 
++#define WLAN_REASON_PREV_AUTH_NOT_VALID 2
++#define WLAN_REASON_BSS_TRANSITION_DISASSOC 12
++
++// 802.11v BTM Response status codes (IEEE 802.11-2020, Table 9-428)
++#define BTM_STATUS_ACCEPT               0
++#define BTM_STATUS_REJECT_UNSPECIFIED    1
++#define BTM_STATUS_REJECT_INSUFF_BEACON 2
++#define BTM_STATUS_REJECT_INSUFF_CAP    3
++#define BTM_STATUS_REJECT_BSS_TERM_UNDESIRED 4
++#define BTM_STATUS_REJECT_BSS_TERM_DELAY 5
++#define BTM_STATUS_REJECT_STA_LIST      6
++#define BTM_STATUS_REJECT_NO_SUITABLE   7
++
+ // Beacon CSA parsing
+ #define CSA_TAG_ID                   37
+ #define CSA_IE_MIN_LENGTH            3
+@@ -1180,8 +1217,24 @@ typedef struct {
+ }__attribute__((__packed__)) em_80211_btm_req_var_t;
+ 
+ typedef struct {
+-    em_steering_req_t agile_multiband;
+-    unsigned char reason_code;
++    bssid_t target_bssid;
++    unsigned char target_bss_op_class;
++    unsigned char target_bss_channel_num;
++    unsigned char target_bss_reason_code;
++}__attribute__((__packed__)) em_profile2_target_bss_info_t;
++
++typedef struct {
++    bssid_t bssid;
++    unsigned char reserved : 5;
++    unsigned char btm_abridged : 1;
++    unsigned char btm_dissoc_imminent : 1;
++    unsigned char req_mode : 1;
++    unsigned short steering_opportunity_window;
++    unsigned short btm_dissoc_timer;
++    unsigned char sta_list_count;
++    mac_address_t sta_mac_addr;
++    unsigned char target_bssid_list_count;
++    em_profile2_target_bss_info_t target_bss_info;
+ }__attribute__((__packed__)) em_profile2_steering_req_t;
+ 
+ typedef struct {
+@@ -2346,7 +2399,8 @@ typedef enum {
+     em_state_agent_topology_notify,
+     em_state_agent_client_cap_report,
+     em_state_agent_sta_link_metrics_pending,
+-    em_state_agent_steer_btm_res_pending,
++    em_state_agent_steer_btm_rpt_pending,
++    em_state_agent_steer_complete,
+     em_state_agent_link_quality_report_pending,
+ 
+     em_state_ctrl_unconfigured = 0x100,
+@@ -2442,6 +2496,7 @@ typedef enum {
+     em_cmd_type_unassoc_sta_query,
+     em_cmd_type_unassoc_sta_result,
+     em_cmd_type_client_assoc_ctrl_req,
++    em_cmd_type_steer_opp_complete,
+ 
+     em_cmd_type_max,
+ } em_cmd_type_t;
+@@ -2660,6 +2715,12 @@ typedef struct {
+ 	em_cac_comp_rprt_pair_t	detected_pairs[EM_MAX_CAC_METHODS];
+ } em_cac_comp_info_t;
+ 
++typedef enum {
++    em_sta_timer_type_none,
++    em_sta_timer_type_disassoc,
++    em_sta_timer_type_steer_opp,
++} em_sta_timer_type_t;
++
+ typedef struct {
+     mac_address_t   id;
+     mac_address_t   bssid;
+@@ -2716,8 +2777,17 @@ typedef struct {
+     wifi_BeaconReport_t beacon_reports[EM_MAX_BEACON_REPORTS_PER_SCAN];
+     em_link_report_t link_stats_report;
+     unsigned short  reason_code;
++    em_sta_timer_type_t sta_timer_active;
+ } em_sta_info_t;
+ 
++typedef struct {
++    em_sta_timer_type_t type;
++    mac_address_t       sta_mac;
++    bssid_t             source_bssid;
++    unsigned int        duration_ms;
++    struct timespec     expire_time;
++} em_sta_timer_t;
++
+ typedef enum {
+     em_target_sta_map_assoc,
+     em_target_sta_map_disassoc,
+@@ -3134,6 +3204,7 @@ typedef enum {
+     em_bus_event_type_sta_link_metrics,
+     em_bus_event_type_set_radio,
+     em_bus_event_type_bss_tm_req,
++    em_bus_event_type_bss_tm_req_profile_2,
+     em_bus_event_type_btm_response,
+ 	em_bus_event_type_channel_scan_params,
+     em_bus_event_type_get_mld_config,
+@@ -3155,6 +3226,10 @@ typedef enum {
+     em_bus_event_type_unassoc_sta_link_metrics_query,
+     em_bus_event_type_unassoc_sta_result,
+     em_bus_event_type_failed_conn,
++    em_bus_event_type_start_sta_timer,
++    em_bus_event_type_disassoc_timer_expired,
++    em_bus_event_type_btm_query,
++    em_bus_event_type_steering_window_expired,
+ 
+     em_bus_event_type_max
+ } em_bus_event_type_t;
+@@ -3249,8 +3324,8 @@ typedef enum {
+     dm_orch_type_link_quality_report,
+     dm_orch_type_unassoc_sta_link_req_query,
+     dm_orch_type_unassoc_sta_result,
+-    dm_orch_type_client_assoc
+-
++    dm_orch_type_client_assoc,
++    dm_orch_type_sta_steer_opp_complete
+ } dm_orch_type_t;
+ 
+ typedef struct {
+@@ -3388,7 +3463,7 @@ typedef struct {
+     unsigned int disassoc_time;
+     unsigned int reason;
+     bool	silent;
+-} em_disassoc_params_t;
++} __attribute__((__packed__)) em_disassoc_params_t;
+ 
+ typedef struct {
+     unsigned int num;
+diff --git a/inc/em_cmd_btm_report.h b/inc/em_cmd_btm_report.h
+--- a/inc/em_cmd_btm_report.h
++++ b/inc/em_cmd_btm_report.h
+@@ -16,8 +16,8 @@
+  * SPDX-License-Identifier: Apache-2.0
+  */
+ 
+-#ifndef EM_CMD_STA_STEER_H
+-#define EM_CMD_STA_STEER_H
++#ifndef EM_CMD_BTM_REPORT_H
++#define EM_CMD_BTM_REPORT_H
+ 
+ #include "em_cmd.h"
+ 
+diff --git a/inc/em_cmd_sta_steer.h b/inc/em_cmd_sta_steer.h
+--- a/inc/em_cmd_sta_steer.h
++++ b/inc/em_cmd_sta_steer.h
+@@ -37,6 +37,19 @@ public:
+ 	 * @note Ensure that the parameters are correctly initialized before calling this function.
+ 	 */
+ 	em_cmd_sta_steer_t(em_cmd_steer_params_t params);
++
++	/**!
++	 * @brief
++	 *
++	 * This function is responsible for handling the steering of STA (Station) based on the provided parameters.
++	 *
++	 * @param[in] params The parameters required for steering the STA.
++	 * @param[in] cmd_type The type of command to be executed.
++	 * @returns em_cmd_params_t
++	 *
++	 * @note Ensure that the parameters are correctly initialized before calling this function.
++	 */
++	em_cmd_sta_steer_t(em_cmd_params_t params, em_cmd_type_t cmd_type);
+ };
+ 
+ #endif
+diff --git a/inc/em_steering.h b/inc/em_steering.h
+--- a/inc/em_steering.h
++++ b/inc/em_steering.h
+@@ -75,16 +75,13 @@ class em_steering_t {
+ 	 *
+ 	 * This function is responsible for sending a BTM (BSS Transition Management) report message to a specified station.
+ 	 *
+-	 * @param[in] sta The MAC address of the station to which the report is sent.
+-	 * @param[in] bss The BSSID of the BSS involved in the report.
+-	 *
+ 	 * @returns int Status code indicating success or failure of the operation.
+ 	 * @retval 0 on success.
+ 	 * @retval -1 on failure.
+ 	 *
+ 	 * @note Ensure that the station and BSS are valid and reachable before calling this function.
+ 	 */
+-	int send_btm_report_msg(mac_address_t sta, bssid_t bss);
++	int send_btm_report_msg();
+     
+ 	/**!
+ 	 * @brief Sends a 1905 acknowledgment message to a specified station.
+@@ -98,15 +95,13 @@ class em_steering_t {
+ 	 * @param[in] reason The reason code used in Error Code TLV.
+ 	 * @param[in] dst Destination AL MAC to use when controller AL MAC is unknown).
+ 	 *
+-	 * @returns int
+-	 * @retval 0 on success
+-	 * @retval -1 on failure
+-	 *
++	 * @returns len of the 1905 ACK frame in int
++   *
+ 	 * @note Ensure that the MAC address is valid and the station is reachable
+ 	 * before calling this function.
+ 	 */
+-	int send_1905_ack_message(mac_addr_t sta_mac, unsigned short msg_id, unsigned char reason = 0, unsigned char *dst = nullptr);
+-    
++	int send_1905_ack_message(mac_addr_t sta_mac, unsigned short msg_id, unsigned char reason, unsigned char *src, unsigned char *dst);
++
+ 	/**!
+ 	 * @brief Sends a 1905 acknowledgment message for one or more STA MACs.
+ 	 *
+@@ -189,7 +184,40 @@ class em_steering_t {
+ 	 * @note Ensure the buffer is properly allocated and the length is correct before calling this function.
+ 	 */
+ 	int handle_ack_msg(unsigned char *buff, unsigned int len);
+-    
++
++	/**!
++	 * @brief Handles Steering Completed message on controller side.
++	 *
++	 * @param[in] buff Pointer to the buffer containing the message.
++	 * @param[in] len Length of the data in the buffer.
++	 *
++	 * @returns int Status code.
++	 */
++  int handle_steering_complete(unsigned char *buff, unsigned int len);
++
++  /**
++   * @brief Disassociates a non-11v client.
++   *
++   * This function is responsible for steering a non-11v client.
++   *
++   * @param[in] sta Pointer to the station to be steered.
++   *
++   * @returns int Status code indicating success or failure of the operation.
++   */
++  int disassoc_non_11v_client(em_sta_info_t *sta_info, bssid_t bssid);
++
++  /**!
++   * @brief Enforces a client association control request.
++   *
++   * This function is responsible for enforcing a client association control request.
++   *
++   * @param[in] sta_info Pointer to the station.
++   * @param[in] bssid Pointer to the BSSID.
++   *
++   * @returns int Status code indicating success or failure of the operation.
++   */
++  int enforce_client_assoc_ctrl(em_sta_info_t *sta_info, bssid_t bssid);
++
+ 	/**!
+ 	 * @brief Creates an error code TLV (Type-Length-Value) structure.
+ 	 *
+@@ -235,8 +263,35 @@ class em_steering_t {
+ 	 */
+ 	short create_btm_request_tlv(unsigned char *buff);
+ 
++	/**!
++	 * @brief Creates a Profile-2 BTM (BSS Transition Management) request TLV (Type-Length-Value).
++	 *
++	 * This function constructs a Profile-2 Steering Request TLV (17.2.57) and stores it in the provided buffer.
++	 * The Profile-2 TLV includes a per-target-BSS reason code field.
++	 *
++	 * @param[out] buff Pointer to the buffer where the TLV will be stored.
++	 *
++	 * @returns The size of the TLV created.
++	 * @retval -1 if the buffer is null or if an error occurs during creation.
++	 *
++	 * @note Ensure the buffer is sufficiently large to hold the TLV.
++	 */
++	short create_profile2_btm_request_tlv(unsigned char *buff);
++
+ public:
+-	
++
++	/**!
++	 * @brief Sends a Steering Completed message (Agent → Controller).
++	 *
++	 * Per EasyMesh §11.3.1, sent after all STAs in the STA list have been
++	 * successfully steered or when the steering opportunity window expires.
++	 *
++	 * @returns int
++	 * @retval >0 on success (bytes sent)
++	 * @retval -1 on failure
++	 */
++  int send_steering_complete_msg();
++
+ 	/**!
+ 	 * @brief Retrieves the manager instance.
+ 	 *
+diff --git a/inc/ieee80211.h b/inc/ieee80211.h
+--- a/inc/ieee80211.h
++++ b/inc/ieee80211.h
+@@ -1477,10 +1477,30 @@ struct ieee80211_duration {
+ #define __bitwise
+ 
+ typedef uint16_t __bitwise be16;
+-typedef uint8_t le16[2];
++typedef uint16_t __bitwise le16;
+ 
+ #define WLAN_SA_QUERY_TR_ID_LEN 2
+ 
++#define WLAN_FC_TYPE_MGMT		0
++#define WLAN_FC_TYPE_CTRL		1
++#define WLAN_FC_TYPE_DATA		2
++#define WLAN_FC_TYPE_EXT		3
++
++/* management */
++#define WLAN_FC_STYPE_ASSOC_REQ	0
++#define WLAN_FC_STYPE_ASSOC_RESP	1
++#define WLAN_FC_STYPE_REASSOC_REQ	2
++#define WLAN_FC_STYPE_REASSOC_RESP	3
++#define WLAN_FC_STYPE_PROBE_REQ	4
++#define WLAN_FC_STYPE_PROBE_RESP	5
++#define WLAN_FC_STYPE_BEACON		8
++#define WLAN_FC_STYPE_ATIM		9
++#define WLAN_FC_STYPE_DISASSOC		10
++#define WLAN_FC_STYPE_AUTH		11
++#define WLAN_FC_STYPE_DEAUTH		12
++#define WLAN_FC_STYPE_ACTION		13
++#define WLAN_FC_STYPE_ACTION_NO_ACK	14
++
+ /* Action frame categories (IEEE Std 802.11-2016, 9.4.1.11, Table 9-76) */
+ #define WLAN_ACTION_SPECTRUM_MGMT 0
+ #define WLAN_ACTION_QOS 1
+@@ -1551,6 +1571,8 @@ typedef uint8_t le16[2];
+ #define WLAN_WNM_BTM_REQUEST 7
+ #define WLAN_WNM_BTM_RESPONSE 8
+ 
++#define IEEE80211_FC(type, stype) ((le16)(type << 2) | (stype << 4))
++
+ struct ieee80211_hdr {
+     le16 frame_control;
+     le16 duration;
+diff --git a/inc/util.h b/inc/util.h
+--- a/inc/util.h
++++ b/inc/util.h
+@@ -388,6 +388,16 @@ namespace util {
+ 	 */
+ 	bool set_net_uint16_from_host(const uint16_t host_val, void* const ptr);
+ 
++	/**
++	 * @brief Checks if a string is a valid MAC address
++	 *
++	 * @param[in] str The string to check
++	 * @return bool true if the string is a valid MAC address, false otherwise
++	 *
++	 * @note The function uses `isxdigit` to check if the string is a valid MAC address.
++	 */
++	bool str_is_mac_address(const char* mac);
++
+ } // namespace util
+ 
+ #define __FILENAME__ (strrchr(__FILE__, '/') ? strrchr(__FILE__, '/') + 1 : __FILE__)
+diff --git a/src/agent/dm_easy_mesh_agent.cpp b/src/agent/dm_easy_mesh_agent.cpp
+--- a/src/agent/dm_easy_mesh_agent.cpp
++++ b/src/agent/dm_easy_mesh_agent.cpp
+@@ -50,6 +50,7 @@
+ #include "em_cmd_scan_result.h"
+ #include "em_cmd_beacon_report.h"
+ #include "em_cmd_sta_link_metrics.h"
++#include "em_cmd_sta_steer.h"
+ #include "em_cmd_ap_metrics_report.h"
+ #include "em_cmd_link_stats_report.h"
+ #include "em_cmd_unassoc_sta_result.h"
+@@ -801,72 +802,322 @@ int dm_easy_mesh_agent_t::analyze_sta_li
+ 
+ int dm_easy_mesh_agent_t::analyze_btm_request_action_frame(em_bus_event_t *evt, wifi_bus_desc_t *desc, bus_handle_t *bus_hdl)
+ {
+-    struct ieee80211_mgmt *ieeeframe;
++    struct ieee80211_mgmt *ieeeframe, frame_buf;
+     action_frame_params_t *aframe;
+     raw_data_t l_bus_data;
+-    int len = 0;
++    int len = 0, j = 0;
+     mac_addr_str_t mac_str;
+-    em_steering_req_t *steer_req = reinterpret_cast<em_steering_req_t *> (&evt->u.raw_buff);
++    dm_easy_mesh_agent_t *dm = this;
++    em_steering_req_t *steer_req = NULL;
++    em_profile2_steering_req_t *steer_req_p2 = NULL;
++    em_bss_info_t *bss_info = NULL;
++    em_op_class_info_t *op_class_info = NULL;
++    char path[100] = {0};
++    bool is_profile2 = (evt->type == em_bus_event_type_bss_tm_req_profile_2);
++    unsigned int disassoc_timer;
++    em_80211_btm_req_reqmode_t req_mode = {};
++
++    // Cast to Profile-2 struct if applicable (common fields share the same layout)
++    if (is_profile2) {
++        steer_req_p2 = reinterpret_cast<em_profile2_steering_req_t *>(&evt->u.raw_buff);
++    } else {
++        steer_req = reinterpret_cast<em_steering_req_t *>(&evt->u.raw_buff);
++    }
++    disassoc_timer = (is_profile2 ? ntohs(steer_req_p2->btm_dissoc_timer) : ntohs(steer_req->btm_dissoc_timer));
+ 
+-    len = sizeof(ieeeframe->u.action.category) + sizeof(ieeeframe->u.action.u.bss_tm_req) \
+-        + sizeof(em_80211_neighbor_report_t);
+-    aframe = static_cast<action_frame_params_t *> (malloc(sizeof(action_frame_params_t) + static_cast<size_t>(len)));
++    int num_candidates = is_profile2 ? steer_req_p2->target_bssid_list_count : 1;
++    len = sizeof(ieeeframe->u.action.category) + sizeof(ieeeframe->u.action.u.bss_tm_req)
++        + num_candidates * (sizeof(em_80211_neighbor_report_t) + EM_BSS_TRANS_CAND_PREF_SIZE);
++
++    aframe = static_cast<action_frame_params_t *> (malloc(sizeof(action_frame_params_t) + len));
+     if (aframe == NULL) {
+-        em_printfout("Error: Failed to allocate action frame");
++        printf("%s:%d malloc failed\n", __func__, __LINE__);
++        return -1;
++    }
++    bss_info = dm->get_bss_info_with_mac(is_profile2 ? steer_req_p2->bssid : steer_req->bssid);
++
++    if(bss_info == NULL ||  dm->get_device_info() == NULL) {
++        printf("%s:%d: dm is NULL or bss_info is NULL or device_info is NULL\n", __func__, __LINE__);
++        free(aframe);
+         return -1;
+     }
+-    // Point ieeeframe to aframe->frame_data
+-    ieeeframe = reinterpret_cast<struct ieee80211_mgmt *> (aframe->frame_data);
+ 
+-    //convert steering req to 802.11 bss tm req
++    for (j = 0; j < dm->get_num_op_class(); j++) {
++        op_class_info = &dm->m_op_class[j].m_op_class_info;
++        if ((memcmp(op_class_info->id.ruid, bss_info->ruid.mac, sizeof(mac_address_t)) == 0) &&
++            (op_class_info->id.type == em_op_class_type_current)) {
++            printf("%s:%d op_class: %d, channel: %d source_mac:%s country:%s \n", __func__, __LINE__, op_class_info->op_class,
++                op_class_info->channel, util::mac_to_string(bss_info->bssid.mac).c_str(), dm->get_device_info()->country_code);
++            break;
++        }
++    }
++
++    memset(&frame_buf, 0, sizeof(frame_buf));
++    ieeeframe = &frame_buf;
++    ieeeframe->frame_control = IEEE80211_FC(WLAN_FC_TYPE_MGMT, WLAN_FC_STYPE_ACTION);
++
++    memcpy(ieeeframe->sa, bss_info->bssid.mac, sizeof(mac_addr_t));
++    memcpy(ieeeframe->da, is_profile2 ? steer_req_p2->sta_mac_addr : steer_req->sta_mac_addr, sizeof(mac_addr_t));
++    memcpy(ieeeframe->bssid, bss_info->bssid.mac, sizeof(mac_addr_t));
++
+     ieeeframe->u.action.category = WLAN_ACTION_WNM;
+-    ieeeframe->u.action.u.bss_tm_req.action = WLAN_ACTION_HT;
+-    ieeeframe->u.action.u.bss_tm_req.dialog_token = 1;
++    ieeeframe->u.action.u.bss_tm_req.action = WLAN_WNM_BTM_REQUEST;
++    ieeeframe->u.action.u.bss_tm_req.dialog_token =  (unsigned short)(dm->dialog_token & 0xff);
+ 
+-    em_80211_btm_req_reqmode_t req_mode;
+-    req_mode.pref_candidate_list_inc = 0;
+-    req_mode.btm_abridged = steer_req->btm_abridged;
+-    req_mode.btm_disassoc_imminent = steer_req->btm_dissoc_imminent;
+-    //todo: check what is this
+-    req_mode.bss_termination_inc = steer_req->btm_dissoc_timer;
+-    //todo: check what is this
+-    req_mode.ess_disassoc_imminent = steer_req->btm_dissoc_imminent;
++    req_mode.pref_candidate_list_inc = is_profile2 ? steer_req_p2->target_bssid_list_count : steer_req->target_bssid_list_count;
++    req_mode.btm_abridged = is_profile2 ? steer_req_p2->btm_abridged : steer_req->btm_abridged;
++    req_mode.btm_disassoc_imminent = is_profile2 ? steer_req_p2->btm_dissoc_imminent : steer_req->btm_dissoc_imminent;
++    req_mode.bss_termination_inc = EM_BSS_TRANSITION_TERMINATION_INC;
++    req_mode.ess_disassoc_imminent = EM_BSS_TRANS_ESS_DISASSOC_IMMINENT;
+ 
+     ieeeframe->u.action.u.bss_tm_req.req_mode = *reinterpret_cast<uint8_t *> (&req_mode);
+-    memcpy(&ieeeframe->u.action.u.bss_tm_req.disassoc_timer, &steer_req->btm_dissoc_timer, sizeof(steer_req->btm_dissoc_timer));
+-    //todo: check this
+-    ieeeframe->u.action.u.bss_tm_req.validity_interval = 0;
+-
+-    // Copy the variable part
+-    em_80211_btm_req_var_t *bss_list = reinterpret_cast<em_80211_btm_req_var_t *>(&ieeeframe->u.action.u.bss_tm_req.variable);
+-    bss_list->bss_transition_cand_list[0].elem_id = 52;
+-    bss_list->bss_transition_cand_list[0].length = 13;
+-    memcpy(bss_list->bss_transition_cand_list[0].bssid, steer_req->target_bssids, sizeof(bssid_t));
+-    //todo: capabilities mapping tbd
+-    bss_list->bss_transition_cand_list[0].bssid_info = 0;
+-        bss_list->bss_transition_cand_list[0].op_class = steer_req->target_bss_op_class;
+-    bss_list->bss_transition_cand_list[0].channel_num = steer_req->target_bss_channel_num;
+-    //todo: check how to get this
+-    bss_list->bss_transition_cand_list[0].phy_type = 0;
+-
+-    dm_easy_mesh_t::macbytes_to_string(steer_req->sta_mac_addr, mac_str);
+-    em_printfout("STA MAC for BTM request %s", mac_str);
+-    memcpy(aframe->dest_addr, steer_req->sta_mac_addr, sizeof(mac_addr_t));
+-    aframe->frequency = 2412;
+-    aframe->ap_index = 0;
++    memcpy(&ieeeframe->u.action.u.bss_tm_req.disassoc_timer, &disassoc_timer, sizeof(unsigned short));
++    ieeeframe->u.action.u.bss_tm_req.validity_interval = EM_BSS_TRANSITION_VALIDITY_INTERVAL;
++
++    em_80211_btm_req_var_t *bss_list = (em_80211_btm_req_var_t *)&ieeeframe->u.action.u.bss_tm_req.variable;
++    if(!is_profile2) {
++        em_80211_neighbor_report_t *bss_cand_entry = &bss_list->bss_transition_cand_list[0];
++        bss_cand_entry->elem_id = EM_BSS_TRANS_CAND_PREF_ELEM_ID;
++        bss_cand_entry->length = sizeof(em_80211_neighbor_report_t) + EM_BSS_TRANS_CAND_PREF_SIZE - 2;
++
++        memcpy(bss_cand_entry->bssid, steer_req->target_bssids, sizeof(bssid_t));
++        bss_cand_entry->bssid_info = EM_BSS_TRANS_BSSID_INFO;
++        bss_cand_entry->op_class = steer_req->target_bss_op_class;
++        bss_cand_entry->channel_num = steer_req->target_bss_channel_num;
++        bss_cand_entry->phy_type = get_phy_type_for_bss(steer_req->target_bssids);
++
++        bss_cand_entry->var[0] = EM_BSS_TRANS_CAND_PREF_SUBELEM_ID;
++        bss_cand_entry->var[1] = EM_BSS_TRANS_CAND_PREF_SUBELEM_LEN;
++        bss_cand_entry->var[2] = EM_BSS_TRANS_CAND_PREF_VALUE;
++    } else {
++        uint8_t *itr_bss_cand_entry = (uint8_t *)bss_list;
++
++        //target_bssid_list_count should be 0 for Steering Opportunity/it will be 1 for Mandate
++        for(int i = 0; i < steer_req_p2->target_bssid_list_count; i++) {
++            em_80211_neighbor_report_t *bss_cand_entry = (em_80211_neighbor_report_t *)itr_bss_cand_entry;
++            bss_cand_entry->elem_id = EM_BSS_TRANS_CAND_PREF_ELEM_ID;
++            bss_cand_entry->length = sizeof(em_80211_neighbor_report_t) + EM_BSS_TRANS_CAND_PREF_SIZE - 2;
++
++            memcpy(bss_cand_entry->bssid, steer_req_p2->target_bss_info.target_bssid, sizeof(bssid_t));
++            bss_cand_entry->bssid_info = EM_BSS_TRANS_BSSID_INFO;
++            bss_cand_entry->op_class = steer_req_p2->target_bss_info.target_bss_op_class;
++            bss_cand_entry->channel_num = steer_req_p2->target_bss_info.target_bss_channel_num;
++            bss_cand_entry->phy_type = get_phy_type_for_bss(steer_req_p2->target_bss_info.target_bssid);
++
++            bss_cand_entry->var[0] = EM_BSS_TRANS_CAND_PREF_SUBELEM_ID;
++            bss_cand_entry->var[1] = EM_BSS_TRANS_CAND_PREF_SUBELEM_LEN;
++            bss_cand_entry->var[2] = EM_BSS_TRANS_CAND_PREF_VALUE;
++
++            itr_bss_cand_entry += sizeof(em_80211_neighbor_report_t) + EM_BSS_TRANS_CAND_PREF_SIZE - 2;
++        }
++    }
++
++    dm_easy_mesh_t::macbytes_to_string(is_profile2 ? steer_req_p2->sta_mac_addr : steer_req->sta_mac_addr, mac_str);
++    memcpy(aframe->dest_addr, is_profile2 ? steer_req_p2->sta_mac_addr : steer_req->sta_mac_addr, sizeof(mac_addr_t));
++
++    aframe->frequency = util::em_chan_to_freq(op_class_info->op_class, op_class_info->channel, dm->get_device_info()->country_code);
++    aframe->ap_index = (bss_info != NULL) ? bss_info->vap_index : 0;
+     //here sendng only the btm_req union to onewifi as header is dealt internally
+-    aframe->frame_len = static_cast<unsigned int>(len);
+-    memcpy(aframe->frame_data, &ieeeframe->u.action, static_cast<size_t>(len));
++    aframe->frame_len = len;
++    memcpy(aframe->frame_data, &ieeeframe->u.action, len);
++    aframe->wait_time_ms = 0;
+ 
+     l_bus_data.data_type = bus_data_type_bytes;
+     l_bus_data.raw_data.bytes = static_cast<void *>(aframe);
+     l_bus_data.raw_data_len = static_cast<size_t>(len) + sizeof(action_frame_params_t);
+ 
+-    if (desc->bus_set_fn(bus_hdl, "Device.WiFi.AccessPoint.1.RawFrame.Mgmt.Action.Tx", &l_bus_data)== 0) {
+-        em_printfout("Frame subdoc send successfull\n");
++    em_printfout("Sending action frame: VAP Idx (%d), Dest (" MACSTRFMT "), Frequency (%d), Dwell Time (%d), Length (%d)", aframe->ap_index,
++        MAC2STR(aframe->dest_addr), aframe->frequency, aframe->wait_time_ms, aframe->frame_len);
++
++    snprintf(path, sizeof(path), "Device.WiFi.AccessPoint.%d.RawFrame.Mgmt.Action.Tx", aframe->ap_index + 1);
++
++    if (desc->bus_set_fn(bus_hdl, path, &l_bus_data)== 0) {
++        printf("%s:%d Frame subdoc send successfull\n",__func__, __LINE__);
+     }
+     else {
+-        em_printfout("Error: Frame subdoc send fail\n");
++        printf("%s:%d Frame subdoc send fail\n",__func__, __LINE__);
++        free(aframe);
++        return -1;
++    }
++
++    free(aframe);
++    return 1;
++}
++
++int dm_easy_mesh_agent_t::analyze_btm_query_action_frame(em_bus_event_t *evt, em_cmd_t *pcmd[], bus_handle_t *bus_hdl)
++{
++    struct ieee80211_mgmt *query_frame;
++    struct ieee80211_mgmt frame_buf;
++    struct ieee80211_mgmt *ieeeframe;
++    action_frame_params_t *aframe;
++    raw_data_t l_bus_data;
++    em_bss_info_t *bss_info;
++    em_op_class_info_t *op_class_info = NULL;
++    dm_easy_mesh_agent_t dm;
++    mac_addr_str_t sta_mac_str, bssid_str;
++    char path[100] = {0};
++    int len = 0;
++    wifi_bus_desc_t *desc;
++    em_80211_btm_req_var_t *bss_list = NULL;
++
++    dm = *this;
++
++    (void)pcmd;
++
++    if (evt == NULL) {
++        return 0;
++    }
++
++    query_frame = reinterpret_cast<struct ieee80211_mgmt *>(&evt->u.raw_buff);
++
++    dm_easy_mesh_t::macbytes_to_string(query_frame->sa, sta_mac_str);
++    dm_easy_mesh_t::macbytes_to_string(query_frame->bssid, bssid_str);
++
++    em_printfout("BTM Query from STA=%s BSSID=%s query_reason=%u dialog_token=%u", sta_mac_str, bssid_str,
++        query_frame->u.action.u.bss_tm_query.query_reason, query_frame->u.action.u.bss_tm_query.dialog_token);
++
++    bss_info = dm.get_bss_info_with_mac(query_frame->bssid);
++    if (bss_info == NULL || dm.get_device_info() == NULL) {
++        em_printfout("bss_info or device_info is NULL for BSSID=%s", bssid_str);
++        return -1;
++    }
++
++    // Build candidate list from other BSSs sharing the same SSID (ESS).
++    em_bss_info_t *neigh_bss[EM_MAX_BSSS] = {NULL};
++    em_op_class_info_t *neighbor_bss_op_class[EM_MAX_BSSS] = {NULL};
++    int num_neigh_bss = 0;
++    for (unsigned int b = 0; b < dm.get_num_bss(); b++) {
++        em_bss_info_t *cand_bss = dm.get_bss_info(b);
++        em_op_class_info_t *cand_op_class = NULL;
++        if (cand_bss == NULL) {
++            continue;
++        }
++        if (memcmp(cand_bss->bssid.mac, bss_info->bssid.mac, sizeof(mac_address_t)) == 0) {
++            continue;
++        }
++        if (strncmp(cand_bss->ssid, bss_info->ssid, sizeof(ssid_t)) != 0) {
++            continue;
++        }
++        for (int k = 0; k < dm.get_num_op_class(); k++) {
++            em_op_class_info_t *oc = &dm.m_op_class[k].m_op_class_info;
++            if ((memcmp(oc->id.ruid, cand_bss->ruid.mac, sizeof(mac_address_t)) == 0) &&
++                (oc->id.type == em_op_class_type_current)) {
++                cand_op_class = oc;
++                break;
++            }
++        }
++        if (cand_op_class == NULL) {
++            em_printfout("No current op_class for candidate BSS %s, skipping",
++                util::mac_to_string(cand_bss->bssid.mac).c_str());
++            continue;
++        }
++        neigh_bss[num_neigh_bss] = cand_bss;
++        neighbor_bss_op_class[num_neigh_bss] = cand_op_class;
++        num_neigh_bss++;
++    }
++
++    if (num_neigh_bss == 0) {
++        em_printfout("No same-SSID Neighbor BSS found for SSID=%s", bss_info->ssid);
++        return 0;
++    }
++
++    for (int j = 0; j < dm.get_num_op_class(); j++) {
++        op_class_info = &dm.m_op_class[j].m_op_class_info;
++        if (op_class_info == NULL) {
++            continue;
++        }
++        if ((memcmp(op_class_info->id.ruid, bss_info->ruid.mac, sizeof(mac_address_t)) == 0) &&
++            (op_class_info->id.type == em_op_class_type_current)) {
++            break;
++        }
++        op_class_info = NULL;
++    }
++
++    if (op_class_info == NULL) {
++        em_printfout("No current op_class found for BSSID=%s", bssid_str);
++        return 0;
++    }
++
++    len = sizeof(frame_buf.u.action.category) + sizeof(frame_buf.u.action.u.bss_tm_req)
++        + num_neigh_bss * (sizeof(em_80211_neighbor_report_t) + EM_BSS_TRANS_CAND_PREF_SIZE);
++
++    aframe = static_cast<action_frame_params_t *>(malloc(sizeof(action_frame_params_t) + len));
++    if (aframe == NULL) {
++        em_printfout("malloc failed");
++        return -1;
++    }
++
++    memset(&frame_buf, 0, sizeof(frame_buf));
++    ieeeframe = &frame_buf;
++
++    ieeeframe->frame_control = IEEE80211_FC(WLAN_FC_TYPE_MGMT, WLAN_FC_STYPE_ACTION);
++    memcpy(ieeeframe->sa, bss_info->bssid.mac, sizeof(mac_addr_t));
++    memcpy(ieeeframe->da, query_frame->sa, sizeof(mac_addr_t));
++    memcpy(ieeeframe->bssid, bss_info->bssid.mac, sizeof(mac_addr_t));
++
++    ieeeframe->u.action.category = WLAN_ACTION_WNM;
++    ieeeframe->u.action.u.bss_tm_req.action = WLAN_WNM_BTM_REQUEST;
++    ieeeframe->u.action.u.bss_tm_req.dialog_token = query_frame->u.action.u.bss_tm_query.dialog_token;
++
++    em_80211_btm_req_reqmode_t req_mode = {};
++    req_mode.pref_candidate_list_inc = (num_neigh_bss > 0);
++
++    req_mode.btm_disassoc_imminent = EM_BSS_TRANS_ESS_DISASSOC_IMMINENT;
++    req_mode.btm_abridged = EM_BSS_TRANS_ABRIDGED;
++    req_mode.bss_termination_inc = EM_BSS_TRANSITION_TERMINATION_INC;
++    req_mode.ess_disassoc_imminent = EM_BSS_TRANS_ESS_DISASSOC_IMMINENT;
++
++    ieeeframe->u.action.u.bss_tm_req.req_mode = *reinterpret_cast<uint8_t *>(&req_mode);
++    ieeeframe->u.action.u.bss_tm_req.disassoc_timer = EM_BSS_TRANS_DISASSOC_TIMER;
++    ieeeframe->u.action.u.bss_tm_req.validity_interval = EM_BSS_TRANSITION_VALIDITY_INTERVAL;
++
++    bss_list = (em_80211_btm_req_var_t *)&ieeeframe->u.action.u.bss_tm_req.variable;
++    uint8_t *itr_bss_cand_entry = (uint8_t *)bss_list;
++
++    for (int i = 0; i < num_neigh_bss; i++) {
++        em_bss_info_t *cand_bss = neigh_bss[i];
++        em_op_class_info_t *cand_op_class = neighbor_bss_op_class[i];
++
++        em_80211_neighbor_report_t *bss_cand_entry = (em_80211_neighbor_report_t *)itr_bss_cand_entry;
++        bss_cand_entry->elem_id = EM_BSS_TRANS_CAND_PREF_ELEM_ID;
++        bss_cand_entry->length = sizeof(em_80211_neighbor_report_t) + EM_BSS_TRANS_CAND_PREF_SIZE - 2;
++        memcpy(bss_cand_entry->bssid, cand_bss->bssid.mac, sizeof(bssid_t));
++        bss_cand_entry->bssid_info = EM_BSS_TRANS_BSSID_INFO;
++        bss_cand_entry->op_class = cand_op_class->op_class;
++        bss_cand_entry->channel_num = cand_op_class->channel;
++        bss_cand_entry->phy_type = get_phy_type_for_bss(cand_bss->bssid.mac);
++
++        bss_cand_entry->var[0] = EM_BSS_TRANS_CAND_PREF_SUBELEM_ID;
++        bss_cand_entry->var[1] = EM_BSS_TRANS_CAND_PREF_SUBELEM_LEN;
++        bss_cand_entry->var[2] = EM_BSS_TRANS_CAND_PREF_VALUE;
++
++        itr_bss_cand_entry += sizeof(em_80211_neighbor_report_t) + EM_BSS_TRANS_CAND_PREF_SIZE - 2;
++    }
++
++    memcpy(aframe->dest_addr, query_frame->sa, sizeof(mac_addr_t));
++    aframe->frequency = util::em_chan_to_freq(op_class_info->op_class, op_class_info->channel, dm.get_device_info()->country_code);
++    aframe->ap_index = bss_info->vap_index;
++    aframe->frame_len = len;
++    memcpy(aframe->frame_data, &ieeeframe->u.action, len);
++    aframe->wait_time_ms = EM_BSS_TRANS_DISASSOC_TIMER;
++
++    em_printfout("Sending BTM Request in response to Query: STA=%s VAP=%d freq=%d", sta_mac_str, aframe->ap_index, aframe->frequency);
++
++    l_bus_data.data_type = bus_data_type_bytes;
++    l_bus_data.raw_data.bytes = (void *)aframe;
++    l_bus_data.raw_data_len = len + sizeof(action_frame_params_t);
++
++    snprintf(path, sizeof(path), "Device.WiFi.AccessPoint.%d.RawFrame.Mgmt.Action.Tx", aframe->ap_index + 1);
++
++    desc = get_bus_descriptor();
++    if (desc == NULL) {
++        em_printfout("bus descriptor is NULL");
++        free(aframe);
++        return -1;
++    }
++
++    if (desc->bus_set_fn(bus_hdl, path, &l_bus_data) != 0) {
++        em_printfout("BTM Request send failed for STA=%s", sta_mac_str);
+         free(aframe);
+         return -1;
+     }
+@@ -877,17 +1128,27 @@ int dm_easy_mesh_agent_t::analyze_btm_re
+ 
+ int dm_easy_mesh_agent_t::analyze_btm_response_action_frame(em_bus_event_t *evt, em_cmd_t *pcmd[])
+ {
+-    //TODO: if callback would give for multiple entries or one by one
+     dm_easy_mesh_agent_t  dm;
+     em_cmd_t *tmp;
+     int num = 0;
+-    struct ieee80211_mgmt *btm_frame = reinterpret_cast<struct ieee80211_mgmt *>(&evt->u.raw_buff);
+-
++    em_steering_btm_rprt_t btm;
++    mac_addr_str_t mac_str;
++    struct ieee80211_mgmt *btm_frame = (struct ieee80211_mgmt *)&evt->u.raw_buff;
+     em_cmd_btm_report_params_t  btm_report_param;
++
++    if(btm_frame->u.action.u.bss_tm_resp.dialog_token != dialog_token) {
++        em_printfout("BTM Response dialog token does not match with expected dialog token");
++        return 0;
++    }
++
++    memset(&btm_report_param, 0, sizeof(em_cmd_btm_report_params_t));
+     memcpy(btm_report_param.source, btm_frame->bssid, sizeof(mac_addr_t));
+     memcpy(btm_report_param.sta_mac, btm_frame->sa, sizeof(mac_addr_t));
+     btm_report_param.status_code = btm_frame->u.action.u.bss_tm_resp.status_code;
+-    memcpy(btm_report_param.target, &btm_frame->u.action.u.bss_tm_resp.variable, sizeof(mac_addr_t));
++
++    if (btm_report_param.status_code == BTM_STATUS_ACCEPT) {
++        memcpy(btm_report_param.target, &btm_frame->u.action.u.bss_tm_resp.variable, sizeof(mac_addr_t));
++    }
+ 
+     pcmd[num] = new em_cmd_btm_report_t(btm_report_param);
+     tmp = pcmd[num];
+@@ -1004,6 +1265,32 @@ int dm_easy_mesh_agent_t::analyze_unasso
+     tmp = pcmd[num];
+     num++;
+ 
++    while ((pcmd[num] = tmp->clone_for_next()) != NULL) {
++        tmp = pcmd[num];
++        num++;
++    }
++
++    return num;
++}
++
++int dm_easy_mesh_agent_t::analyze_steering_window_expired(em_bus_event_t *evt, em_cmd_t *pcmd[])
++{
++    unsigned int num = 0;
++    em_cmd_t *tmp;
++    em_cmd_params_t params;
++    em_sta_timer_t *sta_timer_params = reinterpret_cast<em_sta_timer_t *>(evt->u.raw_buff);
++
++    memset(&params, 0, sizeof(em_cmd_params_t));
++    if(sta_timer_params != NULL) {
++        params.u.args.num_args = 2;
++        snprintf(params.u.args.args[0], EM_MAC_STR_LEN + 1, "%s", util::mac_to_string(sta_timer_params->sta_mac).c_str());
++        snprintf(params.u.args.args[1], EM_MAC_STR_LEN + 1, "%s", util::mac_to_string(sta_timer_params->source_bssid).c_str());
++    }
++
++    pcmd[num] = new em_cmd_sta_steer_t(params, em_cmd_type_steer_opp_complete);
++    tmp = pcmd[num];
++    num++;
++
+     while ((pcmd[num] = tmp->clone_for_next()) != NULL) {
+         tmp = pcmd[num];
+         num++;
+diff --git a/src/agent/em_agent.cpp b/src/agent/em_agent.cpp
+--- a/src/agent/em_agent.cpp
++++ b/src/agent/em_agent.cpp
+@@ -165,7 +165,7 @@ void em_agent_t::handle_dev_init(em_bus_
+ // TODO: TEMP CODE: 
+ //  Since HE-BUS can only subscribe to one index path at a time, we will only be subscribing to the backhaul BSSs
+ //  Once HE-BUS supports multiple index paths or is no-longer used, this can be removed...
+-        if (bss_info->id.haul_type != em_haul_type_backhaul) {
++        if (bss_info->id.haul_type != em_haul_type_backhaul && bss_info->id.haul_type != em_haul_type_fronthaul) {
+             continue; // Only subscribe for backhaul BSSs
+         }
+         // TODO: Will need to come back to once Mediatek supports sending off-channel action frames in STA mode
+@@ -181,10 +181,6 @@ void em_agent_t::handle_dev_init(em_bus_
+             continue;
+         }
+         em_printfout("Subscribed to receive management action frames for VAP %d", vap_index);
+-
+-        // TEMP CODE:
+-        break;
+-        // END TEMP CODE
+     }
+ 
+     if (do_start_dpp_onboarding) {
+@@ -376,15 +372,29 @@ void em_agent_t::handle_autoconfig_renew
+ 
+ void em_agent_t::handle_btm_request_action_frame(em_bus_event_t *evt)
+ {
+-    unsigned int num;
++    em_t *al_node = get_al_node();
++    int num;
++    unsigned int state = em_state_agent_unconfigured;
+     wifi_bus_desc_t *desc;
+ 
+     if((desc = get_bus_descriptor()) == NULL) {
+        printf("descriptor is null");
+     }
+ 
+-    if ((num = static_cast<unsigned int>(m_data_model.analyze_btm_request_action_frame(evt, desc, &m_bus_hdl))) == 0) {
+-	    printf("analyze_btm_request_action_frame failed\n");
++    m_data_model.dialog_token++;
++    for(int i = 0; i < EM_MAX_BTM_REQ_COUNT; i++) {
++        if(al_node != NULL) {
++            state = al_node->get_state();
++        }
++
++        if(state == em_state_agent_steer_btm_rpt_pending) {
++            printf("BTM Response received for Req:%d\n", i);
++            return;
++        }
++
++        if ((num = m_data_model.analyze_btm_request_action_frame(evt, desc, &m_bus_hdl)) == -1) {
++	        printf("analyze_btm_request_action_frame failed\n");
++        }
+     }
+ }
+ 
+@@ -653,6 +663,46 @@ void em_agent_t::handle_recv_gas_frame(e
+     }
+ }
+ 
++void em_agent_t::handle_disassoc_client(em_bus_event_t *evt)
++{
++    em_cmd_disassoc_params_t *disassoc_stas = reinterpret_cast<em_cmd_disassoc_params_t *>(evt->u.raw_buff);
++    wifi_bus_desc_t *desc;
++    raw_data_t raw;
++    mac_addr_str_t sta_mac_str, bssid_str;
++
++    if (disassoc_stas == NULL) {
++        em_printfout("handle_disassoc_client: NULL disassoc_stas");
++        return;
++    }
++
++    if ((desc = get_bus_descriptor()) == NULL) {
++        em_printfout("handle_disassoc_client: bus descriptor is null");
++        return;
++    }
++
++    for(int i = 0; i < disassoc_stas->num; i++) {
++        dm_easy_mesh_t::macbytes_to_string(disassoc_stas->params[i].sta_mac, sta_mac_str);
++        dm_easy_mesh_t::macbytes_to_string(disassoc_stas->params[i].bssid, bssid_str);
++
++        if (!m_data_model.is_sta_associated(disassoc_stas->params[i].bssid, disassoc_stas->params[i].sta_mac)) {
++            em_printfout("STA=%s is disassociated from BSSID=%s", sta_mac_str, bssid_str);
++            continue;
++        }
++
++        memset(&raw, 0, sizeof(raw_data_t));
++        raw.data_type = bus_data_type_bytes;
++        raw.raw_data.bytes = reinterpret_cast<void *>(&disassoc_stas->params[i]);
++        raw.raw_data_len = sizeof(em_disassoc_params_t);
++
++        if (desc->bus_set_fn(&m_bus_hdl, WIFI_EM_DISASSOC_CLIENT, &raw) != 0) {
++            em_printfout("Failed to send disassoc client to OneWifi via bus");
++            return;
++        }
++        em_printfout("Sent disassoc client STA=%s BSSID=%s to OneWifi with reason=%u silent=%d", sta_mac_str, bssid_str,
++            disassoc_stas->params[i].reason,disassoc_stas->params[i].silent);
++    }
++}
++
+ void em_agent_t::handle_recv_wfa_action_frame(em_bus_event_t *evt)
+ {
+     uint8_t* mgmt_frame_buff = reinterpret_cast<uint8_t*>(evt->u.raw_buff);
+@@ -735,17 +785,33 @@ void em_agent_t::handle_recv_wfa_action_
+     }
+ }
+ 
++void em_agent_t::handle_btm_query_action_frame(em_bus_event_t *evt)
++{
++    if (m_data_model.analyze_btm_query_action_frame(evt, NULL, &m_bus_hdl) != 1) {
++        em_printfout("analyze_btm_query_action_frame failed");
++    }
++}
++
+ void em_agent_t::handle_btm_response_action_frame(em_bus_event_t *evt)
+ {
+     em_cmd_t *pcmd[EM_MAX_CMD] = {NULL};
+     unsigned int num;
++    struct ieee80211_mgmt *btm_frame = reinterpret_cast<struct ieee80211_mgmt *>(&evt->u.raw_buff);
+ 
+     if (m_orch->is_cmd_type_in_progress(evt) == true) {
+-        printf("analyze_btm_response_action_frame in progress\n");
++        em_printfout("analyze_btm_response_action_frame in progress\n");
+     } else if ((num = static_cast<unsigned int>(m_data_model.analyze_btm_response_action_frame(evt, pcmd))) == 0) {
+-        printf("analyze_btm_response_action_frame failed\n");
++        em_printfout("analyze_btm_response_action_frame failed\n");
+     } else if (m_orch->submit_commands(pcmd, num) > 0) {
+-        printf("submitted handle_btm_response_action_frame command for orchestration\n");
++        em_printfout("submitted handle_btm_response_action_frame command for orchestration\n");
++    }
++
++    if(btm_frame->u.action.u.bss_tm_resp.status_code == BTM_STATUS_ACCEPT) {
++        bool is_sta_assoc = true;
++        is_sta_assoc = m_data_model.is_sta_associated(btm_frame->bssid, btm_frame->sa);
++        if(!is_sta_assoc) {
++            cancel_sta_timer(static_cast<em_sta_timer_type_t>(em_sta_timer_type_disassoc | em_sta_timer_type_steer_opp), btm_frame->sa);
++        }
+     }
+ }
+ 
+@@ -1322,6 +1388,215 @@ void em_agent_t::handle_link_stats_repor
+     }
+ }
+ 
++void em_agent_t::add_sta_timer(em_sta_timer_t *sta_timer_params)
++{
++    struct timespec now;
++    clock_gettime(CLOCK_MONOTONIC, &now);
++
++    long time_sec  = sta_timer_params->duration_ms / EM_SEC_TO_MSEC;
++    long time_nsec = (long)(sta_timer_params->duration_ms % EM_SEC_TO_MSEC) * EM_NSEC_TO_SEC/EM_SEC_TO_MSEC;
++    sta_timer_params->expire_time.tv_sec  = now.tv_sec  + time_sec;
++    sta_timer_params->expire_time.tv_nsec = now.tv_nsec + time_nsec;
++    if (sta_timer_params->expire_time.tv_nsec >= EM_NSEC_TO_SEC) {
++        sta_timer_params->expire_time.tv_sec++;
++        sta_timer_params->expire_time.tv_nsec -= EM_NSEC_TO_SEC;
++    }
++
++    em_sta_timer_t *new_timer_entry = (em_sta_timer_t *)malloc(sizeof(em_sta_timer_t));
++    if (new_timer_entry == NULL) {
++        em_printfout("Failed to allocate sta_timer entry");
++        return;
++    }
++    memcpy(new_timer_entry, sta_timer_params, sizeof(em_sta_timer_t));
++
++    em_sta_timer_t **new_sta_timers_ptr = (em_sta_timer_t **)realloc(m_data_model.m_sta_timers, (m_data_model.m_sta_timer_count + 1) * sizeof(em_sta_timer_t *));
++    if(new_sta_timers_ptr == NULL) {
++        em_printfout("Failed to allocate sta_timer array");
++        free(new_timer_entry);
++        return;
++    }
++    m_data_model.m_sta_timers = new_sta_timers_ptr;
++    m_data_model.m_sta_timers[m_data_model.m_sta_timer_count] = new_timer_entry;
++    ++m_data_model.m_sta_timer_count;
++
++    em_printfout("Added timer type %d for STA %s, %u ms (total timers: %u)", sta_timer_params->type, util::mac_to_string(sta_timer_params->sta_mac).c_str(),
++        sta_timer_params->duration_ms, m_data_model.m_sta_timer_count);
++}
++
++void em_agent_t::remove_sta_timer(unsigned int idx)
++{
++    unsigned int sta_timer_count = m_data_model.m_sta_timer_count, last_entry_idx = m_data_model.m_sta_timer_count - 1;
++    dm_sta_t *sta = NULL;
++    if (sta_timer_count == 0 || idx >= sta_timer_count) {
++        em_printfout("Invalid index for removing sta timer: %u", idx);
++        return;
++    }
++
++    sta = m_data_model.find_sta(m_data_model.m_sta_timers[idx]->sta_mac, m_data_model.m_sta_timers[idx]->source_bssid);
++    if (sta != NULL) {
++        em_printfout("Removed timer type %d for STA %s", m_data_model.m_sta_timers[idx]->type, util::mac_to_string(m_data_model.m_sta_timers[idx]->sta_mac).c_str());
++        sta->m_sta_info.sta_timer_active = static_cast<em_sta_timer_type_t>(sta->m_sta_info.sta_timer_active & ~m_data_model.m_sta_timers[idx]->type);
++    }
++
++    if(idx != last_entry_idx) {
++        em_sta_timer_t *tmp_sta_entry = m_data_model.m_sta_timers[last_entry_idx];
++        m_data_model.m_sta_timers[last_entry_idx] = m_data_model.m_sta_timers[idx];
++        m_data_model.m_sta_timers[idx]  = tmp_sta_entry;
++    }
++
++    free(m_data_model.m_sta_timers[last_entry_idx]);
++    m_data_model.m_sta_timers[last_entry_idx] = NULL;
++
++    --m_data_model.m_sta_timer_count;
++    if (m_data_model.m_sta_timer_count == 0) {
++        free(m_data_model.m_sta_timers);
++        m_data_model.m_sta_timers = NULL;
++    } else {
++        em_sta_timer_t **new_ptr = (em_sta_timer_t **)realloc(m_data_model.m_sta_timers, (m_data_model.m_sta_timer_count) * sizeof(em_sta_timer_t *));
++        if(new_ptr == NULL) {
++            em_printfout("Failed to reallocate sta_timer array");
++            return;
++        }
++        m_data_model.m_sta_timers = new_ptr;
++    }
++}
++
++void em_agent_t::cancel_sta_timer(em_sta_timer_type_t type, mac_address_t sta_mac)
++{
++    em_event_t *evt = NULL;
++    dm_sta_t *sta = NULL;
++
++    for (int idx = (int)m_data_model.m_sta_timer_count - 1; idx >= 0; idx--) {
++        em_sta_timer_t *sta_timer = m_data_model.m_sta_timers[idx];
++        sta = m_data_model.find_sta(m_data_model.m_sta_timers[idx]->sta_mac, m_data_model.m_sta_timers[idx]->source_bssid);
++        if ((sta_timer->type & type) && memcmp(sta_timer->sta_mac, sta_mac, sizeof(mac_address_t)) == 0) {
++            if(sta_timer->type == em_sta_timer_type_steer_opp) {
++                evt = static_cast<em_event_t *>(malloc(sizeof(em_event_t)));
++                if (evt) {
++                    memset(evt, 0, sizeof(em_event_t));
++                    evt->type = em_event_type_bus;
++                    evt->u.bevt.type = em_bus_event_type_steering_window_expired;
++                    memcpy(evt->u.bevt.u.raw_buff,reinterpret_cast<unsigned char *>(sta_timer), sizeof(em_sta_timer_t));
++                    evt->u.bevt.data_len = sizeof(em_sta_timer_t);
++
++                    push_to_queue(evt);
++                }
++            }
++            em_printfout("Removing timer type %d for STA %s", type, util::mac_to_string(sta_mac).c_str());
++            remove_sta_timer((unsigned int)idx);
++            if((sta != NULL) && (sta->m_sta_info.sta_timer_active == (em_sta_timer_type_disassoc | em_sta_timer_type_steer_opp))) {
++                sta->m_sta_info.sta_timer_active = static_cast<em_sta_timer_type_t>(sta->m_sta_info.sta_timer_active - sta_timer->type);
++                continue;
++            }
++            return;
++        }
++    }
++}
++
++void em_agent_t::start_sta_timer(em_bus_event_t *evt)
++{
++    em_sta_timer_t *params = reinterpret_cast<em_sta_timer_t *>(evt->u.raw_buff);
++
++    add_sta_timer(params);
++}
++
++void em_agent_t::process_sta_timer()
++{
++    struct timespec now;
++    em_event_t *evt;
++    clock_gettime(CLOCK_MONOTONIC, &now);
++
++    for (int idx = (int)m_data_model.m_sta_timer_count - 1; idx >= 0; idx--) {
++        em_sta_timer_t *sta_timer = m_data_model.m_sta_timers[idx];
++
++        if (now.tv_sec < sta_timer->expire_time.tv_sec ||
++            (now.tv_sec == sta_timer->expire_time.tv_sec &&
++             now.tv_nsec < sta_timer->expire_time.tv_nsec)) {
++            continue;
++        }
++
++        em_printfout("Timer type %d expired: STA %s BSS %s", sta_timer->type, util::mac_to_string(sta_timer->sta_mac).c_str(),
++            util::mac_to_string(sta_timer->source_bssid).c_str());
++
++        evt = static_cast<em_event_t *>(malloc(sizeof(em_event_t)));
++        if (evt) {
++            memset(evt, 0, sizeof(em_event_t));
++            evt->type = em_event_type_bus;
++            evt->u.bevt.type = (sta_timer->type == em_sta_timer_type_disassoc) ?
++                em_bus_event_type_disassoc_timer_expired : em_bus_event_type_steering_window_expired;
++
++            memcpy(evt->u.bevt.u.raw_buff,reinterpret_cast<unsigned char *>(sta_timer), sizeof(em_sta_timer_t));
++            evt->u.bevt.data_len = sizeof(em_sta_timer_t);
++
++            push_to_queue(evt);
++        } else {
++            em_printfout("Failed to allocate memory for event %d for STA %s from BSS %s", sta_timer->type, util::mac_to_string(sta_timer->sta_mac).c_str(),
++                util::mac_to_string(sta_timer->source_bssid).c_str());
++        }
++
++        remove_sta_timer((unsigned int)idx);
++    }
++}
++
++void em_agent_t::handle_disassoc_timer_expired(em_bus_event_t *evt)
++{
++    em_sta_timer_t *sta_timer_params = reinterpret_cast<em_sta_timer_t *>(evt->u.raw_buff);
++    mac_addr_str_t sta_mac_str, bssid_str;
++    unsigned char cac_buff[MAX_EM_BUFF_SZ];
++    unsigned char disassoc_buff[MAX_EM_BUFF_SZ];
++    em_cmd_disassoc_params_t *disassoc_param;
++    dm_sta_t *sta = NULL;
++
++    dm_easy_mesh_t::macbytes_to_string(sta_timer_params->sta_mac, sta_mac_str);
++    dm_easy_mesh_t::macbytes_to_string(sta_timer_params->source_bssid, bssid_str);
++
++    sta = m_data_model.find_sta(sta_timer_params->sta_mac, sta_timer_params->source_bssid);
++    if (sta != NULL) {
++        em_client_assoc_ctrl_req_t *assoc_ctrl_req;
++
++        assoc_ctrl_req = reinterpret_cast<em_client_assoc_ctrl_req_t *>(cac_buff);
++        memset(assoc_ctrl_req, 0, sizeof(em_client_assoc_ctrl_req_t));
++
++        memcpy(&assoc_ctrl_req->bssid, sta_timer_params->source_bssid, sizeof(bssid_t));
++        assoc_ctrl_req->assoc_control = ASSOC_CONTROL_BLOCK;
++        assoc_ctrl_req->sta_count = 1;
++        assoc_ctrl_req->validity_period = htons(EM_CAC_REQ_VALIDITY_PERIOD);
++        memcpy(assoc_ctrl_req->sta_list, sta->get_sta_info()->id, sizeof(mac_address_t));
++
++        g_agent.io_process(em_bus_event_type_client_assoc_ctrl_req, reinterpret_cast<unsigned char *>(assoc_ctrl_req),
++            sizeof(em_client_assoc_ctrl_req_t));
++    } else {
++        em_printfout("STA not found for CAC on disassoc timer expiry: sta=%s bssid=%s", sta_mac_str, bssid_str);
++    }
++
++    disassoc_param = reinterpret_cast<em_cmd_disassoc_params_t *>(disassoc_buff);
++    memset(disassoc_param, 0, sizeof(em_cmd_disassoc_params_t));
++
++    disassoc_param->num = 1;
++    disassoc_param->params[0].reason = WLAN_REASON_BSS_TRANSITION_DISASSOC;
++    disassoc_param->params[0].silent = false;
++    disassoc_param->params[0].disassoc_time = 0;
++    memcpy(disassoc_param->params[0].sta_mac, sta_timer_params->sta_mac, sizeof(mac_address_t));
++    memcpy(disassoc_param->params[0].bssid, sta_timer_params->source_bssid, sizeof(bssid_t));
++
++    g_agent.io_process(em_bus_event_type_disassoc_sta, reinterpret_cast<unsigned char *> (disassoc_param), sizeof(em_cmd_disassoc_params_t));
++}
++
++void em_agent_t::handle_steering_window_expired(em_bus_event_t *evt)
++{
++    em_sta_timer_t *sta_timer_params = reinterpret_cast<em_sta_timer_t *>(evt->u.raw_buff);
++    em_cmd_t *pcmd[EM_MAX_CMD] = {NULL};
++    unsigned int num;
++
++    if (m_orch->is_cmd_type_in_progress(evt) == true) {
++        em_printfout("analyze_steering_window_expired in progress\n");
++    } else if ((num = m_data_model.analyze_steering_window_expired(evt, pcmd)) == 0) {
++        em_printfout("analyze_steering_window_expired failed\n");
++    } else if (m_orch->submit_commands(pcmd, num) > 0) {
++        em_printfout("submitted handle_steering_window_expired command for orchestration\n");
++    }
++}
++
+ void em_agent_t::handle_bus_event(em_bus_event_t *evt)
+ {   
+ 
+@@ -1379,9 +1654,14 @@ void em_agent_t::handle_bus_event(em_bus
+             break;
+ 
+         case em_bus_event_type_bss_tm_req:
++        case em_bus_event_type_bss_tm_req_profile_2:
+             handle_btm_request_action_frame(evt);
+             break;
+ 
++        case em_bus_event_type_btm_query:
++            handle_btm_query_action_frame(evt);
++            break;
++
+         case em_bus_event_type_btm_response:
+             handle_btm_response_action_frame(evt);
+             break;
+@@ -1390,7 +1670,11 @@ void em_agent_t::handle_bus_event(em_bus
+             handle_client_assoc_ctrl_req(evt);
+             break;
+ 
+-		case em_bus_event_type_channel_scan_params:
++        case em_bus_event_type_disassoc_sta:
++            handle_disassoc_client(evt);
++            break;
++
++        case em_bus_event_type_channel_scan_params:
+ 			handle_channel_scan_params(evt);
+ 			break;
+ 
+@@ -1437,6 +1721,18 @@ void em_agent_t::handle_bus_event(em_bus
+             handle_link_stats_report(evt);
+             break;
+ 
++        case em_bus_event_type_start_sta_timer:
++            start_sta_timer(evt);
++            break;
++
++        case em_bus_event_type_disassoc_timer_expired:
++            handle_disassoc_timer_expired(evt);
++            break;
++
++        case em_bus_event_type_steering_window_expired:
++            handle_steering_window_expired(evt);
++            break;
++
+         case em_bus_event_type_unassoc_sta_link_metrics_query:
+             handle_unassoc_sta_link_metrics_qry(evt);
+             break;
+@@ -1492,6 +1788,9 @@ void em_agent_t::handle_1s_tick()
+ void em_agent_t::handle_250ms_tick()
+ {
+     m_orch->handle_timeout();
++    if (m_data_model.is_sta_timer_pending()) {
++        process_sta_timer();
++    }
+ }
+ 
+ int em_agent_t::refresh_onewifi_subdoc(const char * log_name, const webconfig_subdoc_type_t type)
+@@ -1657,7 +1956,7 @@ void em_agent_t::input_listener()
+ 
+     while ((bus_error_val = desc->bus_data_get_fn(&m_bus_hdl, WIFI_WEBCONFIG_INIT_DML_DATA, &data)) != bus_error_success) {
+         em_printfout("Error: bus get failed, error: %d", bus_error_val);
+-		usleep(RETRY_SLEEP_INTERVAL_IN_MS * 1000);
++		usleep(RETRY_SLEEP_INTERVAL_IN_MS * EM_SEC_TO_MSEC);
+ 		num_retry++;
+ 		em_printfout("retrying %d", num_retry);
+ 
+@@ -1903,15 +2202,21 @@ int em_agent_t::mgmt_action_frame_cb(cha
+ 
+     struct ieee80211_mgmt *mgmt_frame = reinterpret_cast<struct ieee80211_mgmt *>(mgmt_frame_data);
+     
+-    
+-
+     //util::print_hex_dump(data->value.raw_data_len, reinterpret_cast<uint8_t *>(data->value.raw_data.bytes));
+ 
+     //printf("Received Frame data for event %s \n", event_name);
+-    if (mgmt_frame->u.action.u.bss_tm_resp.action == WLAN_WNM_BTM_RESPONSE) {
+-        g_agent.io_process(em_bus_event_type_btm_response, mgmt_frame_data, mgmt_hdr_len);
+-
+-        return 1;
++    if (mgmt_frame->u.action.category == WLAN_ACTION_WNM) {
++        switch (mgmt_frame->u.action.u.bss_tm_resp.action) {
++            case WLAN_WNM_BTM_RESPONSE:
++                g_agent.io_process(em_bus_event_type_btm_response, mgmt_frame_data, mgmt_hdr_len);
++                return 1;
++
++            case WLAN_WNM_BTM_QUERY:
++                g_agent.io_process(em_bus_event_type_btm_query, mgmt_frame_data, mgmt_hdr_len);
++                return 1;
++            default:
++                break;
++        }
+     }
+ 
+     if (mgmt_frame->u.action.u.vs_public_action.action == WLAN_PA_VENDOR_SPECIFIC) {
+@@ -2384,6 +2689,10 @@ em_t *em_agent_t::find_em_for_msg_type(u
+            }
+            break;
+ 
++        case em_msg_type_steering_complete:
++            em_printfout("Received steering complete message");
++            break;
++
+         case em_msg_type_unassoc_sta_link_metrics_query:
+            em = (em_t *)hash_map_get_first(m_em_map);
+            while (em != NULL) {
+diff --git a/src/cmd/em_cmd.cpp b/src/cmd/em_cmd.cpp
+--- a/src/cmd/em_cmd.cpp
++++ b/src/cmd/em_cmd.cpp
+@@ -541,6 +541,8 @@ const char *em_cmd_t::get_bus_event_type
+ 	BUS_EVENT_TYPE_2S(em_bus_event_type_failed_conn)
+         BUS_EVENT_TYPE_2S(em_bus_event_type_client_assoc_ctrl_req)
+         BUS_EVENT_TYPE_2S(em_bus_event_type_beacon_query)
++        BUS_EVENT_TYPE_2S(em_bus_event_type_start_sta_timer)
++        BUS_EVENT_TYPE_2S(em_bus_event_type_disassoc_timer_expired)
+        
+         default:
+            break;
+@@ -622,6 +624,7 @@ const char *em_cmd_t::get_orch_op_str(dm
+ 	ORCH_TYPE_2S(dm_orch_type_unassoc_sta_result)
+         ORCH_TYPE_2S(dm_orch_type_client_assoc)
+         ORCH_TYPE_2S(dm_orch_type_beacon_query)
++        ORCH_TYPE_2S(dm_orch_type_sta_steer_opp_complete)
+ 
+         default:
+            break;
+@@ -682,6 +685,7 @@ const char *em_cmd_t::get_cmd_type_str(e
+         CMD_TYPE_2S(em_cmd_type_unassoc_sta_query)
+ 	CMD_TYPE_2S(em_cmd_type_unassoc_sta_result)
+         CMD_TYPE_2S(em_cmd_type_client_assoc_ctrl_req)
++        CMD_TYPE_2S(em_cmd_type_steer_opp_complete)
+ 
+         default:
+            break;
+@@ -848,6 +852,11 @@ em_cmd_type_t em_cmd_t::bus_2_cmd_type(e
+             type = em_cmd_type_client_assoc_ctrl_req;
+             break;
+ 
++        case em_bus_event_type_start_sta_timer:
++        case em_bus_event_type_disassoc_timer_expired:
++            type = em_cmd_type_none;
++            break;
++
+         default:
+             break;
+     }
+diff --git a/src/cmd/em_cmd_sta_steer.cpp b/src/cmd/em_cmd_sta_steer.cpp
+--- a/src/cmd/em_cmd_sta_steer.cpp
++++ b/src/cmd/em_cmd_sta_steer.cpp
+@@ -59,3 +59,26 @@ em_cmd_sta_steer_t::em_cmd_sta_steer_t(e
+     m_data_model.set_cmd_ctx(&ctx);
+ }
+ 
++em_cmd_sta_steer_t::em_cmd_sta_steer_t(em_cmd_params_t params, em_cmd_type_t cmd_type)
++{
++    em_cmd_ctx_t ctx;
++    dm_easy_mesh_t dm;
++
++    m_type = cmd_type;
++    memcpy(&m_param.u.args, &params.u.args, sizeof(em_cmd_args_t));
++
++    memset(reinterpret_cast<unsigned char *> (&m_orch_desc[0]), 0, EM_MAX_CMD*sizeof(em_orch_desc_t));
++
++    m_orch_op_idx = 0;
++    m_num_orch_desc = 1;
++    m_orch_desc[0].op = dm_orch_type_sta_steer_opp_complete;
++    m_orch_desc[0].submit = true;
++
++    strncpy(m_name, "steer_opp_complete", strlen("steer_opp_complete") + 1);
++    m_svc = em_service_type_agent;
++    init(dm);
++
++    memset(&ctx, 0, sizeof(em_cmd_ctx_t));
++    ctx.type = m_orch_desc[0].op;
++    m_data_model.set_cmd_ctx(&ctx);
++}
+diff --git a/src/ctrl/dm_easy_mesh_ctrl.cpp b/src/ctrl/dm_easy_mesh_ctrl.cpp
+--- a/src/ctrl/dm_easy_mesh_ctrl.cpp
++++ b/src/ctrl/dm_easy_mesh_ctrl.cpp
+@@ -2012,9 +2012,9 @@ bus_error_t em_ctrl_t::cmd_clientsteer(c
+     bool bridged = false, bridged_set = false;
+     bool link = false, link_set = false;
+     int opportunity = -1;
+-    int timer = -1;
+-    int op_class = -1;
+-    int channel = -1;
++    int timer = 0;
++    int op_class = 0;
++    int channel = 0;
+     em_subdoc_info_t *subdoc = NULL;
+     unsigned char buff[sizeof(em_subdoc_info_t) + EM_IO_BUFF_SZ];
+     cJSON *root = NULL, *json = NULL, *net_obj = NULL;
+@@ -2159,11 +2159,11 @@ invalid:
+         }
+     }
+     /* Mandatory parameters: TargetBSSID, RequestMode, BTMDisassociationImminent, BTMAbridged,
+-     *   BTMDisassociationTimer, TargetBSSOperatingClass, TargetBSSChannel and
++     *   BTMDisassociationTimer if RequestMode is Steering_Mandate and
+      *   SteeringOpportunityWindow if RequestMode is Steering_Opportunity */
+     if (!target[0] || !requestmode[0] || !imminent_set || !bridged_set ||
+-        timer < 0  || op_class < 0    || channel < 0   ||
+-        (strcasecmp(requestmode, "Steering_Opportunity") == 0 && opportunity < 0)) {
++        (strcasecmp(requestmode, "Steering_Mandate") == 0 && timer <= 0) ||
++        (strcasecmp(requestmode, "Steering_Opportunity") == 0 && opportunity <= 0)) {
+         em_printfout("Mandatory parameters missing");
+         if (output_params) {
+             *output_params = tr_181_t::tr181_set_status_output_prop("Failure");
+@@ -2171,6 +2171,13 @@ invalid:
+         return bus_error_invalid_input;
+     }
+ 
++    if(!util::str_is_mac_address(target) || (strcasecmp(requestmode, "Steering_Opportunity") != 0 && strcasecmp(requestmode, "Steering_Mandate") != 0)) {
++        em_printfout("Invalid TargetBSSID or RequestMode");
++        if (output_params) {
++            *output_params = tr_181_t::tr181_set_status_output_prop("Failure");
++        }
++        return bus_error_invalid_input;
++    }
+     /* Prepare subdoc to be processed with command */
+     subdoc = reinterpret_cast<em_subdoc_info_t *>(buff);
+     memset(subdoc, 0, sizeof(em_subdoc_info_t));
+@@ -3864,7 +3946,7 @@ int dm_easy_mesh_ctrl_t::analyze_command
+                     channel_obj = cJSON_GetObjectItem(steer_obj, "TargetBSSChannel");
+                     steer_param.target_channel = static_cast<unsigned int> (cJSON_GetNumberValue(channel_obj));
+ 
+-                    num += analyze_sta_steer(steer_param, cmd);
++                    num += analyze_sta_steer(steer_param, &cmd[num]);
+                 }
+             }
+         }
+diff --git a/src/ctrl/em_ctrl.cpp b/src/ctrl/em_ctrl.cpp
+--- a/src/ctrl/em_ctrl.cpp
++++ b/src/ctrl/em_ctrl.cpp
+@@ -713,11 +713,11 @@ void em_ctrl_t::handle_nb_event(em_nb_ev
+ #if 0
+         case NB_REQTYPE_METHOD: {
+             const char *method = evt->u.method.method;
+-            rbusObject_t in = static_cast<rbusObject_t> (evt->u.method.in);
+-            rbusObject_t out = static_cast<rbusObject_t> (evt->u.method.out);
+-            rbusMethodAsyncHandle_t async = static_cast<rbusMethodAsyncHandle_t> (evt->u.method.async);
+-            rbusMethodHandler_t cb = (rbusMethodHandler_t) evt->cb;
+-            resp->rc = cb(NULL, method, in, out, async);
++            bus_data_prop_t *in = static_cast<bus_data_prop_t *>(evt->u.method.in);
++            bus_data_prop_t *out = static_cast<bus_data_prop_t *>(evt->u.method.out);
++            void *async = evt->u.method.async;
++            bus_method_handler_t cb = reinterpret_cast<bus_method_handler_t>(evt->cb);
++            resp->rc = cb(method, in, out, async);
+         } break;
+ #endif
+         default:
+@@ -1210,17 +1210,22 @@ em_t *em_ctrl_t::find_em_for_msg_type(un
+             break;
+ 
+         case em_msg_type_client_steering_btm_rprt:
+-            em = static_cast<em_t *> (hash_map_get_first(m_em_map));
+-            while(em != NULL) {
+-                if ((em->is_al_interface_em() == false) && (em->has_at_least_one_associated_sta() == true)) {
++        case em_msg_type_steering_complete:
++            em = static_cast<em_t *>(hash_map_get_first(m_em_map));
++            while (em != NULL) {
++                if ((em->is_al_interface_em() == false) &&
++                    (memcmp(em->get_data_model()->get_agent_al_interface_mac(), hdr->src, sizeof(mac_address_t)) == 0)) {
+                     break;
+                 }
+-                em = static_cast<em_t *> (hash_map_get_next(m_em_map, em));
++                em = static_cast<em_t *>(hash_map_get_next(m_em_map, em));
++            }
++            if (em == NULL) {
++                em_printfout("No EM found for agent AL MAC %s msg 0x%04x", util::mac_to_string(hdr->src).c_str(), htons(cmdu->type));
+             }
+             break;
+ 
+-        case em_msg_type_ap_mld_config_resp:
+         case em_msg_type_1905_ack:
++        case em_msg_type_ap_mld_config_resp:
+             em = static_cast<em_t *> (hash_map_get_first(m_em_map));
+             while(em != NULL) {
+                 if ((em->is_al_interface_em() == false)) {
+diff --git a/src/dm/dm_easy_mesh.cpp b/src/dm/dm_easy_mesh.cpp
+--- a/src/dm/dm_easy_mesh.cpp
++++ b/src/dm/dm_easy_mesh.cpp
+@@ -2909,6 +2909,44 @@ em_op_class_info_t* dm_easy_mesh_t::get_
+     return NULL;
+ }
+ 
++unsigned char dm_easy_mesh_t::get_phy_type_for_bss(mac_address_t target_bssid)
++{
++    dm_radio_t *radio;
++    dm_radio_cap_t *cap;
++    em_bss_info_t *bss = get_bss_info_with_mac(target_bssid);
++    if (bss == NULL) {
++        return 0;
++    }
++
++    cap = get_radio_cap(bss->ruid.mac);
++    if (cap != NULL) {
++        em_radio_cap_info_t *cap_info = cap->get_radio_cap_info();
++        if (cap_info != NULL) {
++            if (cap_info->eht_ops.radios_num > 0)  return 15; // EHT (802.11be)
++            if (cap_info->he_cap.sprt_mcs_len) return 14; // HE  (802.11ax)
++            if (cap_info->vht_cap.sprt_tx_mcs) return 9;  // VHT (802.11ac)
++            if (cap_info->ht_cap.max_sprt_tx_streams ||
++                cap_info->ht_cap.max_sprt_rx_streams) return 7;  // HT (802.11n)
++        }
++    }
++
++    radio = get_radio(bss->ruid.mac);
++    if (radio != NULL) {
++        em_radio_info_t *radio_info = radio->get_radio_info();
++        if (radio_info != NULL) {
++            switch (radio_info->band) {
++                case em_freq_band_24: return 6;  // ERP (802.11g)
++                case em_freq_band_5:  return 4;  // OFDM (802.11a)
++                case em_freq_band_60: return 8;  // DMG (802.11ad)
++                case em_freq_band_6:  return 14; // HE (802.11ax)
++                default:              return 0;
++            }
++        }
++    }
++
++    return 0;
++}
++
+ em_sta_info_t *dm_easy_mesh_t::get_first_sta_info(em_target_sta_map_t target)
+ {
+     hash_map_t *map;
+@@ -3928,6 +3966,9 @@ dm_easy_mesh_t::dm_easy_mesh_t()
+     m_db_cfg_param.db_cfg_type = db_cfg_type_none;
+     m_colocated = false;
+     m_is_ctlr = false;
++    m_sta_timers = NULL;
++    m_sta_timer_count = 0;
++    dialog_token = 0;
+ }
+ 
+ dm_easy_mesh_t::~dm_easy_mesh_t()
+diff --git a/src/dm/dm_sta.cpp b/src/dm/dm_sta.cpp
+--- a/src/dm/dm_sta.cpp
++++ b/src/dm/dm_sta.cpp
+@@ -132,6 +132,8 @@ int dm_sta_t::decode(const cJSON *obj, v
+ 
+     if ((tmp = cJSON_GetObjectItem(obj, "HECapabilities")) != NULL) {
+         snprintf(m_sta_info.he_cap, sizeof(m_sta_info.he_cap), "%s", cJSON_GetStringValue(tmp));
++    } else {
++        m_sta_info.he_cap[0] = '\0';
+     }
+ 
+     if ((tmp = cJSON_GetObjectItem(obj, "MLDAddr")) != NULL) {
+@@ -242,8 +244,8 @@ void dm_sta_t::encode(cJSON *obj, em_get
+         cJSON_AddFalseToObject(reason_obj, "LinkRemovalImminent");
+         cJSON_AddNumberToObject(reason_obj, "SteeringOpportunityWindow", 1);
+         cJSON_AddNumberToObject(reason_obj, "BTMDisassociationTimer", 5);
+-        cJSON_AddNumberToObject(reason_obj, "TargetBSSOperatingClass", 81);
+-        cJSON_AddNumberToObject(reason_obj, "TargetBSSChannel", 6);
++        cJSON_AddNumberToObject(reason_obj, "TargetBSSOperatingClass", 0);
++        cJSON_AddNumberToObject(reason_obj, "TargetBSSChannel", 0);
+     } else if (reason == em_get_sta_list_reason_disassoc) {
+         reason_obj = cJSON_CreateObject();
+         cJSON_AddItemToObject(obj, "Disassociate", reason_obj);
+@@ -652,6 +654,9 @@ bool dm_sta_t::supports_beacon_measureme
+ dm_sta_t::dm_sta_t(em_sta_info_t *sta)
+ {
+     memcpy(&m_sta_info, sta, sizeof(em_sta_info_t));
++    if (m_sta_info.frame_body_len > 0) {
++        decode_sta_capability(this);
++    }
+ }
+ 
+ dm_sta_t::dm_sta_t(const dm_sta_t& sta)
+diff --git a/src/em/em.cpp b/src/em/em.cpp
+--- a/src/em/em.cpp
++++ b/src/em/em.cpp
+@@ -223,7 +223,7 @@ void em_t::orch_execute(em_cmd_t *pcmd)
+             break;
+ 
+         case em_cmd_type_btm_report:
+-            m_sm.set_state(em_state_agent_steer_btm_res_pending);
++            m_sm.set_state(em_state_agent_steer_btm_rpt_pending);
+             break;
+ 
+         case em_cmd_type_sta_disassoc:
+@@ -274,6 +274,11 @@ void em_t::orch_execute(em_cmd_t *pcmd)
+             m_sm.set_state(em_state_agent_unassoc_sta_metrics_report_pending);
+             break;
+         
++        case em_cmd_type_steer_opp_complete:
++            em_printfout("Set state to %d", em_state_agent_steer_complete);
++            m_sm.set_state(em_state_agent_steer_complete);
++            break;
++
+ 	default:
+             break;
+ 
+@@ -366,6 +371,7 @@ void em_t::proto_process(unsigned char *
+         case em_msg_type_client_steering_req:
+         case em_msg_type_client_steering_btm_rprt:
+         case em_msg_type_client_assoc_ctrl_req:
++        case em_msg_type_steering_complete:
+             em_printfout("  proto_process, type rcvd: %d\n", htons(cmdu->type));
+             em_steering_t::process_msg(data, len);
+             break;
+@@ -375,8 +381,12 @@ void em_t::proto_process(unsigned char *
+             break;
+ 
+         case em_msg_type_1905_ack:
++            em_printfout("Received ack msg");
+             if (m_sm.get_state() == em_state_ctrl_ap_mld_configured) {
+                 em_configuration_t::process_msg(data, len);
++            } else if (m_sm.get_state() == em_state_agent_steer_btm_rpt_pending || m_sm.get_state() == em_state_agent_steer_complete ||
++                      m_sm.get_state() == em_state_ctrl_sta_steer_pending || m_sm.get_state() == em_state_ctrl_client_assoc_ctrl_req_pending) {
++                em_steering_t::process_msg(data, len);
+             } else if (m_sm.get_state() == em_state_ctrl_unassoc_sta_link_metrics_pending) {
+                 em_metrics_t::process_msg(data, len);		    
+             } else {
+@@ -489,6 +499,7 @@ void em_t::handle_agent_state()
+             break;
+ 
+         case em_cmd_type_btm_report:
++        case em_cmd_type_steer_opp_complete:
+             if (m_sm.get_state() >= em_state_agent_configured) {
+                 em_steering_t::process_agent_state();
+             }
+@@ -2979,7 +2990,8 @@ const char *em_t::state_2_str(em_state_t
+         EM_STATE_2S(em_state_agent_unconfigured)
+         EM_STATE_2S(em_state_agent_autoconfig_rsp_pending)
+         EM_STATE_2S(em_state_agent_wsc_m2_pending)
+-        EM_STATE_2S(em_state_agent_steer_btm_res_pending)
++        EM_STATE_2S(em_state_agent_steer_btm_rpt_pending)
++        EM_STATE_2S(em_state_agent_steer_complete)
+         EM_STATE_2S(em_state_agent_owconfig_pending)
+         EM_STATE_2S(em_state_agent_onewifi_bssconfig_ind)
+         EM_STATE_2S(em_state_agent_autoconfig_renew_pending)
+diff --git a/src/em/steering/em_steering.cpp b/src/em/steering/em_steering.cpp
+--- a/src/em/steering/em_steering.cpp
++++ b/src/em/steering/em_steering.cpp
+@@ -43,6 +43,107 @@
+ #include "em_cmd.h"
+ #include "em_cmd_exec.h"
+ 
++bool get_target_bss_channel_info(dm_easy_mesh_t *dm, em_cmd_steer_params_t *params)
++{
++    mac_address_t zero_mac = {0};
++    em_op_class_info_t *op_class_info;
++
++    if ((dm == NULL) || (params == NULL) ||
++        (memcmp(params->target, zero_mac, sizeof(mac_address_t)) == 0)) {
++        return false;
++    }
++
++    em_bss_info_t *target_bss = dm->get_bss_info_with_mac(params->target);
++    if (target_bss == NULL) {
++        em_printfout("Target BSS:%s not part of dm (id:%u, num_bss:%u)", util::mac_to_string(params->target).c_str(), dm->get_id(), dm->get_num_bss());
++        return false;
++    }
++
++    unsigned int current_count = 0;
++    for (unsigned int i = 0; i < dm->get_num_op_class(); i++) {
++        op_class_info = dm->get_op_class_info(i);
++        if ((op_class_info == NULL)) {
++            continue;
++        }
++        current_count++;
++
++        if (memcmp(op_class_info->id.ruid, target_bss->ruid.mac, sizeof(mac_address_t)) != 0) {
++            continue;
++        }
++
++        if ((params->target_op_class == 0 || params->target_channel == 0) &&
++            (op_class_info->op_class != 0 && op_class_info->channel != 0)) {
++            params->target_op_class = op_class_info->op_class;
++            params->target_channel = op_class_info->channel;
++            break;
++        }
++    }
++
++    if (params->target_op_class == 0 || params->target_channel == 0) {
++        em_printfout("No valid op_class/channel found for target BSS:%s", util::mac_to_string(params->target).c_str());
++        return false;
++    }
++    return true;
++}
++
++int em_steering_t::disassoc_non_11v_client(em_sta_info_t *sta_info, bssid_t bssid)
++{
++    unsigned char buff[MAX_EM_BUFF_SZ];
++    em_cmd_disassoc_params_t	*disassoc_param;
++    dm_easy_mesh_t *dm = NULL;
++    dm_sta_t *sta = NULL;
++
++    dm = get_data_model();
++    sta = dm->find_sta(sta_info->id, bssid);
++    if(sta == NULL) {
++        em_printfout("STA not found");
++        return -1;
++    }
++
++    disassoc_param = reinterpret_cast<em_cmd_disassoc_params_t *> (buff);
++    memset(disassoc_param, 0, sizeof(em_cmd_disassoc_params_t));
++
++    disassoc_param->num = 1;
++    disassoc_param->params[0].reason = WLAN_REASON_PREV_AUTH_NOT_VALID;
++    disassoc_param->params[0].silent = false;
++    disassoc_param->params[0].disassoc_time = 0;
++    memcpy(disassoc_param->params[0].sta_mac, sta_info->id, sizeof(mac_address_t));
++    memcpy(disassoc_param->params[0].bssid, bssid, sizeof(bssid_t));
++
++    em_printfout("Steering non-11v client: sta=%s, bssid=%s", util::mac_to_string(sta_info->id).c_str(),
++        util::mac_to_string(bssid).c_str());
++    get_mgr()->io_process(em_bus_event_type_disassoc_sta, reinterpret_cast<unsigned char *> (disassoc_param), sizeof(em_cmd_disassoc_params_t));
++
++        return 0;
++}
++
++int em_steering_t::enforce_client_assoc_ctrl(em_sta_info_t *sta_info, bssid_t bssid)
++{
++    em_client_assoc_ctrl_req_t *assoc_ctrl_req;
++    unsigned char buff[MAX_EM_BUFF_SZ];
++    dm_easy_mesh_t *dm = NULL;
++    dm_sta_t *sta = NULL;
++
++    dm = get_data_model();
++    sta = dm->find_sta(sta_info->id, bssid);
++    if(sta == NULL) {
++        em_printfout("STA not found");
++        return -1;
++    }
++    assoc_ctrl_req = reinterpret_cast<em_client_assoc_ctrl_req_t *> (buff);
++    memset(assoc_ctrl_req, 0, sizeof(em_client_assoc_ctrl_req_t));
++
++    memcpy(&assoc_ctrl_req->bssid, bssid, sizeof(bssid_t));
++    assoc_ctrl_req->assoc_control = 0x00;
++    assoc_ctrl_req->sta_count = 1;
++    assoc_ctrl_req->validity_period = htons(EM_CAC_REQ_VALIDITY_PERIOD);
++    memcpy(assoc_ctrl_req->sta_list, sta->get_sta_info()->id, sizeof(mac_address_t));
++
++    get_mgr()->io_process(em_bus_event_type_client_assoc_ctrl_req, reinterpret_cast<unsigned char *> (assoc_ctrl_req), sizeof(em_client_assoc_ctrl_req_t));
++
++    return 0;
++}
++
+ int em_steering_t::send_client_assoc_ctrl_req_msg()
+ {
+     em_cmd_t *pcmd = get_current_cmd();
+@@ -175,8 +276,63 @@ int em_steering_t::send_client_steering_
+     unsigned char *tmp = buff;
+     unsigned short type = htons(ETH_P_1905);
+     dm_easy_mesh_t *dm;
++    em_device_info_t *dev_info;
++    bool use_profile2;
++    em_cmd_steer_params_t *params = &get_current_cmd()->m_param.u.steer_params;
++    dm_sta_t *sta;
++    em_sta_info_t *sta_info;
++    mac_addr_str_t sta_mac_str;
+ 
+     dm = get_data_model();
++    if(dm == NULL) {
++        printf("%s:%d: Data model not found\n", __func__, __LINE__);
++        return -1;
++    }
++
++    dev_info = dm->get_device_info();
++    if(dev_info == NULL) {
++        printf("%s:%d: Device info not found\n", __func__, __LINE__);
++        return -1;
++    }
++
++    sta = dm->get_first_sta(params->sta_mac);
++    if(sta == NULL) {
++        printf("%s:%d: STA not found\n", __func__, __LINE__);
++        return -1;
++    }
++
++    sta_info = sta->get_sta_info();
++    if(sta_info == NULL) {
++        printf("%s:%d: STA info not found\n", __func__, __LINE__);
++        return -1;
++    }
++
++    if ((params->target_op_class == 0) || (params->target_channel == 0)) {
++        bool resolved = get_target_bss_channel_info(dm, params);
++
++        //Search across all data models (target BSS may be on a different device)
++        if (!resolved && get_mgr() != NULL) {
++            em_t *iter_em = static_cast<em_t *>(hash_map_get_first(get_mgr()->m_em_map));
++            while (iter_em != NULL && !resolved) {
++                dm_easy_mesh_t *iter_dm = iter_em->get_data_model();
++                if (iter_dm != NULL && iter_dm != dm) {
++                    resolved = get_target_bss_channel_info(iter_dm, params);
++                }
++                iter_em = static_cast<em_t *>(hash_map_get_next(get_mgr()->m_em_map, iter_em));
++            }
++        }
++
++        if (resolved) {
++            em_printfout("resolved target op_class:%u channel:%u from target bssid:%s", params->target_op_class,
++                params->target_channel, util::mac_to_string(params->target).c_str());
++        } else {
++            em_printfout("unable to resolve target op_class/channel from target bssid:%s", util::mac_to_string(params->target).c_str());
++        }
++    }
++
++    use_profile2 = (dev_info != NULL && dev_info->profile >= em_profile_type_2);
++    em_printfout("profile:%d use_profile2:%d multi_band_cap:%d sta_mac:%s", dev_info->profile, use_profile2, sta_info->multi_band_cap,
++        dm_easy_mesh_t::macbytes_to_string(params->sta_mac, sta_mac_str));
+ 
+     memcpy(tmp, dm->get_agent_al_interface_mac(), sizeof(mac_address_t));
+     tmp += sizeof(mac_address_t);
+@@ -203,8 +359,15 @@ int em_steering_t::send_client_steering_
+ 
+     // 17.2.29 Steering Request TLV/ Profile-2 Steering Request TLV 17.2.57
+     tlv = reinterpret_cast<em_tlv_t *> (tmp);
+-    tlv->type = em_tlv_type_steering_request;
+-    sz = create_btm_request_tlv(tlv->value);
++    if (use_profile2 && (sta_info->multi_band_cap)) {
++        // 17.2.57 Profile-2 Steering Request TLV
++        tlv->type = em_tlv_type_profile2_steering_request;
++        sz = create_profile2_btm_request_tlv(tlv->value);
++    } else {
++        // 17.2.29 Steering Request TLV
++        tlv->type = em_tlv_type_steering_request;
++        sz = create_btm_request_tlv(tlv->value);
++    }
+     tlv->len = htons(static_cast<short unsigned int> (sz));
+ 
+ 	tmp += (sizeof(em_tlv_t) + static_cast<size_t> (sz));
+@@ -218,7 +381,7 @@ int em_steering_t::send_client_steering_
+     tmp += (sizeof (em_tlv_t));
+     len += (sizeof (em_tlv_t));
+ 
+-    if (em_msg_t(em_msg_type_client_steering_req, em_profile_type_2, buff, static_cast<unsigned int> (len)).validate(errors) == 0) {
++    if (em_msg_t(em_msg_type_client_steering_req, em_profile_type_3, buff, static_cast<unsigned int> (len)).validate(errors) == 0) {
+         printf("Client Steering Request msg validation failed\n");
+         return -1;
+     }
+@@ -234,7 +397,7 @@ int em_steering_t::send_client_steering_
+     return static_cast<int> (len);
+ }
+ 
+-int em_steering_t::send_btm_report_msg(mac_address_t sta, bssid_t bss)
++int em_steering_t::send_btm_report_msg()
+ {
+     unsigned char buff[MAX_EM_BUFF_SZ];
+     char *errors[EM_MAX_TLV_MEMBERS] = {0};
+@@ -246,8 +409,15 @@ int em_steering_t::send_btm_report_msg(m
+     short sz = 0;
+     unsigned short type = htons(ETH_P_1905);
+     dm_easy_mesh_t *dm = get_data_model();
++    em_device_info_t *dev_info;
+ 
+-    memcpy(tmp, dm->get_ctrl_al_interface_mac(), sizeof(mac_address_t));
++    dev_info = dm->get_device_info();
++    if (dev_info == NULL) {
++        printf("%s:%d: Device info not found\n", __func__, __LINE__);
++        return -1;
++    }
++
++    memcpy(tmp, dm->get_controller_interface_mac(), sizeof(mac_address_t));
+     tmp += sizeof(mac_address_t);
+     len += sizeof(mac_address_t);
+ 
+@@ -286,7 +456,7 @@ int em_steering_t::send_btm_report_msg(m
+     tmp += (sizeof(em_tlv_t));
+     len += (sizeof(em_tlv_t));
+ 
+-    if (em_msg_t(em_msg_type_client_steering_btm_rprt, em_profile_type_3, buff, static_cast<unsigned int> (len)).validate(errors) == 0) {
++    if (em_msg_t(em_msg_type_client_steering_btm_rprt, dev_info->profile, buff, static_cast<unsigned int> (len)).validate(errors) == 0) {
+         printf("%s:%d: Steering BTM report validation failed\n", __func__, __LINE__);
+         return -1;
+     }
+@@ -301,7 +471,7 @@ int em_steering_t::send_btm_report_msg(m
+     return static_cast<int> (len);
+ }
+ 
+-int em_steering_t::send_1905_ack_message(mac_addr_t sta_mac, unsigned short msg_id, unsigned char reason, unsigned char *dst)
++int em_steering_t::send_1905_ack_message(mac_addr_t sta_mac, unsigned short msg_id, unsigned char reason, unsigned char *src, unsigned char *dst)
+ {
+     unsigned char buff[MAX_EM_BUFF_SZ];
+     char *errors[EM_MAX_TLV_MEMBERS] = {0};
+@@ -311,22 +481,21 @@ int em_steering_t::send_1905_ack_message
+     em_tlv_t *tlv;
+     unsigned char *tmp = buff;
+     short sz = 0;
++    unsigned char reason_code = 0;
+     unsigned short type = htons(ETH_P_1905);
+     dm_easy_mesh_t *dm = get_data_model();
+     mac_address_t zero_mac = {0};
+ 
+-    if (memcmp(dm->get_ctrl_al_interface_mac(), zero_mac, sizeof(mac_address_t)) != 0) {
+-        memcpy(tmp, dm->get_ctrl_al_interface_mac(), sizeof(mac_address_t));
+-    } else if (dst != nullptr) {
+-        memcpy(tmp, const_cast<unsigned char *> (dst), sizeof(mac_address_t));
+-    } else {
+-        printf("%s:%d: no valid destination MAC address available\n", __func__, __LINE__);
+-        return 0;
++    if(src == NULL || dst == NULL) {
++        em_printfout("src or dst is NULL");
++        return -1;
+     }
++
++    memcpy(tmp, const_cast<unsigned char *> (dst), sizeof(mac_address_t));
+     tmp += sizeof(mac_address_t);
+     len += sizeof(mac_address_t);
+ 
+-    memcpy(tmp, dm->get_agent_al_interface_mac(), sizeof(mac_address_t));
++    memcpy(tmp, const_cast<unsigned char *> (src), sizeof(mac_address_t));
+     tmp += sizeof(mac_address_t);
+     len += sizeof(mac_address_t);
+ 
+@@ -348,6 +517,7 @@ int em_steering_t::send_1905_ack_message
+         //17.2.36 Error Code TLV format
+         tlv = reinterpret_cast<em_tlv_t *> (tmp);
+         tlv->type = em_tlv_type_error_code;
++        reason = reason == -1 ? 0x00 : reason;
+         sz = create_error_code_tlv(tlv->value, reason, sta_mac);
+         tlv->len = htons(static_cast<short unsigned int> (sz));
+ 
+@@ -365,7 +535,7 @@ int em_steering_t::send_1905_ack_message
+ 
+     if (em_msg_t(em_msg_type_1905_ack, em_profile_type_3, buff, static_cast<unsigned int> (len)).validate(errors) == 0) {
+         printf("%s:%d: 1905 ACK validation failed\n", __func__, __LINE__);
+-        return 0;
++        return -1;
+     }
+ 
+     if (send_frame(buff, static_cast<unsigned int> (len))  < 0) {
+@@ -472,7 +642,8 @@ short em_steering_t::create_btm_request_
+     em_steering_req_t *req = reinterpret_cast<em_steering_req_t *> (buff);
+     em_cmd_steer_params_t *params = &get_current_cmd()->m_param.u.steer_params;
+ 
+-    memcpy(&req->bssid, get_data_model()->m_bss[0].m_bss_info.bssid.mac, sizeof(bssid_t));
++    //memcpy(&req->bssid, get_data_model()->m_bss[0].m_bss_info.bssid.mac, sizeof(bssid_t));
++    memcpy(&req->bssid, params->source, sizeof(bssid_t));
+     req->req_mode                           = static_cast<unsigned char>(params->request_mode) & 0x01;
+     req->btm_dissoc_imminent                = params->disassoc_imminent;
+     req->btm_abridged                       = params->btm_abridged;
+@@ -482,17 +653,19 @@ short em_steering_t::create_btm_request_
+         //ignore this
+     req->steering_opportunity_window        = 0;
+     } else {
+-        req->steering_opportunity_window    = static_cast<short unsigned int> (params->steer_opportunity_win);
++        req->steering_opportunity_window    = htons(static_cast<short unsigned int> (params->steer_opportunity_win));
+     }
+     req->btm_dissoc_timer                   = htons(static_cast<uint16_t> (params->btm_disassociation_timer));
+     req->sta_list_count                     = 1;
+     memcpy(req->sta_mac_addr, params->sta_mac, sizeof(mac_addr_t));
+-    req->target_bssid_list_count            = 1;
+-    memcpy(req->target_bssids, params->target, sizeof(mac_addr_t));
+-    req->target_bss_op_class                = static_cast<unsigned char> (params->target_op_class);
+-    req->target_bss_channel_num             = static_cast<unsigned char> (params->target_channel);
+ 
+-    len += sizeof(em_steering_req_t);
++    req->target_bssid_list_count            = params->request_mode ? static_cast<unsigned char>(0x01) : static_cast<unsigned char>(0x00);
++    if(req->target_bssid_list_count) {
++        memcpy(req->target_bssids, params->target, sizeof(mac_addr_t));
++        req->target_bss_op_class                = static_cast<unsigned char> (params->target_op_class);
++        req->target_bss_channel_num             = static_cast<unsigned char> (params->target_channel);
++    }
++    len += req->target_bssid_list_count ? sizeof(em_steering_req_t) : sizeof(em_steering_req_t) - sizeof(mac_address_t) - 3 * sizeof(unsigned char);
+ 
+     return static_cast<short> (len);
+ }
+@@ -512,14 +685,16 @@ short em_steering_t::create_btm_report_t
+     tmp += sizeof(mac_address_t);
+     len += static_cast<short> (sizeof(mac_address_t));
+ 
+-    memcpy(tmp, &btm_report_param->status_code, sizeof(char));
+-    tmp += sizeof(char);
+-    len += static_cast<short> (sizeof(char));
+-
+-    //todo: create bss list dynamically
+-    /*memcpy(tmp, btm_report_param->target, sizeof(mac_address_t));
+-    tmp += (sizeof(em_tlv_t) + sizeof(mac_address_t));
+-    len += (sizeof(em_tlv_t) + sizeof(mac_address_t));*/
++    memcpy(tmp, &btm_report_param->status_code, sizeof(unsigned char));
++    tmp += sizeof(unsigned char);
++    len += static_cast<short> (sizeof(unsigned char));
++
++    // Per EasyMesh 17.2.30: Target BSSID is present only when status_code == 0 (accepted)
++    if (btm_report_param->status_code == BTM_STATUS_ACCEPT) {
++        memcpy(tmp, &btm_report_param->target, sizeof(mac_address_t));
++        tmp += sizeof(mac_address_t);
++        len += static_cast<short> (sizeof(mac_address_t));
++    }
+ 
+     return len;
+ }
+@@ -540,28 +715,251 @@ short em_steering_t::create_error_code_t
+     return len;
+ }
+ 
++short em_steering_t::create_profile2_btm_request_tlv(unsigned char *buff)
++{
++    size_t len = 0;
++    em_profile2_steering_req_t *req = reinterpret_cast<em_profile2_steering_req_t *> (buff);
++    em_cmd_steer_params_t *params = &get_current_cmd()->m_param.u.steer_params;
++
++    if(buff == NULL) {
++        em_printfout("buff is NULL");
++        return -1;
++    }
++    memcpy(&req->bssid, params->source, sizeof(bssid_t));
++    req->req_mode                           = static_cast<unsigned char>(params->request_mode) & 0x01;
++    req->btm_dissoc_imminent                = params->disassoc_imminent;
++    req->btm_abridged                       = params->btm_abridged;
++    req->reserved                           = 0;
++    if (params->request_mode == 1) {
++        req->steering_opportunity_window    = 0;
++    } else {
++        req->steering_opportunity_window    = htons(static_cast<unsigned short>(params->steer_opportunity_win));
++    }
++    req->btm_dissoc_timer                   = htons(static_cast<uint16_t>(params->btm_disassociation_timer));
++    req->sta_list_count                     = static_cast<unsigned char>(0x01);
++    memcpy(req->sta_mac_addr, params->sta_mac, sizeof(mac_addr_t));
++
++    req->target_bssid_list_count            = params->request_mode ? static_cast<unsigned char>(0x01) : static_cast<unsigned char>(0x00);
++    if(req->target_bssid_list_count) {
++        memcpy(req->target_bss_info.target_bssid, params->target, sizeof(bssid_t));
++        req->target_bss_info.target_bss_op_class    = static_cast<unsigned char>(params->target_op_class);
++        req->target_bss_info.target_bss_channel_num = static_cast<unsigned char>(params->target_channel);
++        req->target_bss_info.target_bss_reason_code = static_cast<unsigned char>(0x06);
++    }
++    len += req->target_bssid_list_count ? sizeof(em_profile2_steering_req_t) : sizeof(em_profile2_steering_req_t) - sizeof(mac_address_t) - 3 * sizeof(unsigned char);
++
++    return static_cast<short>(len);
++}
++
++static bool is_sta_in_steering_policy_list(dm_easy_mesh_t *dm, const unsigned char *sta_mac, em_policy_id_type_t policy_type)
++{
++    unsigned int j;
++    dm_policy_t *pi;
++
++    if (dm == NULL || sta_mac == NULL) {
++        em_printfout("%s:%d: dm or sta_mac is NULL\n", __func__, __LINE__);
++        return false;
++    }
++
++    if (dm->m_policy_map == NULL) {
++        return false;
++    }
++
++    for (pi = static_cast<dm_policy_t *>(hash_map_get_first(dm->m_policy_map)); pi != NULL;
++         pi = static_cast<dm_policy_t *>(hash_map_get_next(dm->m_policy_map, pi))) {
++        if (pi->m_policy.id.type != policy_type) {
++            continue;
++        }
++        for (j = 0; j < pi->m_policy.num_sta; j++) {
++            if (memcmp(pi->m_policy.sta_mac[j], sta_mac, sizeof(mac_address_t)) == 0) {
++                return true;
++            }
++        }
++    }
++
++    return false;
++}
++
+ int em_steering_t::handle_client_steering_req(unsigned char *buff, unsigned int len)
+ {
+     em_tlv_t *tlv;
++    em_cmdu_t *cmdu;
+     char *errors[EM_MAX_TLV_MEMBERS] = {0};
+-    em_steering_req_t *steer_req;
+-    mac_addr_str_t mac_str;
++    mac_addr_str_t mac_str, bssid_str;
++    mac_addr_t sta_mac = {0};
++    bssid_t source_bssid = {0};
++    em_steering_req_t *steer_req_p1 = NULL;
++    em_profile2_steering_req_t *steer_req_p2 = NULL;
++    unsigned char req_mode = 0, *tlv_ptr = NULL, *end_ptr = NULL;
++    bool disassoc_imminent = false, is_profile2 = false, sta_is_11v = false;
++    unsigned int disassoc_timer = 0, steer_opp_win = 0;
++    dm_easy_mesh_t *dm = NULL;
++    dm_sta_t *sta = NULL;
++    em_sta_info_t *sta_info = NULL;
+ 
+     if (em_msg_t(em_msg_type_client_steering_req, em_profile_type_2, buff, len).validate(errors) == 0) {
+-        printf("%s:%d:Client Steering Request message validation failed\n",__func__,__LINE__);
++        printf("%s:%d:Client Steering Request message validation failed\n", __func__, __LINE__);
+         return -1;
+     }
+ 
+     tlv = reinterpret_cast<em_tlv_t *> (buff + sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t));
+-    steer_req =  reinterpret_cast<em_steering_req_t *> (&tlv->value);
+-    em_cmdu_t *cmdu = reinterpret_cast<em_cmdu_t *> (buff + sizeof(em_raw_hdr_t));
+ 
+-    dm_easy_mesh_t::macbytes_to_string(steer_req->sta_mac_addr, mac_str);
+-    printf("%s:%d Recived steer req for sta=%s\n", __func__, __LINE__, mac_str);
+-    
+-	get_mgr()->io_process(em_bus_event_type_bss_tm_req, reinterpret_cast<unsigned char *> (steer_req), sizeof(em_steering_req_t));
++    tlv_ptr = reinterpret_cast<unsigned char *>(tlv);
++    end_ptr = buff + len;
++    cmdu = reinterpret_cast<em_cmdu_t *> (buff + sizeof(em_raw_hdr_t));
++
++    dm = get_data_model();
++
++    while (tlv_ptr < end_ptr) {
++        em_tlv_t *cur_tlv = reinterpret_cast<em_tlv_t *>(tlv_ptr);
++        if (cur_tlv->type == em_tlv_type_eom) {
++            break;
++        }
++        if (cur_tlv->type == em_tlv_type_profile2_steering_request) {
++            // Profile-2 Steering Request TLV found — use it (preferred)
++            is_profile2 = true;
++            steer_req_p2 = reinterpret_cast<em_profile2_steering_req_t *>(&cur_tlv->value);
++            dm_easy_mesh_t::macbytes_to_string(steer_req_p2->sta_mac_addr, mac_str);
++            memcpy(sta_mac, steer_req_p2->sta_mac_addr, sizeof(mac_addr_t));
++            memcpy(source_bssid, steer_req_p2->bssid, sizeof(bssid_t));
++
++            req_mode = steer_req_p2->req_mode;
++            disassoc_imminent = steer_req_p2->btm_dissoc_imminent;
++            disassoc_timer = ntohs(steer_req_p2->btm_dissoc_timer);
++            steer_opp_win = ntohs(steer_req_p2->steering_opportunity_window);
++            sta = dm->find_sta(steer_req_p2->sta_mac_addr, steer_req_p2->bssid);
++
++            break;
++        } else if (cur_tlv->type == em_tlv_type_steering_request) {
++            // Fallback to Profile-1 Steering Request TLV
++            steer_req_p1 = reinterpret_cast<em_steering_req_t *>(&cur_tlv->value);
++            dm_easy_mesh_t::macbytes_to_string(steer_req_p1->sta_mac_addr, mac_str);
++            memcpy(sta_mac, steer_req_p1->sta_mac_addr, sizeof(mac_addr_t));
++            memcpy(source_bssid, steer_req_p1->bssid, sizeof(bssid_t));
++
++            req_mode = steer_req_p1->req_mode;
++            disassoc_imminent = steer_req_p1->btm_dissoc_imminent;
++            disassoc_timer = ntohs(steer_req_p1->btm_dissoc_timer);
++            steer_opp_win = ntohs(steer_req_p1->steering_opportunity_window);
++            sta = dm->find_sta(steer_req_p1->sta_mac_addr, steer_req_p1->bssid);
++
++            break;
++        }
++        tlv_ptr += sizeof(em_tlv_t) + ntohs(cur_tlv->len);
++    }
++
++    if(!steer_req_p1 && !steer_req_p2) {
++        em_printfout("No Steering Request TLV (Profile-1 or Profile-2) found in message");
++        send_1905_ack_message(sta_mac, ntohs(cmdu->id), -1, dm->get_agent_al_interface_mac(), dm->get_controller_interface_mac());
++        return -1;
++    }
++
++    if(sta == NULL) {
++        em_printfout("STA not found");
++        send_1905_ack_message(sta_mac, ntohs(cmdu->id), 2, dm->get_agent_al_interface_mac(), dm->get_controller_interface_mac());
++        return -1;
++    }
++    sta_info = sta->get_sta_info();
++
++    send_1905_ack_message(sta_mac, ntohs(cmdu->id), 0, dm->get_agent_al_interface_mac(), dm->get_controller_interface_mac());
++
++    /* Steering opportunity: STA in Local Steering Disallowed list → do not steer */
++    if (((req_mode & 0x01) == em_steering_req_mode_opportunity) && is_sta_in_steering_policy_list(dm, sta_mac, em_policy_id_type_steering_local)) {
++        em_printfout("%s:%d STA %s is in Local Steering Disallowed list, skip opportunity steer\n", __func__, __LINE__, mac_str);
++        return 0;
++    }
++
++    /* Mandate/Opportunity: STA in BTM Steering Disallowed list → force disassoc (no BTM) */
++    if (is_sta_in_steering_policy_list(dm, sta_mac, em_policy_id_type_steering_btm)) {
++        em_printfout("%s:%d STA %s is in BTM Steering Disallowed list, force disassoc\n", __func__, __LINE__, mac_str);
++
++        em_printfout("Enforcing Client Assoc control request for sta=%s, bssid=%s", mac_str, dm_easy_mesh_t::macbytes_to_string(source_bssid, bssid_str));
++        if (enforce_client_assoc_ctrl(sta_info, source_bssid) != 0) {
++            em_printfout("%s:%d Failed to enforce Client Assoc control request for sta=%s, bssid=%s\n", __func__, __LINE__, mac_str, bssid_str);
++        }
++        if (disassoc_non_11v_client(sta_info, source_bssid) != 0) {
++            em_printfout("%s:%d Failed to disassociate BTM-disallowed STA: sta=%s, bssid=%s\n", __func__, __LINE__, mac_str, bssid_str);
++        }
++        return 0;
++    }
++
++    sta_is_11v = is_profile2 || sta_info->multi_band_cap;
+ 
+-    send_1905_ack_message(steer_req->sta_mac_addr, ntohs(cmdu->id));
++    //In case of steering Mandate, disassociate non-11v client. If it is steering opportunity, disassociate only if RCPI is less than 80 or disassoc_imminent is true.
++    if(!sta_is_11v && (req_mode & 0x01) == em_steering_req_mode_mandate) {
++
++        em_printfout("Enforcing Client Assoc control request for sta=%s, bssid=%s", mac_str, dm_easy_mesh_t::macbytes_to_string(source_bssid, bssid_str));
++        if(enforce_client_assoc_ctrl(sta_info, source_bssid) != 0) {
++            em_printfout("Failed to enforce Client Assoc control request for sta=%s, bssid=%s", mac_str, bssid_str);
++        }
++
++        em_printfout("Triggering Disassociation for non-11v client: sta=%s, bssid=%s", mac_str, bssid_str);
++        if(disassoc_non_11v_client(sta_info, source_bssid) != 0) {
++            em_printfout("Failed to disassociate non-11v client: sta=%s, bssid=%s", mac_str, bssid_str);
++        }
++
++        return 0;
++    } else if(!sta_is_11v) {
++        em_sta_timer_t params;
++
++        memset(&params, 0, sizeof(params));
++        if(sta_info->rcpi < 80 || disassoc_imminent) {
++            em_printfout("Enforcing Client Assoc control request for sta=%s, bssid=%s", mac_str, dm_easy_mesh_t::macbytes_to_string(source_bssid, bssid_str));
++            if(enforce_client_assoc_ctrl(sta_info, source_bssid) != 0) {
++                em_printfout("Failed to enforce Client Assoc control request for sta=%s, bssid=%s", mac_str, bssid_str);
++            }
++        }
++
++        memcpy(params.sta_mac, sta_info->id, sizeof(mac_address_t));
++        memcpy(params.source_bssid, source_bssid, sizeof(bssid_t));
++
++        get_mgr()->io_process(em_bus_event_type_steering_window_expired, reinterpret_cast<unsigned char *>(&params), sizeof(em_sta_timer_t));
++
++        return 0;
++    }
++
++    // Sta disassoc timer for steering mandate with disassoc_imminent
++    if (req_mode == 0x01 && disassoc_imminent && disassoc_timer > 0) {
++        em_sta_timer_t start_disassoc_timer_params;
++
++        if(sta_info->sta_timer_active & em_sta_timer_type_disassoc) {
++            em_printfout("Disassoc timer already active for STA %s", util::mac_to_string(sta_info->id).c_str());
++            return 0;
++        }
++        memset(&start_disassoc_timer_params, 0, sizeof(start_disassoc_timer_params));
++        start_disassoc_timer_params.type = em_sta_timer_type_disassoc;
++        memcpy(start_disassoc_timer_params.sta_mac, sta_info->id, sizeof(mac_address_t));
++        memcpy(start_disassoc_timer_params.source_bssid, source_bssid, sizeof(bssid_t));
++        start_disassoc_timer_params.duration_ms = (unsigned int)(disassoc_timer * 1.024);
++
++        get_mgr()->io_process(em_bus_event_type_start_sta_timer, reinterpret_cast<unsigned char *>(&start_disassoc_timer_params), sizeof(em_sta_timer_t));
++        sta_info->sta_timer_active = static_cast<em_sta_timer_type_t>(sta_info->sta_timer_active | em_sta_timer_type_disassoc);
++
++        em_printfout("Queued disassoc timer: %u sec for STA %s", disassoc_timer, util::mac_to_string(sta_info->id).c_str());
++    } else if ((req_mode & 0x01) == em_steering_req_mode_opportunity && steer_opp_win > 0) {
++        em_sta_timer_t start_steer_opp_timer_params;
++
++        if(sta_info->sta_timer_active & (em_sta_timer_type_steer_opp | em_sta_timer_type_disassoc)) {
++            em_printfout("Timer already active for STA %s type:%d", util::mac_to_string(sta_info->id).c_str(), sta_info->sta_timer_active);
++            return 0;
++        }
++        memset(&start_steer_opp_timer_params, 0, sizeof(start_steer_opp_timer_params));
++        start_steer_opp_timer_params.type = em_sta_timer_type_steer_opp;
++        memcpy(start_steer_opp_timer_params.sta_mac, sta_info->id, sizeof(mac_address_t));
++        memcpy(start_steer_opp_timer_params.source_bssid, source_bssid, sizeof(bssid_t));
++        start_steer_opp_timer_params.duration_ms = steer_opp_win * 1000;
++
++        em_printfout("Starting steer opportunity window: %u sec for STA %s", steer_opp_win, util::mac_to_string(sta_info->id).c_str());
++        get_mgr()->io_process(em_bus_event_type_start_sta_timer, reinterpret_cast<unsigned char *>(&start_steer_opp_timer_params), sizeof(em_sta_timer_t));
++        sta_info->sta_timer_active = static_cast<em_sta_timer_type_t>(sta_info->sta_timer_active | em_sta_timer_type_steer_opp);
++    }
++
++    if(is_profile2) {
++        get_mgr()->io_process(em_bus_event_type_bss_tm_req_profile_2, reinterpret_cast<unsigned char *>(steer_req_p2),
++            sizeof(em_profile2_steering_req_t));
++    } else {
++        get_mgr()->io_process(em_bus_event_type_bss_tm_req, reinterpret_cast<unsigned char *>(steer_req_p1), sizeof(em_steering_req_t));
++    }
+ 
+     return 0;
+ }
+@@ -571,24 +969,40 @@ int em_steering_t::handle_client_steerin
+     em_tlv_t *tlv;
+     char *errors[EM_MAX_TLV_MEMBERS] = {0};
+     em_steering_btm_rprt_t *btm_rprt;
++    dm_easy_mesh_t *dm;
++    em_device_info_t *dev_info;
++    em_cmdu_t *cmdu;
++    mac_address_t zero_mac = {0};
++
++    dm = get_data_model();
++    dev_info = dm->get_device_info();
++    if (dev_info == NULL) {
++        printf("%s:%d: Device info not found\n", __func__, __LINE__);
++        return -1;
++    }
+ 
+-    if (em_msg_t(em_msg_type_client_steering_btm_rprt, em_profile_type_2, buff, len).validate(errors) == 0) {
++    if (em_msg_t(em_msg_type_client_steering_btm_rprt, dev_info->profile, buff, len).validate(errors) == 0) {
+         printf("%s:%d:Client Steering Request message validation failed\n",__func__,__LINE__);
+         return -1;
+     }
+ 
++    cmdu = reinterpret_cast<em_cmdu_t *> (buff + sizeof(em_raw_hdr_t));
+     tlv = reinterpret_cast<em_tlv_t *> (buff + sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t));
+ 
+     btm_rprt = reinterpret_cast<em_steering_btm_rprt_t *> (&tlv->value);
+ 
+-    mac_addr_str_t mac_str;
++    mac_addr_str_t mac_str, target_str;
+     dm_easy_mesh_t::macbytes_to_string(btm_rprt->sta_mac_addr, mac_str);
+-    printf("%s:%d Client BTM Report for sta %s, status %d\n", __func__, __LINE__, mac_str, btm_rprt->btm_status_code);
++    dm_easy_mesh_t::macbytes_to_string(btm_rprt->target_bssid, target_str);
+ 
+-    set_state(em_state_ctrl_configured);
+-
+-    //send ack for report rcvd
+-    //send_1905_ack_message(btm_rprt->sta_mac_addr);
++    if (btm_rprt->btm_status_code == BTM_STATUS_ACCEPT) {
++        // STA accepted the BTM — steering succeeded on Controller side
++        em_printfout("BTM accepted by sta=%s, steering succeeded", mac_str);
++    } else {
++        // STA rejected the BTM — log the rejection reason and retry
++        em_printfout("BTM rejected by sta=%s (status=%d)", mac_str, btm_rprt->btm_status_code);
++    }
++    send_1905_ack_message(zero_mac, ntohs(cmdu->id), 0, dm->get_controller_interface_mac(), dm->get_agent_al_interface_mac());
+ 
+     return 0;
+ }
+@@ -599,7 +1013,16 @@ int em_steering_t::handle_ack_msg(unsign
+     em_cmdu_t *cmdu = reinterpret_cast<em_cmdu_t *> (buff + sizeof(em_raw_hdr_t));
+     unsigned short response_msg_id = ntohs(cmdu->id);
+     em_raw_hdr_t *hdr = reinterpret_cast<em_raw_hdr_t *>(buff);
+-    get_mgr()->get_all_em_for_al_mac(hdr->src, em_radios);
++    mac_address_t al_mac;
++    dm_easy_mesh_t *dm = get_data_model();
++
++    if ((dm != NULL) && (memcmp(hdr->dst, dm->get_agent_al_interface_mac(), MAC_ADDR_LEN) == 0)) {
++        memcpy(al_mac, hdr->dst, sizeof(mac_address_t));
++    } else {
++        memcpy(al_mac, hdr->src, sizeof(mac_address_t));
++    }
++
++    get_mgr()->get_all_em_for_al_mac(al_mac, em_radios);
+ 
+     for (auto &em : em_radios)
+     {
+@@ -620,6 +1043,9 @@ int em_steering_t::handle_ack_msg(unsign
+ 
+             em->set_state(em_state_ctrl_steer_btm_req_ack_rcvd);
+             em_printfout("Steering ACK handled for radio %s", util::mac_to_string(em->get_radio_interface_mac()).c_str());
++       } else if(em->get_state() == em_state_agent_steer_btm_rpt_pending || em->get_state() == em_state_agent_steer_complete) {
++            em->set_state(em_state_agent_configured);
++            em_printfout("Set state to %d", em->get_state());
+        }
+     }
+     em_radios.clear();
+@@ -685,7 +1111,7 @@ int em_steering_t::handle_client_assoc_c
+             return 0;
+         } else {
+              // No Error Code TLV needed when all requested STAs are unassociated.
+-             send_1905_ack_message(assoc_ctrl_req->sta_list[0], msg_id, 0, hdr->src);
++             send_1905_ack_message(assoc_ctrl_req->sta_list[0], msg_id, 0, hdr->dst, hdr->src);
+         }
+     } else if (assoc_ctrl_req->assoc_control == ASSOC_CONTROL_UNBLOCK) {
+         std::vector<const unsigned char*> list;
+@@ -707,6 +1133,90 @@ int em_steering_t::handle_client_assoc_c
+     return 0;
+ }
+ 
++int em_steering_t::send_steering_complete_msg()
++{
++    unsigned char buff[MAX_EM_BUFF_SZ];
++    char *errors[EM_MAX_TLV_MEMBERS] = {0};
++    unsigned short msg_type = em_msg_type_steering_complete;
++    size_t len = 0;
++    em_cmdu_t *cmdu;
++    em_tlv_t *tlv;
++    unsigned char *tmp = buff;
++    unsigned short type = htons(ETH_P_1905);
++    dm_easy_mesh_t *dm = get_data_model();
++    em_device_info_t *dev_info;
++
++    dev_info = dm->get_device_info();
++    if (dev_info == NULL) {
++        printf("%s:%d: Device info not found\n", __func__, __LINE__);
++        return -1;
++    }
++
++    // Dest: Controller AL MAC
++    memcpy(tmp, dm->get_controller_interface_mac(), sizeof(mac_address_t));
++    tmp += sizeof(mac_address_t);
++    len += sizeof(mac_address_t);
++
++    // Src: Agent AL MAC
++    memcpy(tmp, dm->get_agent_al_interface_mac(), sizeof(mac_address_t));
++    tmp += sizeof(mac_address_t);
++    len += sizeof(mac_address_t);
++
++    memcpy(tmp, reinterpret_cast<unsigned char *>(&type), sizeof(unsigned short));
++    tmp += sizeof(unsigned short);
++    len += sizeof(unsigned short);
++
++    cmdu = reinterpret_cast<em_cmdu_t *>(tmp);
++    memset(tmp, 0, sizeof(em_cmdu_t));
++    cmdu->type = htons(msg_type);
++    cmdu->id = htons(get_mgr()->get_next_msg_id());
++    cmdu->last_frag_ind = 1;
++    cmdu->relay_ind = 0;
++
++    tmp += sizeof(em_cmdu_t);
++    len += sizeof(em_cmdu_t);
++
++    // Steering Complete has no TLVs per §17.1.30 — just End of Message
++    tlv = reinterpret_cast<em_tlv_t *>(tmp);
++    tlv->type = em_tlv_type_eom;
++    tlv->len = 0;
++
++    tmp += sizeof(em_tlv_t);
++    len += sizeof(em_tlv_t);
++
++    if (em_msg_t(em_msg_type_steering_complete, dev_info->profile, buff,
++            static_cast<unsigned int>(len)).validate(errors) == 0) {
++        em_printfout("Steering Complete msg validation failed");
++        return -1;
++    }
++
++    if (send_frame(buff, static_cast<unsigned int>(len)) < 0) {
++        em_printfout("Steering Complete msg send failed, error:%d", errno);
++        return -1;
++    }
++
++    em_printfout("Steering Complete message sent successfully");
++    return static_cast<int>(len);
++}
++
++int em_steering_t::handle_steering_complete(unsigned char *buff, unsigned int len)
++{
++    em_cmdu_t *cmdu;
++    mac_address_t zero_mac = {0};
++    dm_easy_mesh_t *dm = get_data_model();
++
++    if(dm == NULL) {
++        printf("%s:%d: Data model not found\n", __func__, __LINE__);
++        return -1;
++    }
++
++    cmdu = reinterpret_cast<em_cmdu_t *> (buff + sizeof(em_raw_hdr_t));
++
++    send_1905_ack_message(zero_mac, ntohs(cmdu->id), 0, dm->get_controller_interface_mac(), dm->get_agent_al_interface_mac());
++
++    return 0;
++}
++
+ void em_steering_t::process_ctrl_state()
+ {
+     switch (get_state()) {
+@@ -725,8 +1235,12 @@ void em_steering_t::process_ctrl_state()
+ void em_steering_t::process_agent_state()
+ {
+     switch (get_state()) {
+-        case em_state_agent_steer_btm_res_pending:
+-            send_btm_report_msg(get_radio_interface_mac(), get_radio_interface_mac());
++        case em_state_agent_steer_btm_rpt_pending:
++            send_btm_report_msg();
++            break;
++
++        case em_state_agent_steer_complete:
++            send_steering_complete_msg();
+             break;
+ 
+         default:
+@@ -755,6 +1269,10 @@ void em_steering_t::process_msg(unsigned
+             handle_ack_msg(data, len);
+             break;
+ 
++        case em_msg_type_steering_complete:
++            handle_steering_complete(data, len);
++            break;
++
+         default:
+             break;
+     }
+diff --git a/src/orch/em_orch.cpp b/src/orch/em_orch.cpp
+--- a/src/orch/em_orch.cpp
++++ b/src/orch/em_orch.cpp
+@@ -336,7 +336,7 @@ bool em_orch_t::orchestrate(em_cmd_t *pc
+             orch_transient(pcmd, em);
+         }
+ 
+-    } else if (orch_state == em_orch_state_fini) {
++    } else if (orch_state == em_orch_state_fini || orch_state == em_orch_state_cancel) {
+         // em_printfout("em:%s Detected in fini state", mac_str);
+         done = true;
+     }
+@@ -515,7 +515,6 @@ void em_orch_t::handle_timeout()
+     signed int i, j; 
+     unsigned int cnt;
+     bool eligible_to_move = false;
+-    bool ret = true;
+ 
+     // go through pending queue and check if the commands can be moved to active
+     for (i = static_cast<int>(queue_count(m_pending)) - 1; i >= 0; i--) {
+@@ -548,6 +547,7 @@ void em_orch_t::handle_timeout()
+ 
+     // go through active queue and check command states
+     for (i = static_cast<int>(queue_count(m_active)) - 1; i >= 0; i--) {
++        bool ret = true;
+         pcmd = static_cast<em_cmd_t *>(queue_peek(m_active, static_cast<unsigned int>(i)));
+ 		//printf("%s:%d: Cmd: %s, em candidates: %d\n", __func__, __LINE__,
+ 					//em_cmd_t::get_cmd_type_str(pcmd->m_type), queue_count(pcmd->m_em_candidates));
+diff --git a/src/orch/em_orch_agent.cpp b/src/orch/em_orch_agent.cpp
+--- a/src/orch/em_orch_agent.cpp
++++ b/src/orch/em_orch_agent.cpp
+@@ -118,6 +118,7 @@ bool em_orch_agent_t::is_em_ready_for_or
+             break;
+ 
+         case em_cmd_type_btm_report:
++        case em_cmd_type_steer_opp_complete:
+             if (em->get_state() == em_state_agent_configured) {
+                 return true;
+             }
+@@ -196,6 +197,10 @@ bool em_orch_agent_t::is_em_ready_for_or
+             (em->get_state() >= em_state_agent_topo_synchronized)) {
+             return true;
+         }
++    } else if (pcmd->m_type == em_cmd_type_steer_opp_complete) {
++        if (em->get_state() == em_state_agent_configured) {
++            return true;
++        }
+     } else if (pcmd->m_type == em_cmd_type_get_link_quality_report) {
+         if ((em->get_state() >= em_state_agent_topo_synchronized) ||
+             ((em->get_state() == em_state_agent_link_quality_report_pending))) {
+@@ -514,6 +519,19 @@ unsigned int em_orch_agent_t::build_cand
+                 }
+                 break;
+ 
++            case em_cmd_type_steer_opp_complete:
++                if (!(em->is_al_interface_em()) && pcmd->m_param.u.args.num_args >= 2) {
++                    dm_easy_mesh_t::string_to_macbytes(pcmd->m_param.u.args.args[0], mac1);
++                    dm_easy_mesh_t::string_to_macbytes(pcmd->m_param.u.args.args[1], mac2);
++                    sta = em->find_sta(mac1, mac2);
++                    if (sta != NULL) {
++                        em_printfout("steer opp complete build candidate sta mac=%s", pcmd->m_param.u.args.args[0]);
++                        queue_push(pcmd->m_em_candidates, em);
++                        count++;
++                    }
++                }
++                break;
++
+             default:
+                 break;
+         }
+diff --git a/src/orch/em_orch_ctrl.cpp b/src/orch/em_orch_ctrl.cpp
+--- a/src/orch/em_orch_ctrl.cpp
++++ b/src/orch/em_orch_ctrl.cpp
+@@ -716,6 +716,7 @@ unsigned int em_orch_ctrl_t::build_candi
+ 
+             case em_cmd_type_sta_steer:
+                 if (em->find_sta(pcmd->m_param.u.steer_params.sta_mac, pcmd->m_param.u.steer_params.source) != NULL) {
++                    em_printfout("Sta Steer: %s found", util::mac_to_string(pcmd->m_param.u.steer_params.sta_mac).c_str());
+                     queue_push(pcmd->m_em_candidates, em);
+                     count++;
+                 }
+diff --git a/src/utils/util.cpp b/src/utils/util.cpp
+--- a/src/utils/util.cpp
++++ b/src/utils/util.cpp
+@@ -528,3 +528,20 @@ bool util::set_net_uint16_from_host(cons
+     memcpy(ptr, &net_val, sizeof(uint16_t));
+     return true;
+ }
++
++bool util::str_is_mac_address(const char* mac)
++{
++    int i;
++    if(mac == NULL) return false;
++    for (i = 0; i < 6; i++)
++    {
++        if (!isxdigit(*mac++))
++            return false;
++        if (!isxdigit(*mac++))
++            return false;
++        if (i < 5 && *mac++ != ':')
++            return false;
++    }
++
++    return true;
++}
+diff --git a/tests/test_l1_em_sm.cpp b/tests/test_l1_em_sm.cpp
+--- a/tests/test_l1_em_sm.cpp
++++ b/tests/test_l1_em_sm.cpp
+@@ -130,7 +130,8 @@ TEST(em_sm_t_Test, SetStateToValidStates
+         em_state_agent_ap_cap_report,
+         em_state_agent_client_cap_report,
+         em_state_agent_sta_link_metrics_pending,
+-        em_state_agent_steer_btm_res_pending,
++        em_state_agent_steer_btm_rpt_pending,
++        em_state_agent_steer_complete,
+         em_state_agent_link_quality_report_pending,
+         em_state_ctrl_unconfigured,
+         em_state_ctrl_wsc_m1_pending,
+@@ -243,7 +244,8 @@ TEST(em_sm_t_Test, ValidateValidStates)
+         em_state_agent_ap_cap_report,
+         em_state_agent_client_cap_report,
+         em_state_agent_sta_link_metrics_pending,
+-        em_state_agent_steer_btm_res_pending,
++        em_state_agent_steer_btm_rpt_pending,
++        em_state_agent_steer_complete,
+         em_state_agent_link_quality_report_pending,
+         em_state_ctrl_unconfigured,
+         em_state_ctrl_wsc_m1_pending,

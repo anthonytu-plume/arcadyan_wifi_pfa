@@ -1,0 +1,39 @@
+From a467bbbe522a91225497200055cb02dd0ed85ddc Mon Sep 17 00:00:00 2001
+From: Bulusu Somanath <bsomanath@plume.com>
+Date: Mon, 31 Aug 2026 10:56:10 +0000
+Subject: [PATCH] Cut idle nl80211 CPU from broadcast VAP fan-out
+
+Handle broadcast mgmt frames on the radio primary interface only, so
+nl80211 does not fan a single broadcast frame out to every VAP mgmt
+socket on the radio.
+
+wifi_hal_dbg_print remains unchanged. Those calls are WIFI_HAL_LOG_LVL_DEBUG
+and wifi_hal_print() returns immediately unless /nvram/wifiHalDbg exists
+(RDK-B enables it with a bare touch, so an empty file still turns them on).
+
+Signed-off-by: Bulusu Somanath <bsomanath@plume.com>
+---
+ src/wifi_hal_nl80211.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/src/wifi_hal_nl80211.c b/src/wifi_hal_nl80211.c
+index e3f5e7c..2dc32eb 100644
+--- a/src/wifi_hal_nl80211.c
++++ b/src/wifi_hal_nl80211.c
+@@ -2062,8 +2062,16 @@ int process_frame_mgmt(wifi_interface_info_t *interface, struct ieee80211_mgmt *
+         dir = wifi_direction_downlink;
+ #endif // CONFIG_GENERIC_MLO
+     } else if (memcmp(mgmt->da, bmac, sizeof(mac_address_t)) == 0) {
++        wifi_radio_info_t *radio;
++        wifi_interface_info_t *primary_iface;
++
+         memcpy(sta, mgmt->sa, sizeof(mac_address_t));
+         dir = wifi_direction_uplink;
++        radio = get_radio_by_rdk_index(interface->vap_info.radio_index);
++        primary_iface = (radio != NULL) ? get_primary_interface(radio) : NULL;
++        if ((primary_iface != NULL) && (primary_iface != interface)) {
++            return 0;
++        }
+     } else {
+         to_mac_str(interface->mac, interface_mac_str);
+         to_mac_str(mgmt->sa, sta_mac_str);

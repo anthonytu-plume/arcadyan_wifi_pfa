@@ -1,0 +1,48 @@
+From: Mitja Horvat <mitja@plume.com>
+Subject: [PATCH] fw-upgrade: stage image into ramdisk before supivot
+
+The supivot performed by switch_to_ramfs() unmounts the old root, which
+includes /tmp where $IMAGE typically lives.  stage2 then fails with
+'tar: $IMAGE: Cannot open' when it tries to read the staged firmware
+back from the now-unmounted path.
+
+Copy $IMAGE explicitly into the ramfs alongside the other tools so it
+survives the pivot.  Done identically for sysupgrade and sysupgrade_v2
+since their switch_to_ramfs() bodies are byte-identical in this region.
+
+Signed-off-by: Mitja Horvat <mitja@plume.com>
+---
+ sysupgrade    | 6 ++++++
+ sysupgrade_v2 | 6 ++++++
+ 2 files changed, 12 insertions(+)
+
+--- a/sysupgrade
++++ b/sysupgrade
+@@ -125,6 +125,12 @@
+ 	done
+ 	install_file /etc/resolv.conf /usr/bin/* /usr/sbin/* /lib/*.sh /lib/upgrade/sysupgrade /lib/upgrade/*.sh /lib/upgrade/do_stage2 /usr/share/libubox/jshn.sh $RAMFS_COPY_DATA
+ 
++	# CORE-1869: stage the image into the ramdisk before supivot.  The pivot
++	# unmounts the old root including /tmp where $IMAGE typically lives, so
++	# stage2 would fail with `tar: $IMAGE: Cannot open`.  Copy it explicitly
++	# so it survives the pivot.
++	install_file $IMAGE
++
+ 	[ -L "/lib64" ] && ln -s /lib $RAM_ROOT/lib64
+ 
+ 	supivot $RAM_ROOT /mnt || {
+--- a/sysupgrade_v2
++++ b/sysupgrade_v2
+@@ -125,6 +125,12 @@
+ 	done
+ 	install_file /etc/resolv.conf /usr/bin/* /usr/sbin/* /lib/*.sh /lib/upgrade/sysupgrade /lib/upgrade/*.sh /lib/upgrade/do_stage2 /usr/share/libubox/jshn.sh $RAMFS_COPY_DATA
+ 
++	# CORE-1869: stage the image into the ramdisk before supivot.  The pivot
++	# unmounts the old root including /tmp where $IMAGE typically lives, so
++	# stage2 would fail with `tar: $IMAGE: Cannot open`.  Copy it explicitly
++	# so it survives the pivot.
++	install_file $IMAGE
++
+ 	[ -L "/lib64" ] && ln -s /lib $RAM_ROOT/lib64
+ 
+ 	supivot $RAM_ROOT /mnt || {

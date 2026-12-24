@@ -1,0 +1,1382 @@
+From: Amalesh Nandh KR <anandhkr@plume.com>
+Date: Thu, 19 Nov 2026 12:40:00 +0530
+Subject: [PATCH] RDKBWIFI-612: Publish DisassociationEvent when a client
+ leaves a BSS
+
+Upstream: rdkcentral/unified-wifi-mesh#806 (00939b6, merged as c2ce716).
+
+The controller validated the Client Disassociation Stats message but did
+not process it, so DisassociationEvent.Disassociated! was never published.
+The agent built the message from its station list, where the reason code
+is never set.
+
+Agent: build the message from the OneWifi ClientDisassocStats event,
+which carries the reason code and the final traffic counters. The message
+is no longer sent from the topology notification handler.
+
+Controller: handle the message and publish the event with the BSSID,
+client MAC, reason code and traffic counters. The BSSID is taken from the
+disassociation the agent reported in its Topology Notification, or from
+the BSS the client is still associated with.
+
+Rebased onto the build server tree (SRCREV a3f96c2 plus the meta-plume
+patch set). Two spots follow the build tree instead of upstream develop:
+the new bus event is inserted before em_bus_event_type_max, and the MLD
+lookup in send_client_disassoc_stats_msg walks m_assoc_sta_mld directly.
+
+Depends on the OneWifi ClientDisassocStats event
+(rdkcentral/OneWifi#1237 and #1453).
+
+diff --git a/inc/dm_easy_mesh.h b/inc/dm_easy_mesh.h
+index 174d3e4..e3e3aae 100644
+--- a/inc/dm_easy_mesh.h
++++ b/inc/dm_easy_mesh.h
+@@ -2170,6 +2170,21 @@ public:
+ 	 * @note Ensure that the provided MAC address, BSSID, RUID, and target are valid and correctly formatted.
+ 	 */
+ 	em_sta_info_t *get_sta_info(mac_address_t sta, bssid_t bssid, mac_address_t ruid, em_target_sta_map_t target);
++
++	/**!
++	 * @brief Retrieves the information of a station on a radio when its BSSID is not known.
++	 *
++	 * An MLD client is stored under each affiliated BSSID, so a key built from the AP MLD
++	 * address does not match its rows. The first row of the station on the radio is returned.
++	 *
++	 * @param[in] sta The MAC address of the station.
++	 * @param[in] ruid The RUID of the radio.
++	 * @param[in] target The target station map used for searching.
++	 *
++	 * @returns A pointer to the em_sta_info_t structure of the station.
++	 * @retval NULL if the station has no row on the radio.
++	 */
++	em_sta_info_t *get_sta_info_on_radio(const mac_address_t sta, const mac_address_t ruid, em_target_sta_map_t target);
+     
+ 	/**!
+ 	 * @brief Puts station information into the target station map.
+diff --git a/inc/em_agent.h b/inc/em_agent.h
+index 307a638..779d51f 100644
+--- a/inc/em_agent.h
++++ b/inc/em_agent.h
+@@ -218,6 +218,14 @@ class em_agent_t : public em_mgr_t {
+ 	 */
+ 	void handle_recv_failed_conn(em_bus_event_t *event);
+ 
++	/**
++	 * @brief Handles the OneWifi ClientDisassocStats event: queues a Client Disassociation
++	 * Stats message on the radio EM of the BSS the client left.
++	 *
++	 * @param event The event containing the JSON payload (BSSID, STA MacAddress, Reason Code, Traffic Stats)
++	 */
++	void handle_recv_client_disassoc_stats(em_bus_event_t *event);
++
+ 	/**!
+ 	 * @brief Handles the BTM response action frame.
+ 	 *
+@@ -1119,6 +1127,16 @@ public:
+ 	 */
+ 	static int failed_conn_cb(char *event_name, bus_data_prop_t *data, void *userData);
+ 
++	/**
++	 * @brief Bus callback for the OneWifi ClientDisassocStats event
++	 *
++	 * @param event_name The name of the event
++	 * @param data The raw event data
++	 * @param userData Optional user-provided callback data
++	 * @return int 1 on success, otherwise -1
++	 */
++	static int client_disassoc_stats_cb(char *event_name, bus_data_prop_t *data, void *userData);
++
+ 	/**
+ 	 * @brief Callback for BSS scan events
+ 	 * 
+diff --git a/inc/em_base.h b/inc/em_base.h
+index 47a88a0..7eff78a 100644
+--- a/inc/em_base.h
++++ b/inc/em_base.h
+@@ -350,6 +350,10 @@ static const mac_address_t EM_GLOBAL_MAC_ADDRESS = {0xff, 0xff, 0xff, 0xff, 0xff
+ #define WIFI_EM_FAILED_CONNECTION             "Device.WiFi.EM.FailedConnection"
+ #endif
+ 
++#ifndef WIFI_EM_CLIENT_DISASSOC_STATS
++#define WIFI_EM_CLIENT_DISASSOC_STATS         "Device.WiFi.EM.ClientDisassocStats"
++#endif
++
+ #ifndef WIFI_EM_CLIENT_ASSOC_CTRL_REQ
+ #define WIFI_EM_CLIENT_ASSOC_CTRL_REQ        "Device.WiFi.EM.ClientAssocCtrlRequest"
+ #endif
+@@ -3304,6 +3308,7 @@ typedef enum {
+     em_bus_event_type_disassoc_timer_expired,
+     em_bus_event_type_btm_query,
+     em_bus_event_type_steering_window_expired,
++    em_bus_event_type_client_disassoc_stats,
+ 
+     em_bus_event_type_max
+ } em_bus_event_type_t;
+@@ -3672,6 +3677,7 @@ typedef struct {
+ typedef enum {
+     em_cmd_event_type_ap_metrics_report,
+     em_cmd_event_type_failed_connection,
++    em_cmd_event_type_client_disassoc_stats,
+ 
+     em_cmd_event_type_max
+ } em_cmd_event_type_t;
+@@ -3685,6 +3691,26 @@ typedef struct {
+     bool            reason_code_present;
+ } em_connection_status_evt_data_t;
+ 
++/* Decoded OneWifi ClientDisassocStats event */
++typedef struct {
++    mac_address_t   sta_mac;
++    bssid_t         bssid;
++    unsigned short  reason_code;
++    unsigned int    bytes_sent;
++    unsigned int    bytes_recv;
++    unsigned int    packets_sent;
++    unsigned int    packets_recv;
++    unsigned int    tx_packets_errors;
++    unsigned int    rx_packets_errors;
++    unsigned int    retrans_count;
++} em_client_disassoc_stats_evt_data_t;
++
++/* Client Disassociation Stats message decoded on the radio thread, handled on the controller thread */
++typedef struct {
++    mac_address_t   dev;
++    em_client_disassoc_stats_evt_data_t stats;
++} em_bus_event_type_client_disassoc_stats_params_t;
++
+ typedef struct {
+     em_cmd_event_type_t type;
+     void *cmd_ptr; 
+diff --git a/inc/em_configuration.h b/inc/em_configuration.h
+index f240da0..d89182d 100644
+--- a/inc/em_configuration.h
++++ b/inc/em_configuration.h
+@@ -477,21 +477,6 @@ class em_configuration_t {
+ 	 */
+ 	int send_topology_notification_by_client(mac_address_t sta, bssid_t bssid, bool assoc);
+ 
+-	/**!
+-	 * @brief Sends a Client Disassociation Stats message as required by EasyMesh spec (17.1.41).
+-	 *
+-	 * When a client disassociates, this message shall be sent to the Multi-AP Controller
+-	 * including STA MAC Address Type TLV, Reason Code TLV, Associated STA Traffic Stats TLV,
+-	 * and zero or more Affiliated STA Metrics TLVs (for MLD clients).
+-	 *
+-	 * @param[in] dassoc_sta Pointer to the disassociated sta
+-	 *
+-	 * @returns int
+-	 * @retval message length on success
+-	 * @retval -1 on failure
+-	 */
+-	int send_client_disassoc_stats_msg(const dm_sta_t *dassoc_sta);
+-
+ 	/**!
+ 	 * @brief Sends a Failed Connection message
+ 	 *
+@@ -1642,6 +1627,20 @@ public:
+ 
+ 	bool send_bss_config_req_msg(uint8_t dest_al_mac[ETH_ALEN]);
+ 
++	/**!
++	 * @brief Sends a Client Disassociation Stats message as required by EasyMesh spec (17.1.41).
++	 *
++	 * STA MAC Address, Reason Code and Associated STA Traffic Stats TLVs come from the OneWifi
++	 * ClientDisassocStats event, Affiliated STA Metrics TLVs (MLD clients) from the data model.
++	 *
++	 * @param[in] evt Decoded ClientDisassocStats event
++	 *
++	 * @returns int
++	 * @retval message length on success
++	 * @retval -1 on failure
++	 */
++	int send_client_disassoc_stats_msg(const em_client_disassoc_stats_evt_data_t *evt);
++
+ 	/**!
+ 	 * @brief Evaluates Unsuccessful Association Policy and sends a Failed Connection message if permitted.
+ 	 *
+diff --git a/inc/em_ctrl.h b/inc/em_ctrl.h
+index 75f4c45..0036cf2 100644
+--- a/inc/em_ctrl.h
++++ b/inc/em_ctrl.h
+@@ -25,6 +25,10 @@
+ #include "em_orch_ctrl.h"
+ #include "bus.h"
+ #include "em_dev_test_ctrl.h"
++#include <map>
++#include <string>
++
++#define EM_RECENT_DISASSOC_MAX_AGE_SEC 30
+ 
+ #ifdef AL_SAP
+ #define DATA_SOCKET_PATH "/tmp/al_data_socket"
+@@ -41,6 +45,14 @@ class em_ctrl_t : public em_mgr_t {
+     dm_easy_mesh_ctrl_t m_data_model;
+     em_cmd_ctrl_t   *m_ctrl_cmd;
+     em_orch_ctrl_t *m_orch;
++
++    /* BSS a STA last left, keyed by agent AL MAC and STA MAC. Client Disassociation Stats carries no BSSID.
++     * Read and written on the controller event thread only. */
++    typedef struct {
++        bssid_t bssid;
++        struct timespec ts;
++    } em_recent_disassoc_t;
++    std::map<std::string, em_recent_disassoc_t> m_recent_disassoc;
+ 	em_dev_test_t dev_test;
+ 
+ 	/**!
+@@ -485,6 +497,58 @@ public:
+ 
+ 	void handle_link_stats_alarm_report(em_bus_event_t *evt);
+ 	void handle_failed_conn_msg(unsigned char *data, unsigned int len) override;
++	/**!
++	 * @brief Validates and decodes a Client Disassociation Stats message on the radio thread
++	 * and queues it as a client_disassoc_stats bus event for the controller thread.
++	 *
++	 * @param[in] data Raw message
++	 * @param[in] len Message length
++	 */
++	void handle_client_disassoc_stats_msg(unsigned char *data, unsigned int len) override;
++
++	/**!
++	 * @brief Handles a decoded Client Disassociation Stats message: marks the STA
++	 * disassociated in the data model and publishes DisassociationEvent.Disassociated!.
++	 *
++	 * @param[in] evt Bus event carrying em_bus_event_type_client_disassoc_stats_params_t
++	 */
++	void handle_client_disassoc_stats_event(em_bus_event_t *evt);
++
++	/**!
++	 * @brief Remembers the BSS a client left (Topology Notification), forgets it when the
++	 * client associates again.
++	 *
++	 * @param[in] dev AL MAC of the reporting agent
++	 * @param[in] assoc Client Association Event TLV of the notification
++	 */
++	void record_client_disassoc(const mac_address_t dev, const em_client_assoc_event_t *assoc);
++
++	/**!
++	 * @brief BSSID and radio for a Client Disassociation Stats message: the recorded
++	 * disassociation if recent, otherwise the BSS the STA is still associated with (the
++	 * message may arrive before the Topology Notification).
++	 *
++	 * @param[in] dm Data model of the reporting device
++	 * @param[in] sta_mac STA MAC address
++	 * @param[out] bssid BSSID the STA left
++	 * @param[out] radiomac Radio of that BSS
++	 *
++	 * @returns true if resolved, false if the STA is unknown
++	 */
++	bool resolve_client_disassoc(dm_easy_mesh_t *dm, mac_address_t sta_mac, bssid_t bssid, mac_address_t radiomac);
++
++	/**!
++	 * @brief Publishes a Data Elements event with its arguments as bus properties and
++	 * releases the argument list.
++	 *
++	 * @param[in] event Event name
++	 * @param[in] args Property list built with the tr_181_t append helpers; released here
++	 *
++	 * @returns true if the event was published
++	 *
++	 * @note The caller checks the bus descriptor before it builds the list.
++	 */
++	bool publish_event(const char *event, bus_data_prop_t *args);
+ 
+ 	/**!
+ 	 * @brief Handles an Unassociated STA Link Metrics Query event.
+diff --git a/inc/em_mgr.h b/inc/em_mgr.h
+index 13ff233..11160e5 100644
+--- a/inc/em_mgr.h
++++ b/inc/em_mgr.h
+@@ -717,6 +717,7 @@ public:
+ 	virtual em_service_type_t get_service_type() = 0;
+ 
+ 	virtual void handle_failed_conn_msg(unsigned char *data, unsigned int len) {}
++	virtual void handle_client_disassoc_stats_msg(unsigned char *data, unsigned int len) {}
+ 
+ 	/**!
+ 	 * @brief Processes an event.
+diff --git a/inc/tr_181.h b/inc/tr_181.h
+index 91aca58..860fe14 100644
+--- a/inc/tr_181.h
++++ b/inc/tr_181.h
+@@ -36,6 +36,7 @@
+ #define DEVICE_WIFI_DATAELEMENTS_NETWORK_NODE_CFG_POLICY    "Device.WiFi.DataElements.Network.NodeConfigurePolicy"
+ #define DEVICE_WIFI_DATAELEMENTS_NETWORK_NODE_LINKSTATS_ALARM    "Device.WiFi.DataElements.Network.NodeLinkStatsAlarm"
+ #define DEVICE_WIFI_DATAELEMENTS_FAILED_CONNECTION               "Device.WiFi.DataElements.FailedConnectionEvent.FailedConnection!"
++#define DEVICE_WIFI_DATAELEMENTS_DISASSOCIATION                  "Device.WiFi.DataElements.DisassociationEvent.Disassociated!"
+ 
+ #define LIST_OF_DEFINITION_NAME "List_Of_Def"
+ #define MAX_NUM_OF_OBJECTS_NAME "Num_Of_Objects"
+@@ -993,6 +994,33 @@ public:
+      */
+     static bus_data_prop_t *tr181_alloc_string_prop(const char *name, const char *value);
+ 
++    /**!
++     * @brief Create a uint32 property with the given name and value.
++     *
++     * @note Caller owns the returned property and must free it.
++     */
++    static bus_data_prop_t *tr181_alloc_uint32_prop(const char *name, uint32_t value);
++
++    /**!
++     * @brief Create a uint64 property with the given name and value.
++     *
++     * @note Caller owns the returned property and must free it.
++     */
++    static bus_data_prop_t *tr181_alloc_uint64_prop(const char *name, uint64_t value);
++
++    /**!
++     * @brief Append a property to the tail of a property list.
++     *
++     * @param[in,out] list Head of the list, null for an empty list.
++     * @param[in] prop Property to append, null is ignored.
++     */
++    static void tr181_prop_append(bus_data_prop_t **list, bus_data_prop_t *prop);
++
++    /* Allocate a property and append it to the list; see tr181_prop_append(). */
++    static void tr181_append_string_prop(bus_data_prop_t **list, const char *name, const char *value);
++    static void tr181_append_uint32_prop(bus_data_prop_t **list, const char *name, uint32_t value);
++    static void tr181_append_uint64_prop(bus_data_prop_t **list, const char *name, uint64_t value);
++
+     /**!
+      * @brief Build a "Status" output property.
+      *
+diff --git a/src/agent/em_agent.cpp b/src/agent/em_agent.cpp
+index 158f1cf..f0aaa96 100644
+--- a/src/agent/em_agent.cpp
++++ b/src/agent/em_agent.cpp
+@@ -531,6 +531,113 @@ void em_agent_t::handle_recv_failed_conn(em_bus_event_t *event)
+     em->push_to_queue(qevt);
+ }
+ 
++void em_agent_t::handle_recv_client_disassoc_stats(em_bus_event_t *event)
++{
++    em_bss_info_t *target_bss = nullptr;
++    em_t *em = nullptr;
++    em_event_t *qevt = nullptr;
++    em_client_disassoc_stats_evt_data_t *evt_copy = nullptr;
++    std::string ruid_str;
++
++    if (event == nullptr) {
++        em_printfout("NULL event!");
++        return;
++    }
++    if (event->u.raw_buff == nullptr || event->data_len == 0) {
++        em_printfout("NULL client disassoc stats payload!");
++        return;
++    }
++
++    // Fixed-length copy of the bus payload, not guaranteed to be NUL-terminated.
++    std::vector<char> payload(event->data_len + 1, '\0');
++    memcpy(payload.data(), event->u.raw_buff, event->data_len);
++
++    cJSON *obj = cJSON_Parse(payload.data());
++    if (obj == nullptr) {
++        em_printfout("Client disassoc stats JSON parse failed, raw: %s", payload.data());
++        return;
++    }
++
++    cJSON *bssid_item = cJSON_GetObjectItem(obj, "BSSID");
++    cJSON *sta_item = cJSON_GetObjectItem(obj, "STA MacAddress");
++    cJSON *reason_item = cJSON_GetObjectItem(obj, "Reason Code");
++    cJSON *stats_item = cJSON_GetObjectItem(obj, "Traffic Stats");
++
++    if (!cJSON_IsString(bssid_item) || !cJSON_IsString(sta_item) || !cJSON_IsNumber(reason_item) ||
++        !cJSON_IsObject(stats_item)) {
++        em_printfout("Client disassoc stats JSON missing/invalid fields (BSSID/STA MacAddress/Reason Code/Traffic Stats), raw: %s",
++            payload.data());
++        cJSON_Delete(obj);
++        return;
++    }
++
++    evt_copy = static_cast<em_client_disassoc_stats_evt_data_t *>(calloc(1, sizeof(em_client_disassoc_stats_evt_data_t)));
++    if (evt_copy == nullptr) {
++        em_printfout("Failed to alloc client disassoc stats payload");
++        cJSON_Delete(obj);
++        return;
++    }
++
++    dm_easy_mesh_t::string_to_macbytes(bssid_item->valuestring, evt_copy->bssid);
++    dm_easy_mesh_t::string_to_macbytes(sta_item->valuestring, evt_copy->sta_mac);
++    evt_copy->reason_code = static_cast<unsigned short>(reason_item->valueint);
++
++    const struct {
++        const char *name;
++        unsigned int *dst;
++    } counters[] = {
++        { "BytesSent", &evt_copy->bytes_sent },
++        { "BytesReceived", &evt_copy->bytes_recv },
++        { "PacketsSent", &evt_copy->packets_sent },
++        { "PacketsReceived", &evt_copy->packets_recv },
++        { "TxPacketsErrors", &evt_copy->tx_packets_errors },
++        { "RxPacketsErrors", &evt_copy->rx_packets_errors },
++        { "RetransmissionCount", &evt_copy->retrans_count },
++    };
++    for (const auto &c : counters) {
++        cJSON *item = cJSON_GetObjectItem(stats_item, c.name);
++        if (!cJSON_IsNumber(item)) {
++            em_printfout("Client disassoc stats JSON missing/invalid Traffic Stats.%s, raw: %s", c.name, payload.data());
++            cJSON_Delete(obj);
++            free(evt_copy);
++            return;
++        }
++        // The TLV counters are 32-bit; OneWifi reports 64-bit values.
++        *c.dst = static_cast<unsigned int>(static_cast<unsigned long long>(item->valuedouble));
++    }
++    cJSON_Delete(obj);
++
++    target_bss = m_data_model.get_bss_info_with_mac(evt_copy->bssid);
++    if (target_bss == nullptr) {
++        em_printfout("No BSS for bssid=%s, drop", util::mac_to_string(evt_copy->bssid).c_str());
++        free(evt_copy);
++        return;
++    }
++    ruid_str = util::mac_to_string(target_bss->ruid.mac);
++    em = static_cast<em_t *>(hash_map_get(g_agent.m_em_map, ruid_str.c_str()));
++    if (em == nullptr) {
++        em_printfout("No radio EM for bssid=%s, drop", util::mac_to_string(evt_copy->bssid).c_str());
++        free(evt_copy);
++        return;
++    }
++
++    qevt = static_cast<em_event_t *>(calloc(1, sizeof(em_event_t)));
++    if (qevt == nullptr) {
++        em_printfout("Failed to alloc client disassoc stats event");
++        free(evt_copy);
++        return;
++    }
++    qevt->type = em_event_type_cmd;
++    qevt->u.cevt.type = em_cmd_event_type_client_disassoc_stats;
++    qevt->u.cevt.cmd_ptr = evt_copy;
++
++    em_printfout("Queue client disassoc stats: sta=%s bssid=%s reason=%u",
++                 util::mac_to_string(evt_copy->sta_mac).c_str(),
++                 util::mac_to_string(evt_copy->bssid).c_str(),
++                 evt_copy->reason_code);
++    em->push_to_queue(qevt);
++}
++
+ void em_agent_t::handle_bss_info(em_bus_event_t *event)
+ {
+     if (event == nullptr) {
+@@ -1786,6 +1893,10 @@ void em_agent_t::handle_bus_event(em_bus_event_t *evt)
+             handle_recv_failed_conn(evt);
+             break;
+ 
++        case em_bus_event_type_client_disassoc_stats:
++            handle_recv_client_disassoc_stats(evt);
++            break;
++
+         case em_bus_event_type_ap_metrics_report:
+             handle_ap_metrics_report(evt);
+             break;
+@@ -2084,6 +2195,10 @@ void em_agent_t::input_listener()
+         em_printfout("Warning: Failed to subscribe to '" WIFI_EM_FAILED_CONNECTION "', Failed Connection reporting unavailable");
+     }
+ 
++    if (desc->bus_event_subs_fn(&m_bus_hdl, WIFI_EM_CLIENT_DISASSOC_STATS, reinterpret_cast<void *>(&em_agent_t::client_disassoc_stats_cb), nullptr, 0) != 0) {
++        em_printfout("Warning: Failed to subscribe to '" WIFI_EM_CLIENT_DISASSOC_STATS "', Client Disassociation Stats reporting unavailable");
++    }
++
+     if (desc->bus_event_subs_fn(&m_bus_hdl, "Device.WiFi.EC.BSSInfo", reinterpret_cast<void *>(&em_agent_t::bss_info_cb), nullptr, 0) != 0) {
+         em_printfout("Error: Failed to subscribe to 'Device.WiFi.EC.BSSInfo', dynamic DPP channel list for Reconfiguration Announcement is not available");
+         // This is fine, not a fatal error
+@@ -2194,6 +2309,21 @@ int em_agent_t::failed_conn_cb(char *event_name, bus_data_prop_t *data, void *us
+     return 1;
+ }
+ 
++int em_agent_t::client_disassoc_stats_cb(char *event_name, bus_data_prop_t *data, void *userData)
++{
++    if (data == nullptr || data->value.raw_data.bytes == nullptr) {
++        em_printfout("NULL data from OneWiFi client disassoc stats callback!");
++        return -1;
++    }
++    /* io_process() copies the payload into an event buffer of EM_MAX_EVENT_DATA_LEN bytes. */
++    if (data->value.raw_data_len == 0 || data->value.raw_data_len > EM_MAX_EVENT_DATA_LEN) {
++        em_printfout("Client disassoc stats payload of %u bytes dropped", data->value.raw_data_len);
++        return -1;
++    }
++    g_agent.io_process(em_bus_event_type_client_disassoc_stats, reinterpret_cast<unsigned char *>(data->value.raw_data.bytes), data->value.raw_data_len);
++    return 1;
++}
++
+ int em_agent_t::channel_scan_cb(char *event_name, bus_data_prop_t *data, void *userData)
+ {
+     (void)userData;
+diff --git a/src/cmd/em_cmd.cpp b/src/cmd/em_cmd.cpp
+index 040ff15..cdd963c 100644
+--- a/src/cmd/em_cmd.cpp
++++ b/src/cmd/em_cmd.cpp
+@@ -539,6 +539,7 @@ const char *em_cmd_t::get_bus_event_type_str(em_bus_event_type_t type)
+ 	BUS_EVENT_TYPE_2S(em_bus_event_type_unassoc_sta_link_metrics_query)
+ 	BUS_EVENT_TYPE_2S(em_bus_event_type_unassoc_sta_result)
+ 	BUS_EVENT_TYPE_2S(em_bus_event_type_failed_conn)
++	BUS_EVENT_TYPE_2S(em_bus_event_type_client_disassoc_stats)
+         BUS_EVENT_TYPE_2S(em_bus_event_type_client_assoc_ctrl_req)
+         BUS_EVENT_TYPE_2S(em_bus_event_type_beacon_query)
+         BUS_EVENT_TYPE_2S(em_bus_event_type_start_sta_timer)
+diff --git a/src/ctrl/em_ctrl.cpp b/src/ctrl/em_ctrl.cpp
+index 2edef56..22bf2df 100644
+--- a/src/ctrl/em_ctrl.cpp
++++ b/src/ctrl/em_ctrl.cpp
+@@ -311,7 +311,11 @@ void em_ctrl_t::handle_sta_assoc_event(em_bus_event_t *evt)
+ {
+     em_cmd_t *pcmd[EM_MAX_CMD] = {NULL};
+     int num;
+-    
++    em_bus_event_type_client_assoc_params_t *params;
++
++    params = reinterpret_cast<em_bus_event_type_client_assoc_params_t *> (evt->u.raw_buff);
++    record_client_disassoc(params->dev, &params->assoc);
++
+     if ((num = m_data_model.analyze_sta_assoc_event(evt, pcmd)) > 0) {
+         m_orch->submit_commands(pcmd, static_cast<unsigned int> (num));
+     }
+@@ -545,6 +549,45 @@ void em_ctrl_t::handle_link_stats_alarm_report(em_bus_event_t *evt)
+     cJSON_Delete(parent);
+ }
+ 
++/* DisassociationEvent InitiatedBy from the 802.11 reason code. The message does not
++ * say which side sent the frame; only the reasons defined for one side are attributed. */
++static const char *disassoc_initiated_by(unsigned short reason_code)
++{
++    switch (reason_code) {
++    case 3: /* deauthenticated because sending STA is leaving */
++    case 8: /* disassociated because sending STA is leaving BSS */
++        return "STA";
++    case 4: /* disassociated due to inactivity */
++    case 5: /* AP is unable to handle all currently associated STAs */
++    case 6: /* class 2 frame received from nonauthenticated STA */
++    case 7: /* class 3 frame received from nonassociated STA */
++        return "EasyMesh_Agent";
++    default:
++        return "Unknown";
++    }
++}
++
++bool em_ctrl_t::publish_event(const char *event, bus_data_prop_t *args)
++{
++    wifi_bus_desc_t *desc = get_bus_descriptor();
++    raw_data_t raw;
++    bool ok;
++
++    if (desc == NULL) {
++        return false;
++    }
++
++    memset(&raw, 0, sizeof(raw));
++    raw.data_type = bus_data_type_property;
++    raw.raw_data.bytes = args;
++
++    /* bus_data_free_fn releases the appended nodes and the values, the head node is ours to free. */
++    ok = (desc->bus_event_publish_fn(m_data_model.get_bus_hdl(), event, &raw) == 0);
++    desc->bus_data_free_fn(&raw);
++    free(args);
++    return ok;
++}
++
+ void em_ctrl_t::handle_failed_conn_msg(unsigned char *data, unsigned int len)
+ {
+     char *errors[EM_MAX_TLV_MEMBERS] = {0};
+@@ -628,47 +671,275 @@ void em_ctrl_t::handle_failed_conn_msg(unsigned char *data, unsigned int len)
+     dm_easy_mesh_t::macbytes_to_string(bssid, bssid_str);
+     dm_easy_mesh_t::macbytes_to_string(sta_mac, sta_str);
+ 
+-    cJSON *obj = cJSON_CreateObject();
+-    if (obj == nullptr) {
+-        em_printfout("Failed to allocate JSON object for FailedConnectionEvent");
++    if (get_bus_descriptor() == NULL) {
++        em_printfout("Bus descriptor is null");
+         return;
+     }
+ 
+-    cJSON_AddStringToObject(obj, "BSSID", bssid_str);
+-    cJSON_AddStringToObject(obj, "MACAddress", sta_str);
+-    cJSON_AddNumberToObject(obj, "StatusCode", status_code);
+-    cJSON_AddNumberToObject(obj, "ReasonCode", reason_code);
+-    cJSON_AddStringToObject(obj, "TimeStamp", timestamp);
++    bus_data_prop_t *args = NULL;
++    tr_181_t::tr181_append_string_prop(&args, "BSSID", bssid_str);
++    tr_181_t::tr181_append_string_prop(&args, "MACAddress", sta_str);
++    tr_181_t::tr181_append_uint32_prop(&args, "StatusCode", status_code);
++    tr_181_t::tr181_append_uint32_prop(&args, "ReasonCode", reason_code);
++    tr_181_t::tr181_append_string_prop(&args, "TimeStamp", timestamp);
+ 
+-    char *str = cJSON_Print(obj);
+-    cJSON_Delete(obj);
++    if (publish_event(DEVICE_WIFI_DATAELEMENTS_FAILED_CONNECTION, args)) {
++        em_printfout("FailedConnectionEvent published: bssid=%s sta=%s status=%u reason=%u",
++            bssid_str, sta_str, status_code, reason_code);
++    } else {
++        em_printfout("FailedConnectionEvent publish failed");
++    }
++}
+ 
+-    if (str == nullptr) {
+-        em_printfout("Failed to serialize FailedConnectionEvent JSON");
++void em_ctrl_t::record_client_disassoc(const mac_address_t dev, const em_client_assoc_event_t *assoc)
++{
++    std::string key = util::mac_to_string(dev) + "@" + util::mac_to_string(assoc->cli_mac_address);
++    em_recent_disassoc_t rec;
++
++    if (assoc->assoc_event) {
++        m_recent_disassoc.erase(key);
+         return;
+     }
+ 
+-    wifi_bus_desc_t *desc = get_bus_descriptor();
+-    if (desc == nullptr) {
+-        em_printfout("Bus descriptor is null");
+-        free(str);
++    memset(&rec, 0, sizeof(rec));
++    memcpy(rec.bssid, assoc->bssid, sizeof(bssid_t));
++    util::monotonic_now(&rec.ts);
++    for (auto it = m_recent_disassoc.begin(); it != m_recent_disassoc.end(); ) {
++        if (rec.ts.tv_sec - it->second.ts.tv_sec > EM_RECENT_DISASSOC_MAX_AGE_SEC) {
++            it = m_recent_disassoc.erase(it);
++        } else {
++            ++it;
++        }
++    }
++    m_recent_disassoc[key] = rec;
++}
++
++bool em_ctrl_t::resolve_client_disassoc(dm_easy_mesh_t *dm, mac_address_t sta_mac, bssid_t bssid, mac_address_t radiomac)
++{
++    std::string key = util::mac_to_string(dm->get_agent_al_interface_mac()) + "@" + util::mac_to_string(sta_mac);
++    struct timespec now;
++    bool recorded = false;
++
++    auto it = m_recent_disassoc.find(key);
++    if (it != m_recent_disassoc.end()) {
++        util::monotonic_now(&now);
++        if (now.tv_sec - it->second.ts.tv_sec <= EM_RECENT_DISASSOC_MAX_AGE_SEC) {
++            memcpy(bssid, it->second.bssid, sizeof(bssid_t));
++            recorded = true;
++        }
++        m_recent_disassoc.erase(it);
++    }
++
++    if (recorded) {
++        for (unsigned int i = 0; i < dm->get_num_radios(); i++) {
++            dm_bss_t *bss = dm->get_bss(dm->get_radio_info(i)->id.ruid, bssid);
++            if (bss != NULL) {
++                memcpy(radiomac, bss->m_bss_info.ruid.mac, sizeof(mac_address_t));
++                return true;
++            }
++        }
++        if (dm->resolve_ap_mld_to_fallback_ruid(bssid, radiomac)) {
++            return true;
++        }
++        em_printfout("Disassociation of sta=%s: no radio for bssid=%s", util::mac_to_string(sta_mac).c_str(),
++            util::mac_to_string(bssid).c_str());
++        return false;
++    }
++
++    for (dm_sta_t *sta = dm->get_first_sta(sta_mac); sta != NULL; sta = dm->get_next_sta(sta_mac, sta)) {
++        if (sta->m_sta_info.associated) {
++            memcpy(bssid, sta->m_sta_info.bssid, sizeof(bssid_t));
++            memcpy(radiomac, sta->m_sta_info.radiomac, sizeof(mac_address_t));
++            return true;
++        }
++    }
++
++    return false;
++}
++
++void em_ctrl_t::handle_client_disassoc_stats_msg(unsigned char *data, unsigned int len)
++{
++    char *errors[EM_MAX_TLV_MEMBERS] = {0};
++
++    if (em_msg_t(em_msg_type_client_disassoc_stats, em_profile_type_3, data, len).validate(errors) == 0) {
++        em_printfout("Client Disassociation Stats message validation failed");
+         return;
+     }
+ 
+-    raw_data_t raw;
+-    memset(&raw, 0, sizeof(raw));
+-    raw.data_type = bus_data_type_string;
+-    raw.raw_data.bytes = reinterpret_cast<unsigned char *>(str);
+-    raw.raw_data_len = static_cast<unsigned int>(strlen(str));
++    unsigned int hdr_size = static_cast<unsigned int>(sizeof(em_raw_hdr_t)) + static_cast<unsigned int>(sizeof(em_cmdu_t));
++    if (len <= hdr_size) {
++        em_printfout("Client Disassociation Stats message too short");
++        return;
++    }
++    em_raw_hdr_t *hdr = reinterpret_cast<em_raw_hdr_t *>(data);
++    unsigned char *tmp = data + hdr_size;
++    unsigned int remaining = len - hdr_size;
++    mac_address_t sta_mac = {0};
++    unsigned short reason_code = 0;
++    em_assoc_sta_traffic_sts_t stats;
++    bool has_sta = false, has_reason = false, has_stats = false;
+ 
+-    if (desc->bus_event_publish_fn(m_data_model.get_bus_hdl(), DEVICE_WIFI_DATAELEMENTS_FAILED_CONNECTION, &raw) == 0) {
+-        em_printfout("FailedConnectionEvent published: bssid=%s sta=%s status=%u reason=%u",
+-            bssid_str, sta_str, status_code, reason_code);
+-    } else {
+-        em_printfout("FailedConnectionEvent publish failed");
++    memset(&stats, 0, sizeof(stats));
++
++    while (remaining >= sizeof(em_tlv_t)) {
++        em_tlv_t *tlv = reinterpret_cast<em_tlv_t *>(tmp);
++        unsigned short tlv_len = ntohs(tlv->len);
++
++        if (tlv->type == em_tlv_type_eom) {
++            break;
++        }
++        if (remaining < sizeof(em_tlv_t) + tlv_len) {
++            break;
++        }
++
++        switch (tlv->type) {
++            case em_tlv_type_sta_mac_addr:
++                if (tlv_len >= sizeof(mac_address_t)) {
++                    memcpy(sta_mac, tlv->value, sizeof(mac_address_t));
++                    has_sta = true;
++                }
++                break;
++            case em_tlv_type_reason_code: {
++                if (tlv_len < sizeof(em_reason_code_t)) {
++                    em_printfout("Client Disassociation Stats malformed Reason Code TLV (len=%u)", static_cast<unsigned int>(tlv_len));
++                    break;
++                }
++                em_reason_code_t *rc = reinterpret_cast<em_reason_code_t *>(tlv->value);
++                reason_code = ntohs(rc->reason_code);
++                has_reason = true;
++                break;
++            }
++            case em_tlv_type_assoc_sta_traffic_sts:
++                if (tlv_len >= sizeof(em_assoc_sta_traffic_sts_t)) {
++                    memcpy(&stats, tlv->value, sizeof(stats));
++                    has_stats = true;
++                }
++                break;
++            default:
++                break;
++        }
++
++        tmp += sizeof(em_tlv_t) + tlv_len;
++        remaining -= static_cast<unsigned int>(sizeof(em_tlv_t)) + tlv_len;
++    }
++
++    if (!has_sta || !has_reason || !has_stats) {
++        em_printfout("Client Disassociation Stats message missing mandatory TLVs");
++        return;
++    }
++    if (memcmp(stats.sta_mac_addr, sta_mac, sizeof(mac_address_t)) != 0) {
++        em_printfout("Client Disassociation Stats message: STA MAC Address TLV and Associated STA Traffic Stats TLV disagree");
++        return;
++    }
++
++    /* The data model is updated on the controller thread, like the Topology Notification. */
++    em_bus_event_type_client_disassoc_stats_params_t params;
++    memset(&params, 0, sizeof(params));
++    memcpy(params.dev, hdr->src, sizeof(mac_address_t));
++    memcpy(params.stats.sta_mac, sta_mac, sizeof(mac_address_t));
++    params.stats.reason_code = reason_code;
++    params.stats.bytes_sent = ntohl(stats.bytes_sent);
++    params.stats.bytes_recv = ntohl(stats.bytes_recv);
++    params.stats.packets_sent = ntohl(stats.packets_sent);
++    params.stats.packets_recv = ntohl(stats.packets_recv);
++    params.stats.tx_packets_errors = ntohl(stats.tx_packets_errors);
++    params.stats.rx_packets_errors = ntohl(stats.rx_packets_errors);
++    params.stats.retrans_count = ntohl(stats.retrans_count);
++    io_process(em_bus_event_type_client_disassoc_stats, reinterpret_cast<unsigned char *> (&params), sizeof(params));
++}
++
++void em_ctrl_t::handle_client_disassoc_stats_event(em_bus_event_t *evt)
++{
++    em_bus_event_type_client_disassoc_stats_params_t *params =
++        reinterpret_cast<em_bus_event_type_client_disassoc_stats_params_t *> (evt->u.raw_buff);
++    em_client_disassoc_stats_evt_data_t *stats = &params->stats;
++    unsigned short reason_code = stats->reason_code;
++    mac_addr_str_t sta_str;
++    dm_easy_mesh_t::macbytes_to_string(stats->sta_mac, sta_str);
++
++    dm_easy_mesh_t *dm = get_data_model(GLOBAL_NET_ID, params->dev);
++    if (dm == NULL) {
++        em_printfout("Client Disassociation Stats: no data model for agent %s", util::mac_to_string(params->dev).c_str());
++        return;
++    }
++    bssid_t bssid;
++    mac_address_t radiomac;
++    if (!resolve_client_disassoc(dm, stats->sta_mac, bssid, radiomac)) {
++        em_printfout("Client Disassociation Stats: no BSS known for sta=%s, DisassociationEvent not published", sta_str);
++        return;
+     }
+ 
+-    free(str);
++    struct timespec ts;
++    clock_gettime(CLOCK_REALTIME, &ts);
++    struct tm tm_info;
++    gmtime_r(&ts.tv_sec, &tm_info);
++    char timestamp[MAX_TIMESTAMP_STRLEN];
++    snprintf(timestamp, sizeof(timestamp), "%04d-%02d-%02dT%02d:%02d:%02dZ",
++        tm_info.tm_year + 1900, tm_info.tm_mon + 1, tm_info.tm_mday,
++        tm_info.tm_hour, tm_info.tm_min, tm_info.tm_sec);
++
++    mac_addr_str_t bssid_str;
++    dm_easy_mesh_t::macbytes_to_string(bssid, bssid_str);
++
++    /* The last metrics of the station, as the data model reported them before it left.
++     * An MLD client is stored under each affiliated BSSID, so the AP MLD BSSID of the
++     * notification does not give its row: take the row of the STA on the resolved radio. */
++    em_sta_info_t *last = dm->get_sta_info(stats->sta_mac, bssid, radiomac, em_target_sta_map_consolidated);
++    if (last == NULL) {
++        last = dm->get_sta_info_on_radio(stats->sta_mac, radiomac, em_target_sta_map_consolidated);
++    }
++    if (last == NULL) {
++        last = dm->get_sta_info_on_radio(stats->sta_mac, radiomac, em_target_sta_map_assoc);
++    }
++
++    /* The radio noise and its operating channel. */
++    dm_radio_t *radio = dm->get_radio(radiomac);
++    unsigned int op_class = 0, channel = 0;
++    for (unsigned int i = 0; i < dm->get_num_op_class(); i++) {
++        em_op_class_info_t *oc = dm->get_op_class_info(i);
++        if ((oc->id.type == em_op_class_type_current) &&
++            (memcmp(oc->id.ruid, radiomac, sizeof(mac_address_t)) == 0)) {
++            op_class = oc->op_class;
++            channel = oc->channel;
++            break;
++        }
++    }
++
++    if (get_bus_descriptor() == NULL) {
++        em_printfout("Bus descriptor is null");
++        return;
++    }
++
++    bus_data_prop_t *args = NULL;
++    tr_181_t::tr181_append_string_prop(&args, "BSSID", bssid_str);
++    tr_181_t::tr181_append_string_prop(&args, "MACAddress", sta_str);
++    tr_181_t::tr181_append_uint32_prop(&args, "ReasonCode", reason_code);
++    tr_181_t::tr181_append_uint64_prop(&args, "BytesSent", stats->bytes_sent);
++    tr_181_t::tr181_append_uint64_prop(&args, "BytesReceived", stats->bytes_recv);
++    tr_181_t::tr181_append_uint64_prop(&args, "PacketsSent", stats->packets_sent);
++    tr_181_t::tr181_append_uint64_prop(&args, "PacketsReceived", stats->packets_recv);
++    tr_181_t::tr181_append_uint32_prop(&args, "ErrorsSent", stats->tx_packets_errors);
++    tr_181_t::tr181_append_uint32_prop(&args, "ErrorsReceived", stats->rx_packets_errors);
++    tr_181_t::tr181_append_uint32_prop(&args, "RetransCount", stats->retrans_count);
++    tr_181_t::tr181_append_string_prop(&args, "TimeStamp", timestamp);
++    tr_181_t::tr181_append_uint32_prop(&args, "LastDataDownlinkRate", last ? last->last_dl_rate : 0);
++    tr_181_t::tr181_append_uint32_prop(&args, "LastDataUplinkRate", last ? last->last_ul_rate : 0);
++    tr_181_t::tr181_append_uint64_prop(&args, "UtilizationReceive", last ? last->util_rx : 0);
++    tr_181_t::tr181_append_uint64_prop(&args, "UtilizationTransmit", last ? last->util_tx : 0);
++    tr_181_t::tr181_append_uint32_prop(&args, "EstMACDataRateDownlink", last ? last->est_dl_rate : 0);
++    tr_181_t::tr181_append_uint32_prop(&args, "EstMACDataRateUplink", last ? last->est_ul_rate : 0);
++    tr_181_t::tr181_append_uint32_prop(&args, "SignalStrength", static_cast<uint32_t>(dm_easy_mesh_ctrl_t::sta_signal_strength_rcpi(last)));
++    tr_181_t::tr181_append_uint32_prop(&args, "LastConnectTime", last ? last->last_conn_time : 0);
++    tr_181_t::tr181_append_uint32_prop(&args, "Noise", radio ? static_cast<uint32_t>(radio->get_radio_info()->noise) : 0);
++    tr_181_t::tr181_append_string_prop(&args, "InitiatedBy", disassoc_initiated_by(reason_code));
++    tr_181_t::tr181_append_uint32_prop(&args, "OpClass", op_class);
++    tr_181_t::tr181_append_uint32_prop(&args, "Channel", channel);
++
++    if (publish_event(DEVICE_WIFI_DATAELEMENTS_DISASSOCIATION, args)) {
++        em_printfout("DisassociationEvent published: bssid=%s sta=%s reason=%u", bssid_str, sta_str, reason_code);
++    } else {
++        em_printfout("DisassociationEvent publish failed");
++    }
+ }
+ 
+ 
+@@ -916,6 +1185,10 @@ void em_ctrl_t::handle_bus_event(em_bus_event_t *evt)
+ 			handle_sta_assoc_event(evt);
+ 			break;
+ 
++        case em_bus_event_type_client_disassoc_stats:
++            handle_client_disassoc_stats_event(evt);
++            break;
++
+         case em_bus_event_type_mld_reconfig:
+ 			handle_mld_reconfig(evt);
+ 			break;
+@@ -1299,6 +1572,18 @@ em_t *em_ctrl_t::find_em_for_msg_type(unsigned char *data, unsigned int len, em_
+             }
+             break;
+ 
++        case em_msg_type_client_disassoc_stats: {
++            mac_address_t sta_mac;
++
++            if (em_msg_t(data + (sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t)),
++                    len - static_cast<unsigned int> (sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t))).get_sta_mac(&sta_mac) == false) {
++                em_printfout("Could not find STA MAC in msg:0x%04x", htons(cmdu->type));
++                return NULL;
++            }
++            em = al_em;
++            break;
++        }
++
+         case em_msg_type_autoconf_resp:
+         case em_msg_type_topo_query:
+         case em_msg_type_autoconf_renew:
+@@ -1506,7 +1791,10 @@ void em_ctrl_t::start_complete()
+             { bus_data_type_string, false, 0, 0, 0, NULL } },
+         { const_cast<char*>(DEVICE_WIFI_DATAELEMENTS_FAILED_CONNECTION), bus_element_type_event,
+             { NULL, NULL , NULL, NULL, NULL, NULL }, slow_speed, ZERO_TABLE,
+-            { bus_data_type_string, false, 0, 0, 0, NULL } },
++            { bus_data_type_property, false, 0, 0, 0, NULL } },
++        { const_cast<char*>(DEVICE_WIFI_DATAELEMENTS_DISASSOCIATION), bus_element_type_event,
++            { NULL, NULL , NULL, NULL, NULL, NULL }, slow_speed, ZERO_TABLE,
++            { bus_data_type_property, false, 0, 0, 0, NULL } },
+         { const_cast<char*>(DEVICE_WIFI_DATAELEMENTS_NETWORK_SETSSID_CMD), bus_element_type_method,
+             { NULL, NULL , NULL, NULL, NULL, tr_181_t::setssid_handler}, slow_speed, ZERO_TABLE,
+             { bus_data_type_property, false, 0, 0, 0, NULL } },
+diff --git a/src/ctrl/tr_181/wfa_data_model/tr_181_helper.cpp b/src/ctrl/tr_181/wfa_data_model/tr_181_helper.cpp
+index d0e2183..2c9e56d 100644
+--- a/src/ctrl/tr_181/wfa_data_model/tr_181_helper.cpp
++++ b/src/ctrl/tr_181/wfa_data_model/tr_181_helper.cpp
+@@ -198,6 +198,75 @@ bus_data_prop_t *tr_181_t::tr181_alloc_string_prop(const char *name, const char
+     return prop;
+ }
+ 
++// Create a property with the given name; the value is set by the caller.
++static bus_data_prop_t *tr181_alloc_prop(const char *name)
++{
++    if (!name) return nullptr;
++
++    bus_data_prop_t *prop = static_cast<bus_data_prop_t *>(calloc(1, sizeof(bus_data_prop_t)));
++    if (!prop) return nullptr;
++
++    size_t name_len = strnlen(name, sizeof(prop->name) - 1U);
++    memcpy(prop->name, name, name_len);
++    prop->name[name_len] = '\0';
++    prop->name_len = static_cast<uint32_t>(name_len);
++    prop->is_data_set = true;
++    prop->status = bus_error_success;
++    return prop;
++}
++
++bus_data_prop_t *tr_181_t::tr181_alloc_uint32_prop(const char *name, uint32_t value)
++{
++    bus_data_prop_t *prop = tr181_alloc_prop(name);
++    if (!prop) return nullptr;
++
++    prop->value.data_type = bus_data_type_uint32;
++    prop->value.raw_data.u32 = value;
++    prop->value.raw_data_len = sizeof(uint32_t);
++    return prop;
++}
++
++bus_data_prop_t *tr_181_t::tr181_alloc_uint64_prop(const char *name, uint64_t value)
++{
++    bus_data_prop_t *prop = tr181_alloc_prop(name);
++    if (!prop) return nullptr;
++
++    prop->value.data_type = bus_data_type_uint64;
++    prop->value.raw_data.u64 = value;
++    prop->value.raw_data_len = sizeof(uint64_t);
++    return prop;
++}
++
++void tr_181_t::tr181_prop_append(bus_data_prop_t **list, bus_data_prop_t *prop)
++{
++    if (!list || !prop) return;
++    if (!*list) {
++        *list = prop;
++        return;
++    }
++
++    bus_data_prop_t *last = *list;
++    while (last->next_data) {
++        last = last->next_data;
++    }
++    last->next_data = prop;
++}
++
++void tr_181_t::tr181_append_string_prop(bus_data_prop_t **list, const char *name, const char *value)
++{
++    tr181_prop_append(list, tr181_alloc_string_prop(name, value));
++}
++
++void tr_181_t::tr181_append_uint32_prop(bus_data_prop_t **list, const char *name, uint32_t value)
++{
++    tr181_prop_append(list, tr181_alloc_uint32_prop(name, value));
++}
++
++void tr_181_t::tr181_append_uint64_prop(bus_data_prop_t **list, const char *name, uint64_t value)
++{
++    tr181_prop_append(list, tr181_alloc_uint64_prop(name, value));
++}
++
+ // Build a "Status" output property with the given status string.
+ bus_data_prop_t *tr_181_t::tr181_set_status_output_prop(const char *status)
+ {
+diff --git a/src/dm/dm_easy_mesh.cpp b/src/dm/dm_easy_mesh.cpp
+index 3dbe7b4..021c8e5 100644
+--- a/src/dm/dm_easy_mesh.cpp
++++ b/src/dm/dm_easy_mesh.cpp
+@@ -3527,6 +3527,31 @@ em_sta_info_t *dm_easy_mesh_t::get_sta_info(mac_address_t sta_mac, bssid_t bssid
+     return &sta->m_sta_info;
+ }
+ 
++em_sta_info_t *dm_easy_mesh_t::get_sta_info_on_radio(const mac_address_t sta_mac, const mac_address_t ruid, em_target_sta_map_t target)
++{
++    hash_map_t *map;
++    dm_sta_t *sta;
++
++    if (target == em_target_sta_map_assoc) {
++        map = m_sta_assoc_map;
++    } else if (target == em_target_sta_map_disassoc) {
++        map = m_sta_dassoc_map;
++    } else {
++        map = m_sta_map;
++    }
++
++    sta = static_cast<dm_sta_t *> (hash_map_get_first(map));
++    while (sta != NULL) {
++        if ((memcmp(sta->m_sta_info.id, sta_mac, sizeof(mac_address_t)) == 0) &&
++            (memcmp(sta->m_sta_info.radiomac, ruid, sizeof(mac_address_t)) == 0)) {
++            return &sta->m_sta_info;
++        }
++        sta = static_cast<dm_sta_t *> (hash_map_get_next(map, sta));
++    }
++
++    return NULL;
++}
++
+ void dm_easy_mesh_t::put_sta_info(em_sta_info_t *sta_info, em_target_sta_map_t target)
+ {
+     hash_map_t *map;
+diff --git a/src/em/config/em_configuration.cpp b/src/em/config/em_configuration.cpp
+index 781a39b..1af6700 100644
+--- a/src/em/config/em_configuration.cpp
++++ b/src/em/config/em_configuration.cpp
+@@ -321,12 +321,12 @@ unsigned short em_configuration_t::create_client_assoc_event_tlv(unsigned char *
+ }
+ 
+ 
+-int em_configuration_t::send_client_disassoc_stats_msg(const dm_sta_t *dassoc_sta)
++int em_configuration_t::send_client_disassoc_stats_msg(const em_client_disassoc_stats_evt_data_t *evt)
+ {
+     unsigned short  msg_type = em_msg_type_client_disassoc_stats;
+     char *errors[EM_MAX_TLV_MEMBERS] = {0};
+     unsigned int i, len = 0;
+-    unsigned short sz, stats_sz, tlv_total_len;
++    unsigned short sz, tlv_total_len;
+     em_cmdu_t *cmdu;
+     em_tlv_t *tlv;
+     unsigned char buff[MAX_EM_BUFF_SZ];
+@@ -334,30 +334,13 @@ int em_configuration_t::send_client_disassoc_stats_msg(const dm_sta_t *dassoc_st
+     unsigned short type = htons(ETH_P_1905);
+     dm_easy_mesh_t *dm;
+     em_assoc_sta_mld_info_t *mld_info = NULL;
+-    dm_sta_t dassoc_stats_sta;
+-    em_sta_info_t *dassoc_stats_sta_info;
+-    const em_sta_info_t *sta_info;
+-    mac_address_t sta_id = {0}, radio_mac = {0};
+-    bssid_t bssid = {0};
++    em_assoc_sta_traffic_sts_t *stats;
+ 
+-    dm = get_data_model();
+-    if (dassoc_sta == NULL) {
+-        em_printfout("Client disassoc stats: input disassoc row is NULL");
++    if (evt == NULL) {
++        em_printfout("Client disassoc stats: NULL event");
+         return -1;
+     }
+-
+-    sta_info = &dassoc_sta->m_sta_info;
+-    memcpy(sta_id, dassoc_sta->m_sta_info.id, sizeof(mac_address_t));
+-    memcpy(bssid, dassoc_sta->m_sta_info.bssid, sizeof(bssid_t));
+-    memcpy(radio_mac, dassoc_sta->m_sta_info.radiomac, sizeof(mac_address_t));
+-
+-    // Resolve stats from the global DM to get the correct values instead of using the input from command.
+-    dassoc_stats_sta_info = dm->get_sta_info(sta_id, bssid, radio_mac, em_target_sta_map_disassoc);
+-    if (dassoc_stats_sta_info != NULL) {
+-        memcpy(&dassoc_stats_sta.m_sta_info, dassoc_stats_sta_info, sizeof(em_sta_info_t));
+-        dassoc_sta = &dassoc_stats_sta;
+-        sta_info = &dassoc_stats_sta.m_sta_info;
+-    }
++    dm = get_data_model();
+ 
+     // Ethernet header: dst (controller AL MAC), src (agent AL MAC), EtherType
+     memcpy(tmp, dm->get_ctrl_al_interface_mac(), sizeof(mac_address_t));
+@@ -385,7 +368,7 @@ int em_configuration_t::send_client_disassoc_stats_msg(const dm_sta_t *dassoc_st
+     // Resolve whether this STA belongs to an MLD client.
+     for (i = 0; i < dm->get_num_assoc_sta_mld(); i++) {
+         em_assoc_sta_mld_info_t &assoc_sta_mld_info = dm->m_assoc_sta_mld[i].m_assoc_sta_mld_info;
+-        if (memcmp(assoc_sta_mld_info.mac_addr, sta_info->id, sizeof(mac_address_t)) == 0) {
++        if (memcmp(assoc_sta_mld_info.mac_addr, evt->sta_mac, sizeof(mac_address_t)) == 0) {
+             mld_info = &assoc_sta_mld_info;
+             break;
+         }
+@@ -394,7 +377,7 @@ int em_configuration_t::send_client_disassoc_stats_msg(const dm_sta_t *dassoc_st
+     // STA MAC Address Type TLV (17.2.23)
+     tlv = reinterpret_cast<em_tlv_t *>(tmp);
+     tlv->type = em_tlv_type_sta_mac_addr;
+-    memcpy(tlv->value, sta_info->id, sizeof(mac_address_t));
++    memcpy(tlv->value, evt->sta_mac, sizeof(mac_address_t));
+     tlv->len = htons(sizeof(mac_address_t));
+ 
+     tmp += (sizeof(em_tlv_t) + sizeof(mac_address_t));
+@@ -404,7 +387,7 @@ int em_configuration_t::send_client_disassoc_stats_msg(const dm_sta_t *dassoc_st
+     tlv = reinterpret_cast<em_tlv_t *>(tmp);
+     tlv->type = em_tlv_type_reason_code;
+     em_reason_code_t *rc = reinterpret_cast<em_reason_code_t *>(tlv->value);
+-    rc->reason_code = htons(dassoc_sta->m_sta_info.reason_code);
++    rc->reason_code = htons(evt->reason_code);
+     sz = static_cast<unsigned short>(sizeof(em_reason_code_t));
+     tlv->len = htons(sz);
+ 
+@@ -414,11 +397,20 @@ int em_configuration_t::send_client_disassoc_stats_msg(const dm_sta_t *dassoc_st
+     // Associated STA Traffic Stats TLV (17.2.35)
+     tlv = reinterpret_cast<em_tlv_t *>(tmp);
+     tlv->type = em_tlv_type_assoc_sta_traffic_sts;
+-    stats_sz = static_cast<unsigned short>(static_cast<em_t *>(this)->create_assoc_sta_traffic_stats_tlv(tlv->value, dassoc_sta));
+-    tlv->len = htons(stats_sz);
+-    tlv_total_len = static_cast<unsigned short>(sizeof(em_tlv_t) + stats_sz);
+-    tmp += tlv_total_len;
+-    len += static_cast<unsigned int>(tlv_total_len);
++    stats = reinterpret_cast<em_assoc_sta_traffic_sts_t *>(tlv->value);
++    memcpy(stats->sta_mac_addr, evt->sta_mac, sizeof(mac_address_t));
++    stats->bytes_sent = htonl(evt->bytes_sent);
++    stats->bytes_recv = htonl(evt->bytes_recv);
++    stats->packets_sent = htonl(evt->packets_sent);
++    stats->packets_recv = htonl(evt->packets_recv);
++    stats->tx_packets_errors = htonl(evt->tx_packets_errors);
++    stats->rx_packets_errors = htonl(evt->rx_packets_errors);
++    stats->retrans_count = htonl(evt->retrans_count);
++    sz = static_cast<unsigned short>(sizeof(em_assoc_sta_traffic_sts_t));
++    tlv->len = htons(sz);
++
++    tmp += (sizeof(em_tlv_t) + sz);
++    len += static_cast<unsigned int>(sizeof(em_tlv_t) + sz);
+ 
+     // Zero or more Affiliated STA Metrics TLVs (17.2.100)
+     tlv_total_len = create_affiliated_sta_metrics_tlvs(tmp, dm, mld_info, em_target_sta_map_disassoc);
+@@ -443,7 +435,8 @@ int em_configuration_t::send_client_disassoc_stats_msg(const dm_sta_t *dassoc_st
+         return -1;
+     }
+ 
+-    em_printfout("Client disassoc stats sent");
++    em_printfout("Client disassoc stats sent: sta=%s bssid=%s reason=%u",
++        util::mac_to_string(evt->sta_mac).c_str(), util::mac_to_string(evt->bssid).c_str(), evt->reason_code);
+ 
+     return static_cast<int>(len);
+ }
+@@ -702,7 +695,6 @@ void em_configuration_t::handle_state_topology_notify()
+     dm_easy_mesh_t *dm;
+     dm_sta_t *sta;
+     int notif_ret;
+-    int disassoc_stats_ret;
+     std::string sta_str;
+ 
+     dm = get_current_cmd()->get_data_model();
+@@ -718,12 +710,7 @@ void em_configuration_t::handle_state_topology_notify()
+     while (sta != NULL) {
+             sta_str = util::mac_to_string(sta->m_sta_info.id);
+             notif_ret = send_topology_notification_by_client(sta->m_sta_info.id, sta->m_sta_info.bssid, false);
+-            if (notif_ret >= 0) {
+-                disassoc_stats_ret = send_client_disassoc_stats_msg(sta);
+-                if (disassoc_stats_ret < 0) {
+-                    em_printfout("topo notification: stats send failed for sta=%s", sta_str.c_str());
+-                }
+-            } else {
++            if (notif_ret < 0) {
+                 em_printfout("topo notification: disassoc notif failed for sta=%s", sta_str.c_str());
+             }
+         sta = static_cast<dm_sta_t *> (hash_map_get_next(dm->m_sta_dassoc_map, sta));
+diff --git a/src/em/em.cpp b/src/em/em.cpp
+index 3760809..e1ba0dd 100644
+--- a/src/em/em.cpp
++++ b/src/em/em.cpp
+@@ -385,6 +385,7 @@ void em_t::proto_process(unsigned char *data, unsigned int len)
+             break;
+ 
+         case em_msg_type_failed_conn:
++        case em_msg_type_client_disassoc_stats:
+             em_metrics_t::process_msg(data, len);
+             break;
+ 
+@@ -455,6 +456,18 @@ void em_t::proto_process(em_cmd_event_t *cevt)
+             }
+             break;
+         }
++        case em_cmd_event_type_client_disassoc_stats:
++        {
++            em_client_disassoc_stats_evt_data_t *disassoc_evt =
++                static_cast<em_client_disassoc_stats_evt_data_t *>(cevt->cmd_ptr);
++
++            if (disassoc_evt != NULL) {
++                send_client_disassoc_stats_msg(disassoc_evt);
++                free(disassoc_evt);
++                cevt->cmd_ptr = NULL;
++            }
++            break;
++        }
+         default:
+             em_printfout("unhandled cmd type %d", cevt->type);
+             break;
+diff --git a/src/em/em_msg.cpp b/src/em/em_msg.cpp
+index 3d671cc..7694e9f 100644
+--- a/src/em/em_msg.cpp
++++ b/src/em/em_msg.cpp
+@@ -205,6 +205,13 @@ bool em_msg_t::get_sta_mac(mac_address_t *mac)
+             }
+             memcpy(mac, tlv->value, sizeof(mac_address_t));
+             return true;
++        } else if (tlv->type == em_tlv_type_sta_mac_addr) {
++            if (value_len < sizeof(mac_address_t)) {
++                em_printfout("Error: TLV data too small");
++                return false;
++            }
++            memcpy(mac, tlv->value, sizeof(mac_address_t));
++            return true;
+         }
+ 
+         len -= static_cast<unsigned int> (sizeof(em_tlv_t) + value_len);
+diff --git a/src/em/metrics/em_metrics.cpp b/src/em/metrics/em_metrics.cpp
+index bcc9b1d..ba4c2b3 100644
+--- a/src/em/metrics/em_metrics.cpp
++++ b/src/em/metrics/em_metrics.cpp
+@@ -3898,6 +3898,6 @@ void em_metrics_t::process_msg(unsigned char *data, unsigned int len)
+ 
+         case em_msg_type_client_disassoc_stats:
+-            handle_client_disassoc_stats(data, len);
++            get_mgr()->handle_client_disassoc_stats_msg(data, len);
+             break;
+ 
+         case em_msg_type_assoc_status_notif:
+diff --git a/tests/test_l1_em_msg.cpp b/tests/test_l1_em_msg.cpp
+index fee17f8..e41fb3a 100644
+--- a/tests/test_l1_em_msg.cpp
++++ b/tests/test_l1_em_msg.cpp
+@@ -6497,6 +6497,136 @@ TEST(em_tlv_member_t, em_tlv_member_t_destructor_invoked_valid_instance) {
+     std::cout << "Exiting em_tlv_member_t_destructor_invoked_valid_instance test" << std::endl;
+ }
+ 
++/**
++ * @brief get_sta_mac() returns the address carried by a STA MAC Address TLV.
++ *
++ * The Client Disassociation Stats message is routed on this TLV before it is validated.
++ *
++ * **Test Procedure:**
++ * | Variation / Step | Description                                   | Test Data                               | Expected Result                      | Notes       |
++ * | :--------------: | --------------------------------------------- | --------------------------------------- | ------------------------------------ | ----------- |
++ * | 01               | STA MAC Address TLV with a 6-octet value      | mac = 02:11:22:33:44:55, then EOM       | Returns true, mac copied             | Should Pass |
++ */
++TEST(em_msg_t, get_sta_mac_from_sta_mac_addr_tlv)
++{
++    std::cout << "Entering get_sta_mac_from_sta_mac_addr_tlv test" << std::endl;
++    unsigned char buffer[64] = {0};
++    size_t offset = 0;
++    const unsigned char sta[MAC_LEN] = {0x02, 0x11, 0x22, 0x33, 0x44, 0x55};
++    write_tlv(buffer + offset, em_tlv_type_sta_mac_addr, sta, MAC_LEN);
++    offset += TLV_HEADER_SIZE + MAC_LEN;
++    write_tlv(buffer + offset, em_tlv_type_eom, nullptr, 0);
++    offset += TLV_HEADER_SIZE;
++    em_msg_t msg(em_msg_type_client_disassoc_stats, em_profile_type_3, buffer, static_cast<unsigned int>(offset));
++    mac_address_t mac = {0};
++    EXPECT_TRUE(msg.get_sta_mac(&mac));
++    EXPECT_EQ(memcmp(mac, sta, MAC_LEN), 0);
++    std::cout << "Exiting get_sta_mac_from_sta_mac_addr_tlv test" << std::endl;
++}
++
++/**
++ * @brief get_sta_mac() rejects a STA MAC Address TLV shorter than an address.
++ *
++ * **Test Procedure:**
++ * | Variation / Step | Description                                   | Test Data                               | Expected Result                      | Notes       |
++ * | :--------------: | --------------------------------------------- | --------------------------------------- | ------------------------------------ | ----------- |
++ * | 01               | STA MAC Address TLV with a 5-octet value      | 5 bytes, then EOM                       | Returns false                        | Should Pass |
++ */
++TEST(em_msg_t, get_sta_mac_sta_mac_addr_tlv_too_short)
++{
++    std::cout << "Entering get_sta_mac_sta_mac_addr_tlv_too_short test" << std::endl;
++    unsigned char buffer[64] = {0};
++    size_t offset = 0;
++    const unsigned char sta[MAC_LEN - 1] = {0x02, 0x11, 0x22, 0x33, 0x44};
++    write_tlv(buffer + offset, em_tlv_type_sta_mac_addr, sta, MAC_LEN - 1);
++    offset += TLV_HEADER_SIZE + MAC_LEN - 1;
++    write_tlv(buffer + offset, em_tlv_type_eom, nullptr, 0);
++    offset += TLV_HEADER_SIZE;
++    em_msg_t msg(em_msg_type_client_disassoc_stats, em_profile_type_3, buffer, static_cast<unsigned int>(offset));
++    mac_address_t mac = {0};
++    EXPECT_FALSE(msg.get_sta_mac(&mac));
++    std::cout << "Exiting get_sta_mac_sta_mac_addr_tlv_too_short test" << std::endl;
++}
++
++/* Client Disassociation Stats message: STA MAC Address, Reason Code and Associated STA Traffic Stats TLVs (17.1.41). */
++static unsigned int build_client_disassoc_stats_msg(unsigned char *buffer, bool with_reason, unsigned short stats_len)
++{
++    unsigned int len = sizeof(em_raw_hdr_t) + sizeof(em_cmdu_t);
++    unsigned char sta[MAC_LEN] = {0x02, 0x11, 0x22, 0x33, 0x44, 0x55};
++    unsigned char reason[2] = {0x00, 0x08};
++    unsigned char stats[sizeof(em_assoc_sta_traffic_sts_t)] = {0};
++
++    memcpy(stats, sta, MAC_LEN);
++    em_msg_t::add_tlv(buffer + len, &len, em_tlv_type_sta_mac_addr, sta, sizeof(sta));
++    if (with_reason) {
++        em_msg_t::add_tlv(buffer + len, &len, em_tlv_type_reason_code, reason, sizeof(reason));
++    }
++    em_msg_t::add_tlv(buffer + len, &len, em_tlv_type_assoc_sta_traffic_sts, stats, stats_len);
++    em_msg_t::add_tlv(buffer + len, &len, em_tlv_type_eom, nullptr, 0);
++    return len;
++}
++
++/**
++ * @brief validate() accepts a Client Disassociation Stats message with its three mandatory TLVs.
++ *
++ * **Test Procedure:**
++ * | Variation / Step | Description                                              | Test Data                                   | Expected Result | Notes       |
++ * | :--------------: | -------------------------------------------------------- | ------------------------------------------- | --------------- | ----------- |
++ * | 01               | STA MAC Address, Reason Code, Traffic Stats (34 octets)  | em_msg_type_client_disassoc_stats, profile 3 | Returns true    | Should Pass |
++ */
++TEST(em_msg_t, validate_client_disassoc_stats_all_mandatory_tlvs)
++{
++    std::cout << "Entering validate_client_disassoc_stats_all_mandatory_tlvs test" << std::endl;
++    unsigned char buffer[256] = {0};
++    unsigned int len = build_client_disassoc_stats_msg(buffer, true, sizeof(em_assoc_sta_traffic_sts_t));
++    em_msg_t msg(em_msg_type_client_disassoc_stats, em_profile_type_3, buffer, len);
++    char *errors[EM_MAX_TLV_MEMBERS] = {nullptr};
++    EXPECT_TRUE(msg.validate(errors));
++    std::cout << "Exiting validate_client_disassoc_stats_all_mandatory_tlvs test" << std::endl;
++}
++
++/**
++ * @brief validate() rejects a Client Disassociation Stats message without a Reason Code TLV.
++ *
++ * **Test Procedure:**
++ * | Variation / Step | Description                                   | Test Data                                   | Expected Result                                   | Notes       |
++ * | :--------------: | --------------------------------------------- | ------------------------------------------- | ------------------------------------------------- | ----------- |
++ * | 01               | STA MAC Address and Traffic Stats only        | em_msg_type_client_disassoc_stats, profile 3 | Returns false, errors[0] names 17.2.64            | Should Pass |
++ */
++TEST(em_msg_t, validate_client_disassoc_stats_missing_reason_code)
++{
++    std::cout << "Entering validate_client_disassoc_stats_missing_reason_code test" << std::endl;
++    unsigned char buffer[256] = {0};
++    unsigned int len = build_client_disassoc_stats_msg(buffer, false, sizeof(em_assoc_sta_traffic_sts_t));
++    em_msg_t msg(em_msg_type_client_disassoc_stats, em_profile_type_3, buffer, len);
++    char *errors[EM_MAX_TLV_MEMBERS] = {nullptr};
++    EXPECT_FALSE(msg.validate(errors));
++    ASSERT_NE(errors[0], nullptr);
++    EXPECT_STREQ(errors[0], "17.2.64 of Wi-Fi Easy Mesh 5.0");
++    std::cout << "Exiting validate_client_disassoc_stats_missing_reason_code test" << std::endl;
++}
++
++/**
++ * @brief validate() rejects a Client Disassociation Stats message whose Traffic Stats TLV is too short.
++ *
++ * **Test Procedure:**
++ * | Variation / Step | Description                                   | Test Data                                   | Expected Result                                   | Notes       |
++ * | :--------------: | --------------------------------------------- | ------------------------------------------- | ------------------------------------------------- | ----------- |
++ * | 01               | Traffic Stats TLV one octet short             | stats_len = 33                              | Returns false, errors[0] names 17.2.35            | Should Pass |
++ */
++TEST(em_msg_t, validate_client_disassoc_stats_short_traffic_stats)
++{
++    std::cout << "Entering validate_client_disassoc_stats_short_traffic_stats test" << std::endl;
++    unsigned char buffer[256] = {0};
++    unsigned int len = build_client_disassoc_stats_msg(buffer, true, sizeof(em_assoc_sta_traffic_sts_t) - 1);
++    em_msg_t msg(em_msg_type_client_disassoc_stats, em_profile_type_3, buffer, len);
++    char *errors[EM_MAX_TLV_MEMBERS] = {nullptr};
++    EXPECT_FALSE(msg.validate(errors));
++    ASSERT_NE(errors[0], nullptr);
++    EXPECT_STREQ(errors[0], "17.2.35 of Wi-Fi Easy Mesh 5.0");
++    std::cout << "Exiting validate_client_disassoc_stats_short_traffic_stats test" << std::endl;
++}
++
+ /**
+  * @brief Build a frame with a header, a copied TLV, a produced TLV and the EOM TLV and verify its layout.
+  *

@@ -1,0 +1,121 @@
+From f5c5c86fc416b21188e93b65ed7be5f4c2043b69 Mon Sep 17 00:00:00 2001
+From: Amalesh Nandh KR <anandhkr@plume.com>
+Date: Tue, 26 May 2026 22:58:10 +0530
+Subject: [PATCH] CORE-1379: Implement Sync code for Device Table Implemented
+ code changes to handle Device table row
+
+Test Procedure: Do a get operation for multi-instance object for device table using usp-pa.
+
+Signed-off-by: Amalesh Nandh K R <anandhkr@plume.com>
+---
+ inc/tr_181.h                              |  1 +
+ src/ctrl/dm_easy_mesh_ctrl.cpp            |  1 +
+ src/ctrl/tr_181/wfa_data_model/tr_181.cpp | 64 ++++++++++++++++++++++++++-----
+ 3 files changed, 56 insertions(+), 10 deletions(-)
+
+diff --git a/inc/tr_181.h b/inc/tr_181.h
+--- a/inc/tr_181.h
++++ b/inc/tr_181.h
+@@ -83,6 +83,7 @@ static const yang_to_tr181_map g_yang_map[] = {
+ };
+ 
+ typedef enum {
++    em_bus_table_type_device,
+     em_bus_table_type_radio,
+     em_bus_table_type_bss,
+     em_bus_table_type_sta,
+diff --git a/src/ctrl/dm_easy_mesh_ctrl.cpp b/src/ctrl/dm_easy_mesh_ctrl.cpp
+--- a/src/ctrl/dm_easy_mesh_ctrl.cpp
++++ b/src/ctrl/dm_easy_mesh_ctrl.cpp
+@@ -10428,6 +10428,7 @@ void dm_easy_mesh_ctrl_t::update_network_topology()
+         dm = get_next_dm(dm);
+     }
+     em_printfout("-----Updating network topology <end>-------");
++    this->sync_table_rows(em_bus_table_type_device, NULL);
+     g_network_topology->print_topology();
+ }
+ 
+diff --git a/src/ctrl/tr_181/wfa_data_model/tr_181.cpp b/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
+--- a/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
++++ b/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
+@@ -833,6 +833,13 @@ int tr_181_t::sync_table_rows(em_bus_table_type_t table_type, mac_address_t al_m
+     dm_easy_mesh_t *dm;
+     int dev_id;
+     char table_path[256];
++    unsigned int num_of_dms;
++    unsigned int rows_to_add;
++    unsigned int device_num;
++    unsigned int i;
++    uint32_t inst_num;
++    char row_path[256];
++    bus_error_t rc;
+ 
+     if (desc == NULL || desc->bus_add_table_row_fn == NULL) {
+         em_printfout("%s:%d: bus descriptor or handle not available", __func__, __LINE__);
+@@ -848,19 +855,56 @@ int tr_181_t::sync_table_rows(em_bus_table_type_t table_type, mac_address_t al_m
+         return RETURN_ERR;
+     }
+ 
+-    dm = dm_ctrl->get_data_model(GLOBAL_NET_ID, al_mac);
+-    if (dm == NULL) {
+-        em_printfout("%s:%d: DM not found for given AL MAC", __func__, __LINE__);
+-        return RETURN_ERR;
+-    }
++    if(table_type != em_bus_table_type_device) {
++        dm = dm_ctrl->get_data_model(GLOBAL_NET_ID, al_mac);
++        if (dm == NULL) {
++            em_printfout("%s:%d: DM not found for given AL MAC", __func__, __LINE__);
++            return RETURN_ERR;
++        }
+ 
+-    dev_id = dm->get_id();
+-    if ((dev_id < 1) || (dev_id > EM_MAX_DEVICES)) {
+-        em_printfout("%s:%d: invalid device id %d", __func__, __LINE__, dev_id);
+-        return RETURN_ERR;
++        dev_id = dm->get_id();
++        if ((dev_id < 1) || (dev_id > EM_MAX_DEVICES)) {
++            em_printfout("%s:%d: invalid device id %d", __func__, __LINE__, dev_id);
++            return RETURN_ERR;
++        }
+     }
+ 
+-    if (table_type == em_bus_table_type_radio) {
++    if(table_type == em_bus_table_type_device) {
++        num_of_dms = 0;
++        dm = dm_ctrl->get_first_dm();
++        while(dm != NULL) {
++            num_of_dms++;
++            dm = dm_ctrl->get_next_dm(dm);
++        }
++
++        if(num_of_dms == num_of_devices) {
++            em_printfout("%s:%d: Device count matches (%u), no sync needed", __func__, __LINE__, num_of_dms);
++        } else if(num_of_dms > num_of_devices) {
++            rows_to_add = num_of_dms - num_of_devices;
++            for(i = 0; i < rows_to_add; i++) {
++                inst_num = 0;
++                memset(table_path, 0, sizeof(table_path));
++                snprintf(table_path, sizeof(table_path), "%sDevice.", DATAELEMS_NETWORK);
++                rc = desc->bus_add_table_row_fn(&m_bus_handle, table_path, NULL, &inst_num);
++                if(rc != bus_error_success) {
++                    em_printfout("%s:%d: device bus_add_table_row_fn failed (rc=%d)", __func__, __LINE__, rc);
++                    continue;
++                }
++                em_printfout("%s:%d: added device row instNum:%u", __func__, __LINE__, inst_num);
++            }
++        } else {
++            for(device_num = num_of_devices; device_num > num_of_dms; --device_num) {
++                memset(row_path, 0, sizeof(row_path));
++                snprintf(row_path, sizeof(row_path), "%sDevice.%u", DATAELEMS_NETWORK, device_num);
++                rc = desc->bus_remove_table_row_fn(&m_bus_handle, row_path);
++                if(rc != bus_error_success) {
++                    em_printfout("%s:%d: device bus_remove_table_row_fn failed (rc=%d)", __func__, __LINE__, rc);
++                    continue;
++                }
++                em_printfout("%s:%d: removed device row %s", __func__, __LINE__, row_path);
++            }
++        }
++    } else if (table_type == em_bus_table_type_radio) {
+         snprintf(table_path, sizeof(table_path), DATAELEMS_NETWORK "Device.%d.Radio.", dev_id);
+         unsigned int dm_radios = dm->get_num_radios();
+         unsigned int bus_radio_count = bus_row_counters.radio[dev_id - 1];

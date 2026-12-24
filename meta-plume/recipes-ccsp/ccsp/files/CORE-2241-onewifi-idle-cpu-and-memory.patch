@@ -1,0 +1,94 @@
+From 0e6729ae6bc9f9aacc2386b9499da0cb3f790698 Mon Sep 17 00:00:00 2001
+From: Bulusu Somanath <bsomanath@plume.com>
+Date: Mon, 31 Aug 2026 05:45:56 +0000
+Subject: [PATCH] Cut OneWifi idle CPU and free the decoded AP metrics JSON
+
+Two idle-cost defects in the OneWifi tree, one CPU and one memory.
+
+Idle CPU: the radio diagnostic and neighbor-scan collectors run from
+monitor_function every 100 ms even for a radio that is disabled or
+parked on channel 0, where they cannot return meaningful data. Return
+early in that case, and rate-limit the resulting "Failed to get radio
+traffic statistics" error to once per 5 minutes per radio so the
+expected failure no longer drives log I/O.
+
+The /nvram/wifi*Dbg flags deliberately keep their access() semantics:
+RDK-B creates these with a bare touch, so an empty file must still
+enable logging.
+
+Memory: decode_em_ap_metrics_report_subdoc takes ownership of
+data->u.encoded.json, as shown by its existing cJSON_Delete calls on
+some validation failures. The success path and two other failures omit
+that release, leaking roughly 29 KB for every periodic AP metrics
+report. At a five-second interval this grows em_agent RSS by about
+5 MB every 15 minutes. Release the JSON tree on all remaining exits
+after ownership is acquired.
+
+Rebase note (OneWifi 882cddf69f): upstream now releases the JSON tree on
+all exits of decode_em_ap_metrics_report_subdoc itself, so the
+wifi_webconfig_em_ap_metrics_report.c hunks were dropped to avoid a
+double cJSON_Delete. Only the stats-collector changes remain.
+
+Signed-off-by: Bulusu Somanath <bsomanath@plume.com>
+---
+ source/stats/wifi_stats_radio_channel.c     |    3 +++
+ source/stats/wifi_stats_radio_diagnostics.c |   15 ++++++++++++++-
+ 2 files changed, 17 insertions(+), 1 deletion(-)
+
+diff -ruN a/source/stats/wifi_stats_radio_channel.c b/source/stats/wifi_stats_radio_channel.c
+--- a/source/stats/wifi_stats_radio_channel.c
++++ b/source/stats/wifi_stats_radio_channel.c
+@@ -881,6 +881,9 @@
+         return RETURN_ERR;
+     }
+ 
++    if ((radioOperation->enable == false) || (radioOperation->channel == 0)) {
++        return RETURN_OK;
++    }
+ 
+     // Update Channel Stats cache
+     if (args->scan_mode == WIFI_RADIO_SCAN_MODE_NONE) {
+diff -ruN a/source/stats/wifi_stats_radio_diagnostics.c b/source/stats/wifi_stats_radio_diagnostics.c
+--- a/source/stats/wifi_stats_radio_diagnostics.c
++++ b/source/stats/wifi_stats_radio_diagnostics.c
+@@ -25,11 +25,13 @@
+ #include <unistd.h>
+ #include <fcntl.h>
+ #include <errno.h>
++#include <time.h>
+ #include "wifi_monitor.h"
+ #include "wifi_ctrl.h"
+ #include "wifi_util.h"
+ #include "misc.h"
+ 
++static time_t radio_diag_last_fail[8];
+ int validate_radio_diagnostic_args(wifi_mon_stats_args_t *args)
+ {
+     if (args == NULL) {
+@@ -127,6 +129,10 @@
+         return RETURN_ERR;
+     }
+ 
++    if ((radioOperation->enable == false) || (radioOperation->channel == 0)) {
++        return RETURN_OK;
++    }
++
+     radioTrafficStats = (wifi_radioTrafficStats2_t *)calloc(1, sizeof(wifi_radioTrafficStats2_t));
+     if (radioTrafficStats == NULL) {
+         wifi_util_error_print(WIFI_MON, "%s:%d radioTrafficStats is NULL for radio_index : %d\n",__func__,__LINE__, args->radio_index);
+@@ -137,7 +143,14 @@
+     if (radioOperation->enable == true) {
+         ret = get_misc_descriptor()->wifi_getRadioTrafficStats2_fn(args->radio_index, radioTrafficStats);
+         if (ret != RETURN_OK) {
+-            wifi_util_error_print(WIFI_MON, "%s : %d  Failed to get radio traffic statistics for index %d\n",__func__,__LINE__, args->radio_index);
++            time_t now = time(NULL);
++
++            if ((args->radio_index < 8) &&
++                ((radio_diag_last_fail[args->radio_index] == 0) ||
++                 ((now - radio_diag_last_fail[args->radio_index]) >= 300))) {
++                wifi_util_error_print(WIFI_MON, "%s : %d  Failed to get radio traffic statistics for index %d\n",__func__,__LINE__, args->radio_index);
++                radio_diag_last_fail[args->radio_index] = now;
++            }
+             if (radioTrafficStats != NULL) {
+                 free(radioTrafficStats);
+                 radioTrafficStats = NULL;

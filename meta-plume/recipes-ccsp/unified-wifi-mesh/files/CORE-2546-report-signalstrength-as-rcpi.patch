@@ -1,0 +1,300 @@
+From: Mitja Horvat <mitja@plume.com>
+Subject: CORE-2546 report DataElements signal strength as RCPI
+
+Unified WiFi Mesh publishes associated-client and scan-result signal strength
+in dBm. The DataElements model expects RCPI.
+
+Use the RCPI already stored for an associated client. If none is stored,
+calculate RCPI from the separate dBm value. A reserved RCPI means the report
+carried no measurement, so report it as unavailable instead of falling back:
+the stored dBm value may be left over from an earlier report and would
+otherwise be published as a current reading. Convert scan-result dBm values the
+same way. Keep measured values between 0 and 220, and use 255 when no
+measurement is available.
+
+Also undo one behaviour introduced by the CORE-1183 patch. When a link metrics
+report arrives, that patch works a dBm value out of the reported RCPI and
+stores it when no dBm value is held yet. It did so for every RCPI, including
+the reserved range, so an RCPI of 255 meaning "no measurement" produced a dBm
+value of 17, which is not a level a station reports while associated. That
+value is also encoded to JSON and written to the database, so it would keep
+circulating even if reporting ignored it. Only derive it for RCPI 1 to 220.
+
+The change is made here rather than by editing the older patch, so patches for
+closed tickets stay as they were.
+
+The ingestion change is covered by a test that drives the real report handler,
+so removing the guard fails the test rather than passing quietly.
+
+This changes only DataElements output. AssociatedDevice.SignalStrength stays
+in dBm.
+
+Signed-off-by: Mitja Horvat <mitja@plume.com>
+
+Rebased onto a3f96c2d: the NeighborBSS SignalStrength hunk is dropped because
+that getter belongs to CORE-2062, which is not part of this series.
+---
+ inc/dm_easy_mesh_ctrl.h        |  3 +-
+ inc/em_metrics.h               |  5 +++
+ src/ctrl/dm_easy_mesh_ctrl.cpp | 35 ++++++++++++++++----
+ src/em/metrics/em_metrics.cpp  |  3 +-
+ tests/test_l1_dm_sta.cpp       | 50 +++++++++++++++++++++++++++++
+ tests/test_l1_em_metrics.cpp   | 72 ++++++++++++++++++++++++++++++++++++++++++
+ 6 files changed, 159 insertions(+), 9 deletions(-)
+
+diff --git a/inc/dm_easy_mesh_ctrl.h b/inc/dm_easy_mesh_ctrl.h
+--- a/inc/dm_easy_mesh_ctrl.h
++++ b/inc/dm_easy_mesh_ctrl.h
+@@ -177,7 +177,8 @@ public:
+         unsigned int sta_idx, bus_data_prop_t **property);
+     static bus_error_t stawf6_get_param(dm_easy_mesh_ctrl_t *dm_ctrl, const char *param,
+         em_sta_wifi6_caps_t *w6, raw_data_t *p_data);
+-    static int sta_signal_strength_dbm(const em_sta_info_t *si);
++    static int signal_strength_to_rcpi(int signal_strength_dbm);
++    static int sta_signal_strength_rcpi(const em_sta_info_t *si);
+ 
+     dm_ap_mld_t *get_dm_ap_mld(dm_easy_mesh_t *dm, char *instance, bool is_num);
+     bus_error_t apmld_get(char *event_name, raw_data_t *p_data);
+diff --git a/inc/em_metrics.h b/inc/em_metrics.h
+--- a/inc/em_metrics.h
++++ b/inc/em_metrics.h
+@@ -205,7 +205,12 @@ class em_metrics_t {
+ 	 * and 19 bytes per BSSID metrics entry.
+ 	 * Invalid or partial TLVs are rejected to prevent out-of-bounds access.
+ 	 */
++public:
++	/* Public so the reserved-RCPI handling can be driven directly by a test.
++	 * The only other entry point is process_msg(), which would need a fully
++	 * formed CMDU to reach this. */
+ 	int handle_assoc_sta_link_metrics_tlv(unsigned char *buff, unsigned int tlv_len);
++private:
+     
+ 	/**!
+ 	 * @brief Handles the association of station external link metrics TLV.
+diff --git a/src/ctrl/dm_easy_mesh_ctrl.cpp b/src/ctrl/dm_easy_mesh_ctrl.cpp
+--- a/src/ctrl/dm_easy_mesh_ctrl.cpp
++++ b/src/ctrl/dm_easy_mesh_ctrl.cpp
+@@ -9842,16 +9842,37 @@ static const char *sta_client_capabilities_str(const em_sta_info_t *si,
+     return "";
+ }
+ 
+-int dm_easy_mesh_ctrl_t::sta_signal_strength_dbm(const em_sta_info_t *si)
++int dm_easy_mesh_ctrl_t::signal_strength_to_rcpi(int signal_strength_dbm)
+ {
+-    if (si == NULL) {
++    if (signal_strength_dbm == 0) {
++        return 255;
++    }
++    if (signal_strength_dbm <= -110) {
+         return 0;
+     }
+-    /* Prefer RCPI-derived dBm: signal_strength may hold a stale non-dBm value. */
++    if (signal_strength_dbm >= 0) {
++        return 220;
++    }
++    return (signal_strength_dbm + 110) * 2;
++}
++
++int dm_easy_mesh_ctrl_t::sta_signal_strength_rcpi(const em_sta_info_t *si)
++{
++    if (si == NULL) {
++        return 255;
++    }
++    /*
++     * A reserved value means the report carried no measurement. Say so rather
++     * than falling back, because the stored dBm value may be left over from an
++     * earlier report and would otherwise be published as a current reading.
++     */
++    if (si->rcpi > 220) {
++        return 255;
++    }
+     if (si->rcpi > 0) {
+-        return static_cast<int>(si->rcpi) / 2 - 110;
++        return si->rcpi;
+     }
+-    return si->signal_strength;
++    return signal_strength_to_rcpi(si->signal_strength);
+ }
+ 
+ bus_error_t dm_easy_mesh_ctrl_t::stawf6_get_param(dm_easy_mesh_ctrl_t *dm_ctrl, const char *param,
+@@ -10036,7 +10057,7 @@ bus_error_t dm_easy_mesh_ctrl_t::sta_get_inner(char *event_name, raw_data_t *p_d
+     } else if (strcmp(param, "EstMACDataRateUplink") == 0) {
+         rc = dm_ctrl->raw_data_set(p_data, si->est_ul_rate);
+     } else if (strcmp(param, "SignalStrength") == 0) {
+-        rc = dm_ctrl->raw_data_set(p_data, sta_signal_strength_dbm(si));
++        rc = dm_ctrl->raw_data_set(p_data, sta_signal_strength_rcpi(si));
+     } else if (strcmp(param, "LastConnectTime") == 0) {
+         rc = dm_ctrl->raw_data_set(p_data, si->last_conn_time);
+     } else if (strcmp(param, "BytesSent") == 0) {
+@@ -10415,7 +10436,7 @@ bus_error_t dm_easy_mesh_ctrl_t::sta_tget_params(dm_easy_mesh_t *dm, const char
+         dm_ctrl->property_append_tail(property, root, idx, "UtilizationTransmit", si->util_tx);
+         dm_ctrl->property_append_tail(property, root, idx, "EstMACDataRateDownlink", si->est_dl_rate);
+         dm_ctrl->property_append_tail(property, root, idx, "EstMACDataRateUplink", si->est_ul_rate);
+-        dm_ctrl->property_append_tail(property, root, idx, "SignalStrength", sta_signal_strength_dbm(si));
++        dm_ctrl->property_append_tail(property, root, idx, "SignalStrength", sta_signal_strength_rcpi(si));
+         dm_ctrl->property_append_tail(property, root, idx, "LastConnectTime", si->last_conn_time);
+         dm_ctrl->property_append_tail(property, root, idx, "BytesSent", si->bytes_tx);
+         dm_ctrl->property_append_tail(property, root, idx, "BytesReceived", si->bytes_rx);
+diff --git a/src/em/metrics/em_metrics.cpp b/src/em/metrics/em_metrics.cpp
+--- a/src/em/metrics/em_metrics.cpp
++++ b/src/em/metrics/em_metrics.cpp
+@@ -245,7 +245,8 @@ int em_metrics_t::handle_assoc_sta_link_metrics_tlv(unsigned char *buff,
+         sta->m_sta_info.est_dl_rate = ntohl(metrics->est_mac_data_rate_dl);
+         sta->m_sta_info.est_ul_rate = ntohl(metrics->est_mac_data_rate_ul);
+         sta->m_sta_info.rcpi = metrics->rcpi;
+-        if (metrics->rcpi > 0 && sta->m_sta_info.signal_strength == 0) {
++        if (metrics->rcpi > 0 && metrics->rcpi <= 220 &&
++            sta->m_sta_info.signal_strength == 0) {
+             sta->m_sta_info.signal_strength =
+                 static_cast<signed int>(metrics->rcpi) / 2 - 110;
+         }
+diff --git a/tests/test_l1_dm_sta.cpp b/tests/test_l1_dm_sta.cpp
+--- a/tests/test_l1_dm_sta.cpp
++++ b/tests/test_l1_dm_sta.cpp
+@@ -22,6 +22,7 @@
+ #include <stdio.h>
+ #include <climits>
+ #include "dm_sta.h"
++#include "dm_easy_mesh_ctrl.h"
+ 
+ /**
+ * @brief Test the decode function with a valid JSON object and valid parent ID
+@@ -1732,3 +1733,52 @@ TEST(dm_sta_t_Test, GetAssocFrameIeOffsetUnrecognisedBody) {
+     EXPECT_EQ(dm_sta_t::get_assoc_frame_ie_offset(nullptr, 32), 0u);
+     std::cout << "Exiting GetAssocFrameIeOffsetUnrecognisedBody test" << std::endl;
+ }
++
++TEST(dm_easy_mesh_ctrl_t_Test, ConvertsSignalStrengthToRcpi)
++{
++    EXPECT_EQ(dm_easy_mesh_ctrl_t::signal_strength_to_rcpi(-120), 0);
++    EXPECT_EQ(dm_easy_mesh_ctrl_t::signal_strength_to_rcpi(-110), 0);
++    EXPECT_EQ(dm_easy_mesh_ctrl_t::signal_strength_to_rcpi(-100), 20);
++    EXPECT_EQ(dm_easy_mesh_ctrl_t::signal_strength_to_rcpi(-31), 158);
++    EXPECT_EQ(dm_easy_mesh_ctrl_t::signal_strength_to_rcpi(-1), 218);
++    EXPECT_EQ(dm_easy_mesh_ctrl_t::signal_strength_to_rcpi(0), 255);
++    EXPECT_EQ(dm_easy_mesh_ctrl_t::signal_strength_to_rcpi(5), 220);
++}
++
++TEST(dm_easy_mesh_ctrl_t_Test, UsesStoredRcpiWithDbmFallback)
++{
++    em_sta_info_t sta{};
++
++    /* A measured RCPI is published as it stands. */
++    sta.rcpi = 172;
++    sta.signal_strength = -31;
++    EXPECT_EQ(dm_easy_mesh_ctrl_t::sta_signal_strength_rcpi(&sta), 172);
++
++    /* Reserved values mean no measurement, even with a dBm value still stored. */
++    sta.rcpi = 221;
++    EXPECT_EQ(dm_easy_mesh_ctrl_t::sta_signal_strength_rcpi(&sta), 255);
++
++    sta.rcpi = 255;
++    EXPECT_EQ(dm_easy_mesh_ctrl_t::sta_signal_strength_rcpi(&sta), 255);
++
++    /* A measurement followed by a reserved one must not report the old value. */
++    sta.rcpi = 100;
++    sta.signal_strength = -60;
++    EXPECT_EQ(dm_easy_mesh_ctrl_t::sta_signal_strength_rcpi(&sta), 100);
++
++    sta.rcpi = 255;
++    EXPECT_EQ(dm_easy_mesh_ctrl_t::sta_signal_strength_rcpi(&sta), 255);
++
++    /* No RCPI stored, so the dBm value is converted instead. */
++    sta.rcpi = 0;
++    sta.signal_strength = -31;
++    EXPECT_EQ(dm_easy_mesh_ctrl_t::sta_signal_strength_rcpi(&sta), 158);
++
++    sta.signal_strength = -120;
++    EXPECT_EQ(dm_easy_mesh_ctrl_t::sta_signal_strength_rcpi(&sta), 0);
++
++    /* Nothing stored at all. */
++    sta.signal_strength = 0;
++    EXPECT_EQ(dm_easy_mesh_ctrl_t::sta_signal_strength_rcpi(&sta), 255);
++    EXPECT_EQ(dm_easy_mesh_ctrl_t::sta_signal_strength_rcpi(nullptr), 255);
++}
+diff --git a/tests/test_l1_em_metrics.cpp b/tests/test_l1_em_metrics.cpp
+--- a/tests/test_l1_em_metrics.cpp
++++ b/tests/test_l1_em_metrics.cpp
+@@ -17,6 +17,7 @@
+  * limitations under the License.
+  */
+ #include <gtest/gtest.h>
++#include <vector>
+ #include <gmock/gmock.h>
+ #include <stdio.h>
+ #include "em_metrics.h"
+@@ -267,3 +268,74 @@ TEST_F(EmMetricsTest, destroy_stack_allocated_em_metrics_t) {
+     }
+     std::cout << "Exiting destroy_stack_allocated_em_metrics_t test" << std::endl;
+ }
++
++
++/*
++ * A reserved RCPI means the report carried no measurement, so nothing should be
++ * worked out from it when the report is stored. Without this the reserved value
++ * 255 produced a dBm value of 17, which then reached the data model, the JSON
++ * encoding and the database.
++ *
++ * This drives the real ingestion path rather than building the stored record by
++ * hand, so removing the guard fails the test.
++ */
++static void build_assoc_sta_link_metrics(std::vector<unsigned char> &buff,
++    const unsigned char *sta_mac, const unsigned char *bssid, unsigned char rcpi)
++{
++    buff.assign(7 + sizeof(em_assoc_link_metrics_t), 0);
++    em_assoc_sta_link_metrics_t *tlv =
++        reinterpret_cast<em_assoc_sta_link_metrics_t *>(buff.data());
++    memcpy(tlv->sta_mac, sta_mac, sizeof(mac_address_t));
++    tlv->num_bssids = 1;
++    memcpy(tlv->assoc_link_metrics[0].bssid, bssid, sizeof(bssid_t));
++    tlv->assoc_link_metrics[0].rcpi = rcpi;
++}
++
++static dm_sta_t *seed_sta(dm_easy_mesh_t &dm,
++    const unsigned char *sta_mac, const unsigned char *bssid)
++{
++    em_sta_info_t si;
++    memset(&si, 0, sizeof(si));
++    memcpy(si.id, sta_mac, sizeof(mac_address_t));
++    memcpy(si.bssid, bssid, sizeof(bssid_t));
++    si.associated = true;
++    dm_sta_t *sta = new dm_sta_t(&si);
++    hash_map_put(dm.m_sta_map, strdup("seeded"), sta);
++    return sta;
++}
++
++TEST(em_metrics_t_Test, ReservedRcpiDoesNotInventSignalStrength)
++{
++    const unsigned char sta_mac[6] = {0xc8, 0x58, 0xc0, 0x87, 0x88, 0xc7};
++    const unsigned char bssid[6]   = {0x02, 0x02, 0x20, 0x1c, 0x6f, 0x20};
++
++    dm_easy_mesh_t dm;
++    dm.init();
++    dm_sta_t *sta = seed_sta(dm, sta_mac, bssid);
++    DummyEmMetrics metrics(nullptr, &dm);
++
++    std::vector<unsigned char> buff;
++
++    /* A measurable RCPI still yields a dBm value, so the guard is not simply
++     * switching the derivation off. */
++    build_assoc_sta_link_metrics(buff, sta_mac, bssid, 100);
++    EXPECT_EQ(metrics.handle_assoc_sta_link_metrics_tlv(buff.data(),
++        static_cast<unsigned int>(buff.size())), 0);
++    EXPECT_EQ(sta->m_sta_info.rcpi, 100);
++    EXPECT_EQ(sta->m_sta_info.signal_strength, -60);
++
++    /* Reserved value: the strength must stay untouched, not become 17. */
++    sta->m_sta_info.signal_strength = 0;
++    build_assoc_sta_link_metrics(buff, sta_mac, bssid, 255);
++    EXPECT_EQ(metrics.handle_assoc_sta_link_metrics_tlv(buff.data(),
++        static_cast<unsigned int>(buff.size())), 0);
++    EXPECT_EQ(sta->m_sta_info.rcpi, 255);
++    EXPECT_EQ(sta->m_sta_info.signal_strength, 0);
++
++    /* The lowest reserved value behaves the same way. */
++    sta->m_sta_info.signal_strength = 0;
++    build_assoc_sta_link_metrics(buff, sta_mac, bssid, 221);
++    EXPECT_EQ(metrics.handle_assoc_sta_link_metrics_tlv(buff.data(),
++        static_cast<unsigned int>(buff.size())), 0);
++    EXPECT_EQ(sta->m_sta_info.signal_strength, 0);
++}

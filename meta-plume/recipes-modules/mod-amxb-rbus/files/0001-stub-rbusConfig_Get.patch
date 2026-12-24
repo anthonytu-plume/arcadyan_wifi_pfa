@@ -1,0 +1,53 @@
+From: Mitja Plume <mitja@plume.com>
+Date: Tue, 3 Jun 2026 00:00:00 +0000
+Subject: [PATCH] CORE-1662: stub rbusConfig_Get to fix undefined symbol on RDK-B
+
+mod-amxb-rbus relies on librbus exporting an internal symbol
+`rbusConfig_Get()` to tweak get/set timeouts. That symbol is only
+present in the SoftAtHome / prpl-foundation fork of librbus; it does
+not exist in rdkcentral/rbus (which RDK-B uses), neither at the
+SRCREV pinned by meta-rdk nor on today's develop branch.
+
+As shipped, every amxb verb (get/set/add/del/describe/invoke/
+get_supported_dm/get_instances/has) drops `amxb_rbus_set_timeout()`
+into the call path, which dlopen-resolves the missing symbol and
+aborts the process:
+
+  symbol lookup error: /usr/bin/mods/amxb/mod-amxb-rbus.so:
+                       undefined symbol: rbusConfig_Get
+
+This kills LCM Cthulhu on every boot.
+
+Stub rbusConfig_Get() locally so amxb_rbus_set_timeout() writes into
+an ignored dummy struct. rbus's own per-handle default timeouts
+(see src/rbus/rbus_handle.c in rdkcentral/rbus) remain in effect.
+
+Signed-off-by: Mitja Plume <mitja@plume.com>
+---
+ src/amxb_rbus_timeouts.c | 11 ++++++++---
+ 1 file changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/src/amxb_rbus_timeouts.c b/src/amxb_rbus_timeouts.c
+--- a/src/amxb_rbus_timeouts.c
++++ b/src/amxb_rbus_timeouts.c
+@@ -71,9 +71,14 @@ typedef struct _rbusConfig_t {
+     int setTimeout;                     /* default timeout in miliseconds for SET API*/
+ } rbusConfig_t;
+ 
+-// LUCKELY THIS SYMBOL IS EXPORTED BY LIBRBUS, SO IT CAN BE CALLED
+-// AND THE TIMEOUT CONFIG CAN BE RETRIEVED
+-rbusConfig_t* rbusConfig_Get(void);
++// PLUME PATCH: rbusConfig_Get() is a private symbol of the SoftAtHome /
++// prpl-foundation fork of librbus and is NOT exported by rdkcentral/rbus
++// (which RDK-B ships). Stub it locally so amxb_rbus_set_timeout() becomes
++// a no-op; rbus's per-handle default timeouts apply.
++static rbusConfig_t* rbusConfig_Get(void) {
++    static rbusConfig_t cfg = {0};
++    return &cfg;
++}
+ 
+ // END OF COPY
+ ////////////////////////////////////////////////////////////////////////////////
+-- 
+2.45.0
+

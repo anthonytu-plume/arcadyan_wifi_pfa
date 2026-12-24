@@ -1,0 +1,334 @@
+From: Mitja Horvat <mitja@plume.com>
+Subject: [PATCH] CORE-2753: accept JSON values for composite LCM operation
+ args
+
+A controller may send a composite operation argument (HostObject,
+NetworkConfig, EnvVariable, Data, ...) in either of two forms:
+
+  1. flattened keys "HostObject.1.Source=..." -- the TR-181
+     representation, which LCM_Build_Composite_Value() has always
+     handled;
+  2. a single JSON value under the advertised argument name, e.g.
+     HostObject=[{"Source":"...","Destination":"...","Options":"..."}].
+
+Form 2 is what a controller following the advertised argument schema
+sends: the schema declares HostObject as a list, so the Plume
+WebUI/DLM operate path serializes it as a JSON array and transmits one
+parameter named "HostObject". Remote installs (WebUI) therefore use
+form 2 while local CLI installs use form 1.
+
+The flattened-key scan in LCM_Async_rbus_translate() found nothing for
+form 2 and the argument was silently dropped: the container was
+installed without its host objects, environment variables and network
+configuration. On RDK-B every remote InstallDU from the WebUI "worked"
+up to starting, then left the container without mounts or network
+addressing, while the same install via the local USP CLI worked.
+
+Translate form 2 into the very same rbus list / htable encodings that
+the flattened path builds, so both forms reach the provider
+identically:
+
+  - form 2 is decoded with the ccan json library that obuspa already
+    vendors (obuspa src/libjson/ccan/json, compiled into the obuspa
+    executable) instead of a parser in the plugin; the plugin build
+    already carries its include directory on the search path, and the
+    json_* symbols resolve against the obuspa executable when the
+    plugin is dlopen()ed by it (the recipe RDEPENDS on obuspa, so the
+    two always ship together);
+  - the decoded tree is walked into rbus lists / htables with RBUS_STRING
+    leaves, coerced by the provider to the ODL-declared type exactly as
+    on the flattened path;
+  - a value that starts with '[' or '{' but does not parse now fails
+    the operation with "argument '<name>' is not valid JSON" instead
+    of silently installing a misconfigured container;
+  - bare values that are not JSON keep the previous behaviour (skipped,
+    provider default applies).
+
+Verified on BananaPi R4 (RDK-B master build): before this patch the
+provider log shows no HostObject argument when it is sent as one JSON
+value and the install proceeds with a container that gets no mounts or
+networking; after the patch the same call arrives at timingila as
+"HostObject: Options:...,Source:...,Destination:..." -- identical to
+the flattened form -- and a real image install comes up with its host
+objects mounted. The flattened form is unchanged.
+diff --git a/src/vendor/lcm_rbus_datamodel.c b/src/vendor/lcm_rbus_datamodel.c
+index 5e527ff..8ccefba 100644
+--- a/src/vendor/lcm_rbus_datamodel.c
++++ b/src/vendor/lcm_rbus_datamodel.c
+@@ -914,6 +914,233 @@ static rbusValue_t LCM_Build_Composite_Value(kv_vector_t *in, const char *prefix
+     return value;
+ }
+ 
++/*********************************************************************//**
++**
++** LCM JSON composite value parser
++**
++** A controller can send a composite operation argument (HostObject,
++** NetworkConfig, EnvVariable, Data, ...) in either of two forms:
++**
++** 1. Flattened keys "<arg>.<n>.<key>", the TR-181 representation,
++**    handled by LCM_Build_Composite_Value().
++** 2. A single JSON value under "<arg>" itself -- what a controller
++**    following the advertised argument schema sends. The schema declares
++**    HostObject as a list of {Source, Destination, Options}, so for
++**    example the Plume WebUI/DLM operate path serializes it as a JSON
++**    array and sends one parameter named "HostObject".
++**
++** Before this, form 2 was silently dropped: the flattened-key scan
++** found nothing, the argument never reached the provider, and the
++** container was installed without its host objects, environment
++** variables and network configuration. That is the "works locally,
++** fails remotely" split: local CLI installs use form 1, remote
++** installs use form 2.
++**
++** Form 2 is decoded with the ccan json library that obuspa vendors
++** (obuspa src/libjson/ccan/json, compiled into the obuspa executable;
++** the plugin build already carries its include directory on the search
++** path) and the resulting tree is translated into the very same rbus
++** list / htable encodings that LCM_Build_Composite_Value() builds, so
++** both forms reach the provider identically. Leaves are RBUS_STRING;
++** the provider (ambiorix) coerces them to the ODL-declared type, as on
++** the flattened path. Numbers are canonicalized textually so that,
++** e.g., 1e3 arrives as "1000".
++**
++** Note: the json_* functions are not linked into this module; they
++** resolve against the obuspa executable's exported symbols when the
++** plugin is dlopen()ed by it (RDEPENDS on obuspa guarantees the two
++** ship together).
++**
++** A value that looks like JSON but does not parse fails the whole
++** operation instead of installing a misconfigured container.
++**
++**************************************************************************/
++
++#include "json.h"      /* ccan json, vendored by obuspa (src/libjson/ccan/json) */
++
++#define LCM_JSON_MAX_DEPTH 24
++
++/* ccan json decodes recursively and has no nesting limit, so keep the
++ * depth cap by pre-scanning before the decode: reject any bracketing
++ * depth above LCM_JSON_MAX_DEPTH. String contents are skipped so that
++ * brackets inside strings do not count. */
++static bool LCM_Json_Depth_Ok(const char *text)
++{
++    int depth = 0;
++    const char *p = text;
++
++    for (;;)
++    {
++        char ch = *p;
++
++        if (ch == '"')
++        {
++            p++;
++            while ((*p != '\0') && (*p != '"'))
++            {
++                if (*p == '\\') { p++; }
++                p++;
++            }
++            if (*p == '\0') { return false; }    /* unterminated string: the decoder fails anyway */
++            p++;
++            continue;
++        }
++        if ((ch == '[') || (ch == '{'))
++        {
++            if (++depth > LCM_JSON_MAX_DEPTH) { return false; }
++        }
++        else if ((ch == ']') || (ch == '}'))
++        {
++            depth--;
++        }
++        if (*p == '\0') { break; }
++        p++;
++    }
++    return true;
++}
++
++/* Convert a decoded ccan json node into the same rbus encodings that
++ * LCM_Build_Composite_Value() builds: arrays use the amxb-rbus list
++ * encoding (an outer rbusObject with a children chain, one "array_value"
++ * property per link) and objects the htable encoding, so the provider
++ * cannot tell the two forms apart. Leaves are RBUS_STRING. Returns an
++ * initialized value; the caller must rbusValue_Release() it. */
++static rbusValue_t LCM_Json_Node_To_Rbus(const JsonNode *node)
++{
++    rbusValue_t value;
++    rbusValue_Init(&value);
++
++    switch (node->tag)
++    {
++    case JSON_ARRAY:
++    {
++        rbusObject_t outer = NULL;
++        rbusObject_t kids  = NULL;
++        rbusObject_t cur   = NULL;
++        const JsonNode *el;
++
++        rbusObject_Init(&outer, NULL);
++        rbusObject_Init(&kids, NULL);
++        cur = kids;
++
++        for (el = json_first_child(node); el != NULL; el = el->next)
++        {
++            rbusValue_t ev = LCM_Json_Node_To_Rbus(el);
++            rbusObject_SetValue(cur, "array_value", ev);
++            rbusValue_Release(ev);
++
++            if (el->next != NULL)
++            {
++                rbusObject_t pending = NULL;
++                rbusObject_Init(&pending, NULL);
++                rbusObject_SetNext(cur, pending);
++                cur = pending;
++                rbusObject_Release(pending);
++            }
++        }
++
++        rbusObject_SetChildren(outer, kids);
++        rbusObject_Release(kids);
++        rbusValue_SetObject(value, outer);
++        rbusObject_Release(outer);
++        return value;
++    }
++
++    case JSON_OBJECT:
++    {
++        rbusObject_t obj = NULL;
++        const JsonNode *m;
++
++        rbusObject_Init(&obj, NULL);
++        for (m = json_first_child(node); m != NULL; m = m->next)
++        {
++            rbusValue_t v = LCM_Json_Node_To_Rbus(m);
++            rbusObject_SetValue(obj, m->key, v);    /* rbus strdups the key */
++            rbusValue_Release(v);
++        }
++
++        rbusValue_SetObject(value, obj);
++        rbusObject_Release(obj);
++        return value;
++    }
++
++    case JSON_STRING:
++        rbusValue_SetString(value, node->string_);
++        return value;
++
++    case JSON_BOOL:
++        rbusValue_SetString(value, node->bool_ ? "true" : "false");
++        return value;
++
++    case JSON_NULL:
++        rbusValue_SetString(value, "");
++        return value;
++
++    case JSON_NUMBER:
++    {
++        /* Keep the number textual; the provider coerces to the ODL type,
++         * exactly as on the flattened path. %.15g canonicalizes values
++         * like 1.0e3 to "1000"; inputs with more than 15 significant
++         * digits are rounded, which is acceptable for LCM config values. */
++        char buf[64];
++        snprintf(buf, sizeof(buf), "%.15g", node->number_);
++        rbusValue_SetString(value, buf);
++        return value;
++    }
++
++    case JSON_LL_NUMBER:
++    {
++        /* Not produced by json_decode() (only by the json_mklonglong()
++         * construction helper), handled for completeness. */
++        char buf[32];
++        snprintf(buf, sizeof(buf), "%lld", node->ll_number_);
++        rbusValue_SetString(value, buf);
++        return value;
++    }
++
++    case JSON_ULL_NUMBER:
++    {
++        char buf[32];
++        snprintf(buf, sizeof(buf), "%llu", node->ull_number_);
++        rbusValue_SetString(value, buf);
++        return value;
++    }
++
++    default:
++        /* not producible from json_decode(); return the empty value */
++        return value;
++    }
++}
++
++/* Parse a whole JSON document (array or object) into an rbus value.
++ * Returns an initialized value on both success and failure; check ok.
++ * The caller must rbusValue_Release() the result either way. */
++static rbusValue_t LCM_Json_Build_Document(const char *text, bool *ok)
++{
++    JsonNode    *root;
++    rbusValue_t value;
++
++    if (!LCM_Json_Depth_Ok(text))
++    {
++        rbusValue_Init(&value);
++        *ok = false;
++        return value;
++    }
++
++    root = json_decode(text);     /* also rejects trailing garbage */
++    if (root == NULL)
++    {
++        rbusValue_Init(&value);
++        *ok = false;
++        return value;
++    }
++
++    value = LCM_Json_Node_To_Rbus(root);
++    json_delete(root);
++    *ok = true;
++    return value;
++}
++
+ /*********************************************************************//**
+ **
+ ** LCM_Lookup_DU_Uuid
+@@ -1135,7 +1362,41 @@ static int LCM_Async_rbus_translate(dm_req_t *req, kv_vector_t *in, int instance
+                     break;
+                 }
+             }
+-            if (!present) { continue; }
++            if (!present)
++            {
++                /* No flattened "<arg>.*" keys. A controller following the
++                 * advertised argument schema (e.g. the Plume WebUI/DLM
++                 * operate path) sends the composite as a single JSON array
++                 * or object value under "<arg>". Translate that into the
++                 * same rbus encoding as the flattened form so the provider
++                 * sees identical arguments. A non-JSON bare value keeps the
++                 * old behaviour: it is skipped and the provider default
++                 * applies. */
++                const char *raw = USP_ARG_Get(in, extra_args[i], NULL);
++                if ((raw != NULL) && (raw[0] == '[' || raw[0] == '{'))
++                {
++                    bool        ok = false;
++                    rbusValue_t jv = LCM_Json_Build_Document(raw, &ok);
++                    if (!ok)
++                    {
++                        /* A JSON-looking value that does not parse means
++                         * the controller sent a broken structure. Fail the
++                         * operation rather than installing a container
++                         * missing its host objects / environment variables /
++                         * network configuration. */
++                        rbusValue_Release(jv);
++                        rbusObject_Release(in_params);
++                        USP_ERR_SetMessage("%s: argument '%s' is not valid JSON",
++                                           __FUNCTION__, extra_args[i]);
++                        return USP_ERR_INVALID_ARGUMENTS;
++                    }
++                    rbusProperty_Init(&prop, extra_args[i], jv);
++                    rbusObject_SetProperty(in_params, prop);
++                    rbusValue_Release(jv);
++                    rbusProperty_Release(prop);
++                }
++                continue;
++            }
+ 
+             value = LCM_Build_Composite_Value(in, extra_args[i]);
+             rbusProperty_Init(&prop, extra_args[i], value);

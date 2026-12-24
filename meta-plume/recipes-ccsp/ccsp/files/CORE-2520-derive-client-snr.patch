@@ -1,0 +1,89 @@
+Source: Mitja Horvat <mitja@plume.com>
+Subject: CORE-2520 derive client SNR when the platform HAL reports none
+
+MediaTek does not fill cli_SNR, so both client SNR leaves return 0.
+
+When SNR is missing, calculate it from SignalStrength and the radio noise
+floor. Use only valid values and keep the result between 0 and 100. Keep 0
+when either input is missing.
+
+get_sta_stats_info() already holds data_lock. Read the cached noise directly
+instead of calling get_radio_data(), which would try to take that lock again.
+The radio diagnostics writer uses the same lock.
+
+The lock covers the NoiseFloor field only. That is the field this change
+reads, so the write and both new reads are paired. The rest of the radio
+cache is still copied without a lock by get_dev_stats_for_radio() and
+copy_radio_diagnostic_stats_from_cache(), which feed the harvester, blaster
+and analytics apps. Those readers were unsynchronized before this change and
+are left alone here. Making the whole cache safe means changing those upstream
+read paths as well, which is worth doing on its own ticket.
+
+Signed-off-by: Mitja Horvat <mitja@plume.com>
+
+diff -ruN a/source/stats/wifi_monitor.c b/source/stats/wifi_monitor.c
+--- a/source/stats/wifi_monitor.c
++++ b/source/stats/wifi_monitor.c
+@@ -1538,6 +1538,11 @@
+     sta_key_t sta_key;
+ 
+     getVAPArrayIndexFromVAPIndex((unsigned int)assoc_dev_data->ap_index, &vap_array_index);
++
++    /* Find the radio before taking data_lock. Use it below when the HAL
++     * does not provide SNR. */
++    unsigned int radio_index = getRadioIndexFromAp((unsigned int)assoc_dev_data->ap_index);
++
+     pthread_mutex_lock(&g_monitor_module.data_lock);
+     sta_map = g_monitor_module.bssid_data[vap_array_index].sta_map;
+     memset(sta_key, 0, STA_KEY_LEN);
+@@ -1562,6 +1567,37 @@
+     memcpy(assoc_dev_data->dev_stats.cli_OperatingStandard, sta_data->dev_stats.cli_OperatingStandard, sizeof(char)*64);
+     memcpy(assoc_dev_data->dev_stats.cli_OperatingChannelBandwidth, sta_data->dev_stats.cli_OperatingChannelBandwidth, sizeof(char)*64);
+     assoc_dev_data->dev_stats.cli_SNR = sta_data->dev_stats.cli_SNR;
++    if ((assoc_dev_data->dev_stats.cli_SNR == 0) && (radio_index < getNumberRadios())) {
++        /*
++         * MediaTek leaves cli_SNR at 0. Calculate it from SignalStrength
++         * and the radio noise floor instead.
++         *
++         * data_lock is already held. Do not call get_radio_data() here:
++         * it would try to lock the same mutex again. The noise writer uses
++         * this lock too, so reading radio_data directly is safe.
++         *
++         * A zero signal or noise value means no reading. Check both before
++         * using them, then keep SNR in the [0:100] data-model range.
++         *
++         * Use the same signal and noise values exposed by AssociatedDevice.
++         * If either value is missing, leave cli_SNR at 0.
++         *
++         */
++        int signal_strength = sta_data->dev_stats.cli_SignalStrength;
++        int noise_floor = g_monitor_module.radio_data[radio_index].NoiseFloor;
++
++        if ((signal_strength < 0) && (signal_strength >= -200) &&
++            (noise_floor < 0) && (noise_floor >= -200)) {
++            int snr = signal_strength - noise_floor;
++
++            if (snr < 0) {
++                snr = 0;
++            } else if (snr > 100) {
++                snr = 100;
++            }
++            assoc_dev_data->dev_stats.cli_SNR = snr;
++        }
++    }
+     memcpy(assoc_dev_data->dev_stats.cli_InterferenceSources, sta_data->dev_stats.cli_InterferenceSources, sizeof(char)*64);
+     assoc_dev_data->dev_stats.cli_DataFramesSentAck = sta_data->dev_stats.cli_DataFramesSentAck;
+     assoc_dev_data->dev_stats.cli_DataFramesSentNoAck = sta_data->dev_stats.cli_DataFramesSentNoAck;
+diff -ruN a/source/stats/wifi_stats_radio_diagnostics.c b/source/stats/wifi_stats_radio_diagnostics.c
+--- a/source/stats/wifi_stats_radio_diagnostics.c
++++ b/source/stats/wifi_stats_radio_diagnostics.c
+@@ -158,7 +158,9 @@
+         return RETURN_ERR;
+     }
+ 
++    pthread_mutex_lock(&mon_data->data_lock);
+     radio_data->NoiseFloor = radioTrafficStats->radio_NoiseFloor;
++    pthread_mutex_unlock(&mon_data->data_lock);
+     radio_data->RadioActivityFactor = radioTrafficStats->radio_ActivityFactor;
+     radio_data->CarrierSenseThreshold_Exceeded = radioTrafficStats->radio_CarrierSenseThreshold_Exceeded;
+     radio_data->channelUtil = radioTrafficStats->radio_ChannelUtilization;

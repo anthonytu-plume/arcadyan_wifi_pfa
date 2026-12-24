@@ -1,0 +1,409 @@
+From: Somanath Bulusu <bsomanath@plume.com>
+Date: Fri, 10 Jul 2026 12:30:00 +0000
+Subject: [PATCH] CORE-2027: RefreshAPMetrics method support
+
+Combine RefreshAPMetrics support fixes:
+
+1) AP metrics TLV validation profile mismatch — propagate negotiated
+   EasyMesh profile into the device model / controller em nodes and use
+   it when validating AP Metrics responses.
+
+2) RefreshAPMetrics RUID support — pass optional RUID through TR-181
+   into the AP Metrics Query path; no RUID solicits all AP BSS metrics
+   without Radio Metrics; with RUID include that radio's BSS list plus
+   Radio Metrics. Ignore non-RUID dummy inputs for rbuscli compatibility.
+
+Upstream-Status: Pending
+---
+ src/ctrl/dm_easy_mesh_ctrl.cpp                   |  57 +++++++--
+ src/ctrl/tr_181/wfa_data_model/tr_181_method.cpp |   7 +-
+ src/em/config/em_configuration.cpp               |   7 ++
+ src/em/metrics/em_metrics.cpp                    | 154 ++++++++++++++++++++---
+ 4 files changed, 195 insertions(+), 30 deletions(-)
+
+diff --git a/src/ctrl/dm_easy_mesh_ctrl.cpp b/src/ctrl/dm_easy_mesh_ctrl.cpp
+--- a/src/ctrl/dm_easy_mesh_ctrl.cpp
++++ b/src/ctrl/dm_easy_mesh_ctrl.cpp
+@@ -1999,6 +1999,35 @@ cleanup:
+     return rc;
+ }
+ 
++static bool refresh_ap_metrics_parse_mac_string(const char *s, mac_address_t *ruid_out)
++{
++    unsigned int b[6] = {0};
++    int n = 0;
++    int consumed = 0;
++
++    if (s == NULL || ruid_out == NULL) {
++        return false;
++    }
++
++    if (strchr(s, ':') != NULL) {
++        n = sscanf(s, "%02x:%02x:%02x:%02x:%02x:%02x%n",
++            &b[0], &b[1], &b[2], &b[3], &b[4], &b[5], &consumed);
++    } else {
++        n = sscanf(s, "%02x%02x%02x%02x%02x%02x%n",
++            &b[0], &b[1], &b[2], &b[3], &b[4], &b[5], &consumed);
++    }
++    /* Require a full MAC and no trailing garbage (sscanf alone accepts
++     * "aa:bb:...:ffXYZ" because it stops after six octets). */
++    if (n != 6 || consumed <= 0 || s[consumed] != '\0') {
++        return false;
++    }
++
++    for (int i = 0; i < 6; i++) {
++        (*ruid_out)[i] = static_cast<unsigned char>(b[i]);
++    }
++    return true;
++}
++
+ static bool refresh_ap_metrics_parse_ruid(const bus_data_prop_t *input_params,
+     mac_address_t *ruid_out, bool *has_ruid)
+ {
+@@ -2008,9 +2037,13 @@ static bool refresh_ap_metrics_parse_ruid(const bus_data_prop_t *input_params,
+         if (!prop->is_data_set) {
+             continue;
+         }
++        /* rbuscli method_values requires at least one name/type/value triple.
++         * Callers use a dummy ". string ." when invoking with no RUID; ignore
++         * any non-RUID input so that workaround keeps working, but log so a
++         * misspelled "RUID" is still visible. */
+         if (strcmp(prop->name, "RUID") != 0) {
+-            em_printfout("RefreshAPMetrics: unknown input parameter '%s'", prop->name);
+-            return false;
++            em_printfout("RefreshAPMetrics: ignoring unknown input parameter '%s'", prop->name);
++            continue;
+         }
+ 
+         *has_ruid = true;
+@@ -2031,10 +2064,12 @@ static bool refresh_ap_metrics_parse_ruid(const bus_data_prop_t *input_params,
+                 return true;
+             }
+ 
+-            char mac_key[32] = {0};
+-            strncpy(mac_key, s, sizeof(mac_key) - 1);
+-            dm_easy_mesh_t::string_to_macbytes(mac_key, *ruid_out);
+-            return true;
++            if (refresh_ap_metrics_parse_mac_string(s, ruid_out)) {
++                return true;
++            }
++
++            em_printfout("RefreshAPMetrics: failed to parse RUID string '%s'", s);
++            return false;
+         }
+ 
+         em_printfout("RefreshAPMetrics: invalid RUID input (type=%d len=%u)",
+@@ -2049,8 +2084,13 @@ static bool refresh_ap_metrics_radio_exists(dm_easy_mesh_t *dm, const mac_addres
+ {
+     for (unsigned int i = 0; i < dm->get_num_radios(); i++) {
+         em_radio_info_t *ri = dm->get_radio_info(i);
+-        if (ri != NULL &&
+-            memcmp(ri->id.ruid, *ruid, sizeof(mac_address_t)) == 0) {
++        if (ri == NULL) {
++            continue;
++        }
++        /* TR-181 Radio.ID is id.ruid; also accept intf.mac for agents that
++         * only populate the interface MAC. */
++        if (memcmp(ri->id.ruid, *ruid, sizeof(mac_address_t)) == 0 ||
++            memcmp(ri->intf.mac, *ruid, sizeof(mac_address_t)) == 0) {
+             return true;
+         }
+     }
+@@ -11211,6 +11251,7 @@ bus_error_t dm_easy_mesh_ctrl_t::bus_get_cb_fwd(char *event_name, raw_data_t *p_
+     return err;
+ }
+ 
++
+ void dm_easy_mesh_ctrl_t::update_network_topology()
+ {
+     dm_easy_mesh_t *dm;
+diff --git a/src/ctrl/tr_181/wfa_data_model/tr_181_method.cpp b/src/ctrl/tr_181/wfa_data_model/tr_181_method.cpp
+--- a/src/ctrl/tr_181/wfa_data_model/tr_181_method.cpp
++++ b/src/ctrl/tr_181/wfa_data_model/tr_181_method.cpp
+@@ -492,7 +492,6 @@ bus_error_t tr_181_t::disassociate_handler(const char *method_name, bus_data_pro
+ bus_error_t tr_181_t::refresh_ap_metrics_handler(const char *method_name, bus_data_prop_t *input_data,
+     bus_data_prop_t *output_data, void *async_handle)
+ {
+-    (void)input_data;
+     if (!method_name) {
+         if (output_data) {
+             tr_181_t::tr181_set_status_output(output_data, "Failure: missing method name");
+@@ -510,7 +509,11 @@ bus_error_t tr_181_t::refresh_ap_metrics_handler(const char *method_name, bus_da
+     }
+ 
+     bus_data_prop_t *output_props = NULL;
+-    bus_error_t rc = ctrl->cmd_refresh_ap_metrics(method_name, nullptr, output_data ? &output_props : NULL, async_handle);
++    /* Pass RUID (and any future method args) through to cmd_refresh_ap_metrics.
++     * Dropping input_data here made RefreshAPMetrics(RUID=...) always query all
++     * radios, ignoring the TR-181 optional RUID filter. */
++    bus_error_t rc = ctrl->cmd_refresh_ap_metrics(method_name, input_data,
++        output_data ? &output_props : NULL, async_handle);
+ 
+     if (output_data && output_props) {
+         *output_data = *output_props;
+diff --git a/src/em/config/em_configuration.cpp b/src/em/config/em_configuration.cpp
+--- a/src/em/config/em_configuration.cpp
++++ b/src/em/config/em_configuration.cpp
+@@ -2287,6 +2287,12 @@ int em_configuration_t::handle_topology_response(unsigned char *buff, unsigned i
+     // For backward compatibility with earlier EasyMesh specifications.
+     if (found_profile == true && profile != em_profile_type_reserved) {
+         m_peer_profile = profile;
++        {
++            dm_easy_mesh_t *dm_dev = get_data_model();
++            if (dm_dev != NULL) {
++                dm_dev->m_device.m_device_info.profile = profile;
++            }
++        }
+         em_printfout("Topology response received from %s with profile: %d", util::mac_to_string(src_al_mac).c_str(), m_peer_profile);
+     } else {
+         // MultiAP profile TLV is mandatory for profile >= em_profile_type_2.
+@@ -6220,6 +6226,7 @@ void em_configuration_t::process_msg(unsigned char *data, unsigned int len)
+                         util::mac_to_string(hdr->src).c_str());
+                     get_mgr()->get_all_em_for_al_mac(hdr->src, em_radios);
+                     for (auto &em : em_radios) {
++                        em->set_profile_type(m_peer_profile);
+                         em->set_state(em_state_ctrl_topo_synchronized);
+                         em->set_ssid_mismatch(false);
+                         printf("%s:%d em_msg_type_topo_resp handle success, state: %s\n", __func__, __LINE__, em_t::state_2_str(em->get_state()));
+diff --git a/src/em/metrics/em_metrics.cpp b/src/em/metrics/em_metrics.cpp
+--- a/src/em/metrics/em_metrics.cpp
++++ b/src/em/metrics/em_metrics.cpp
+@@ -64,29 +64,113 @@ static bool ap_metrics_bss_active_on_radio(const em_bss_info_t *bi, const mac_ad
+     return true;
+ }
+ 
++static bool ap_metrics_bss_active_on_radio_ids(const em_bss_info_t *bi,
++    const mac_address_t *ruid_a, const mac_address_t *ruid_b)
++{
++    if (bi == NULL) {
++        return false;
++    }
++    if (ruid_a != NULL && ap_metrics_bss_active_on_radio(bi, ruid_a)) {
++        return true;
++    }
++    if (ruid_b != NULL &&
++        (ruid_a == NULL || memcmp(*ruid_a, *ruid_b, sizeof(mac_address_t)) != 0) &&
++        ap_metrics_bss_active_on_radio(bi, ruid_b)) {
++        return true;
++    }
++    return false;
++}
++
++static bool ap_metrics_resolve_radio_ids(dm_easy_mesh_t *dm, const mac_address_t *radio_ruid,
++    mac_address_t *id_ruid_out, mac_address_t *intf_mac_out)
++{
++    if (dm == NULL || radio_ruid == NULL || id_ruid_out == NULL || intf_mac_out == NULL) {
++        return false;
++    }
++
++    for (unsigned int i = 0; i < dm->get_num_radios(); i++) {
++        em_radio_info_t *ri = dm->get_radio_info(i);
++        if (ri == NULL) {
++            continue;
++        }
++        if (memcmp(ri->id.ruid, *radio_ruid, sizeof(mac_address_t)) == 0 ||
++            memcmp(ri->intf.mac, *radio_ruid, sizeof(mac_address_t)) == 0) {
++            memcpy(id_ruid_out, ri->id.ruid, sizeof(mac_address_t));
++            memcpy(intf_mac_out, ri->intf.mac, sizeof(mac_address_t));
++            return true;
++        }
++    }
++    return false;
++}
++
++static int ap_metrics_query_append_bssid(unsigned char *query_body, unsigned char *num_bss,
++    const mac_address_t bssid)
++{
++    if (query_body == NULL || num_bss == NULL) {
++        return -1;
++    }
++    if (*num_bss >= EM_MAX_BSSS) {
++        return 0;
++    }
++    memcpy(query_body + 1 + (*num_bss * sizeof(mac_address_t)), bssid, sizeof(mac_address_t));
++    (*num_bss)++;
++    return 0;
++}
++
++/* RefreshAPMetrics() without RUID: solicit AP/BSS metrics for every AP BSS.
++ * No Radio ID TLV is sent, so the agent must not include Radio Metrics TLVs. */
++static int ap_metrics_query_collect_all_ap_bssids(dm_easy_mesh_t *dm,
++    unsigned char *query_body, unsigned short *query_tlv_len_out)
++{
++    unsigned char num_bss = 0;
++
++    if (dm == NULL || query_body == NULL || query_tlv_len_out == NULL) {
++        return -1;
++    }
++
++    for (unsigned int i = 0; i < dm->get_num_bss(); i++) {
++        em_bss_info_t *bi = dm->get_bss_info(i);
++        if (bi == NULL || bi->vap_mode != em_vap_mode_ap) {
++            continue;
++        }
++        if (ap_metrics_query_append_bssid(query_body, &num_bss, bi->bssid.mac) != 0) {
++            return -1;
++        }
++    }
++
++    if (num_bss == 0) {
++        return -1;
++    }
++
++    query_body[0] = num_bss;
++    *query_tlv_len_out = static_cast<unsigned short>(1 + num_bss * sizeof(mac_address_t));
++    return 0;
++}
++
++/* RefreshAPMetrics(RUID=...): solicit AP/BSS metrics only for AP BSSes under
++ * that radio, and include a Radio ID TLV so the agent also returns Radio Metrics. */
+ static int ap_metrics_query_collect_radio_bssids(dm_easy_mesh_t *dm, const mac_address_t *radio_ruid,
+     unsigned char *query_body, unsigned short *query_tlv_len_out)
+ {
+     unsigned char num_bss = 0;
++    mac_address_t id_ruid = {0};
++    mac_address_t intf_mac = {0};
+ 
+     if (dm == NULL || radio_ruid == NULL || query_body == NULL || query_tlv_len_out == NULL) {
+         return -1;
+     }
+-    if (dm->get_radio(*radio_ruid) == NULL) {
++    if (!ap_metrics_resolve_radio_ids(dm, radio_ruid, &id_ruid, &intf_mac)) {
+         return -1;
+     }
+ 
+     for (unsigned int i = 0; i < dm->get_num_bss(); i++) {
+         em_bss_info_t *bi = dm->get_bss_info(i);
+-        if (!ap_metrics_bss_active_on_radio(bi, radio_ruid)) {
++        if (!ap_metrics_bss_active_on_radio_ids(bi, &id_ruid, &intf_mac)) {
+             continue;
+         }
+-        if (num_bss >= EM_MAX_BSSS) {
+-            break;
++        if (ap_metrics_query_append_bssid(query_body, &num_bss, bi->bssid.mac) != 0) {
++            return -1;
+         }
+-        memcpy(query_body + 1 + (num_bss * sizeof(mac_address_t)), bi->bssid.mac,
+-            sizeof(mac_address_t));
+-        num_bss++;
+     }
+ 
+     if (num_bss == 0) {
+@@ -1171,7 +1255,13 @@ int em_metrics_t::handle_ap_metrics_response(unsigned char *buff, unsigned int l
+         dm->get_num_radios(),
+         dm->get_num_bss());
+ 
+-    if (em_msg_t(em_msg_type_ap_metrics_rsp, get_profile_type(), buff, len).validate(errors) == 0) {
++    em_profile_type_t validate_profile = get_profile_type();
++    if (validate_profile <= em_profile_type_1 && dm != NULL && dm->get_device() != NULL &&
++            dm->get_device()->m_device_info.profile > em_profile_type_1) {
++        validate_profile = dm->get_device()->m_device_info.profile;
++    }
++
++    if (em_msg_t(em_msg_type_ap_metrics_rsp, validate_profile, buff, len).validate(errors) == 0) {
+         printf("%s:%d: AP Metrics metrics response msg validation failed\n", __func__, __LINE__);
+         return -1;
+     }
+@@ -1785,8 +1875,12 @@ int em_metrics_t::send_ap_metrics_query(dm_easy_mesh_t *agent_dm, const mac_addr
+     }
+ 
+     if (radio_ruid == NULL) {
+-        query_body[0] = 0;
+-        query_tlv_len = 1;
++        /* No RUID: solicit metrics for all AP BSSes. Do not include Radio ID
++         * TLV — agent must respond with BSS metrics only (no Radio Metrics). */
++        if (ap_metrics_query_collect_all_ap_bssids(agent_dm, query_body, &query_tlv_len) != 0) {
++            em_printfout("%s: no active AP BSS found for all-radio RefreshAPMetrics\n", __func__);
++            return -1;
++        }
+     } else if (ap_metrics_query_collect_radio_bssids(agent_dm, radio_ruid, query_body,
+             &query_tlv_len) != 0) {
+         em_printfout("%s: no active BSS found for RUID %s\n", __func__,
+@@ -2000,15 +2094,23 @@ int em_metrics_t::send_ap_metrics_response()
+     }
+ 
+     int num_radios_rsp = 0;
+-    if (m_ap_metrics_query_radio_override_cnt >= 0) {
++    if (m_ap_metrics_query_rsp_mid != 0) {
++        /* Solicited AP Metrics Query / RefreshAPMetrics:
++         *  - with Radio ID TLV(s): emit Radio Metrics for those RUIDs
++         *  - without Radio ID TLV: BSS metrics only (no Radio Metrics) */
++        num_radios_rsp = (m_ap_metrics_query_radio_override_cnt > 0)
++            ? m_ap_metrics_query_radio_override_cnt : 0;
++    } else if (m_ap_metrics_query_radio_override_cnt >= 0) {
+         num_radios_rsp = m_ap_metrics_query_radio_override_cnt;
+     } else if (get_current_cmd() != NULL) {
+         num_radios_rsp = get_current_cmd()->get_param()->u.ap_metrics_params.num_radios;
+     }
+ 
+     em_printfout(
+-        "AP metrics rsp (agent send): profile=%d num_radios_in_query=%d (Radio Metrics TLV only if profile>1)",
++        "AP metrics rsp (agent send): profile=%d solicited=%s bss_filter=%u num_radios=%d",
+         static_cast<int>(get_profile_type()),
++        (m_ap_metrics_query_rsp_mid != 0) ? "yes" : "no",
++        m_ap_metrics_query_bss_filter_cnt,
+         num_radios_rsp);
+ 
+     for (int i = 0; i < num_radios_rsp; i++) {
+@@ -2412,19 +2514,19 @@ short em_metrics_t::create_ap_metrics_tlv(unsigned char *buff, dm_bss_t &dm_bss)
+     bool radio_match = false;
+ 
+     /* Decide whether this BSS belongs to the current AP Metrics report:
++     *  - Solicited RefreshAPMetrics / AP Metrics Query: BSS membership is
++     *    already decided by m_ap_metrics_query_bss_filter in
++     *    send_ap_metrics_response(); do not re-filter by a stale em_cmd_t.
+      *  - Legacy timer-driven path: em_cmd_t carries num_radios + ruid[]
+      *    of the radios in the report; emit AP Metrics only for matching
+      *    BSSes so the report's scope stays consistent.
+-     *  - RefreshAPMetrics RBUS path (em_msg_type_ap_metrics_query,
+-     *    17.1.16): there is no em_cmd_t context (cc == NULL) and no
+-     *    radio filter - emit AP Metrics for every BSS (BSSID-level
+-     *    filtering is applied by send_ap_metrics_response()).
+      * Returning 0 length here (i.e. no radio match) makes
+      * send_ap_metrics_response() skip the BSS entirely, so we never
+      * emit an empty AP Metrics TLV that fails the controller-side
+      * em_msg_t::validate() (min ap_metrics TLV length 16).
+      */
+-    if (cc == NULL || cc->get_param()->u.ap_metrics_params.num_radios == 0) {
++    if (m_ap_metrics_query_rsp_mid != 0 ||
++        cc == NULL || cc->get_param()->u.ap_metrics_params.num_radios == 0) {
+         radio_match = true;
+     } else {
+         for (int i = 0; i < cc->get_param()->u.ap_metrics_params.num_radios; i++) {
+@@ -2492,14 +2594,16 @@ short em_metrics_t::create_ap_ext_metrics_tlv(unsigned char *buff, dm_bss_t &dm_
+     uint32_t bytes;
+ 
+     /* Mirror create_ap_metrics_tlv() so both TLVs agree on which BSS
+-     * is in-scope: legacy path uses the cmd's ruid filter, the
+-     * RefreshAPMetrics RBUS path (no cmd context) emits for every BSS.
++     * is in-scope: solicited RefreshAPMetrics uses the query BSS filter
++     * already applied by send_ap_metrics_response(); legacy path uses
++     * the cmd's ruid filter.
+      * Unlike create_ap_metrics_tlv(), this function always returns
+      * sizeof(em_ap_ext_metric_t) so the TLV passes the controller-side
+      * length check (min 33), but we still zero its body when the BSS
+      * isn't in scope so a stale ruid filter doesn't surface counters.
+      */
+-    if (cc == NULL || cc->get_param()->u.ap_metrics_params.num_radios == 0) {
++    if (m_ap_metrics_query_rsp_mid != 0 ||
++        cc == NULL || cc->get_param()->u.ap_metrics_params.num_radios == 0) {
+         radio_match = true;
+     } else {
+         for (int i = 0; i < cc->get_param()->u.ap_metrics_params.num_radios; i++) {
+@@ -2560,6 +2664,16 @@ short em_metrics_t::create_radio_metrics_tlv(unsigned char *buff, int index)
+         memcpy(ruid_lookup, cc->get_param()->u.ap_metrics_params.ruid[index], sizeof(mac_address_t));
+     }
+     radio = dm->get_radio(ruid_lookup);
++    if (radio == NULL) {
++        for (unsigned int i = 0; i < dm->get_num_radios(); i++) {
++            em_radio_info_t *ri = dm->get_radio_info(i);
++            if (ri != NULL &&
++                memcmp(ri->id.ruid, ruid_lookup, sizeof(mac_address_t)) == 0) {
++                radio = dm->get_radio(i);
++                break;
++            }
++        }
++    }
+ 
+     if (radio != NULL) {
+         em_radio_info = radio->get_radio_info();

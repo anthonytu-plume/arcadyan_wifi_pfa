@@ -1,0 +1,298 @@
+From: Bulusu Somanath <bsomanath@plume.com>
+Date: Mon, 17 Aug 2026 00:00:00 +0000
+Subject: [PATCH] CORE-2489: Multi-AP Backhaul BSS disallow policy (UWM)
+
+Rebased on unified-wifi-mesh a3f96c2d ("Removed wrong NULL check (#817)").
+Upstream already carries the Multi-AP policy work this patch originally
+introduced (Backhaul BSS Config / Unsuccessful Assoc / QoS Mgmt policies,
+Traffic Separation + Default 802.1Q TLVs, policy decode/compare/commit,
+rdkb-cli UI) via "Multi-ap policy config (#699)" and "Policy memory
+optimization (#789)", so those hunks are dropped here.
+
+Retained (not upstream):
+ - WSC M2 Multi-AP Extension: controller ORs Profile-1/2 bSTA disallow bits
+   from the BSS DM into the M2 for backhaul BSSs; agent parses them.
+ - m2ctrl_radioconfig carries r1/r2_disallowed per BSS; agent pushes them to
+   OneWifi via the em_config "Policy" subdoc after the BH VAP exists.
+ - Controller SetPolicy syncs Backhaul BSS Configuration Policy disallow
+   flags into the BSS DM (r1/r2_disallowed) and marks bss_list for DB update.
+ - Backhaul steering request refuses a target BSS whose profile is disallowed
+   for the agent.
+
+Signed-off-by: Bulusu Somanath <bsomanath@plume.com>
+---
+diff --git a/inc/em_base.h b/inc/em_base.h
+--- a/inc/em_base.h
++++ b/inc/em_base.h
+@@ -3445,6 +3445,8 @@ typedef struct{
+ 	em_haul_type_t haultype[EM_MAX_BSS_PER_RADIO];
+ 	mac_address_t radio_mac[EM_MAX_BSS_PER_RADIO];
+     em_4xlong_string_t dpp_connector[EM_MAX_BSS_PER_RADIO];
++	bool r1_disallowed[EM_MAX_BSS_PER_RADIO];
++	bool r2_disallowed[EM_MAX_BSS_PER_RADIO];
+ } m2ctrl_radioconfig;
+ 
+ typedef struct{
+diff --git a/src/agent/dm_easy_mesh_agent.cpp b/src/agent/dm_easy_mesh_agent.cpp
+--- a/src/agent/dm_easy_mesh_agent.cpp
++++ b/src/agent/dm_easy_mesh_agent.cpp
+@@ -290,9 +290,12 @@ int dm_easy_mesh_agent_t::analyze_m2ctrl_configuration(em_bus_event_t *evt, wifi
+     m2ctrl_radioconfig *radioconfig;
+     m2ctrl_radioconfig m2ctrl;
+ 	mac_addr_str_t mac_str;
++    int ret;
++    static const mac_address_t null_mac = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+ 
+     radioconfig = reinterpret_cast<m2ctrl_radioconfig *> (evt->u.raw_buff);
+ 
++    memset(&m2ctrl, 0, sizeof(m2ctrl));
+ 	m2ctrl.noofbssconfig = radioconfig->noofbssconfig;
+ 	for (unsigned int i = 0; i < radioconfig->noofbssconfig; i++) {
+ 		memcpy(m2ctrl.ssid[i], radioconfig->ssid[i], sizeof(m2ctrl.ssid[i]));
+@@ -302,12 +305,57 @@ int dm_easy_mesh_agent_t::analyze_m2ctrl_configuration(em_bus_event_t *evt, wifi
+ 		m2ctrl.haultype[i] = static_cast<em_haul_type_t> (radioconfig->haultype[i]);
+         // Nothing is done with the dpp_connector as of now but this is here when needed in the future.
+         memcpy(m2ctrl.dpp_connector[i], radioconfig->dpp_connector[i], sizeof(m2ctrl.dpp_connector[i]));
++        memcpy(m2ctrl.radio_mac[i], radioconfig->radio_mac[i], sizeof(mac_address_t));
++        m2ctrl.freq[i] = radioconfig->freq[i];
++        m2ctrl.r1_disallowed[i] = radioconfig->r1_disallowed[i];
++        m2ctrl.r2_disallowed[i] = radioconfig->r2_disallowed[i];
+ 		dm_easy_mesh_t::macbytes_to_string(radioconfig->radio_mac[i],mac_str);
+-		printf("%s:%d New configuration SSID=%s  passphrase=%s haultype=%d radiomac=%s\n",__func__, __LINE__,m2ctrl.ssid[i], m2ctrl.password[i], m2ctrl.haultype[i],mac_str);
++		printf("%s:%d New configuration SSID=%s  passphrase=%s haultype=%d radiomac=%s r1_disallow=%d r2_disallow=%d\n",
++            __func__, __LINE__, m2ctrl.ssid[i], m2ctrl.password[i], m2ctrl.haultype[i], mac_str,
++            m2ctrl.r1_disallowed[i] ? 1 : 0, m2ctrl.r2_disallowed[i] ? 1 : 0);
+ 	}
+ 
+-    return refresh_onewifi_subdoc(desc, bus_hdl, "Private", get_subdoc_vap_type_for_freq(radioconfig->freq[0]), &m2ctrl, NULL);
+-}    
++    /* Configure BH/FH VAPs first so vap_index exists for HAL disallow apply. */
++    ret = refresh_onewifi_subdoc(desc, bus_hdl, "Private", get_subdoc_vap_type_for_freq(radioconfig->freq[0]), &m2ctrl, NULL);
++    if (ret <= 0) {
++        return ret;
++    }
++
++    /* After BH VAP exists, push WSC M2 Multi-AP Ext disallow bits via the same
++     * em_config path as analyze_set_policy (OneWifi wifi_hal_setMultiApClientDisallow). */
++    {
++        em_policy_cfg_params_t policy_cfg;
++        memset(&policy_cfg, 0, sizeof(policy_cfg));
++
++        for (unsigned int i = 0; i < m2ctrl.noofbssconfig; i++) {
++            if (m2ctrl.haultype[i] != em_haul_type_backhaul) {
++                continue;
++            }
++            if (!m2ctrl.r1_disallowed[i] && !m2ctrl.r2_disallowed[i]) {
++                continue;
++            }
++            if (policy_cfg.num_bh_bss_cfg >= EM_MAX_BSS_PER_RADIO) {
++                break;
++            }
++            unsigned int idx = policy_cfg.num_bh_bss_cfg;
++            if (memcmp(m2ctrl.bssid_mac[i], null_mac, sizeof(mac_address_t)) != 0) {
++                memcpy(policy_cfg.bh_bss_cfg_policy[idx].bssid, m2ctrl.bssid_mac[i], sizeof(mac_address_t));
++            }
++            policy_cfg.bh_bss_cfg_policy[idx].p1_bsta_disallowed = m2ctrl.r1_disallowed[i] ? 1 : 0;
++            policy_cfg.bh_bss_cfg_policy[idx].p2_bsta_disallowed = m2ctrl.r2_disallowed[i] ? 1 : 0;
++            policy_cfg.num_bh_bss_cfg++;
++        }
++
++        if (policy_cfg.num_bh_bss_cfg > 0) {
++            em_printfout("Applying M2 bSTA disallow to OneWifi (num_bh_bss_cfg=%u)",
++                policy_cfg.num_bh_bss_cfg);
++            (void)refresh_onewifi_subdoc(desc, bus_hdl, "Policy", webconfig_subdoc_type_em_config,
++                NULL, &policy_cfg);
++        }
++    }
++
++    return ret;
++}
+ 
+ int dm_easy_mesh_agent_t::analyze_onewifi_vap_cb(em_bus_event_t *evt, em_cmd_t *pcmd[])
+ {
+diff --git a/src/ctrl/dm_easy_mesh_ctrl.cpp b/src/ctrl/dm_easy_mesh_ctrl.cpp
+--- a/src/ctrl/dm_easy_mesh_ctrl.cpp
++++ b/src/ctrl/dm_easy_mesh_ctrl.cpp
+@@ -4878,6 +4878,69 @@ int dm_easy_mesh_ctrl_t::analyze_set_policy(em_bus_event_t *evt, em_cmd_t *pcmd[
+             continue;
+         }
+ 
++        /* Sync Multi-AP Backhaul BSS policy Profile-1/2 disallow into BSS DM
++         * so WSC M2 Multi-AP Ext OR and BH steer constraints see the flags. */
++        {
++            static const mac_address_t null_mac = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
++            static const mac_address_t bcast_mac_sync = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
++            bool bss_updated = false;
++
++            for (dm_policy_t *bh_pol = dm.m_policy_map ? static_cast<dm_policy_t *>(hash_map_get_first(dm.m_policy_map)) : NULL;
++                 bh_pol != NULL;
++                 bh_pol = static_cast<dm_policy_t *>(hash_map_get_next(dm.m_policy_map, bh_pol))) {
++                if (bh_pol->m_policy.id.type != em_policy_id_type_backhaul_bss_config) {
++                    continue;
++                }
++                for (unsigned int ei = 0; ei < bh_pol->m_policy.num_backhaul_bss_config; ei++) {
++                    const em_backhaul_bss_config_policy_t *entry =
++                        &bh_pol->m_policy.backhaul_bss_config[ei];
++                    em_bss_info_t *bss_info = NULL;
++
++                    if (memcmp(entry->bssid, null_mac, sizeof(mac_address_t)) != 0) {
++                        mac_address_t bssid_key;
++                        memcpy(bssid_key, entry->bssid, sizeof(mac_address_t));
++                        bss_info = dev_dm->get_bss_info_with_mac(bssid_key);
++                    }
++
++                    if (bss_info != NULL) {
++                        bss_info->r1_disallowed = entry->b_profile_1_sta_disallowed;
++                        bss_info->r2_disallowed = entry->b_profile_2_sta_disallowed;
++                        em_printfout("Synced BH BSS %s r1_disallowed=%d r2_disallowed=%d from policy",
++                            util::mac_to_string(bss_info->bssid.mac).c_str(),
++                            bss_info->r1_disallowed ? 1 : 0,
++                            bss_info->r2_disallowed ? 1 : 0);
++                        bss_updated = true;
++                        continue;
++                    }
++
++                    for (unsigned int bi = 0; bi < dev_dm->get_num_bss(); bi++) {
++                        em_bss_info_t *cand = dev_dm->get_bss_info(bi);
++                        if ((cand == NULL) || (cand->id.haul_type != em_haul_type_backhaul)) {
++                            continue;
++                        }
++                        if ((memcmp(bh_pol->m_policy.id.radio_mac, null_mac,
++                                    sizeof(mac_address_t)) != 0) &&
++                                (memcmp(bh_pol->m_policy.id.radio_mac, bcast_mac_sync,
++                                    sizeof(mac_address_t)) != 0) &&
++                                (memcmp(cand->ruid.mac, bh_pol->m_policy.id.radio_mac,
++                                    sizeof(mac_address_t)) != 0)) {
++                            continue;
++                        }
++                        cand->r1_disallowed = entry->b_profile_1_sta_disallowed;
++                        cand->r2_disallowed = entry->b_profile_2_sta_disallowed;
++                        em_printfout("Synced BH BSS %s r1_disallowed=%d r2_disallowed=%d from policy",
++                            util::mac_to_string(cand->bssid.mac).c_str(),
++                            cand->r1_disallowed ? 1 : 0,
++                            cand->r2_disallowed ? 1 : 0);
++                        bss_updated = true;
++                    }
++                }
++            }
++            if (bss_updated) {
++                dev_dm->set_db_cfg_param(db_cfg_type_bss_list_update, "");
++            }
++        }
++
+         if (policy_changed == 0) {
+             em_printfout("[SetPolicy] No policy change detected for dev=%s", mac_str);
+             i++;
+diff --git a/src/em/config/em_configuration.cpp b/src/em/config/em_configuration.cpp
+--- a/src/em/config/em_configuration.cpp
++++ b/src/em/config/em_configuration.cpp
+@@ -4747,14 +4747,30 @@ int em_configuration_t::handle_encrypted_settings(unsigned int wsc_tlv_count)
+         while (tmp_len > 0) {
+             id = htons(attr->id);
+             if (id == attr_id_vendor_ext) {
+-                // Handle only em_vendor_oui
++                // Handle em_vendor_oui (haul type) and WFA Multi-AP Extension (bSTA disallow).
+                 unsigned short attr_len = htons(attr->len);
++                const unsigned char wfa_vendor_oui[EM_VENDOR_OUI_SIZE] = {0x00, 0x37, 0x2a};
+                 if ((attr_len > EM_VENDOR_OUI_SIZE) && (memcmp(attr->val, em_vendor_oui, EM_VENDOR_OUI_SIZE) == 0)) {
+                     unsigned char vendor_attr_id = attr->val[EM_VENDOR_OUI_SIZE];
+                     if (vendor_attr_id == vendor_ext_attr_id_haul_type) {
+                         radioconfig.haultype[wsc_index] = static_cast<em_haul_type_t> (attr->val[EM_VENDOR_OUI_SIZE + 1]);
+                         em_printfout("##vendor_ext haul_type attrib[%d]: %d", wsc_index, radioconfig.haultype[wsc_index]);
+                     }
++                } else if ((attr_len >= (EM_VENDOR_OUI_SIZE + 3)) &&
++                        (memcmp(attr->val, wfa_vendor_oui, EM_VENDOR_OUI_SIZE) == 0)) {
++                    unsigned char subelem_id = attr->val[EM_VENDOR_OUI_SIZE];
++                    unsigned char subelem_len = attr->val[EM_VENDOR_OUI_SIZE + 1];
++                    if ((subelem_id == EM_MULTI_AP_EXT_SUBELEM_ID) && (subelem_len >= 1)) {
++                        unsigned char map_ext = attr->val[EM_VENDOR_OUI_SIZE + 2];
++                        radioconfig.r1_disallowed[wsc_index] =
++                            ((map_ext & EM_MULTI_AP_EXT_R1_BSTA_DISALLOW) != 0);
++                        radioconfig.r2_disallowed[wsc_index] =
++                            ((map_ext & EM_MULTI_AP_EXT_R2_BSTA_DISALLOW) != 0);
++                        em_printfout("WSC M2 Multi-AP Ext map_ext=0x%02x p1_disallow=%d p2_disallow=%d",
++                            map_ext,
++                            radioconfig.r1_disallowed[wsc_index] ? 1 : 0,
++                            radioconfig.r2_disallowed[wsc_index] ? 1 : 0);
++                    }
+                 }
+             } else if (id == attr_id_ssid) {
+                 //If controller does not support no of haultype parameter
+@@ -5719,7 +5735,35 @@ int em_configuration_t::create_encrypted_settings(unsigned char *buff, em_haul_t
+     memcpy(reinterpret_cast<char *> (attr->val), wfa_vendor_oui_local, EM_VENDOR_OUI_SIZE);
+     attr->val[EM_VENDOR_OUI_SIZE] = static_cast<unsigned char> (EM_MULTI_AP_EXT_SUBELEM_ID); // Multi-AP subelement id
+     attr->val[EM_VENDOR_OUI_SIZE + 1] = static_cast<unsigned char> (EM_MULTI_AP_EXT_SUBELEM_LEN);
+-    attr->val[EM_VENDOR_OUI_SIZE + 2] = static_cast<unsigned char> (get_bss_type_for_haul(haul_type));
++    {
++        unsigned char map_ext = get_bss_type_for_haul(haul_type);
++        /* OR Profile-1/2 bSTA disallow bits from DM for backhaul BSS (WSC M2). */
++        if (haul_type == em_haul_type_backhaul) {
++            for (unsigned int bi = 0; bi < dm->get_num_bss(); bi++) {
++                em_bss_info_t *bss_info = dm->get_bss_info(bi);
++                if ((bss_info == NULL) ||
++                        (bss_info->id.haul_type != em_haul_type_backhaul) ||
++                        (memcmp(bss_info->ruid.mac, get_radio_interface_mac(),
++                                sizeof(mac_address_t)) != 0)) {
++                    continue;
++                }
++                if (bss_info->r1_disallowed) {
++                    map_ext |= EM_MULTI_AP_EXT_R1_BSTA_DISALLOW;
++                }
++                if (bss_info->r2_disallowed) {
++                    map_ext |= EM_MULTI_AP_EXT_R2_BSTA_DISALLOW;
++                }
++                break;
++            }
++        }
++        attr->val[EM_VENDOR_OUI_SIZE + 2] = map_ext;
++        if (haul_type == em_haul_type_backhaul) {
++            em_printfout("WSC M2 BH map_ext=0x%02x (r1_disallow=%d r2_disallow=%d)",
++                map_ext,
++                ((map_ext & EM_MULTI_AP_EXT_R1_BSTA_DISALLOW) != 0) ? 1 : 0,
++                ((map_ext & EM_MULTI_AP_EXT_R2_BSTA_DISALLOW) != 0) ? 1 : 0);
++        }
++    }
+ 
+     len += static_cast<short> (sizeof(data_elem_attr_t) + size);
+     tmp += (sizeof(data_elem_attr_t) + size);
+diff --git a/src/em/steering/em_steering.cpp b/src/em/steering/em_steering.cpp
+--- a/src/em/steering/em_steering.cpp
++++ b/src/em/steering/em_steering.cpp
+@@ -1276,6 +1276,37 @@ int em_steering_t::send_bh_steering_req_msg()
+         }
+     }
+ 
++    /* Refuse steer when agent profile is disallowed on the target BH BSS. */
++    {
++        em_bss_info_t *target_bss = dm->get_bss_info_with_mac(params->target_bssid);
++        if ((target_bss == NULL) && (get_mgr() != NULL)) {
++            em_t *iter_em = static_cast<em_t *>(hash_map_get_first(get_mgr()->m_em_map));
++            while (iter_em != NULL) {
++                dm_easy_mesh_t *iter_dm = iter_em->get_data_model();
++                if ((iter_dm != NULL) && (iter_dm != dm)) {
++                    target_bss = iter_dm->get_bss_info_with_mac(params->target_bssid);
++                    if (target_bss != NULL) {
++                        break;
++                    }
++                }
++                iter_em = static_cast<em_t *>(hash_map_get_next(get_mgr()->m_em_map, iter_em));
++            }
++        }
++        if (target_bss != NULL) {
++            em_profile_type_t agent_profile = dm->get_device()->m_device_info.profile;
++            if ((agent_profile == em_profile_type_1) && target_bss->r1_disallowed) {
++                em_printfout("%s:%d: Refuse BH steer: Profile-1 agent to P1-disallowed BSS",
++                    __func__, __LINE__);
++                return -1;
++            }
++            if ((agent_profile >= em_profile_type_2) && target_bss->r2_disallowed) {
++                em_printfout("%s:%d: Refuse BH steer: Profile-2+ agent to P2-disallowed BSS",
++                    __func__, __LINE__);
++                return -1;
++            }
++        }
++    }
++
+     memcpy(tmp, dm->get_agent_al_interface_mac(), sizeof(mac_address_t));
+     tmp += sizeof(mac_address_t);
+     len += sizeof(mac_address_t);

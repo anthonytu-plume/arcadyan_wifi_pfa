@@ -1,0 +1,338 @@
+From: Bulusu Somanath <bsomanath@plume.com>
+Subject: [PATCH] CORE-2062: Raise bus name length and ScanResult OneWifi schema
+
+ScanResult.{i}.OpClassScan.{i}.ChannelScan.{i}.NeighborBSS.{i}.* paths
+exceed BUS_MAX_NAME_LENGTH 128. Raise to 256 (and HE_BUS_MAX_NAME_LENGTH).
+Also ship ScanResultList as multi-instance array in OneWifi DE JSON schema
+so /usr/ccsp/wifi fallback cannot leave /nvram with object-typed ScanResultList.
+
+Signed-off-by: Bulusu Somanath <bsomanath@plume.com>
+
+diff -Naur ow_old/config/Data_Elements_JSON_Schema_v3.0.json ow_new/config/Data_Elements_JSON_Schema_v3.0.json
+--- a/config/Data_Elements_JSON_Schema_v3.0.json	2026-07-15 10:03:41.441349265 +0000
++++ b/config/Data_Elements_JSON_Schema_v3.0.json	2026-07-15 10:01:56.299692360 +0000
+@@ -2799,151 +2799,159 @@
+                                                 }
+                                             ]
+                                         },
++                                        "NumberOfScanResults": {
++                                            "type": "integer",
++                                            "minimum": 0,
++                                            "maximum": 255
++                                        },
+                                         "ScanResultList": {
+                                             "oneOf": [
+                                                 {
+                                                     "type": "null"
+                                                 },
+                                                 {
+-                                                    "type": "object",
+-                                                    "additionalProperties": false,
+-                                                    "required": [
+-                                                        "NumberOfOpClassScans",
+-                                                        "TimeStamp",
+-                                                        "OpClassScanList"
+-                                                    ],
+-                                                    "properties": {
+-                                                        "NumberOfOpClassScans": {
+-                                                            "type": "integer",
+-                                                            "minimum": 0,
+-                                                            "maximum": 255
+-                                                        },
+-                                                        "TimeStamp": {
+-                                                            "$ref": "#/definitions/timestamp_t"
+-                                                        },
+-                                                        "OpClassScanList": {
+-                                                            "type": "array",
+-                                                            "items": {
+-                                                                "type": "object",
+-                                                                "additionalProperties": false,
+-                                                                "required": [
+-                                                                    "OperatingClass",
+-                                                                    "NumberOfChannelScans",
+-                                                                    "ChannelScanList"
+-                                                                ],
+-                                                                "properties": {
+-                                                                    "OperatingClass": {
+-                                                                        "$ref": "#/definitions/operatingclass_t"
+-                                                                    },
+-                                                                    "NumberOfChannelScans": {
+-                                                                        "type": "integer",
+-                                                                        "minimum": 0,
+-                                                                        "maximum": 255
+-                                                                    },
+-                                                                    "ChannelScanList": {
+-                                                                        "type": "array",
+-                                                                        "items": {
+-                                                                            "type": "object",
+-                                                                            "additionalProperties": false,
+-                                                                            "required": [
+-                                                                                "Channel",
+-                                                                                "TimeStamp",
+-                                                                                "Utilization",
+-                                                                                "Noise",
+-                                                                                "NumberOfNeighbors",
+-                                                                                "NeighborList"
+-                                                                            ],
+-                                                                            "properties": {
+-                                                                                "ScanStatus": {
+-                                                                                    "type": "integer",
+-                                                                                    "minimum": 0,
+-                                                                                    "maximum": 6
+-                                                                                },
+-                                                                                "Channel": {
+-                                                                                    "$ref": "#/definitions/channel_t"
+-                                                                                },
+-                                                                                "TimeStamp": {
+-                                                                                    "$ref": "#/definitions/timestamp_t"
+-                                                                                },
+-                                                                                "Utilization": {
+-                                                                                    "$ref": "#/definitions/utilization_t"
+-                                                                                },
+-                                                                                "Noise": {
+-                                                                                    "$ref": "#/definitions/noisepower_t"
+-                                                                                },
+-                                                                                "NumberOfNeighbors": {
+-                                                                                    "type": "integer",
+-                                                                                    "minimum": 0,
+-                                                                                    "maximum": 65535
+-                                                                                },
+-                                                                                "AggregateScanDuration": {
+-                                                                                    "$ref": "#/definitions/uint32_t"
+-                                                                                },
+-                                                                                "ScanType": {
+-                                                                                    "type": "boolean"
+-                                                                                },
+-                                                                                "NeighborList": {
+-                                                                                    "type": "array",
+-                                                                                    "items": {
+-                                                                                        "type": "object",
+-                                                                                        "additionalProperties": false,
+-                                                                                        "required": [
+-                                                                                            "BSSID",
+-                                                                                            "SSID",
+-                                                                                            "ChannelBandwidth",
+-                                                                                            "SignalStrength"
+-                                                                                        ],
+-                                                                                        "properties": {
+-                                                                                            "BSSID": {
+-                                                                                                "$ref": "#/definitions/macaddr_t"
+-                                                                                            },
+-                                                                                            "SSID": {
+-                                                                                                "type": "string"
+-                                                                                            },
+-                                                                                            "ChannelBandwidth": {
+-                                                                                                "type": "string"
+-                                                                                            },
+-                                                                                            "StationCount": {
+-                                                                                                "oneOf": [
+-                                                                                                    {
+-                                                                                                        "type": "integer",
+-                                                                                                        "minimum": 0,
+-                                                                                                        "maximum": 65535
+-                                                                                                    },
+-                                                                                                    {
+-                                                                                                        "type": "null"
+-                                                                                                    }
+-                                                                                                ]
+-                                                                                            },
+-                                                                                            "SignalStrength": {
+-                                                                                                "$ref": "#/definitions/rssi_t"
+-                                                                                            },
+-                                                                                            "ChannelUtilization": {
+-                                                                                                "oneOf": [
+-                                                                                                    {
+-                                                                                                        "type": "null"
+-                                                                                                    },
+-                                                                                                    {
+-                                                                                                        "$ref": "#/definitions/utilization_t"
+-                                                                                                    }
+-                                                                                                ]
+-                                                                                            },
+-                                                                                            "MLDMACAddress": {
+-                                                                                                "$ref": "#/definitions/macaddr_t"
+-                                                                                            },
+-                                                                                            "ReportingBSSID": {
+-                                                                                                "$ref": "#/definitions/macaddr_t"
+-                                                                                            },
+-                                                                                            "MultiBSSID": {
+-                                                                                                "type": "boolean"
+-                                                                                            },
+-                                                                                            "BSSLoadElementPresent": {
+-                                                                                                "type": "boolean"
+-                                                                                            },
+-                                                                                            "BSSColor": {
+-                                                                                                "type": "integer",
+-                                                                                                "minimum": 0,
+-                                                                                                "maximum": 63
++                                                    "type": "array",
++                                                    "items": {
++                                                        "type": "object",
++                                                        "additionalProperties": false,
++                                                        "required": [
++                                                            "NumberOfOpClassScans",
++                                                            "TimeStamp",
++                                                            "OpClassScanList"
++                                                        ],
++                                                        "properties": {
++                                                            "NumberOfOpClassScans": {
++                                                                "type": "integer",
++                                                                "minimum": 0,
++                                                                "maximum": 255
++                                                            },
++                                                            "TimeStamp": {
++                                                                "$ref": "#/definitions/timestamp_t"
++                                                            },
++                                                            "OpClassScanList": {
++                                                                "type": "array",
++                                                                "items": {
++                                                                    "type": "object",
++                                                                    "additionalProperties": false,
++                                                                    "required": [
++                                                                        "OperatingClass",
++                                                                        "NumberOfChannelScans",
++                                                                        "ChannelScanList"
++                                                                    ],
++                                                                    "properties": {
++                                                                        "OperatingClass": {
++                                                                            "$ref": "#/definitions/operatingclass_t"
++                                                                        },
++                                                                        "NumberOfChannelScans": {
++                                                                            "type": "integer",
++                                                                            "minimum": 0,
++                                                                            "maximum": 255
++                                                                        },
++                                                                        "ChannelScanList": {
++                                                                            "type": "array",
++                                                                            "items": {
++                                                                                "type": "object",
++                                                                                "additionalProperties": false,
++                                                                                "required": [
++                                                                                    "Channel",
++                                                                                    "TimeStamp",
++                                                                                    "Utilization",
++                                                                                    "Noise",
++                                                                                    "NumberOfNeighbors",
++                                                                                    "NeighborList"
++                                                                                ],
++                                                                                "properties": {
++                                                                                    "ScanStatus": {
++                                                                                        "type": "integer",
++                                                                                        "minimum": 0,
++                                                                                        "maximum": 6
++                                                                                    },
++                                                                                    "Channel": {
++                                                                                        "$ref": "#/definitions/channel_t"
++                                                                                    },
++                                                                                    "TimeStamp": {
++                                                                                        "$ref": "#/definitions/timestamp_t"
++                                                                                    },
++                                                                                    "Utilization": {
++                                                                                        "$ref": "#/definitions/utilization_t"
++                                                                                    },
++                                                                                    "Noise": {
++                                                                                        "$ref": "#/definitions/noisepower_t"
++                                                                                    },
++                                                                                    "NumberOfNeighbors": {
++                                                                                        "type": "integer",
++                                                                                        "minimum": 0,
++                                                                                        "maximum": 65535
++                                                                                    },
++                                                                                    "AggregateScanDuration": {
++                                                                                        "$ref": "#/definitions/uint32_t"
++                                                                                    },
++                                                                                    "ScanType": {
++                                                                                        "type": "boolean"
++                                                                                    },
++                                                                                    "NeighborList": {
++                                                                                        "type": "array",
++                                                                                        "items": {
++                                                                                            "type": "object",
++                                                                                            "additionalProperties": false,
++                                                                                            "required": [
++                                                                                                "BSSID",
++                                                                                                "SSID",
++                                                                                                "ChannelBandwidth",
++                                                                                                "SignalStrength"
++                                                                                            ],
++                                                                                            "properties": {
++                                                                                                "BSSID": {
++                                                                                                    "$ref": "#/definitions/macaddr_t"
++                                                                                                },
++                                                                                                "SSID": {
++                                                                                                    "type": "string"
++                                                                                                },
++                                                                                                "ChannelBandwidth": {
++                                                                                                    "type": "string"
++                                                                                                },
++                                                                                                "StationCount": {
++                                                                                                    "oneOf": [
++                                                                                                        {
++                                                                                                            "type": "integer",
++                                                                                                            "minimum": 0,
++                                                                                                            "maximum": 65535
++                                                                                                        },
++                                                                                                        {
++                                                                                                            "type": "null"
++                                                                                                        }
++                                                                                                    ]
++                                                                                                },
++                                                                                                "SignalStrength": {
++                                                                                                    "$ref": "#/definitions/rssi_t"
++                                                                                                },
++                                                                                                "ChannelUtilization": {
++                                                                                                    "oneOf": [
++                                                                                                        {
++                                                                                                            "type": "null"
++                                                                                                        },
++                                                                                                        {
++                                                                                                            "$ref": "#/definitions/utilization_t"
++                                                                                                        }
++                                                                                                    ]
++                                                                                                },
++                                                                                                "MLDMACAddress": {
++                                                                                                    "$ref": "#/definitions/macaddr_t"
++                                                                                                },
++                                                                                                "ReportingBSSID": {
++                                                                                                    "$ref": "#/definitions/macaddr_t"
++                                                                                                },
++                                                                                                "MultiBSSID": {
++                                                                                                    "type": "boolean"
++                                                                                                },
++                                                                                                "BSSLoadElementPresent": {
++                                                                                                    "type": "boolean"
++                                                                                                },
++                                                                                                "BSSColor": {
++                                                                                                    "type": "integer",
++                                                                                                    "minimum": 0,
++                                                                                                    "maximum": 63
++                                                                                                }
+                                                                                             }
+                                                                                         }
+                                                                                     }
+diff -Naur ow_old/source/platform/common/bus_common.h ow_new/source/platform/common/bus_common.h
+--- a/source/platform/common/bus_common.h	2026-07-15 10:03:41.437349318 +0000
++++ b/source/platform/common/bus_common.h	2026-07-15 10:02:04.215595126 +0000
+@@ -30,7 +30,8 @@
+ #define BUS_SERVER_PROCESS_NAME     "OneWifi"
+ /* If you change this max bus name length then you need
+ *  to change "HE_BUS_MAX_NAME_LENGTH" macro value also. */
+-#define BUS_MAX_NAME_LENGTH         128
++/* Nested DataElements ScanResult paths exceed 128 (NeighborBSS leaves). */
++#define BUS_MAX_NAME_LENGTH         256
+ #define BUS_NODE_NAME               80
+ #define ZERO_TABLE                  0
+ #define UNREFERENCED_PARAMETER(_p_) (void)(_p_)
+diff -Naur ow_old/source/platform/linux/he_bus/inc/he_bus_common.h ow_new/source/platform/linux/he_bus/inc/he_bus_common.h
+--- a/source/platform/linux/he_bus/inc/he_bus_common.h	2026-07-15 10:03:41.437349318 +0000
++++ b/source/platform/linux/he_bus/inc/he_bus_common.h	2026-07-15 10:02:04.215595126 +0000
+@@ -50,7 +50,8 @@
+ #define HE_BUS_MSG_IDENTIFICATION_NUM 0x12345678
+ #define HE_BUS_RES_RECV_TIMEOUT_S 10
+ //if you change this value, remember to change BUS_MAX_NAME_LENGTH too
+-#define HE_BUS_MAX_NAME_LENGTH 128
++/* Keep in sync with BUS_MAX_NAME_LENGTH in bus_common.h */
++#define HE_BUS_MAX_NAME_LENGTH 256
+ 
+ #define HE_BUS_VERIFY_NULL(T) \
+     if (NULL == T) {   \

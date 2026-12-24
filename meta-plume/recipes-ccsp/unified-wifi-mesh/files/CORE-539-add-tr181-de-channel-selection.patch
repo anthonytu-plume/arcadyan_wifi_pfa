@@ -1,0 +1,76 @@
+From 8bc6bb85c61910025f3f3ca158274e10a83a598b Mon Sep 17 00:00:00 2001
+From: Amalesh Nandh KR <anandhkr@plume.com>
+Date: Sat, 31 Oct 2026 00:29:52 +0530
+Subject: [PATCH] CORE-539: Add TR-181 Data Element for channel selection.
+
+Device.WiFi.DataElements.Network.Device.{i}.Radio.{i}.ChannelSelectionRequest()
+is now provided by the community controller (em_ctrl_t::cmd_channelselect,
+registered via DE_RADIO_CHSELREQ and dispatched through
+tr_181_t::ctrl_cmd_channel_selection_method), so the earlier standalone
+implementation (ctrl_cmd_channel_selection_inner / parse_channel_selection_input)
+is dropped from this patch.
+
+The community parser accepted Class.{i}.Channel.{j}.Channel only as a
+comma-separated list string. TR-181 2.20.1 defines Channel as
+unsignedInt(:255)[], so accept a single integer channel value (validated
+1..255, as parse_channel_selection_input did) in addition to the list string.
+
+Also keep the analyze_set_channel decode-failure/command-count logs.
+
+Test: rbuscli method_values Device.WiFi.DataElements.Network.Device.{i}.Radio.{i}.ChannelSelectionRequest()
+Class.1.OpClass uint 81 Class.1.Channel.1.Channel uint 6 Class.1.Channel.1.Preference uint 14
+
+Co-authored-by: Cursor <cursoragent@cursor.com>
+---
+ src/ctrl/dm_easy_mesh_ctrl.cpp | 22 +++++++++++++++++++---
+ 1 file changed, 19 insertions(+), 3 deletions(-)
+
+diff --git a/src/ctrl/dm_easy_mesh_ctrl.cpp b/src/ctrl/dm_easy_mesh_ctrl.cpp
+index 929c140..5f5a73d 100644
+--- a/src/ctrl/dm_easy_mesh_ctrl.cpp
++++ b/src/ctrl/dm_easy_mesh_ctrl.cpp
+@@ -1394,11 +1394,23 @@ bus_error_t em_ctrl_t::cmd_channelselect(const char *method_name, const bus_data
+                     goto finish;
+                 }
+                 if (strcmp(tokens[TR181_CHANNEL_ATTR_TOKEN], TR181_CHANNEL_STR) == 0) {
+-                    // TR-181 models Channel as a list of unsignedInt, carried
+-                    // as a comma-separated string per TR-106 list syntax.
++                    // TR-181 models Channel as unsignedInt(:255)[]. Accept a single
++                    // integer channel value (e.g. rbuscli method_values ... uint)
++                    // as well as the TR-106 comma-separated list string form.
++                    int channel_val = 0;
++                    if (tr_181_t::tr181_get_prop_int(prop, &channel_val)) {
++                        if (channel_val < 1 || channel_val > 255) {
++                            em_printfout("Invalid Channel %d in '%s'", channel_val, prop->name);
++                            rc = bus_error_invalid_input;
++                            goto finish;
++                        }
++                        cls->channels[channel_slot].channels.clear();
++                        cls->channels[channel_slot].channels.push_back(channel_val);
++                        continue;
++                    }
+                     char list_str[MAX_CHANSEL_LIST_LEN + 1] = { 0 };
+                     if (!tr_181_t::tr181_copy_prop_string(prop, list_str, sizeof(list_str))) {
+-                        em_printfout("Channel in '%s' must be a comma-separated list string", prop->name);
++                        em_printfout("Channel in '%s' must be an integer or a comma-separated list string", prop->name);
+                         rc = bus_error_invalid_input;
+                         goto finish;
+                     }
+@@ -4804,6 +4816,8 @@ int dm_easy_mesh_ctrl_t::analyze_set_channel(em_bus_event_t *evt, em_cmd_t *pcmd
+ 	subdoc = &evt->u.subdoc;
+ 
+    	if ((ret = dm.decode_config(subdoc, "SetAnticipatedChannelPreference", i, &num_devices)) < 0) {
++		em_printfout("%s:%d ERROR: decode_config SetAnticipatedChannelPreference failed ret:%d\n",
++			__func__, __LINE__, ret);
+        	return ret;
+    	}
+ 
+@@ -4931,6 +4945,8 @@ int dm_easy_mesh_ctrl_t::analyze_set_channel(em_bus_event_t *evt, em_cmd_t *pcmd
+        	num++;
+    	}
+ 
++	em_printfout("%s:%d INFO: analyze_set_channel created %u command(s)\n", __func__, __LINE__, num);
++
+ 	return static_cast<int> (num);
+ }
+ 

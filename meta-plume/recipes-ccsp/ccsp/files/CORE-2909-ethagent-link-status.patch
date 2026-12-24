@@ -1,0 +1,150 @@
+From 9c1e5f3a2b8d47c6e0f19a4d5b73e82c1f6a0d94 Mon Sep 17 00:00:00 2001
+From: Iztok Blazinsek <iztok@plume.com>
+Date: Wed, 7 Oct 2026 15:12:00 +0200
+Subject: CORE-2909: ccsp-eth-agent: report link state in Ethernet.Interface Status
+
+Device.Ethernet.Interface.{i}.Status stays Up on the BananaPi R4 switch
+ports even with no cable attached. getIfDInfo() takes the status from
+getIfStatus(), which issues a single SIOCGIFFLAGS and only tests IFF_UP -
+the administrative state. TR-181 Issue 2 section 4.2.2 defines Status as
+ifOperStatus from RFC 2863, so it has to reflect whether the interface is
+able to pass traffic; the administrative state is what Enable maps to.
+
+Platforms whose rows are switch ports normally avoid this because they
+use swFuncs, whose puma6_getSwitchDInfo() asks the ethsw HAL for the link
+status. CORE-2886 put the BananaPi R4 rows on ifFuncs instead, so that
+the statistics come from the Linux API backed by the mt7530 get_stats64
+switch MIB counters, and the HAL link status was lost with it.
+
+The kernel already maintains the RFC 2863 operational state and exports
+it as a string through /sys/class/net/<if>/operstate. Read it there and
+map it onto the TR-181 enumeration, using the same mapping prpl derives
+from the same kernel state, so that both stacks report the same value for
+the same link condition. RFC 2863 testing(3) and unknown(4) have no
+TR-181 counterpart and become Unknown.
+
+Only a missing operstate file falls back to getIfStatus(), which keeps
+the existing handling for interfaces that do not exist (Error) or are not
+available (NotPresent). Every other failure to read the operational state
+is logged and reported as Unknown, rather than substituting the
+administrative state and claiming Up for an interface whose ability to
+pass traffic is not known.
+
+Signed-off-by: Iztok Blazinsek <iztok@plume.com>
+---
+diff --git a/source/TR-181/board_sbapi/source-arm/cosa_ethernet_apis_arm.c b/source/TR-181/board_sbapi/source-arm/cosa_ethernet_apis_arm.c
+index e8a069c..b17d3f2 100644
+--- a/source/TR-181/board_sbapi/source-arm/cosa_ethernet_apis_arm.c
++++ b/source/TR-181/board_sbapi/source-arm/cosa_ethernet_apis_arm.c
+@@ -1153,8 +1153,111 @@
+     return getIfStats2((PUCHAR)pEthIf->sInfo->Name, pStats);
+ }
+ 
++#if defined(_PLATFORM_BANANAPI_R4_)
++/*
++ * TR-181 defines Status as ifOperStatus from RFC 2863, so it has to reflect
++ * whether the interface is able to pass traffic. getIfStatus() only looks at
++ * IFF_UP, the administrative state, which leaves a port with no cable
++ * attached reporting Up.
++ *
++ * The kernel already tracks the RFC 2863 operational state and exports it as
++ * a string through sysfs, so read it from there. Only a missing interface
++ * falls back to the administrative state, so that getIfStatus() keeps telling
++ * Error from NotPresent; every other outcome, a failed read included, is
++ * reported as Unknown instead of guessing from the administrative state.
++ */
++static BOOL getIfOperStatus(const PUCHAR pName, PCOSA_DML_IF_STATUS pStatus)
++{
++    static const struct
++    {
++        const char         *pOperState;
++        COSA_DML_IF_STATUS  enStatus;
++    }
++    operStateMap[] =
++    {
++        {"up",             COSA_DML_IF_STATUS_Up},
++        {"down",           COSA_DML_IF_STATUS_Down},
++        {"lowerlayerdown", COSA_DML_IF_STATUS_LowerLayerDown},
++        {"dormant",        COSA_DML_IF_STATUS_Dormant},
++        {"notpresent",     COSA_DML_IF_STATUS_NotPresent},
++        /* RFC 2863 testing(3) and unknown(4) have no TR-181 counterpart.
++         * Neither says the interface is passing user traffic, so report
++         * them as Unknown rather than letting them fall back to the
++         * administrative state and claim Up. */
++        {"testing",        COSA_DML_IF_STATUS_Unknown},
++        {"unknown",        COSA_DML_IF_STATUS_Unknown}
++    };
++    char    acPath[128]      = {0};
++    char    acOperState[32]  = {0};
++    FILE   *fp               = NULL;
++    ULONG   i                = 0;
++    int     iLen             = 0;
++
++    if ( pName == NULL || pStatus == NULL || strchr((const char *)pName, '/') != NULL )
++    {
++        return FALSE;
++    }
++
++    iLen = snprintf(acPath, sizeof(acPath), "/sys/class/net/%s/operstate", pName);
++
++    if ( iLen < 0 || iLen >= (int)sizeof(acPath) )
++    {
++        return FALSE;
++    }
++
++    if ( (fp = fopen(acPath, "r")) == NULL )
++    {
++        /* No such interface: let getIfStatus() tell Error from NotPresent. */
++        if ( errno == ENOENT )
++        {
++            return FALSE;
++        }
++
++        CcspTraceWarning(("%s: cannot open %s, errno %d\n", __FUNCTION__, acPath, errno));
++        *pStatus = COSA_DML_IF_STATUS_Unknown;
++
++        return TRUE;
++    }
++
++    if ( fgets(acOperState, sizeof(acOperState), fp) == NULL )
++    {
++        CcspTraceWarning(("%s: cannot read %s\n", __FUNCTION__, acPath));
++        fclose(fp);
++        *pStatus = COSA_DML_IF_STATUS_Unknown;
++
++        return TRUE;
++    }
++
++    fclose(fp);
++
++    acOperState[strcspn(acOperState, " \t\r\n")] = '\0';
++
++    for ( i = 0; i < sizeof(operStateMap)/sizeof(operStateMap[0]); i++ )
++    {
++        if ( strcmp(acOperState, operStateMap[i].pOperState) == 0 )
++        {
++            *pStatus = operStateMap[i].enStatus;
++
++            return TRUE;
++        }
++    }
++
++    CcspTraceWarning(("%s: unhandled operstate '%s' for %s\n", __FUNCTION__, acOperState, pName));
++    *pStatus = COSA_DML_IF_STATUS_Unknown;
++
++    return TRUE;
++}
++#endif /* _PLATFORM_BANANAPI_R4_ */
++
+ static int getIfDInfo(PCosaEthInterfaceInfo pEthIf, PCOSA_DML_ETH_PORT_DINFO pInfo)
+ {
++#if defined(_PLATFORM_BANANAPI_R4_)
++    if ( getIfOperStatus((PUCHAR)pEthIf->sInfo->Name, &pInfo->Status) )
++    {
++        return 0;
++    }
++#endif
++
+     pInfo->Status = getIfStatus((PUCHAR)pEthIf->sInfo->Name, NULL);
+ 
+     return 0;

@@ -1,0 +1,247 @@
+From: Amalesh Nandh K R <anandhkr@plume.com>
+Date: Wed, 3 Jun 2026 12:23:29 +0000
+Subject: [PATCH] CORE-1788: Implement Sync code for STA Table
+
+Implemented code changes to handle STA table row
+
+Test Procedure: Do a get operation for multi-instance object for sta
+table using usp-pa.
+
+Signed-off-by: Amalesh Nandh K R <anandhkr@plume.com>
+---
+diff --git a/inc/em_base.h b/inc/em_base.h
+--- a/inc/em_base.h
++++ b/inc/em_base.h
+@@ -3816,6 +3816,7 @@ static const unsigned char airties_vendo
+ typedef struct {
+     unsigned int radio[EM_MAX_DEVICES];
+     unsigned int bss[EM_MAX_DEVICES][EM_MAX_RADIO_PER_AGENT];
++    unsigned int sta[EM_MAX_DEVICES][EM_MAX_RADIO_PER_AGENT][EM_MAX_BSS_PER_RADIO];
+ } em_bus_row_counters_t;
+ 
+ #ifndef SSL_KEY
+diff --git a/inc/tr_181.h b/inc/tr_181.h
+--- a/inc/tr_181.h
++++ b/inc/tr_181.h
+@@ -557,7 +557,6 @@ private:
+     bus_handle_t m_bus_handle;
+     static inline unsigned int num_of_vaps = 0;
+     static inline unsigned int num_of_devices = 0;
+-    static inline unsigned int num_of_stas = 0;
+     static inline em_bus_row_counters_t bus_row_counters = {};
+ 
+ public:
+@@ -607,7 +606,7 @@ public:
+     static bus_error_t add_table_row(char const *name, dm_easy_mesh_t *dm);
+     bus_error_t reg_table_row(char *name, int index);
+     int find_radio(dm_easy_mesh_t *dm);
+-    int sync_table_rows(em_bus_table_type_t table_type, mac_address_t al_mac);
++    int sync_table_rows(em_bus_table_type_t table_type, mac_address_t al_mac, mac_address_t bssid = NULL);
+ 
+     // Bus callback handlers
+     static bus_error_t default_get_param_value(char* event_name, raw_data_t* p_data, struct bus_user_data* user_data);
+diff --git a/src/ctrl/dm_easy_mesh_ctrl.cpp b/src/ctrl/dm_easy_mesh_ctrl.cpp
+--- a/src/ctrl/dm_easy_mesh_ctrl.cpp
++++ b/src/ctrl/dm_easy_mesh_ctrl.cpp
+@@ -3529,6 +3529,14 @@ int dm_easy_mesh_ctrl_t::analyze_sta_ass
+                 em_printfout("Could not find bss: %s on radio: %s", bss_mac_str, radio_mac_str);
+                 return -1;
+             }
++            /* CORE-1788: maintain numberofsta only when per-link BSS handle is valid. */
++            if (memcmp(params->assoc.bssid, pbss->m_bss_info.bssid.mac, sizeof(mac_address_t)) == 0) {
++                if (params->assoc.assoc_event == 1) {
++                    pbss->m_bss_info.numberofsta++;
++                } else if (pbss->m_bss_info.numberofsta > 0) {
++                    pbss->m_bss_info.numberofsta--;
++                }
++            }
+         }
+     } else {
+         em_printfout("bssid=%s is AP-MLD MAC, resolving to affiliated radio for STA assoc event", bss_mac_str);
+@@ -3631,6 +3639,7 @@ int dm_easy_mesh_ctrl_t::analyze_sta_ass
+         tmp = pcmd[num];
+         num++;
+     }
++    this->sync_table_rows(em_bus_table_type_sta, params->dev, params->assoc.bssid);
+ 
+     return num;
+ }
+diff --git a/src/ctrl/tr_181/wfa_data_model/tr_181.cpp b/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
+--- a/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
++++ b/src/ctrl/tr_181/wfa_data_model/tr_181.cpp
+@@ -220,7 +220,7 @@ int tr_181_t::wfa_set_bus_callbackfunc_p
+         ELEMENT(DE_BSS_FH_SUITE,           CALLBACK_GETTER(bss_get)),
+         ELEMENT(DE_BSS_BH_SUITE,           CALLBACK_GETTER(bss_get)),
+         ELEMENT(DE_BSS_STANOE  ,           CALLBACK_GETTER(bss_get)),
+-        ELEMENT(DE_STA_TABLE,              CALLBACK_GETTER(sta_tget)),
++        ELEMENT(DE_STA_TABLE,              CALLBACK_TABLE_GETTER(sta_table_add_row_handler, sta_table_remove_row_handler)),
+         ELEMENT(DE_STA_MACADDR,            CALLBACK_GETTER(sta_get)),
+         ELEMENT(DE_STA_TIMESTAMP,          CALLBACK_GETTER(sta_get)),
+         ELEMENT(DE_STA_HTCAPS,             CALLBACK_GETTER(sta_get)),
+@@ -599,6 +599,52 @@ bus_error_t parse_dev_radio_from_path(co
+     return bus_error_success;
+ }
+ 
++static bus_error_t parse_dev_radio_bss_from_path(const char *path, int *dev_id_out, int *radio_id_out, int *bss_id_out)
++{
++    if (path == NULL || dev_id_out == NULL || radio_id_out == NULL || bss_id_out == NULL) {
++        return bus_error_invalid_input;
++    }
++
++    em_ctrl_t *em_ctrl = em_ctrl_t::get_em_ctrl_instance();
++    dm_easy_mesh_ctrl_t *dm_ctrl = em_ctrl ? em_ctrl->get_dm_ctrl() : nullptr;
++    if (dm_ctrl == nullptr) {
++        return bus_error_invalid_input;
++    }
++
++    char instance[MAX_INSTANCE_LEN] = { 0 };
++    bool is_num = false;
++
++    const char *name = path + sizeof(DATAELEMS_NETWORK);
++    name = dm_ctrl->get_table_instance(name, instance, MAX_INSTANCE_LEN, &is_num);
++
++    dm_easy_mesh_t *dm = dm_ctrl->get_dm_easy_mesh(instance, is_num);
++    if (dm == nullptr) {
++        return bus_error_invalid_namespace;
++    }
++
++    int dev_id = dm->get_id();
++    if (dev_id < 1 || dev_id > EM_MAX_DEVICES) {
++        return bus_error_invalid_namespace;
++    }
++    *dev_id_out = dev_id;
++
++    name = dm_ctrl->get_table_instance(name, instance, MAX_INSTANCE_LEN, &is_num);
++    int radio_id = is_num ? atoi(instance) : 0;
++    if (radio_id < 1 || radio_id > EM_MAX_RADIO_PER_AGENT) {
++        return bus_error_invalid_namespace;
++    }
++    *radio_id_out = radio_id;
++
++    name = dm_ctrl->get_table_instance(name, instance, MAX_INSTANCE_LEN, &is_num);
++    int bss_id = is_num ? atoi(instance) : 0;
++    if (bss_id < 1 || bss_id > EM_MAX_BSS_PER_RADIO) {
++        return bus_error_invalid_namespace;
++    }
++    *bss_id_out = bss_id;
++
++    return bus_error_success;
++}
++
+ bus_error_t tr_181_t::ssid_table_add_row_handler(char const *tableName, char const *aliasName, uint32_t *instNum)
+ {
+     (void)aliasName;
+@@ -739,28 +785,47 @@ bus_error_t tr_181_t::bss_table_remove_r
+ bus_error_t tr_181_t::sta_table_add_row_handler(char const *tableName, char const *aliasName, uint32_t *instNum)
+ {
+     (void)aliasName;
+-    if (instNum == NULL || tableName == NULL) {
++    if (tableName == NULL || instNum == NULL) {
+         return bus_error_invalid_input;
+     }
+-    *instNum = ++num_of_stas;
+-    em_printfout("%s:%d: table_name:%s instNum:%u\n", __FUNCTION__, __LINE__, tableName, *instNum);
++
++    int dev_id = 0, radio_id = 0, bss_id = 0;
++    bus_error_t rc = parse_dev_radio_bss_from_path(tableName, &dev_id, &radio_id, &bss_id);
++    if (rc != bus_error_success) {
++        em_printfout("%s:%d: could not resolve device/radio/bss from %s (rc=%d)\n",
++            __FUNCTION__, __LINE__, tableName, rc);
++        return rc;
++    }
++
++    *instNum = ++bus_row_counters.sta[dev_id - 1][radio_id - 1][bss_id - 1];
++    em_printfout("%s:%d: table_name:%s dev_id:%d radio_id:%d bss_id:%d instNum:%u\n",
++        __FUNCTION__, __LINE__, tableName, dev_id, radio_id, bss_id, *instNum);
+     return bus_error_success;
+ }
+ 
+ bus_error_t tr_181_t::sta_table_remove_row_handler(char const *rowName)
+ {
+-    if(rowName == NULL) {
++    if (rowName == NULL) {
+         return bus_error_invalid_input;
+     }
+ 
+-    if (num_of_stas > 0) {
+-        num_of_stas--;
++    int dev_id = 0, radio_id = 0, bss_id = 0;
++    bus_error_t rc = parse_dev_radio_bss_from_path(rowName, &dev_id, &radio_id, &bss_id);
++    if (rc != bus_error_success) {
++        em_printfout("%s:%d: could not resolve device/radio/bss from %s (rc=%d)\n",
++            __FUNCTION__, __LINE__, rowName, rc);
++        return rc;
++    }
++
++    if (bus_row_counters.sta[dev_id - 1][radio_id - 1][bss_id - 1] > 0) {
++        bus_row_counters.sta[dev_id - 1][radio_id - 1][bss_id - 1]--;
+     }
+-    em_printfout("%s:%d: rowName:%s num_of_stas:%u\n", __FUNCTION__, __LINE__, rowName, num_of_stas);
++    em_printfout("%s:%d: rowName:%s dev_id:%d radio_id:%d bss_id:%d sta_rows:%u\n", __FUNCTION__, __LINE__, rowName, dev_id, radio_id, bss_id,
++        bus_row_counters.sta[dev_id - 1][radio_id - 1][bss_id - 1]);
+     return bus_error_success;
+ }
+ 
+-int tr_181_t::sync_table_rows(em_bus_table_type_t table_type, mac_address_t al_mac)
++int tr_181_t::sync_table_rows(em_bus_table_type_t table_type, mac_address_t al_mac, mac_address_t bssid)
+ {
+     wifi_bus_desc_t *desc = get_bus_descriptor();
+     em_ctrl_t *em_ctrl;
+@@ -863,7 +928,56 @@ int tr_181_t::sync_table_rows(em_bus_tab
+             }
+         }
+     } else if (table_type == em_bus_table_type_sta) {
+-        em_printfout("%s:%d: sta table sync not yet implemented", __func__, __LINE__);
++        unsigned int dm_radios = dm->get_num_radios();
++        unsigned int radio_num, bss_num, num_bss, g;
++        unsigned int dm_sta_count, bus_sta_count, rows_to_add;
++        dm_radio_t *radio;
++        dm_bss_t *bss;
++        em_bss_info_t *bss_info;
++        char row_path[256];
++        uint32_t inst_num;
++        bus_error_t rc;
++
++        for (radio_num = 0; radio_num < dm_radios; radio_num++) {
++            bss = dm->get_bss(dm->get_radio_info(radio_num)->id.ruid, bssid);
++            if (bss == NULL) {
++                continue;
++            }
++            bss_info = bss->get_bss_info();
++            bss_num = bss_info->vap_index;
++            dm_sta_count = bss_info->numberofsta;
++
++            bus_sta_count = bus_row_counters.sta[dev_id - 1][radio_num][bss_num];
++            snprintf(table_path, sizeof(table_path), DATAELEMS_NETWORK "Device.%d.Radio.%d.BSS.%d.STA.", dev_id, radio_num + 1, bss_num + 1);
++
++            if (dm_sta_count == bus_sta_count) {
++                em_printfout("%s:%d: STA count matches (%u) for radio %u bss %u, no sync needed", __func__, __LINE__, dm_sta_count,
++                    radio_num, bss_num);
++            } else if (dm_sta_count > bus_sta_count) {
++                rows_to_add = dm_sta_count - bus_sta_count;
++                for (unsigned int i = 0; i < rows_to_add; i++) {
++                    inst_num = 0;
++                    rc = desc->bus_add_table_row_fn(&m_bus_handle, table_path, NULL, &inst_num);
++                    if (rc != bus_error_success) {
++                        em_printfout("%s:%d: sta bus_add_table_row_fn failed for %s (rc=%d)", __func__, __LINE__, table_path, rc);
++                        continue;
++                    }
++                    bus_sta_count++;
++                    em_printfout("%s:%d: added sta row instNum:%u for %s", __func__, __LINE__, inst_num, table_path);
++                }
++            } else {
++                for (unsigned int inst = bus_sta_count; inst > dm_sta_count; inst--) {
++                    snprintf(row_path, sizeof(row_path), DATAELEMS_NETWORK "Device.%d.Radio.%d.BSS.%d.STA.%d", dev_id, radio_num + 1, bss_num + 1, inst);
++                    rc = desc->bus_remove_table_row_fn(&m_bus_handle, row_path);
++                    if (rc != bus_error_success) {
++                        em_printfout("%s:%d: sta bus_remove_table_row_fn failed for %s (rc=%d)", __func__, __LINE__, row_path, rc);
++                        continue;
++                    }
++                    bus_sta_count--;
++                    em_printfout("%s:%d: removed sta row %s", __func__, __LINE__, row_path);
++                }
++            }
++        }
+     }
+ 
+     return RETURN_OK;

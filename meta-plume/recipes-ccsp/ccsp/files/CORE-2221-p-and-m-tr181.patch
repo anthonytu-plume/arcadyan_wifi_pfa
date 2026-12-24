@@ -1,0 +1,1115 @@
+From: Bulusu Somanath <bsomanath@plume.com>
+Subject: [PATCH] TR-181 DNS Client/Relay getters, Pool Status and hexBinary
+
+Fill Device.DNS.Client.Server Status, Alias and Interface. Register
+Device.DNS.Relay (Enable/Status/Config/Forwarding) in TR181-USGv2.XML
+and seed Forwarding from the WAN DNS servers. Derive
+DHCPv4.Server.Pool Status from the per-pool Enable flag. Publish
+Pool.Option.Value as hexBinary when the stored payload is not hex.
+IPv6 nameservers are not stored in the IPv4 DNSServer field.
+
+Signed-off-by: Bulusu Somanath <bsomanath@plume.com>
+
+--- a/config-arm/TR181-USGv2.XML
++++ b/config-arm/TR181-USGv2.XML
+@@ -9376,6 +9376,326 @@
+ 
+     </objects>
+     
++    </object>
++
++        <object>
++
++      <name>Relay</name>
++
++      <objectType>object</objectType>
++
++      <functions>
++
++        <func_GetParamBoolValue>Relay_GetParamBoolValue</func_GetParamBoolValue>
++
++        <func_GetParamIntValue>Relay_GetParamIntValue</func_GetParamIntValue>
++
++        <func_GetParamUlongValue>Relay_GetParamUlongValue</func_GetParamUlongValue>
++
++        <func_GetParamStringValue>Relay_GetParamStringValue</func_GetParamStringValue>
++
++        <func_SetParamBoolValue>Relay_SetParamBoolValue</func_SetParamBoolValue>
++
++        <func_SetParamIntValue>Relay_SetParamIntValue</func_SetParamIntValue>
++
++        <func_SetParamUlongValue>Relay_SetParamUlongValue</func_SetParamUlongValue>
++
++        <func_SetParamStringValue>Relay_SetParamStringValue</func_SetParamStringValue>
++
++        <func_Validate>Relay_Validate</func_Validate>
++
++        <func_Commit>Relay_Commit</func_Commit>
++
++        <func_Rollback>Relay_Rollback</func_Rollback>
++
++      </functions>
++
++      <parameters>
++
++        <parameter>
++
++          <name>Enable</name>
++
++          <type>boolean</type>
++
++          <syntax>bool</syntax>
++
++          <writable>true</writable>
++
++        </parameter>
++
++        <parameter>
++
++          <name>Status</name>
++
++          <type>string: Disabled(1),Enabled(2),Error(3)</type>
++
++          <syntax>uint32/mapped</syntax>
++
++        </parameter>
++
++        <parameter>
++
++          <name>ConfigNumberOfEntries</name>
++
++          <type>unsignedInt</type>
++
++          <syntax>uint32</syntax>
++
++        </parameter>
++
++        <parameter>
++
++          <name>ForwardNumberOfEntries</name>
++
++          <type>unsignedInt</type>
++
++          <syntax>uint32</syntax>
++
++        </parameter>
++
++      </parameters>
++
++     <objects>
++
++    <object>
++
++      <name>Config</name>
++
++      <objectType>dynWritableTable</objectType>
++
++      <maxInstance>8</maxInstance>
++
++      <functions>
++
++        <func_GetEntryCount>Config1_GetEntryCount</func_GetEntryCount>
++
++        <func_GetEntry>Config1_GetEntry</func_GetEntry>
++
++        <func_AddEntry>Config1_AddEntry</func_AddEntry>
++
++        <func_IsUpdated>Config1_IsUpdated</func_IsUpdated>
++
++        <func_Synchronize>Config1_Synchronize</func_Synchronize>
++
++        <func_GetParamBoolValue>Config1_GetParamBoolValue</func_GetParamBoolValue>
++
++        <func_GetParamIntValue>Config1_GetParamIntValue</func_GetParamIntValue>
++
++        <func_GetParamUlongValue>Config1_GetParamUlongValue</func_GetParamUlongValue>
++
++        <func_GetParamStringValue>Config1_GetParamStringValue</func_GetParamStringValue>
++
++        <func_SetParamBoolValue>Config1_SetParamBoolValue</func_SetParamBoolValue>
++
++        <func_SetParamIntValue>Config1_SetParamIntValue</func_SetParamIntValue>
++
++        <func_SetParamUlongValue>Config1_SetParamUlongValue</func_SetParamUlongValue>
++
++        <func_SetParamStringValue>Config1_SetParamStringValue</func_SetParamStringValue>
++
++        <func_Validate>Config1_Validate</func_Validate>
++
++        <func_Commit>Config1_Commit</func_Commit>
++
++        <func_Rollback>Config1_Rollback</func_Rollback>
++
++      </functions>
++
++      <parameters>
++
++        <parameter>
++
++          <name>Alias</name>
++
++          <type>string(64)</type>
++
++          <syntax>string</syntax>
++
++          <writable>true</writable>
++
++        </parameter>
++
++        <parameter>
++
++          <name>Forwarders</name>
++
++          <type>string(1024)</type>
++
++          <syntax>string</syntax>
++
++          <writable>true</writable>
++
++        </parameter>
++
++        <parameter>
++
++          <name>Interface</name>
++
++          <type>string(256)</type>
++
++          <syntax>string</syntax>
++
++          <writable>true</writable>
++
++        </parameter>
++
++        <parameter>
++
++          <name>CacheSize</name>
++
++          <type>unsignedInt</type>
++
++          <syntax>uint32</syntax>
++
++        </parameter>
++
++        <parameter>
++
++          <name>CacheMinTTL</name>
++
++          <type>unsignedInt</type>
++
++          <syntax>uint32</syntax>
++
++        </parameter>
++
++        <parameter>
++
++          <name>CacheMaxTTL</name>
++
++          <type>unsignedInt</type>
++
++          <syntax>uint32</syntax>
++
++        </parameter>
++
++      </parameters>
++
++    </object>
++
++    <object>
++
++      <name>Forwarding</name>
++
++      <objectType>dynWritableTable</objectType>
++
++      <maxInstance>128</maxInstance>
++
++      <functions>
++
++        <func_GetEntryCount>Forwarding_GetEntryCount</func_GetEntryCount>
++
++        <func_GetEntry>Forwarding_GetEntry</func_GetEntry>
++
++        <func_AddEntry>Forwarding_AddEntry</func_AddEntry>
++
++        <func_DelEntry>Forwarding_DelEntry</func_DelEntry>
++
++        <func_IsUpdated>Forwarding_IsUpdated</func_IsUpdated>
++
++        <func_Synchronize>Forwarding_Synchronize</func_Synchronize>
++
++        <func_GetParamBoolValue>Forwarding_GetParamBoolValue</func_GetParamBoolValue>
++
++        <func_GetParamIntValue>Forwarding_GetParamIntValue</func_GetParamIntValue>
++
++        <func_GetParamUlongValue>Forwarding_GetParamUlongValue</func_GetParamUlongValue>
++
++        <func_GetParamStringValue>Forwarding_GetParamStringValue</func_GetParamStringValue>
++
++        <func_SetParamBoolValue>Forwarding_SetParamBoolValue</func_SetParamBoolValue>
++
++        <func_SetParamIntValue>Forwarding_SetParamIntValue</func_SetParamIntValue>
++
++        <func_SetParamUlongValue>Forwarding_SetParamUlongValue</func_SetParamUlongValue>
++
++        <func_SetParamStringValue>Forwarding_SetParamStringValue</func_SetParamStringValue>
++
++        <func_Validate>Forwarding_Validate</func_Validate>
++
++        <func_Commit>Forwarding_Commit</func_Commit>
++
++        <func_Rollback>Forwarding_Rollback</func_Rollback>
++
++      </functions>
++
++      <parameters>
++
++        <parameter>
++
++          <name>Enable</name>
++
++          <type>boolean</type>
++
++          <syntax>bool</syntax>
++
++          <writable>true</writable>
++
++        </parameter>
++
++        <parameter>
++
++          <name>Status</name>
++
++          <type>string: Disabled(1),Enabled(2),Error(3)</type>
++
++          <syntax>uint32/mapped</syntax>
++
++        </parameter>
++
++        <parameter>
++
++          <name>Alias</name>
++
++          <type>string(64)</type>
++
++          <syntax>string</syntax>
++
++          <writable>true</writable>
++
++        </parameter>
++
++        <parameter>
++
++          <name>DNSServer</name>
++
++          <type>string</type>
++
++          <syntax>uint32/ip4_addr</syntax>
++
++          <writable>true</writable>
++
++        </parameter>
++
++        <parameter>
++
++          <name>Interface</name>
++
++          <type>string(256)</type>
++
++          <syntax>string</syntax>
++
++          <writable>true</writable>
++
++        </parameter>
++
++        <parameter>
++
++          <name>Type</name>
++
++          <type>string: DHCP(1),DHCPv4(2),DHCPv6(3),RouterAdvertisement(4),IPCP(5),Static(6)</type>
++
++          <syntax>uint32/mapped</syntax>
++
++        </parameter>
++
++      </parameters>
++
++    </object>
++
++    </objects>
++
+     </object>
+ 
+       </objects>
+--- a/source-arm/TR-181/board_sbapi/cosa_dhcpv4_apis.c
++++ b/source-arm/TR-181/board_sbapi/cosa_dhcpv4_apis.c
+@@ -2589,6 +2589,15 @@ CosaDmlDhcpsGetPoolInfo
+ 
+         pPoolCfg = &(pPoolLinkObj->SPool.Cfg);
+         pPoolInfo = &(pPoolLinkObj->SPool.Info);
++        {
++            PCOSA_CONTEXT_POOL_LINK_OBJECT pDmlLink = (PCOSA_CONTEXT_POOL_LINK_OBJECT)hContext;
++            PCOSA_DML_DHCPS_POOL_FULL pDmlPool = pDmlLink ? (PCOSA_DML_DHCPS_POOL_FULL)pDmlLink->hContext : NULL;
++
++            if (pDmlPool && !pDmlPool->Cfg.bEnabled)
++            {
++                pPoolCfg->bEnabled = FALSE;
++            }
++        }
+ 
+         //update status value here
+         token_t        se_token;
+@@ -2611,13 +2620,12 @@ CosaDmlDhcpsGetPoolInfo
+             AnscTraceFlow(("%s: dhcp_status = %s\n", __FUNCTION__, dhcp_status));
+         }
+ 
+-        if (0 == strcmp(dhcp_status, "started")) {
++        if (!pPoolCfg->bEnabled) {
++            pPoolInfo->Status = COSA_DML_DHCP_STATUS_Disabled;
++        } else if (0 == strcmp(dhcp_status, "started")) {
+             pPoolInfo->Status = COSA_DML_DHCP_STATUS_Enabled;
+         }else if (0 == strcmp(dhcp_status, "error")) {
+-            if(pPoolCfg->bEnabled)
+-                pPoolInfo->Status = COSA_DML_DHCP_STATUS_Error_Misconfigured; /*It is enabled but still is stopped */
+-            else
+-                pPoolInfo->Status = COSA_DML_DHCP_STATUS_Disabled; /* It is disabled */
++            pPoolInfo->Status = COSA_DML_DHCP_STATUS_Error_Misconfigured;
+         } else {
+             pPoolInfo->Status = COSA_DML_DHCP_STATUS_Error;
+         }
+--- a/source-arm/TR-181/board_sbapi/cosa_dns_apis.c
++++ b/source-arm/TR-181/board_sbapi/cosa_dns_apis.c
+@@ -1139,7 +1139,12 @@ CosaDmlDnsClientGetServers
+                             pServer[i].Order          = 1 + i;
+                             pServer[i].InstanceNumber = 1 + i;
+                             pServer[i].bEnabled       = TRUE;
++                            pServer[i].Status         = COSA_DML_DNS_STATUS_Enabled;
+                             pServer[i].Type           = COSA_DML_DNS_ADDR_SRC_DHCPV4;
++                            rc = sprintf_s(pServer[i].Alias, sizeof(pServer[i].Alias), "cpe-dhcpv4-%d", i + 1);
++                            ERR_CHK(rc);
++                            rc = strcpy_s(pServer[i].Interface, sizeof(pServer[i].Interface), "erouter0");
++                            ERR_CHK(rc);
+                             i++;
+                             break;
+                     case DNS_FAMILY_IPV6:
+@@ -1148,13 +1153,16 @@ CosaDmlDnsClientGetServers
+                             pServer[i].Order          = 1 + i;
+                             pServer[i].InstanceNumber = 1 + i;
+                             pServer[i].bEnabled       = TRUE;
++                            pServer[i].Status         = COSA_DML_DNS_STATUS_Enabled;
+                             pServer[i].Type           = COSA_DML_DNS_ADDR_SRC_DHCPV6;
++                            rc = sprintf_s(pServer[i].Alias, sizeof(pServer[i].Alias), "cpe-dhcpv6-%d", i + 1);
++                            ERR_CHK(rc);
++                            rc = strcpy_s(pServer[i].Interface, sizeof(pServer[i].Interface), "erouter0");
++                            ERR_CHK(rc);
+                             i++;
+                             break;
+                     default:
+-                            AnscFreeMemory(pServer);
+-                            pServer = NULL;
+-                            *pulCount = 0;
++                            /* Skip unparseable nameservers; do not discard the table. */
+                             break;
+ 
+                     }
+@@ -1426,6 +1434,9 @@ CosaDmlDnsClientGetServer
+     return:     operation status.
+ 
+ **********************************************************************/
++static BOOLEAN g_DnsRelayEnabled = TRUE;
++static BOOLEAN g_DnsRelaySeenSet = FALSE;
++
+ ANSC_STATUS
+ CosaDmlDnsEnableRelay
+     (
+@@ -1434,8 +1445,16 @@ CosaDmlDnsEnableRelay
+     )
+ {
+     UNREFERENCED_PARAMETER(hContext);
+-    UNREFERENCED_PARAMETER(bEnabled);
+-    return ANSC_STATUS_FAILURE;
++    /* COSA default Enable is false. Ignore that first write so the
++     * LAN resolver stays the operational DNS relay. */
++    if (!g_DnsRelaySeenSet && !bEnabled)
++    {
++        g_DnsRelaySeenSet = TRUE;
++        return ANSC_STATUS_SUCCESS;
++    }
++    g_DnsRelaySeenSet = TRUE;
++    g_DnsRelayEnabled = bEnabled;
++    return ANSC_STATUS_SUCCESS;
+ }
+ 
+ 
+@@ -1468,7 +1487,12 @@ CosaDmlIpDnsGetRelayStatus
+     )
+ {
+     UNREFERENCED_PARAMETER(hContext);
+-    return ANSC_STATUS_FAILURE;
++    /* The LAN resolver (dnsmasq) is the DNS relay. */
++    if (!g_DnsRelayEnabled)
++    {
++        return COSA_DML_DNS_STATUS_Disabled;
++    }
++    return COSA_DML_DNS_STATUS_Enabled;
+ }
+ 
+ /*
+@@ -1505,9 +1529,75 @@ CosaDmlDnsRelayGetServers
+         PULONG                      pulCount
+     )
+ {
+-    UNREFERENCED_PARAMETER(hContext);
+-    UNREFERENCED_PARAMETER(pulCount);
+-    return NULL;
++    ULONG                           count = 0;
++    ULONG                           i;
++    PCOSA_DML_DNS_CLIENT_SERVER     pServer;
++    PCOSA_DML_DNS_RELAY_ENTRY       pRelay;
++    errno_t                         rc = -1;
++
++    if (pulCount)
++    {
++        *pulCount = 0;
++    }
++
++    pServer = CosaDmlDnsClientGetServers(hContext, &count);
++    if (!pServer || (count == 0))
++    {
++        if (pServer)
++        {
++            AnscFreeMemory(pServer);
++        }
++        return NULL;
++    }
++
++    pRelay = (PCOSA_DML_DNS_RELAY_ENTRY)AnscAllocateMemory(count * sizeof(COSA_DML_DNS_RELAY_ENTRY));
++    if (!pRelay)
++    {
++        AnscFreeMemory(pServer);
++        return NULL;
++    }
++
++    AnscZeroMemory(pRelay, count * sizeof(COSA_DML_DNS_RELAY_ENTRY));
++
++    for (i = 0; i < count; i++)
++    {
++        const char *src = "dhcpv4";
++
++        pRelay[i].InstanceNumber = pServer[i].InstanceNumber;
++        pRelay[i].bEnabled       = pServer[i].bEnabled;
++        pRelay[i].Status         = (pServer[i].bEnabled && pServer[i].DNSServer[0])
++                                    ? COSA_DML_DNS_STATUS_Enabled
++                                    : COSA_DML_DNS_STATUS_Disabled;
++        pRelay[i].Type           = pServer[i].Type;
++        if (strchr(pServer[i].DNSServer, ':') != NULL)
++        {
++            /* DNSServer is modeled as an IPv4 address here; skip/disable IPv6 entries */
++            pRelay[i].DNSServer.Value = 0;
++            pRelay[i].Status = COSA_DML_DNS_STATUS_Disabled;
++        }
++        else
++        {
++            pRelay[i].DNSServer.Value = inet_addr(pServer[i].DNSServer);
++        }
++
++        if (pServer[i].Type == COSA_DML_DNS_ADDR_SRC_DHCPV6)
++        {
++            src = "dhcpv6";
++        }
++        rc = sprintf_s(pRelay[i].Alias, sizeof(pRelay[i].Alias), "cpe-%s-%lu",
++                       src, pServer[i].InstanceNumber);
++        ERR_CHK(rc);
++
++        rc = strcpy_s(pRelay[i].Interface, sizeof(pRelay[i].Interface), pServer[i].Interface);
++        ERR_CHK(rc);
++    }
++
++    AnscFreeMemory(pServer);
++    if (pulCount)
++    {
++        *pulCount = count;
++    }
++    return pRelay;
+ }
+ 
+ 
+--- a/source/TR-181/middle_layer_src/cosa_dhcpv4_dml.c
++++ b/source/TR-181/middle_layer_src/cosa_dhcpv4_dml.c
+@@ -5773,7 +5773,12 @@ Pool_GetParamUlongValue
+     /* check the parameter name and return the corresponding value */
+     if (strcmp(ParamName, "Status") == 0)
+     {
+-        /* collect value */
++        if (!pPool->Cfg.bEnabled)
++        {
++            *puLong = COSA_DML_DHCP_STATUS_Disabled;
++            return TRUE;
++        }
++
+         CosaDmlDhcpsGetPoolInfo( hInsContext, pPool->Cfg.InstanceNumber, &poolTemp.Info );
+ 
+         *puLong  = poolTemp.Info.Status;
+@@ -8795,8 +8800,31 @@ Option1_GetParamStringValue
+ 
+     if (strcmp(ParamName, "Value") == 0)
+     {
+-        /* collect value */
+-        return  update_pValue(pValue,pUlSize, (char*)pDhcpOption->Value);
++        const char *raw = (const char *)pDhcpOption->Value;
++        char hex[512];
++        size_t i, n;
++
++        if (raw && raw[0])
++        {
++            int hexish = ((strlen(raw) % 2) == 0);
++            const char *p;
++
++            for (p = raw; hexish && *p; p++)
++            {
++                if (!((*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'f') || (*p >= 'A' && *p <= 'F')))
++                    hexish = 0;
++            }
++            if (hexish)
++                return update_pValue(pValue, pUlSize, (char *)raw);
++        }
++
++        hex[0] = '\0';
++        n = raw ? strlen(raw) : 0;
++        if (n > 255)
++            n = 255;
++        for (i = 0; i < n; i++)
++            sprintf(hex + (i * 2), "%02x", (unsigned char)raw[i]);
++        return update_pValue(pValue, pUlSize, hex);
+     }
+ 
+     /* CcspTraceWarning(("Unsupported parameter '%s'\n", ParamName)); */
+--- a/source/TR-181/middle_layer_src/cosa_dns_dml.c
++++ b/source/TR-181/middle_layer_src/cosa_dns_dml.c
+@@ -70,7 +70,90 @@
+ /*#include "cosa_diagnostic_apis.h"*/
+ #include "cosa_dns_dml.h"
+ #include "cosa_dns_internal.h"
++#include "cosa_apis_util.h"
+ #include "safec_lib_common.h"
++#include <stdio.h>
++#include <string.h>
++
++/* Resolve a Linux ifname (or empty) to Device.IP.Interface.{i} */
++static ULONG
++dns_fill_ip_interface_path(const char *ifname, char *pValue, ULONG *pUlSize)
++{
++    PUCHAR pString = NULL;
++    errno_t rc = -1;
++
++    if (ifname && ifname[0] && (strncmp(ifname, "Device.IP.Interface.", 20) == 0))
++    {
++        rc = strcpy_s(pValue, *pUlSize, ifname);
++        return (rc == EOK) ? 0 : -1;
++    }
++
++    if (ifname && ifname[0])
++    {
++        pString = CosaUtilGetFullPathNameByKeyword
++            (
++                (PUCHAR)"Device.IP.Interface.",
++                (PUCHAR)"Name",
++                (PUCHAR)ifname
++            );
++        if (pString)
++        {
++            rc = strcpy_s(pValue, *pUlSize, (char *)pString);
++            AnscFreeMemory(pString);
++            return (rc == EOK) ? 0 : -1;
++        }
++    }
++
++    {
++        char wanIf[64] = {0};
++        ULONG wanSz = sizeof(wanIf);
++
++        if (CosaGetParamValueString("Device.DHCPv4.Client.1.X_RDK_LinuxInterface", wanIf, &wanSz) != 0 ||
++            !wanIf[0])
++        {
++            wanSz = sizeof(wanIf);
++            CosaGetParamValueString("Device.DHCPv4.Client.1.Interface", wanIf, &wanSz);
++        }
++
++        if (wanIf[0] && (strncmp(wanIf, "Device.IP.Interface.", 20) == 0))
++        {
++            rc = strcpy_s(pValue, *pUlSize, wanIf);
++            return (rc == EOK) ? 0 : -1;
++        }
++
++        if (wanIf[0])
++        {
++            pString = CosaUtilGetFullPathNameByKeyword
++                (
++                    (PUCHAR)"Device.IP.Interface.",
++                    (PUCHAR)"Name",
++                    (PUCHAR)wanIf
++                );
++            if (pString)
++            {
++                rc = strcpy_s(pValue, *pUlSize, (char *)pString);
++                AnscFreeMemory(pString);
++                return (rc == EOK) ? 0 : -1;
++            }
++        }
++    }
++
++    pString = CosaUtilGetFullPathNameByKeyword
++        (
++            (PUCHAR)"Device.IP.Interface.",
++            (PUCHAR)"Name",
++            (PUCHAR)"erouter0"
++        );
++    if (pString)
++    {
++        rc = strcpy_s(pValue, *pUlSize, (char *)pString);
++        AnscFreeMemory(pString);
++        return (rc == EOK) ? 0 : -1;
++    }
++
++    rc = strcpy_s(pValue, *pUlSize, "Device.IP.Interface.1.");
++    return (rc == EOK) ? 0 : -1;
++}
+ 
+ /***********************************************************************
+  IMPORTANT NOTE:
+@@ -1265,8 +1348,16 @@ Server1_GetParamUlongValue
+     /* check the parameter name and return the corresponding value */
+     if (strcmp(ParamName, "Status") == 0)
+     {
+-        /* collect value */
+-        *puLong  = pDnsServer->Status;
++        /* Status is uint32/mapped 1=Disabled,2=Enabled.
++         * An uninitialized 0 does not map and dmcli prints empty. */
++        if (pDnsServer->bEnabled && pDnsServer->DNSServer[0])
++        {
++            *puLong = COSA_DML_DNS_STATUS_Enabled;
++        }
++        else
++        {
++            *puLong = COSA_DML_DNS_STATUS_Disabled;
++        }
+         return TRUE;
+     }
+ 
+@@ -1342,8 +1433,22 @@ Server1_GetParamStringValue
+     /* check the parameter name and return the corresponding value */
+     if (strcmp(ParamName, "Alias") == 0)
+     {
+-        /* collect value */
+-        rc = strcpy_s(pValue, *pUlSize, pDnsServer->Alias);
++        if (pDnsServer->Alias[0])
++        {
++            rc = strcpy_s(pValue, *pUlSize, pDnsServer->Alias);
++        }
++        else
++        {
++            char alias[64] = {0};
++            const char *src = "dhcpv4";
++
++            if (pDnsServer->Type == COSA_DML_DNS_ADDR_SRC_DHCPV6)
++            {
++                src = "dhcpv6";
++            }
++            snprintf(alias, sizeof(alias), "cpe-%s-%lu", src, pDnsServer->InstanceNumber);
++            rc = strcpy_s(pValue, *pUlSize, alias);
++        }
+         if(rc != EOK)
+         {
+            ERR_CHK(rc);
+@@ -1354,14 +1459,7 @@ Server1_GetParamStringValue
+ 
+     if (strcmp(ParamName, "Interface") == 0)
+     {
+-        /* collect value */
+-        rc = strcpy_s(pValue, *pUlSize, pDnsServer->Interface);
+-        if(rc != EOK)
+-        {
+-           ERR_CHK(rc);
+-           return -1;
+-        }
+-        return 0;
++        return dns_fill_ip_interface_path(pDnsServer->Interface, pValue, pUlSize);
+     }
+ 
+     if (strcmp(ParamName, "DNSServer") == 0)
+@@ -1968,6 +2066,18 @@ Relay_GetParamUlongValue
+         return TRUE;
+     }
+ 
++    if (strcmp(ParamName, "ForwardNumberOfEntries") == 0)
++    {
++        *puLong = Forwarding_GetEntryCount(hInsContext);
++        return TRUE;
++    }
++
++    if (strcmp(ParamName, "ConfigNumberOfEntries") == 0)
++    {
++        *puLong = 1;
++        return TRUE;
++    }
++
+ 
+     /* CcspTraceWarning(("Unsupported parameter '%s'\n", ParamName)); */
+     return FALSE;
+@@ -2334,6 +2444,320 @@ Relay_Rollback
+ }
+ 
+ 
++/* Device.DNS.Relay.Config.{i} — one default LAN cache/forwarder row. */
++typedef struct
++_DNS_RELAY_CONFIG
++{
++    ULONG   InstanceNumber;
++    char    Alias[64];
++    char    Forwarders[1024];
++    char    Interface[256];
++    ULONG   CacheSize;
++    ULONG   CacheMinTTL;
++    ULONG   CacheMaxTTL;
++}
++DNS_RELAY_CONFIG, *PDNS_RELAY_CONFIG;
++
++static DNS_RELAY_CONFIG g_DnsRelayConfig =
++{
++    1,
++    "cpe-lan",
++    "Device.DNS.Relay.Forwarding.1",
++    "brlan0",
++    0,
++    0,
++    86400
++};
++
++static COSA_CONTEXT_LINK_OBJECT g_DnsRelayConfigLink;
++static BOOL g_DnsRelayConfigLinkReady = FALSE;
++
++static void
++dns_relay_config_ensure(void)
++{
++    if (g_DnsRelayConfigLinkReady)
++    {
++        return;
++    }
++    AnscZeroMemory(&g_DnsRelayConfigLink, sizeof(g_DnsRelayConfigLink));
++    COSA_CONTEXT_LINK_INITIATION_CONTENT(&g_DnsRelayConfigLink);
++    g_DnsRelayConfigLink.InstanceNumber = 1;
++    g_DnsRelayConfigLink.hContext = (ANSC_HANDLE)&g_DnsRelayConfig;
++    g_DnsRelayConfigLinkReady = TRUE;
++}
++
++static PDNS_RELAY_CONFIG
++dns_relay_config_from_ctx(ANSC_HANDLE hInsContext)
++{
++    PCOSA_CONTEXT_LINK_OBJECT pLink = (PCOSA_CONTEXT_LINK_OBJECT)hInsContext;
++
++    if (pLink && pLink->hContext)
++    {
++        return (PDNS_RELAY_CONFIG)pLink->hContext;
++    }
++    return &g_DnsRelayConfig;
++}
++
++ULONG
++Config1_GetEntryCount
++    (
++        ANSC_HANDLE                 hInsContext
++    )
++{
++    UNREFERENCED_PARAMETER(hInsContext);
++    dns_relay_config_ensure();
++    return 1;
++}
++
++ANSC_HANDLE
++Config1_GetEntry
++    (
++        ANSC_HANDLE                 hInsContext,
++        ULONG                       nIndex,
++        ULONG*                      pInsNumber
++    )
++{
++    UNREFERENCED_PARAMETER(hInsContext);
++
++    dns_relay_config_ensure();
++    if (nIndex > 0)
++    {
++        return (ANSC_HANDLE)NULL;
++    }
++
++    *pInsNumber = g_DnsRelayConfigLink.InstanceNumber;
++    return (ANSC_HANDLE)&g_DnsRelayConfigLink;
++}
++
++ANSC_HANDLE
++Config1_AddEntry
++    (
++        ANSC_HANDLE                 hInsContext,
++        ULONG*                      pInsNumber
++    )
++{
++    UNREFERENCED_PARAMETER(hInsContext);
++    dns_relay_config_ensure();
++    *pInsNumber = g_DnsRelayConfigLink.InstanceNumber;
++    return (ANSC_HANDLE)&g_DnsRelayConfigLink;
++}
++
++BOOL
++Config1_IsUpdated
++    (
++        ANSC_HANDLE                 hInsContext
++    )
++{
++    UNREFERENCED_PARAMETER(hInsContext);
++    return FALSE;
++}
++
++ULONG
++Config1_Synchronize
++    (
++        ANSC_HANDLE                 hInsContext
++    )
++{
++    UNREFERENCED_PARAMETER(hInsContext);
++    dns_relay_config_ensure();
++    return 0;
++}
++
++BOOL
++Config1_GetParamBoolValue
++    (
++        ANSC_HANDLE                 hInsContext,
++        char*                       ParamName,
++        BOOL*                       pBool
++    )
++{
++    UNREFERENCED_PARAMETER(hInsContext);
++    UNREFERENCED_PARAMETER(ParamName);
++    UNREFERENCED_PARAMETER(pBool);
++    return FALSE;
++}
++
++BOOL
++Config1_GetParamIntValue
++    (
++        ANSC_HANDLE                 hInsContext,
++        char*                       ParamName,
++        int*                        pInt
++    )
++{
++    UNREFERENCED_PARAMETER(hInsContext);
++    UNREFERENCED_PARAMETER(ParamName);
++    UNREFERENCED_PARAMETER(pInt);
++    return FALSE;
++}
++
++BOOL
++Config1_GetParamUlongValue
++    (
++        ANSC_HANDLE                 hInsContext,
++        char*                       ParamName,
++        ULONG*                      puLong
++    )
++{
++    PDNS_RELAY_CONFIG pCfg = dns_relay_config_from_ctx(hInsContext);
++
++    if (strcmp(ParamName, "CacheSize") == 0)
++    {
++        *puLong = pCfg->CacheSize;
++        return TRUE;
++    }
++    if (strcmp(ParamName, "CacheMinTTL") == 0)
++    {
++        *puLong = pCfg->CacheMinTTL;
++        return TRUE;
++    }
++    if (strcmp(ParamName, "CacheMaxTTL") == 0)
++    {
++        *puLong = pCfg->CacheMaxTTL;
++        return TRUE;
++    }
++    return FALSE;
++}
++
++ULONG
++Config1_GetParamStringValue
++    (
++        ANSC_HANDLE                 hInsContext,
++        char*                       ParamName,
++        char*                       pValue,
++        ULONG*                      pUlSize
++    )
++{
++    PDNS_RELAY_CONFIG pCfg = dns_relay_config_from_ctx(hInsContext);
++    errno_t rc = -1;
++
++    if (strcmp(ParamName, "Alias") == 0)
++    {
++        rc = strcpy_s(pValue, *pUlSize, pCfg->Alias);
++        return (rc == EOK) ? 0 : -1;
++    }
++    if (strcmp(ParamName, "Forwarders") == 0)
++    {
++        rc = strcpy_s(pValue, *pUlSize, pCfg->Forwarders);
++        return (rc == EOK) ? 0 : -1;
++    }
++    if (strcmp(ParamName, "Interface") == 0)
++    {
++        if (pCfg->Interface[0])
++        {
++            return dns_fill_ip_interface_path(pCfg->Interface, pValue, pUlSize);
++        }
++        return dns_fill_ip_interface_path("brlan0", pValue, pUlSize);
++    }
++    return -1;
++}
++
++BOOL
++Config1_SetParamBoolValue
++    (
++        ANSC_HANDLE                 hInsContext,
++        char*                       ParamName,
++        BOOL                        bValue
++    )
++{
++    UNREFERENCED_PARAMETER(hInsContext);
++    UNREFERENCED_PARAMETER(ParamName);
++    UNREFERENCED_PARAMETER(bValue);
++    return FALSE;
++}
++
++BOOL
++Config1_SetParamIntValue
++    (
++        ANSC_HANDLE                 hInsContext,
++        char*                       ParamName,
++        int                         iValue
++    )
++{
++    UNREFERENCED_PARAMETER(hInsContext);
++    UNREFERENCED_PARAMETER(ParamName);
++    UNREFERENCED_PARAMETER(iValue);
++    return FALSE;
++}
++
++BOOL
++Config1_SetParamUlongValue
++    (
++        ANSC_HANDLE                 hInsContext,
++        char*                       ParamName,
++        ULONG                       uValue
++    )
++{
++    UNREFERENCED_PARAMETER(hInsContext);
++    UNREFERENCED_PARAMETER(ParamName);
++    UNREFERENCED_PARAMETER(uValue);
++    return FALSE;
++}
++
++BOOL
++Config1_SetParamStringValue
++    (
++        ANSC_HANDLE                 hInsContext,
++        char*                       ParamName,
++        char*                       pString
++    )
++{
++    PDNS_RELAY_CONFIG pCfg = dns_relay_config_from_ctx(hInsContext);
++    errno_t rc = -1;
++
++    if (strcmp(ParamName, "Alias") == 0)
++    {
++        rc = strcpy_s(pCfg->Alias, sizeof(pCfg->Alias), pString);
++        return (rc == EOK);
++    }
++    if (strcmp(ParamName, "Forwarders") == 0)
++    {
++        rc = strcpy_s(pCfg->Forwarders, sizeof(pCfg->Forwarders), pString);
++        return (rc == EOK);
++    }
++    if (strcmp(ParamName, "Interface") == 0)
++    {
++        rc = strcpy_s(pCfg->Interface, sizeof(pCfg->Interface), pString);
++        return (rc == EOK);
++    }
++    return FALSE;
++}
++
++BOOL
++Config1_Validate
++    (
++        ANSC_HANDLE                 hInsContext,
++        char*                       pReturnParamName,
++        ULONG*                      puLength
++    )
++{
++    UNREFERENCED_PARAMETER(hInsContext);
++    UNREFERENCED_PARAMETER(pReturnParamName);
++    UNREFERENCED_PARAMETER(puLength);
++    return TRUE;
++}
++
++ULONG
++Config1_Commit
++    (
++        ANSC_HANDLE                 hInsContext
++    )
++{
++    UNREFERENCED_PARAMETER(hInsContext);
++    return 0;
++}
++
++ULONG
++Config1_Rollback
++    (
++        ANSC_HANDLE                 hInsContext
++    )
++{
++    UNREFERENCED_PARAMETER(hInsContext);
++    return 0;
++}
++
++
+ /***********************************************************************
+ 
+  APIs for Object:
+@@ -2707,7 +3131,7 @@ Forwarding_Synchronize
+     pForward = CosaDmlDnsRelayGetServers(NULL, (PULONG)&ulEntryCount);
+     if ( !pForward )
+     {
+-        return ANSC_STATUS_FAILURE;
++        return ANSC_STATUS_SUCCESS;
+     }
+ 
+     pFound = AnscAllocateMemory( ulEntryCount * sizeof(ULONG) );
+@@ -3033,13 +3457,7 @@ Forwarding_GetParamStringValue
+ 
+     if (strcmp(ParamName, "Interface") == 0)
+     {
+-        rc = strcpy_s(pValue, *pUlSize, pForward->Interface);
+-        if(rc != EOK)
+-        {
+-           ERR_CHK(rc);
+-           return -1;
+-        }
+-        return 0;
++        return dns_fill_ip_interface_path(pForward->Interface, pValue, pUlSize);
+     }
+ 
+ 
+--- a/source/TR-181/middle_layer_src/cosa_dns_internal.c
++++ b/source/TR-181/middle_layer_src/cosa_dns_internal.c
+@@ -449,9 +449,8 @@ CosaDNSInitialize
+ 
+     if ( !pForward )
+     {
+-        returnStatus = ANSC_STATUS_RESOURCES;
+-        
+-        goto  EXIT;
++        /* No forwarders is a valid empty table, not an init failure. */
++        ulEntryCount2 = 0;
+     }
+     else
+     {

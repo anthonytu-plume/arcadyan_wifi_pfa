@@ -1,0 +1,23 @@
+From: Bulusu Somanath <bsomanath@plume.com>
+Subject: [PATCH] CORE-2062: Raise RTMSG_MAX_EXPRESSION_LEN to 256
+
+NeighborBSS leaves under DataElements ScanResult exceed 128 chars when
+registered with {i} placeholders, e.g. SignalStrength (131). rtrouted
+validate_string rejects topics longer than 127, so registration fails.
+
+Align with RTMSG_HEADER_MAX_TOPIC_LENGTH / RBUS_MAX_NAME_LENGTH (256).
+
+Signed-off-by: Bulusu Somanath <bsomanath@plume.com>
+
+--- a/src/rtmessage/rtrouteBase.h
++++ b/src/rtmessage/rtrouteBase.h
+@@ -18,7 +18,8 @@
+ #define RTMSG_CLIENT_READ_BUFFER_SIZE (1024 * 8)
+ 
+ #define RTMSG_INVALID_FD -1
+-#define RTMSG_MAX_EXPRESSION_LEN 128
++/* Nested DataElements ScanResult NeighborBSS leaves exceed 128. */
++#define RTMSG_MAX_EXPRESSION_LEN 256
+ #define RTMSG_ADDR_MAX 128
+ #define RTMSG_MAX_LISTENING_SOCKETS 5
+ 
